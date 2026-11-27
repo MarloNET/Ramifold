@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEventLine } from "../../src/server/area/file-schemas";
-import type { LoadedChat } from "../../src/server/area/plan-validator";
+import { validatePlanTree, type LoadedChat } from "../../src/server/area/plan-validator";
 import { projectChat } from "../../src/server/plan/chat-projection";
 import { chatViewSchema } from "../../src/shared/api-schemas";
 
@@ -71,6 +71,29 @@ describe("projectChat", () => {
   it("answer without ai_end (Ramifold stopped hard): incomplete with instance_stopped and its text", () => {
     const [, answer] = project(chat(question(Q1, 1), start(A1, Q1, 2), text(A1, "halb"))).entries;
     expect(answer).toMatchObject({ id: A1, text: "halb", status: "incomplete", cause: "instance_stopped", derived: false, resendable: true });
+  });
+
+  it("torn last line (ai_end cut off in the file): the loaded chat projects the answer as incomplete, instance_stopped", () => {
+    const PLAN = "01JDQ7Z8M3A6Y2W4X5V7T9R5P1";
+    const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+    const file = [chat().header, question(Q1, 1), start(A1, Q1, 2), text(A1, "halb")].map(line).join("") + '{"t":"ai_end","id":"01JD';
+    const check = validatePlanTree({
+      planId: PLAN,
+      symlinks: [],
+      unreadableDirs: [],
+      planJson: line({ format: 1, id: PLAN, createdAt: at(0), profile: "software" }),
+      nodes: [
+        {
+          name: `${NODE}.json`,
+          text: line({ id: NODE, parentId: null, position: "a0", title: "Root", objective: "", createdAt: at(0), updatedAt: at(0) }),
+        },
+      ],
+      results: [],
+      chats: [{ name: `${CHAT}.jsonl`, text: file }],
+    });
+    if (!check.readable) throw new Error("expected a readable plan");
+    const [, answer] = project(check.plan.chats.get(NODE) ?? null).entries;
+    expect(answer).toMatchObject({ id: A1, text: "halb", status: "incomplete", cause: "instance_stopped", resendable: true });
   });
 
   it("sent question without any answer: derived entry (b) directly after the question", () => {
