@@ -10,6 +10,10 @@ export const messages = {
   "AppHeader.breadcrumb": "Breadcrumb",
   "AppHeader.projects": "Projects",
 
+  "ModalDialog.close": "Close",
+
+  "ToastRegion.close": "Close",
+
   "StatusBadge.open": "No result yet",
   "StatusBadge.concept": "Concept",
   "StatusBadge.fixed": "Fixed plan",
@@ -31,6 +35,16 @@ export const messages = {
   "UI-001.details": "Details",
   "UI-001.error": "The projects could not be loaded. Restart Ramifold and try again.",
 
+  "UI-002.title": "New project",
+  "UI-002.titleLabel": "Title (required)",
+  "UI-002.objectiveLabel": "Objective",
+  "UI-002.cancel": "Cancel",
+  "UI-002.create": "Create project",
+  "UI-002.creating": "Creating…",
+  "UI-002.titleRequired": "A title is required.",
+  "UI-002.titleTooLong": "The title can be at most 200 characters.",
+
+  "UI-003.projectCreated": "Project created",
   "UI-003.pageTitle": (planTitle: string, folderName: string) => `${planTitle} – ${folderName} – Ramifold`,
   "UI-003.loadingPlan": "Loading plan…",
   "UI-003.plan": "Plan",

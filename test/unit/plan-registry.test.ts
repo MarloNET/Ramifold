@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { AreaStore } from "../../src/server/area/area-store";
+import type { NodeFile, PlanFile } from "../../src/server/area/file-schemas";
 import type { PlanStamp } from "../../src/server/area/plan-stamp";
 import type { LoadedPlan, PlanTreeCheck } from "../../src/server/area/plan-validator";
+import type { WriteQueue } from "../../src/server/area/write-queue";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { PlanNotFoundError, PlanUnreadableError } from "../../src/server/plan/plan-errors";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
@@ -145,5 +147,74 @@ describe("PlanRegistry.getLoaded", () => {
     const { registry, reports } = setup({ [A]: readable(A, "A", "2026-11-03T10:00:00.000Z") });
     await registry.getLoaded(A);
     expect(reports).toEqual([]);
+  });
+});
+
+describe("PlanRegistry.create (TechSpec 2.3)", () => {
+  const at = "2026-11-27T09:42:00.000Z";
+
+  function setupCreate() {
+    const written: { plan: PlanFile; root: NodeFile }[] = [];
+    const queued: string[] = [];
+    const areaStore = {
+      listPlanFolders: async () => written.map((w) => w.plan.id),
+      createPlan: async (plan: PlanFile, root: NodeFile) => void written.push({ plan, root }),
+      loadPlan: async (planId: string) => {
+        const w = written.find((entry) => entry.plan.id === planId);
+        return w === undefined ? null : { check: readable(planId, w.root.title, w.plan.createdAt), stamp: {} as PlanStamp };
+      },
+    } as Pick<AreaStore, "listPlanFolders" | "loadPlan" | "createPlan"> as AreaStore;
+    const writeQueue = {
+      run: <T>(planId: string, job: () => Promise<T>) => {
+        queued.push(planId);
+        return job();
+      },
+    } as WriteQueue;
+    const registry = new PlanRegistry({
+      areaStore,
+      errorReporter: { report: async () => undefined },
+      writeQueue,
+      clock: { now: () => new Date(at) },
+    });
+    return { registry, written, queued };
+  }
+
+  it("writes plan.json and the root node with new ULIDs in one write job and returns their ids", async () => {
+    const { registry, written, queued } = setupCreate();
+    const { planId, rootNodeId } = await registry.create({ title: "Eigenes produktives RAG", objective: "Produktives RAG für interne Dokumente planen" });
+
+    expect(planId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(rootNodeId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(rootNodeId).not.toBe(planId);
+    expect(queued).toEqual([planId]);
+    expect(written).toEqual([
+      {
+        plan: { format: 1, id: planId, createdAt: at, profile: "software" },
+        root: {
+          id: rootNodeId,
+          parentId: null,
+          position: "a0",
+          title: "Eigenes produktives RAG",
+          objective: "Produktives RAG für interne Dokumente planen",
+          createdAt: at,
+          updatedAt: at,
+        },
+      },
+    ]);
+  });
+
+  it("keeps the new plan loaded as writable: getLoaded and list know it", async () => {
+    const { registry } = setupCreate();
+    const { planId } = await registry.create({ title: "Monitoring-Konzept", objective: "" });
+    await expect(registry.getLoaded(planId)).resolves.toMatchObject({ state: "writable", planId });
+    expect(await registry.list()).toEqual([{ planId, title: "Monitoring-Konzept", createdAt: at, readable: true, unreadable: null }]);
+  });
+
+  it("allows the same title for several plans", async () => {
+    const { registry } = setupCreate();
+    const first = await registry.create({ title: "Monitoring-Konzept", objective: "" });
+    const second = await registry.create({ title: "Monitoring-Konzept", objective: "" });
+    expect(first.planId).not.toBe(second.planId);
+    expect((await registry.list()).map((p) => p.title)).toEqual(["Monitoring-Konzept", "Monitoring-Konzept"]);
   });
 });

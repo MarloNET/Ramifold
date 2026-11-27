@@ -84,3 +84,46 @@ describe("AreaStore.loadPlan", () => {
     expect(loaded?.stamp.paths()).toEqual([]);
   });
 });
+
+describe("AreaStore.createPlan (TechSpec 2.3, 2.14, 3.1)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
+  const rootId = "01JDQ7Z8M3A6Y2W4X5V7T9R1PT";
+  const at = "2026-11-27T09:42:00.000Z";
+  const plan = { format: 1, id: planId, createdAt: at, profile: "software" } as const;
+  const root = { id: rootId, parentId: null, position: "a0", title: "Monitoring-Konzept", objective: "", createdAt: at, updatedAt: at };
+
+  it("writes the root node and plan.json as indented JSON with a final newline; the plan loads as readable", async () => {
+    const paths = areaPaths(project.dir);
+    await fsp.mkdir(paths.plans, { recursive: true });
+    const store = new AreaStore(paths);
+    await store.createPlan(plan, root);
+
+    const planDir = path.join(paths.plans, planId);
+    expect(await fsp.readFile(path.join(planDir, "plan.json"), "utf8")).toBe(`${JSON.stringify(plan, null, 2)}\n`);
+    expect(await fsp.readFile(path.join(planDir, "nodes", `${rootId}.json`), "utf8")).toBe(`${JSON.stringify(root, null, 2)}\n`);
+    expect((await fsp.readdir(planDir)).sort()).toEqual(["nodes", "plan.json"]);
+    const loaded = await store.loadPlan(planId);
+    expect(loaded?.check).toMatchObject({ readable: true, plan: { title: "Monitoring-Konzept", createdAt: at } });
+  });
+
+  it("writes the root node before plan.json: if plan.json fails, the folder stays without plan.json (ignored)", async () => {
+    const paths = areaPaths(project.dir);
+    // A folder in place of plan.json makes the last step fail.
+    await fsp.mkdir(path.join(paths.plans, planId, "plan.json"), { recursive: true });
+    const store = new AreaStore(paths);
+    await expect(store.createPlan(plan, root)).rejects.toThrow();
+    await expect(fsp.readFile(path.join(paths.plans, planId, "nodes", `${rootId}.json`), "utf8")).resolves.toContain(rootId);
+    await fsp.rm(path.join(paths.plans, planId, "plan.json"), { recursive: true });
+    await expect(store.loadPlan(planId)).resolves.toBeNull();
+  });
+
+  it("writes nothing when plans/ is a symbolic link (REQ-052, N-06)", async () => {
+    const paths = areaPaths(project.dir);
+    const outside = path.join(project.dir, "outside");
+    await fsp.mkdir(outside);
+    await fsp.mkdir(paths.root, { recursive: true });
+    await fsp.symlink(outside, paths.plans);
+    await expect(new AreaStore(paths).createPlan(plan, root)).rejects.toMatchObject({ code: "ELOOP" });
+    expect(await fsp.readdir(outside)).toEqual([]);
+  });
+});

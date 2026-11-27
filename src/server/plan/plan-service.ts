@@ -1,4 +1,11 @@
-import type { PlanListResponseDto, PlanViewDto } from "../../shared/api-schemas";
+import {
+  createPlanRequestSchema,
+  type CreatePlanResponseDto,
+  type PlanListResponseDto,
+  type PlanViewDto,
+} from "../../shared/api-schemas";
+import { titleRule } from "../../shared/validation-rules";
+import { ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTree } from "./tree-model";
 
@@ -7,7 +14,7 @@ import { buildTree } from "./tree-model";
  * of `plan/` without own domain logic.
  */
 export class PlanService {
-  constructor(private readonly deps: { planRegistry: Pick<PlanRegistry, "list" | "getLoaded"> }) {}
+  constructor(private readonly deps: { planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create"> }) {}
 
   /** GET /api/plans with readability (TechSpec 2.3). */
   async listPlans(): Promise<PlanListResponseDto> {
@@ -22,5 +29,16 @@ export class PlanService {
   async openPlan(planId: string): Promise<PlanViewDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
     return { planId, title: plan.title, createdAt: plan.createdAt, readOnly: null, nodes: buildTree(plan) };
+  }
+
+  /**
+   * POST /api/plans (TechSpec 2.3): checks the body at the boundary (schema → 400, `titleRule` → 422 with nothing
+   * created) and creates the plan with the trimmed title and the unchanged objective.
+   */
+  async createPlan(body: unknown): Promise<CreatePlanResponseDto> {
+    const input = createPlanRequestSchema.parse(body);
+    const title = titleRule(input.title);
+    if (!title.valid) throw new ValidationFailedError([{ field: "title", rule: title.rule }]);
+    return this.deps.planRegistry.create({ title: title.value, objective: input.objective });
   }
 }

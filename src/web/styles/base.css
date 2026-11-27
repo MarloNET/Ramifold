@@ -23,7 +23,9 @@ body {
   touch-action: pan-x pan-y pinch-zoom;
 }
 
-button {
+button,
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -260,12 +262,20 @@ button {
 }
 
 .modal-dialog {
+  position: relative;
   padding: 22px 24px 18px;
   border: 1px solid var(--divider);
   border-radius: var(--r-l);
   background: var(--bg);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
   outline: none;
+}
+
+/* Close "x" at the top right; last in the tab order (ModalDialog `showClose`). */
+.modal-dialog__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
 }
 
 .modal-dialog p {
@@ -302,6 +312,97 @@ button {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 18px;
+}
+
+/* Buttons: icon only (32 × 32) and pending ("Creating…": aria-disabled, muted, stays focusable) */
+.button--icon {
+  width: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.button[data-pending] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Forms (DESIGN.md "Formulare"): label above the field, error text below with symbol, red border 2 px */
+.field {
+  margin-bottom: 14px;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.field input,
+.field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-m);
+  background: var(--bg);
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.field[data-invalid] input,
+.field[data-invalid] textarea {
+  padding: 7px 9px;
+  border: 2px solid var(--error);
+}
+
+.field__error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--error);
+  font-size: 0.88rem;
+}
+
+/* Toasts (ToastRegion): fleeting success, text only, closable */
+.toast-region {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 14px;
+  border: 1px solid var(--success-border);
+  border-radius: var(--r-m);
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-weight: 600;
+}
+
+.toast .button--icon {
+  color: inherit;
+}
+
+/* Tooltip of icon buttons */
+.tooltip {
+  max-width: 320px;
+  padding: 4px 8px;
+  border-radius: var(--r-s);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.8rem;
 }
 
 .facts {

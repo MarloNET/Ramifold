@@ -16,6 +16,12 @@ export const errorBodySchema = z.object({
 });
 export type ErrorBodyDto = z.infer<typeof errorBodySchema>;
 
+/** `details` of `422 validation_failed` (TechSpec 2.0). */
+export const validationFailedDetailsSchema = z.object({
+  fields: z.array(z.object({ field: z.string(), rule: z.enum(["required", "max_length"]) })),
+});
+export type ValidationFailedDetailsDto = z.infer<typeof validationFailedDetailsSchema>;
+
 // F-02
 
 export const instanceInfoSchema = z.object({
@@ -45,6 +51,16 @@ export const planListResponseSchema = z.object({
   plans: z.array(planListItemSchema),
 });
 export type PlanListResponseDto = z.infer<typeof planListResponseSchema>;
+
+/** POST /api/plans (TechSpec 2.3): title is checked with `titleRule`, objective is optional text of any length. */
+export const createPlanRequestSchema = z.object({
+  title: z.string(),
+  objective: z.string(),
+});
+export type CreatePlanRequestDto = z.infer<typeof createPlanRequestSchema>;
+
+export const createPlanResponseSchema = z.object({ planId: ulidSchema, rootNodeId: ulidSchema });
+export type CreatePlanResponseDto = z.infer<typeof createPlanResponseSchema>;
 
 /** `details` of `409 plan_unreadable` (TechSpec 2.0, 2.3). */
 export const planUnreadableDetailsSchema = z.object({

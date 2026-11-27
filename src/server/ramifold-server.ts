@@ -9,6 +9,7 @@ import { AreaInitializer } from "./area/area-initializer";
 import { areaPaths } from "./area/area-paths";
 import { AreaStore } from "./area/area-store";
 import { ErrorLog } from "./area/error-log";
+import { WriteQueue } from "./area/write-queue";
 import { parseStartArgs } from "./cli/parse-start-args";
 import { TerminalOutput } from "./cli/terminal-output";
 import { systemClock } from "./clock";
@@ -43,6 +44,8 @@ const guard = new InstanceGuard({
     const planRegistry = new PlanRegistry({
       areaStore: new AreaStore(areaPaths(projectFolder)),
       errorReporter: createErrorReporter(projectFolder),
+      writeQueue: new WriteQueue(),
+      clock: systemClock,
     });
     const app = createHttpApp({
       instance: { instanceId, projectFolder, simulated: options.simulated, ramifoldVersion },

@@ -4,6 +4,7 @@ import { instanceInfoSchema } from "../../shared/api-schemas";
 import { ApiClient } from "../api/api-client";
 import { connectEventStream } from "../api/event-stream-client";
 import { AppHeader } from "../components/AppHeader";
+import { ToastRegion } from "../components/ToastRegion";
 import { ProjectListScreen } from "../screens/project-list/ProjectListScreen";
 import { WorkspaceScreen } from "../screens/workspace/WorkspaceScreen";
 import { usePlanViewState } from "../state/plan-view-store";
@@ -11,7 +12,7 @@ import { useWindowState, windowStore } from "../state/window-store";
 import { navigate, useRoute } from "./router";
 
 // Frame of the window: waits for `connected`, then loads data; router (TechSpec 4.3, 2.2).
-// The server-down banner and the toast region follow with their tasks.
+// The server-down banner follows with its task.
 
 export function App() {
   const api = useMemo(() => new ApiClient(windowStore), []);
@@ -40,6 +41,7 @@ export function App() {
         // One screen per plan: opening another plan starts with the initial state (plan column open).
         <WorkspaceScreen key={route.planId} api={api} connected={connected} planId={route.planId} folderName={folderName} />
       )}
+      <ToastRegion />
     </RouterProvider>
   );
 }
