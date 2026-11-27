@@ -1,0 +1,81 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ChatMessageView, formatChatTime } from "../../src/web/screens/workspace/ChatMessageView";
+import { NodeHeader } from "../../src/web/screens/workspace/NodeHeader";
+import { ResultSection } from "../../src/web/screens/workspace/ResultSection";
+
+// Display units of the node area of UI-003 (task #78): NodeHeader, ResultSection, ChatMessageView.
+
+describe("NodeHeader", () => {
+  it("is the h1 with number and title", () => {
+    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="Embedding-Modell" />);
+    expect(html).toMatch(/^<header[^>]*><h1[^>]*><span class="node-header__number">2\.2 <\/span>Embedding-Modell<\/h1><\/header>$/);
+  });
+
+  it("the root has no number", () => {
+    expect(renderToStaticMarkup(<NodeHeader number={null} title="Eigenes produktives RAG" />)).not.toContain("node-header__number");
+  });
+});
+
+describe("ResultSection", () => {
+  it("without a version: No result yet. with the pill No result yet (status-none)", () => {
+    const html = renderToStaticMarkup(<ResultSection result={null} />);
+    expect(html).toContain("No result yet.");
+    expect(html).toContain('data-kind="open"');
+    expect(html).toContain('data-icon="status-none"');
+  });
+
+  it.each([
+    ["concept", "Concept", "status-concept"],
+    ["fixed", "Fixed plan", "status-fixed"],
+  ] as const)("with a %s version: its content and the pill %s", (status, word, icon) => {
+    const html = renderToStaticMarkup(
+      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status, content: "Hybride Suche", savedAt: "2026-11-24T10:00:00.000Z" }} />,
+    );
+    expect(html).toContain(`>${word}</span>`);
+    expect(html).toContain(`data-icon="${icon}"`);
+    expect(html).toContain("Hybride Suche");
+    expect(html).not.toContain("No result yet.");
+  });
+});
+
+describe("ChatMessageView", () => {
+  it("formats the time in local time like Nov 24, 10:42", () => {
+    expect(formatChatTime(new Date(2026, 10, 24, 10, 42).toISOString())).toBe("Nov 24, 10:42");
+  });
+
+  it("a planner message: sender You without symbol, time and text", () => {
+    const at = new Date(2026, 10, 24, 10, 42).toISOString();
+    const html = renderToStaticMarkup(
+      <ChatMessageView entry={{ kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Welche?", at, status: "sent", cause: null, resendable: false }} />,
+    );
+    expect(html).toContain('data-sender="you"');
+    expect(html).toContain(">You<");
+    expect(html).not.toContain("data-icon");
+    expect(html).toContain(`<time dateTime="${at}">Nov 24, 10:42</time>`);
+    expect(html).toContain("Welche?");
+  });
+
+  it("an AI message: bot symbol with AI; a derived answer without time and text", () => {
+    const html = renderToStaticMarkup(
+      <ChatMessageView
+        entry={{
+          kind: "ai",
+          id: null,
+          replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1",
+          text: "",
+          at: null,
+          status: "incomplete",
+          cause: "instance_stopped",
+          sessionRebuilt: false,
+          derived: true,
+          resendable: true,
+        }}
+      />,
+    );
+    expect(html).toContain('data-icon="ai-sender"');
+    expect(html).toContain("AI");
+    expect(html).not.toContain("<time");
+    expect(html).not.toContain("plain-text");
+  });
+});

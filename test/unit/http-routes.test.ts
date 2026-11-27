@@ -3,7 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { instanceInfoSchema, planListResponseSchema } from "../../src/shared/api-schemas";
+import { instanceInfoSchema, nodeDetailSchema, planListResponseSchema } from "../../src/shared/api-schemas";
 import { connectedEventSchema } from "../../src/shared/sse-events";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
 import { writePlanFiles } from "../helpers/plan-files";
@@ -101,6 +101,43 @@ describe("GET /api/plans", () => {
         unreadable: null,
       },
     ]);
+  });
+});
+
+describe("GET /api/plans/:planId/nodes/:nodeId (TechSpec 2.4, 2.5)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
+  const rootNodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1PT";
+
+  async function start() {
+    t = await startTestApp();
+    await writePlanFiles(t.projectFolder, { planId, rootNodeId, title: "Eigenes produktives RAG", createdAt: "2026-11-03T10:00:00.000Z" });
+    const windowId = t.windowHub.open({ write: () => true, on: () => undefined });
+    return { host: t.host, "x-ramifold-instance": TEST_INSTANCE_ID, "x-ramifold-window": windowId };
+  }
+
+  it("answers with the NodeDetailDto of the node", async () => {
+    const headers = await start();
+    const res = await t!.app.inject({ url: `/api/plans/${planId}/nodes/${rootNodeId}`, headers });
+    expect(res.statusCode).toBe(200);
+    const detail = nodeDetailSchema.parse(res.json());
+    expect(detail.node).toEqual({ id: rootNodeId, parentId: null, depth: 0, number: null, title: "Eigenes produktives RAG", objective: "" });
+    expect(detail.result).toBeNull();
+    expect(detail.chat).toEqual({ chatId: null, entries: [] });
+  });
+
+  it("an unknown node: 404 node_not_found with planId and nodeId, no terminal line", async () => {
+    const headers = await start();
+    const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1PZ";
+    const res = await t!.app.inject({ url: `/api/plans/${planId}/nodes/${nodeId}`, headers });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: { code: "node_not_found", details: { planId, nodeId } } });
+    expect(t!.errorLines).toEqual([]);
+  });
+
+  it("an unknown plan: 404 plan_not_found", async () => {
+    const headers = await start();
+    const res = await t!.app.inject({ url: `/api/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1PY/nodes/${rootNodeId}`, headers });
+    expect([res.statusCode, res.json().error.code]).toEqual([404, "plan_not_found"]);
   });
 });
 

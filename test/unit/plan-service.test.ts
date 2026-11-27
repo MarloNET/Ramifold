@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import type { PlanStamp } from "../../src/server/area/plan-stamp";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
-import { PlanUnreadableError, ValidationFailedError } from "../../src/server/plan/plan-errors";
+import { NodeNotFoundError, PlanUnreadableError, ValidationFailedError } from "../../src/server/plan/plan-errors";
 import { PlanService } from "../../src/server/plan/plan-service";
 import { buildTree } from "../../src/server/plan/tree-model";
-import { planViewSchema, type PlanListItemDto } from "../../src/shared/api-schemas";
+import { nodeDetailSchema, planViewSchema, type PlanListItemDto } from "../../src/shared/api-schemas";
 
 describe("PlanService.listPlans", () => {
   it("returns the listing of PlanRegistry (TechSpec 2.3)", async () => {
@@ -125,5 +125,116 @@ describe("PlanService.createPlan (TechSpec 2.3)", () => {
     await expect(planService.createPlan({ title: 5 })).rejects.toBeInstanceOf(ZodError);
     await expect(planService.createPlan(null)).rejects.toBeInstanceOf(ZodError);
     expect(created).toEqual([]);
+  });
+});
+
+describe("PlanService.openNode", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const rootId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N0";
+  const childId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N1";
+  const grandchildId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N2";
+  const chatId = "01JDQ7Z8M3A6Y2W4X5V7T9R1C0";
+  const at = "2026-11-03T10:00:00.000Z";
+  const node = (id: string, parentId: string | null, title: string, objective = "") => ({
+    id,
+    parentId,
+    position: "a0",
+    title,
+    objective,
+    createdAt: at,
+    updatedAt: at,
+  });
+  const version = (id: string, status: "concept" | "fixed", content: string, createdAt: string) => ({
+    id,
+    nodeId: grandchildId,
+    status,
+    content,
+    createdAt,
+  });
+  const plan = {
+    planId,
+    title: "Eigenes produktives RAG",
+    createdAt: at,
+    nodes: [
+      node(rootId, null, "Eigenes produktives RAG"),
+      node(childId, rootId, "Retrieval"),
+      node(grandchildId, childId, "Embedding-Modell", "Welches Embedding-Modell?"),
+    ],
+    results: new Map([
+      [
+        grandchildId,
+        [
+          version("01JDQ7Z8M3A6Y2W4X5V7T9R1V2", "concept", "Konzept", "2026-11-24T10:00:00.000Z"),
+          version("01JDQ7Z8M3A6Y2W4X5V7T9R1V1", "fixed", "Alt", "2026-11-23T10:00:00.000Z"),
+        ],
+      ],
+    ]),
+    chats: new Map([
+      [
+        grandchildId,
+        {
+          chatId,
+          header: { t: "chat" as const, id: chatId, nodeId: grandchildId, createdAt: at },
+          events: [{ t: "planner_message" as const, id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Welche?", at }],
+        },
+      ],
+    ]),
+  } as LoadedPlan;
+  const service = new PlanService({
+    planRegistry: {
+      list: async () => [],
+      create: async () => expect.unreachable(),
+      getLoaded: async (id: string) => {
+        expect(id).toBe(planId);
+        return { state: "writable" as const, planId, plan, stamp: {} as PlanStamp };
+      },
+    },
+  });
+
+  it("returns number, title, objective, the latest result version and the projected chat (TechSpec 2.5, AC-REQ-010-01)", async () => {
+    const detail = nodeDetailSchema.parse(await service.openNode(planId, grandchildId));
+    expect(detail.node).toEqual({
+      id: grandchildId,
+      parentId: childId,
+      depth: 2,
+      number: "1.1",
+      title: "Embedding-Modell",
+      objective: "Welches Embedding-Modell?",
+    });
+    expect(detail.result).toEqual({
+      versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V2",
+      status: "concept",
+      content: "Konzept",
+      savedAt: "2026-11-24T10:00:00.000Z",
+    });
+    expect(detail.chat.chatId).toBe(chatId);
+    expect(detail.chat.entries.map((e) => [e.kind, e.text])).toEqual([
+      ["planner", "Welche?"],
+      ["ai", ""],
+    ]);
+    // Filled by later tasks; until then their empty values.
+    expect(detail).toMatchObject({ backflow: [], aiDraft: null, suggestions: null, resultLock: "free", aiRequest: null, readOnly: null });
+  });
+
+  it("a new node: no result and an empty chat (AC-REQ-010-02)", async () => {
+    const detail = await service.openNode(planId, childId);
+    expect(detail.result).toBeNull();
+    expect(detail.chat).toEqual({ chatId: null, entries: [] });
+    expect(detail.node).toMatchObject({ number: "1", objective: "" });
+  });
+
+  it("an unknown node: NodeNotFoundError (404 node_not_found) with planId and nodeId", async () => {
+    const unknown = "01JDQ7Z8M3A6Y2W4X5V7T9R1N9";
+    const error = await service.openNode(planId, unknown).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NodeNotFoundError);
+    expect(error).toMatchObject({ code: "node_not_found", details: { planId, nodeId: unknown } });
+  });
+
+  it("passes on the errors of getLoaded (404 plan_not_found, 409 plan_unreadable)", async () => {
+    const error = new PlanUnreadableError({ title: "X", cause: "git_conflict", location: "l" });
+    const failing = new PlanService({
+      planRegistry: { list: async () => [], getLoaded: async () => Promise.reject(error), create: async () => expect.unreachable() },
+    });
+    await expect(failing.openNode(planId, rootId)).rejects.toBe(error);
   });
 });

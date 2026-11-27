@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
-import type { PlanViewDto } from "../../shared/api-schemas";
+import type { NodeDetailDto, PlanViewDto } from "../../shared/api-schemas";
 
 // The opened plan of this window (TechSpec 4.3, 2.4): loaded tree, selected node and expansion state. Only in the
-// memory of the window; nothing is saved (REQ-009). The node detail follows with task #78.
+// memory of the window; nothing is saved (REQ-009). The node detail of the selected node is loaded on each selection.
 
 export type PlanViewState = {
   /** Plan being opened or open; null on the project list. */
@@ -11,6 +11,8 @@ export type PlanViewState = {
   view: PlanViewDto | null;
   selectedNodeId: string | null;
   expandedIds: ReadonlySet<string>;
+  /** Detail of the selected node; null while "Loading node…" (TechSpec 2.4). */
+  node: NodeDetailDto | null;
 };
 
 type Listener = () => void;
@@ -18,7 +20,7 @@ type Listener = () => void;
 export type PlanViewStore = ReturnType<typeof createPlanViewStore>;
 
 export function createPlanViewStore() {
-  let state: PlanViewState = { planId: null, view: null, selectedNodeId: null, expandedIds: new Set() };
+  let state: PlanViewState = { planId: null, view: null, selectedNodeId: null, expandedIds: new Set(), node: null };
   const listeners = new Set<Listener>();
   const set = (next: Partial<PlanViewState>) => {
     state = { ...state, ...next };
@@ -32,17 +34,24 @@ export function createPlanViewStore() {
     },
     /** Opening starts: the tree shows "Loading plan…", the node area is empty. */
     startLoading(planId: string) {
-      set({ planId, view: null, selectedNodeId: null, expandedIds: new Set() });
+      set({ planId, view: null, selectedNodeId: null, expandedIds: new Set(), node: null });
     },
     /** After opening the root node is selected and all nodes are expanded (UI-001 "Vorhaben öffnen", DER-19-02). */
     setLoaded(view: PlanViewDto) {
       if (view.planId !== state.planId) return;
       const root = view.nodes.find((node) => node.parentId === null) ?? null;
       const expandedIds = new Set(view.nodes.filter((node) => node.childCount > 0).map((node) => node.id));
-      set({ view, selectedNodeId: root?.id ?? null, expandedIds });
+      set({ view, selectedNodeId: root?.id ?? null, expandedIds, node: null });
     },
+    /** Selecting a node opens it: the node area shows "Loading node…" until its detail is set. */
     select(nodeId: string) {
-      set({ selectedNodeId: nodeId });
+      if (nodeId === state.selectedNodeId) return;
+      set({ selectedNodeId: nodeId, node: null });
+    },
+    /** The loaded detail; a late answer for a node that is no longer selected is dropped. */
+    setNode(planId: string, node: NodeDetailDto) {
+      if (planId !== state.planId || node.node.id !== state.selectedNodeId) return;
+      set({ node });
     },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });

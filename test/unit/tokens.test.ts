@@ -29,6 +29,8 @@ const PAIRS: Array<[foreground: string, background: string, minimum: number]> = 
   ["success-text", "success-bg", TEXT],
   ["focus", "bg", NON_TEXT],
   ["text", "you-bg", TEXT],
+  // Time of a planner message in the chat (ChatMessageView, task #78).
+  ["text-muted", "you-bg", TEXT],
   // TechSpec 2.16: focus ring on all surfaces, status symbols on the selected row
   ["focus", "surface", NON_TEXT],
   ["focus", "tree-bg", NON_TEXT],

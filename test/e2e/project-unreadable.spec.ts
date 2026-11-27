@@ -202,12 +202,30 @@ test("UI-001.default (AC-REQ-072-03): after resolving the conflict and a restart
     await expect(ragRow.getByRole("button", { name: "Details" })).toHaveCount(0);
     await expectNoAxeViolations(page);
 
-    // The title opens the plan; the tree comes from the resolved file (objective, results and chats: task #78).
+    // The title opens the plan; tree and node area come from the resolved files.
     await ragRow.getByRole("link", { name: rag.title }).click();
     const rows = page.getByRole("treegrid", { name: "Plan" }).getByRole("row");
     await expect(rows).toHaveCount(3);
     const names = await rows.evaluateAll((elements) => elements.map((e) => e.getAttribute("aria-label")));
     expect(names).toEqual([`${rag.title}, No result yet`, "1 Datenquellen und Ingestion, No result yet", "2 Retrieval, Concept"]);
+
+    // Objective of the resolved node file (task #78).
+    const main = page.getByRole("main");
+    await rows.nth(1).click();
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText("1 Datenquellen und Ingestion");
+    await expect(main.getByRole("region", { name: "Objective" })).toHaveText("ObjectiveQuellen festlegen");
+    await expect(main.getByText("No messages yet.", { exact: true })).toBeVisible();
+
+    // Result and chat of the other node, complete.
+    await rows.nth(2).click();
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
+    const result = main.getByRole("region", { name: "Result" });
+    await expect(result.locator(".status-badge")).toHaveText("Concept");
+    await expect(result.locator(".result-content")).toHaveText("Hybride Suche");
+    const firstMessage = main.getByRole("log").locator(".chat-message").first();
+    await expect(firstMessage.locator(".chat-message__sender")).toHaveText("You");
+    await expect(firstMessage.locator(".plain-text")).toHaveText("Welche Suche passt?");
+    await expectNoAxeViolations(page);
   } finally {
     // The orderly shutdown ends the event stream mid-response; leave the page first, as above.
     await page.goto("about:blank");

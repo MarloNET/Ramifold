@@ -1,13 +1,15 @@
 import {
   createPlanRequestSchema,
   type CreatePlanResponseDto,
+  type NodeDetailDto,
   type PlanListResponseDto,
   type PlanViewDto,
 } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
-import { ValidationFailedError } from "./plan-errors";
+import { projectChat } from "./chat-projection";
+import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
-import { buildTree } from "./tree-model";
+import { buildTree, latestResultVersion } from "./tree-model";
 
 /**
  * The only plan interface for all callers (TechSpec 2.15, ADR-004), one method per endpoint; delegates to the services
@@ -40,5 +42,40 @@ export class PlanService {
     const title = titleRule(input.title);
     if (!title.valid) throw new ValidationFailedError([{ field: "title", rule: title.rule }]);
     return this.deps.planRegistry.create({ title: title.value, objective: input.objective });
+  }
+
+  /**
+   * GET /api/plans/:planId/nodes/:nodeId (TechSpec 2.4, 2.5): node with number, objective, current result and chat as
+   * saved in the files; `NodeNotFoundError` (404) for an unknown node. Backflow, AI draft, suggestions, result lock,
+   * the running AI request and the stamp check when opening (`readOnly`) follow with their tasks; until then they have
+   * their empty values.
+   */
+  async openNode(planId: string, nodeId: string): Promise<NodeDetailDto> {
+    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+    const treeNode = buildTree(plan).find((node) => node.id === nodeId);
+    const file = plan.nodes.find((node) => node.id === nodeId);
+    if (treeNode === undefined || file === undefined) throw new NodeNotFoundError(planId, nodeId);
+    const version = latestResultVersion(plan.results.get(nodeId) ?? []);
+    return {
+      node: {
+        id: treeNode.id,
+        parentId: treeNode.parentId,
+        depth: treeNode.depth,
+        number: treeNode.number,
+        title: treeNode.title,
+        objective: file.objective,
+      },
+      result:
+        version === null
+          ? null
+          : { versionId: version.id, status: version.status, content: version.content, savedAt: version.createdAt },
+      backflow: [],
+      chat: projectChat(plan.chats.get(nodeId) ?? null),
+      aiDraft: null,
+      suggestions: null,
+      resultLock: "free",
+      aiRequest: null,
+      readOnly: null,
+    };
   }
 }

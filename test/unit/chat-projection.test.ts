@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import type { ChatEventLine } from "../../src/server/area/file-schemas";
+import type { LoadedChat } from "../../src/server/area/plan-validator";
+import { projectChat } from "../../src/server/plan/chat-projection";
+import { chatViewSchema } from "../../src/shared/api-schemas";
+
+// projectChat (TechSpec 2.7 "Projektion") without a running AI request (MAR-1553, task #78).
+
+const CHAT = "01JDQ7Z8M3A6Y2W4X5V7T9R5C0";
+const NODE = "01JDQ7Z8M3A6Y2W4X5V7T9R5N0";
+const Q1 = "01JDQ7Z8M3A6Y2W4X5V7T9R5Q1";
+const Q2 = "01JDQ7Z8M3A6Y2W4X5V7T9R5Q2";
+const A1 = "01JDQ7Z8M3A6Y2W4X5V7T9R5A1";
+const A2 = "01JDQ7Z8M3A6Y2W4X5V7T9R5A2";
+const at = (minute: number) => `2026-11-24T09:${String(minute).padStart(2, "0")}:00.000Z`;
+
+function chat(...events: ChatEventLine[]): LoadedChat {
+  return { chatId: CHAT, header: { t: "chat", id: CHAT, nodeId: NODE, createdAt: at(0) }, events };
+}
+const question = (id: string, minute: number, text = `question ${id}`): ChatEventLine => ({ t: "planner_message", id, text, at: at(minute) });
+const start = (id: string, replyTo: string, minute: number, sessionRebuilt = false): ChatEventLine => ({
+  t: "ai_start",
+  id,
+  replyTo,
+  sessionRebuilt,
+  at: at(minute),
+});
+const text = (id: string, value: string): ChatEventLine => ({ t: "ai_text", id, text: value });
+const end = (id: string, status: "complete" | "incomplete" | "aborted", minute: number, cause?: "timeout" | "aborted_by_planner"): ChatEventLine =>
+  cause === undefined ? { t: "ai_end", id, status, at: at(minute) } : { t: "ai_end", id, status, cause, at: at(minute) };
+
+const project = (loaded: LoadedChat | null) => chatViewSchema.parse(projectChat(loaded));
+
+describe("projectChat", () => {
+  it("without a chat file: no chat id and no entries (UI-003.empty)", () => {
+    expect(project(null)).toEqual({ chatId: null, entries: [] });
+  });
+
+  it("question and complete answer in the order of their first lines; the text is all ai_text in order", () => {
+    const view = project(
+      chat(question(Q1, 1, "Welche Modelle?"), start(A1, Q1, 2), text(A1, "BGE-M3 "), text(A1, "und E5"), end(A1, "complete", 3)),
+    );
+    expect(view).toEqual({
+      chatId: CHAT,
+      entries: [
+        { kind: "planner", id: Q1, text: "Welche Modelle?", at: at(1), status: "sent", cause: null, resendable: false },
+        {
+          kind: "ai",
+          id: A1,
+          replyTo: Q1,
+          text: "BGE-M3 und E5",
+          at: at(2),
+          status: "complete",
+          cause: null,
+          sessionRebuilt: false,
+          derived: false,
+          resendable: false,
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ["incomplete", "timeout", true],
+    ["aborted", "aborted_by_planner", false],
+  ] as const)("answer with ai_end %s keeps status and cause; resendable only when incomplete", (status, cause, resendable) => {
+    const [, answer] = project(chat(question(Q1, 1), start(A1, Q1, 2), text(A1, "Teil"), end(A1, status, 3, cause))).entries;
+    expect(answer).toMatchObject({ kind: "ai", id: A1, text: "Teil", status, cause, resendable });
+  });
+
+  it("answer without ai_end (Ramifold stopped hard): incomplete with instance_stopped and its text", () => {
+    const [, answer] = project(chat(question(Q1, 1), start(A1, Q1, 2), text(A1, "halb"))).entries;
+    expect(answer).toMatchObject({ id: A1, text: "halb", status: "incomplete", cause: "instance_stopped", derived: false, resendable: true });
+  });
+
+  it("sent question without any answer: derived entry (b) directly after the question", () => {
+    const view = project(chat(question(Q1, 1), start(A1, Q1, 2), end(A1, "complete", 3), question(Q2, 4)));
+    expect(view.entries.map((e) => [e.kind, e.id])).toEqual([
+      ["planner", Q1],
+      ["ai", A1],
+      ["planner", Q2],
+      ["ai", null],
+    ]);
+    expect(view.entries[3]).toEqual({
+      kind: "ai",
+      id: null,
+      replyTo: Q2,
+      text: "",
+      at: null,
+      status: "incomplete",
+      cause: "instance_stopped",
+      sessionRebuilt: false,
+      derived: true,
+      resendable: true,
+    });
+  });
+
+  it("question not_sent: the last planner_status decides; cause only with not_sent; no derived entry", () => {
+    const notSent = project(
+      chat(question(Q1, 1), { t: "planner_status", id: Q1, status: "not_sent", cause: "not_authenticated", at: at(2) }),
+    );
+    expect(notSent.entries).toEqual([
+      { kind: "planner", id: Q1, text: `question ${Q1}`, at: at(1), status: "not_sent", cause: "not_authenticated", resendable: true },
+    ]);
+
+    const sentAgain = project(
+      chat(
+        question(Q1, 1),
+        { t: "planner_status", id: Q1, status: "not_sent", cause: "not_authenticated", at: at(2) },
+        { t: "planner_status", id: Q1, status: "sent", at: at(3) },
+        start(A1, Q1, 3),
+        end(A1, "complete", 4),
+      ),
+    );
+    expect(sentAgain.entries[0]).toMatchObject({ status: "sent", cause: null, resendable: false });
+  });
+
+  it("two answers to one question (Send again after incomplete): both in order, only the newest is resendable", () => {
+    const view = project(
+      chat(question(Q1, 1), start(A1, Q1, 2), end(A1, "incomplete", 3, "timeout"), start(A2, Q1, 4, true), end(A2, "incomplete", 5, "timeout")),
+    );
+    expect(view.entries.map((e) => [e.id, e.resendable])).toEqual([
+      [Q1, false],
+      [A1, false],
+      [A2, true],
+    ]);
+    expect(view.entries[2]).toMatchObject({ sessionRebuilt: true });
+  });
+});

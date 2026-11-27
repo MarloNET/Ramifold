@@ -24,3 +24,10 @@ export class ValidationFailedError extends DomainError {
     super("validation_failed", { fields });
   }
 }
+
+/** `404 node_not_found`: the plan has no node with this id (TechSpec 2.0, 2.4). */
+export class NodeNotFoundError extends DomainError {
+  constructor(planId: string, nodeId: string) {
+    super("node_not_found", { planId, nodeId });
+  }
+}
