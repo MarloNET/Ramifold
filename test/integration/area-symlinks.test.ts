@@ -134,6 +134,50 @@ describe("start step 5 with a symbolic link in the area (DER-70-02)", () => {
   });
 });
 
+describe("start step 4 does not read the lock of another instance through a link (DER-70-05, TechSpec v0.17 N-12)", () => {
+  let other: string;
+  let otherPaths: AreaPaths;
+  let otherInstance: RunningRamifold;
+  beforeEach(async () => {
+    // Another project folder with a running instance, outside the project folder.
+    other = path.join(outsideDir, "other-project");
+    await fsp.mkdir(other);
+    otherPaths = areaPaths(other);
+    otherInstance = await startRamifold({ folder: other });
+  });
+  afterEach(() => otherInstance.stop());
+
+  const instanceIdOf = async (url: string) => ((await (await fetch(`${url}/api/instance`)).json()) as { instanceId: string }).instanceId;
+
+  it.each([
+    [".ramifold/local", () => paths.local, () => otherPaths.local, []],
+    ["instance.lock", () => paths.instanceLock, () => otherPaths.instanceLock, [startupFailed]],
+    [".ramifold/", () => paths.root, () => otherPaths.root, []],
+  ])(
+    "%s as a link into the other project: TERM-010 with the path of the link, not TERM-003; the other instance runs on",
+    async (_name, at, target, entries) => {
+      const instanceId = await instanceIdOf(otherInstance.url);
+      await fsp.rm(at(), { recursive: true, force: true });
+      await fsp.symlink(target(), at());
+
+      expect(await expectDamagedByLink(at())).toEqual(entries);
+      expect(await instanceIdOf(otherInstance.url)).toBe(instanceId);
+    },
+  );
+
+  it("counter-check: a regular running instance in the same folder still gives TERM-003", async () => {
+    running = await startRamifold({ folder: projectDir });
+    const before = await checksums(projectDir);
+    const result = await runRamifoldToExit({ folder: projectDir });
+    expect(result).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: `Ramifold is already running for ${projectDir} at http://127.0.0.1:${running.port}.\n`,
+    });
+    expect(await checksums(projectDir)).toEqual(before);
+  });
+});
+
 describe("ErrorLog with a symbolic link in the area, reported through ErrorReporter (DER-70-03)", () => {
   let stderr: string;
   let reporter: ErrorReporter;

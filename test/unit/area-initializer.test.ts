@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AreaInitializer } from "../../src/server/area/area-initializer";
 import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
 import type { Clock } from "../../src/server/clock";
@@ -333,5 +333,62 @@ describe("AreaInitializer.checkArea – symbolic links in the area (DER-70-02, T
     await fsp.rm(paths.root, { recursive: true });
     await fsp.writeFile(paths.root, "");
     await expect(check()).resolves.toEqual({ status: "damaged", path: paths.areaJson });
+  });
+});
+
+describe("AreaInitializer.checkArea – file system errors while checking (DER-70-06, TechSpec v0.17 N-13)", () => {
+  const check = () => new AreaInitializer(paths, fixedClock).checkArea();
+  beforeEach(() => new AreaInitializer(paths, fixedClock).ensureArea());
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Lets `op` of node:fs/promises fail with `error` for `file`; every other call is real. */
+  function failFor(op: "lstat" | "readdir", file: () => string, error: unknown) {
+    const real = fsp[op] as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, op).mockImplementation((async (target: unknown, ...rest: unknown[]) => {
+      if (String(target) === file()) throw error;
+      return real(target, ...rest);
+    }) as never);
+  }
+
+  it.each([
+    ["lstat", "local/tmp", () => paths.localTmp],
+    ["lstat", ".ramifold/", () => paths.root],
+    ["readdir", "local/", () => paths.local],
+  ] as const)("passes on an injected EACCES from %s of %s instead of reporting damaged", async (op, _name, file) => {
+    failFor(op, file, errnoError("EACCES"));
+    await expect(check()).rejects.toMatchObject({ code: "EACCES" });
+  });
+
+  it("passes on an error from the existence check of plans/", async () => {
+    await fsp.rm(paths.areaJson);
+    const real = fsp.access;
+    vi.spyOn(fsp, "access").mockImplementation(async (file, ...rest) => {
+      if (String(file) === paths.plans) throw errnoError("EACCES");
+      return real(file, ...rest);
+    });
+    await expect(check()).rejects.toMatchObject({ code: "EACCES" });
+  });
+
+  it("passes on an error without errno code (TERM-013 in step 5)", async () => {
+    failFor("lstat", () => paths.localTmp, new RangeError("boom"));
+    await expect(check()).rejects.toBeInstanceOf(RangeError);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("passes on EACCES for local/ with mode 000", async () => {
+    await fsp.chmod(paths.local, 0o000);
+    try {
+      await expect(check()).rejects.toMatchObject({ code: "EACCES" });
+    } finally {
+      await fsp.chmod(paths.local, 0o755);
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)("counter-check: area.json with mode 000 stays damaged with its path", async () => {
+    await fsp.chmod(paths.areaJson, 0o000);
+    try {
+      await expect(check()).resolves.toEqual({ status: "damaged", path: paths.areaJson });
+    } finally {
+      await fsp.chmod(paths.areaJson, 0o644);
+    }
   });
 });

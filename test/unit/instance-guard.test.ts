@@ -3,10 +3,13 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TerminalOutput } from "../../src/server/cli/terminal-output";
 import type { StartOptions } from "../../src/server/cli/parse-start-args";
-import type { AreaCheck } from "../../src/server/area/area-initializer";
+import { AreaInitializer, type AreaCheck } from "../../src/server/area/area-initializer";
+import { areaPaths } from "../../src/server/area/area-paths";
+import { AreaStore } from "../../src/server/area/area-store";
+import { systemClock } from "../../src/server/clock";
 import type { InstanceLockFile } from "../../src/server/area/file-schemas";
 import { InstanceGuard, type HttpListener } from "../../src/server/startup/instance-guard";
-import type { LockReading } from "../../src/server/startup/instance-lock";
+import { InstanceLock, type LockReading } from "../../src/server/startup/instance-lock";
 import type { ProbeAnswer } from "../../src/server/startup/running-instance-probe";
 import { errnoError } from "../helpers/fault-fs";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
@@ -56,11 +59,24 @@ const LOCK: InstanceLockFile = {
 };
 const present = (lock: InstanceLockFile = LOCK): LockReading => ({ state: "present", lock, raw: JSON.stringify(lock) });
 
+const realLock = (projectFolder: string) =>
+  new InstanceLock({
+    store: new AreaStore(areaPaths(projectFolder)),
+    clock: systemClock,
+    instanceId: "00000000-0000-4000-8000-000000000000",
+    projectFolder,
+    pid: process.pid,
+  });
+
 function setup(
   options: {
     listenResults?: Array<number | NodeJS.ErrnoException>;
     areaError?: unknown;
     areaCheck?: AreaCheck;
+    /** Thrown by checkArea() instead of returning a result. */
+    areaCheckError?: unknown;
+    /** Real lock reading and area check on disk instead of the fakes; the probe stays a fake that records its calls. */
+    realArea?: boolean;
     lock?: LockFake;
     probe?: ProbeFake;
   } = {},
@@ -82,6 +98,8 @@ function setup(
     createAreaInitializer: (projectFolder) => ({
       async checkArea() {
         events.push("checkArea");
+        if (options.areaCheckError) throw options.areaCheckError;
+        if (options.realArea) return new AreaInitializer(areaPaths(projectFolder), systemClock).checkArea();
         return options.areaCheck ?? { status: "ok" };
       },
       async ensureArea() {
@@ -89,9 +107,10 @@ function setup(
         if (options.areaError) throw options.areaError;
       },
     }),
-    createInstanceLock: () => ({
+    createInstanceLock: (projectFolder) => ({
       async read() {
         events.push("readLock");
+        if (options.realArea) return realLock(projectFolder).read();
         return readings.length > 1 ? readings.shift()! : readings[0]!;
       },
       async acquire(port, orphan) {
@@ -372,6 +391,66 @@ describe("InstanceGuard – step 5, area (CC-04)", () => {
       `Cannot start: the Ramifold data in ${area} was created by a newer Ramifold version. Update Ramifold, then start it again.\n`,
     );
     expect(events).toEqual(["readLock", "checkArea", "stderr", `record ${project.dir} area_newer_version`]);
+  });
+});
+
+describe("InstanceGuard – step 4 does not read the lock through a symbolic link (DER-70-05, TechSpec v0.17 N-12)", () => {
+  let other: TempProject;
+  beforeEach(async () => {
+    // Another project folder with a running instance: a valid lock whose owner lives and answers.
+    other = await createTempProject();
+    const otherLock = { ...LOCK, projectFolder: other.dir };
+    await new AreaInitializer(areaPaths(other.dir), systemClock).ensureArea();
+    await fsp.writeFile(areaPaths(other.dir).instanceLock, `${JSON.stringify(otherLock)}\n`);
+    await new AreaInitializer(areaPaths(project.dir), systemClock).ensureArea();
+  });
+  afterEach(() => other.cleanup());
+
+  const running = { alive: true, answers: [{ status: "answered", instanceId: LOCK.instanceId }] as ProbeAnswer[] };
+
+  it.each([
+    [".ramifold/", (dir: string) => areaPaths(dir).root],
+    ["local/", (dir: string) => areaPaths(dir).local],
+    ["instance.lock", (dir: string) => areaPaths(dir).instanceLock],
+  ])("%s as a link: RunningInstanceProbe is not called, step 5 stops with TERM-010 and the path of the link", async (_name, at) => {
+    await fsp.rm(at(project.dir), { recursive: true, force: true });
+    await fsp.symlink(at(other.dir), at(project.dir));
+    const { out, events, start } = setup({ realArea: true, probe: running });
+    await expect(start({})).resolves.toEqual({ status: "aborted" });
+    expect(events.filter((e) => /^(alive|query|ps) /.test(e))).toEqual([]);
+    expect(out).toEqual({
+      stdout: "",
+      stderr: `Cannot start: the Ramifold data is damaged: ${at(project.dir)}. Ramifold changed nothing. Restore the file (for example with Git), then start Ramifold again.\n`,
+    });
+  });
+
+  it("counter-check: a regular lock of a running instance in the same folder still gives TERM-003", async () => {
+    await fsp.writeFile(areaPaths(project.dir).instanceLock, `${JSON.stringify({ ...LOCK, projectFolder: project.dir })}\n`);
+    const { out, events, start } = setup({ realArea: true, probe: running });
+    await expect(start({})).resolves.toEqual({ status: "aborted" });
+    expect(events.slice(0, 3)).toEqual(["readLock", `alive ${LOCK.pid}`, `query ${LOCK.port}`]);
+    expect(out.stderr).toBe(`Ramifold is already running for ${project.dir} at http://127.0.0.1:${LOCK.port}.\n`);
+  });
+});
+
+describe("InstanceGuard – step 5, file system error while checking the area (DER-70-06, TechSpec v0.17 N-13)", () => {
+  it.each(["EACCES", "EIO", "ELOOP"])(
+    "reports %s from checkArea as TERM-002 with the path of .ramifold and records folder_not_writable",
+    async (code) => {
+      const { out, events, start } = setup({ areaCheckError: errnoError(code) });
+      await expect(start({})).resolves.toEqual({ status: "aborted" });
+      expect(out).toEqual({ stdout: "", stderr: `Cannot start: ${path.join(project.dir, ".ramifold")} is not writable.\n` });
+      expect(events).toEqual(["readLock", "checkArea", "stderr", `record ${project.dir} folder_not_writable`]);
+    },
+  );
+
+  it("reports an error without errno code from checkArea as TERM-013 (unexpected)", async () => {
+    const { out, events, start } = setup({ areaCheckError: new RangeError("boom") });
+    await expect(start({})).resolves.toEqual({ status: "aborted" });
+    expect(out.stderr).toBe(
+      "Cannot start: an unexpected error occurred (RangeError). Details are in the error log if Ramifold could write it.\n",
+    );
+    expect(events).toEqual(["readLock", "checkArea", "stderr", `record ${project.dir} unexpected`]);
   });
 });
 

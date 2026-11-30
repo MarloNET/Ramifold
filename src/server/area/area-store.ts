@@ -7,7 +7,7 @@ import type { NodeFile, PlanFile, SessionEntry } from "./file-schemas";
 import { LocalStateFiles } from "./local-state-files";
 import { loadPlanFromDisk } from "./plan-loader";
 import { PlanStamp } from "./plan-stamp";
-import { assertNoSymlink } from "./symlink-guard";
+import { assertNoSymlink, findSymlink } from "./symlink-guard";
 import type { PlanTreeCheck } from "./plan-validator";
 
 // The only interface to the files in `.ramifold/` (TechSpec 4.3, REQ-052), plus the check of the project folder
@@ -69,8 +69,13 @@ export class AreaStore {
       .sort();
   }
 
-  /** Raw text of `local/instance.lock`; null if the file does not exist. Other read errors are passed on. */
+  /**
+   * Raw text of `local/instance.lock`; null if the file does not exist or if `.ramifold/`, `local/` or the lock is a
+   * symbolic link, which is never read (start step 4, v0.17 N-12; step 5 then reports the link). Other errors, also
+   * of the link check, are passed on.
+   */
   async readInstanceLock(): Promise<string | null> {
+    if ((await findSymlink(this.paths.root, "local/instance.lock")) !== null) return null;
     try {
       return await fsp.readFile(this.paths.instanceLock, "utf8");
     } catch (error) {
