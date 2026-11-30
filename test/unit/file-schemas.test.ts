@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaFileSchema, nodeFileSchema, planFileSchema } from "../../src/server/area/file-schemas";
+import { areaFileSchema, nodeFileSchema, planFileSchema, positionKeySchema } from "../../src/server/area/file-schemas";
 
 describe("fileSchemas", () => {
   it("accepts area.json with format 1 and an ISO timestamp", () => {
@@ -42,5 +42,27 @@ describe("fileSchemas", () => {
     const parsed = nodeFileSchema.parse(node);
     expect(parsed).toEqual(node);
     expect(nodeFileSchema.safeParse({ ...node, position: "a-0" }).success).toBe(false);
+  });
+
+  describe("DER-18-09: position keys (TechSpec 3.1 `position`)", () => {
+    const node = (position: string) => ({
+      id: "01JDQ7Z8M3A6Y2W4X5V7T9R1PS",
+      parentId: null,
+      position,
+      title: "Eigenes produktives RAG",
+      objective: "",
+      createdAt: "2026-11-03T10:00:00.000Z",
+      updatedAt: "2026-11-03T10:00:00.000Z",
+    });
+
+    it.each(["a0", "a1", "a0V", "Zz", "b00"])("accepts the valid key %s", (position) => {
+      expect(positionKeySchema.safeParse(position).success).toBe(true);
+      expect(nodeFileSchema.safeParse(node(position)).success).toBe(true);
+    });
+
+    it.each(["a", "0", "b0", "a00", "a10", "a0-"])("rejects the key %s that fractional-indexing does not accept", (position) => {
+      expect(positionKeySchema.safeParse(position).success).toBe(false);
+      expect(nodeFileSchema.safeParse(node(position)).success).toBe(false);
+    });
   });
 });

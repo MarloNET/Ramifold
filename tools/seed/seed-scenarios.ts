@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { AREA_FORMAT, AREA_GITIGNORE_CONTENT } from "../../src/server/area/area-initializer";
+import { positionKeysBetween } from "../../src/server/plan/position-keys";
 
 // Test data scenarios for `npm run seed` (TechSpec 4.3, 6). Each scenario fills an empty project folder with
 // synthetic data. Scenarios `default` and `two-hundred` follow with their tasks.
@@ -28,15 +29,19 @@ export async function writeSeedArea(projectFolder: string): Promise<void> {
   await fsp.writeFile(path.join(area, "area.json"), json({ format: AREA_FORMAT, createdAt: "2026-11-01T08:00:00.000Z" }));
 }
 
-/** Writes a plan in format 1 (TechSpec 3.1): node files, result versions, chat files, then plan.json. */
+/**
+ * Writes a plan in format 1 (TechSpec 3.1): node files, result versions, chat files, then plan.json. Nodes without own
+ * `position` get ascending keys in the order of the node list (valid also from the eleventh node on, N-17).
+ */
 export async function writeSeedPlan(projectFolder: string, plan: SeedPlan): Promise<void> {
   const planDir = path.join(projectFolder, ".ramifold", "plans", plan.planId);
   await fsp.mkdir(path.join(planDir, "nodes"), { recursive: true });
+  const defaultKeys = positionKeysBetween(null, null, plan.nodes.length);
   for (const [index, node] of plan.nodes.entries()) {
     const file = {
       id: node.id,
       parentId: node.parentId,
-      position: node.position ?? `a${index}`,
+      position: node.position ?? defaultKeys[index],
       title: node.title,
       objective: node.objective ?? "",
       createdAt: plan.createdAt,

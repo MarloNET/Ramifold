@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { positionKeySchema } from "../../src/server/area/file-schemas";
 import { positionKeyBetween, positionKeysBetween } from "../../src/server/plan/position-keys";
 
 // TechSpec 2.4 "Verhalten", 3.1, 6: position keys are fractional indexes (`generateKeyBetween`), characters 0-9A-Za-z,
@@ -18,6 +19,14 @@ describe("positionKeyBetween", () => {
       expect(key > last).toBe(true);
     }
     expect(positionKeyBetween("a1", null)).toBe("a2");
+  });
+
+  it("DER-18-09: more than ten appended children: every key passes positionKeySchema and the keys ascend", () => {
+    const keys: string[] = [];
+    for (let i = 0; i < 25; i++) keys.push(positionKeyBetween(keys.at(-1) ?? null, null));
+    for (const key of keys) expect(positionKeySchema.safeParse(key).success).toBe(true);
+    expect([...keys].sort()).toEqual(keys);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
   it("swap at the edge: a key before the first sibling and between two siblings (REQ-014)", () => {

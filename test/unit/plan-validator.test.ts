@@ -213,6 +213,15 @@ describe("validatePlanTree: rule 3 damaged", () => {
     expect(at([node(ROOT, null, "x".repeat(201))])).toEqual({ cause: "damaged", location: `${BASE}/nodes/${ROOT}.json` });
   });
 
+  it("DER-18-09: a child with a position key that fractional-indexing does not accept; the key a0 is readable", () => {
+    const withPosition = (position: string) => {
+      const child = { ...(JSON.parse(node(N1, ROOT).text) as Record<string, unknown>), position };
+      return files({ nodes: [node(ROOT, null), { name: `${N1}.json`, text: json(child) }], results: [], chats: [] });
+    };
+    expect(unreadable(withPosition("a"))).toEqual({ cause: "damaged", location: `${BASE}/nodes/${N1}.json` });
+    expect(validatePlanTree(withPosition("a0")).readable).toBe(true);
+  });
+
   it("result version of an existing node violates the schema", () => {
     const raw = files({ results: [result(N1, V1, { content: "  " })] });
     expect(unreadable(raw)).toEqual({ cause: "damaged", location: `${BASE}/results/${N1}/${V1}.json` });

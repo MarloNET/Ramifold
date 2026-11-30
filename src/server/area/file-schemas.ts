@@ -1,3 +1,4 @@
+import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
 import { CAUSE_CODES } from "../../shared/codes";
 
@@ -23,11 +24,28 @@ export const planFileSchema = z.object({
 });
 export type PlanFile = z.infer<typeof planFileSchema>;
 
+/**
+ * Position key of a node (TechSpec 3.1 `position`, v0.19 N-17): characters 0-9A-Za-z and accepted by
+ * `fractional-indexing`. Its format check is not exported; `generateKeyBetween(key, null)` throws exactly for an invalid
+ * format, but does not check the characters after the integer part (`a0-`), so the character set stays.
+ */
+export const positionKeySchema = z
+  .string()
+  .regex(/^[0-9A-Za-z]+$/)
+  .refine((key) => {
+    try {
+      generateKeyBetween(key, null);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
 /** `plans/<planId>/nodes/<nodeId>.json`; unknown fields are kept (REQ-065). */
 export const nodeFileSchema = z.looseObject({
   id: ulidSchema,
   parentId: ulidSchema.nullable(),
-  position: z.string().regex(/^[0-9A-Za-z]+$/),
+  position: positionKeySchema,
   title: z.string(),
   objective: z.string(),
   createdAt: isoTimestampSchema,
