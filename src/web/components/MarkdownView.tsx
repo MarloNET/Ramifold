@@ -4,6 +4,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { messages } from "../text/messages";
 import { Icon } from "./Icon";
+import { TOOLTIP_DELAY_MS } from "./IconButton";
 
 // Markdown of objective, result and chat (REQ-048; TechSpec 4.3, 5; UI-003 "Markdown"): GFM via react-markdown and
 // remark-gfm. Never executable (REQ-060): HTML becomes visible text, addresses only http:, https:, mailto:, no
@@ -11,7 +12,6 @@ import { Icon } from "./Icon";
 // Tables and code blocks scroll horizontally in an area of their own. Rendering never throws to the screen: on an
 // error the raw text is shown (DER-34-02).
 
-const TOOLTIP_DELAY_MS = 600;
 const SAFE_URL = /^(https?|mailto):/i;
 
 /** The address if it uses http:, https: or mailto:, otherwise "" (react-markdown `urlTransform`). */
