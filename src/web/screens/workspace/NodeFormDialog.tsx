@@ -1,37 +1,50 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { Button, Input, Label, Text, TextArea, TextField } from "react-aria-components";
-import { addNodeResponseSchema, validationFailedDetailsSchema, type AddNodeResponseDto } from "../../../shared/api-schemas";
+import {
+  addNodeResponseSchema,
+  updateNodeResponseSchema,
+  validationFailedDetailsSchema,
+  type AddNodeResponseDto,
+  type TreeNodeDto,
+} from "../../../shared/api-schemas";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
 
-// UI-006 node form (docs/ux/screens/UI-006-node-form/screen.md, TechSpec 2.4), mode "Add child": states default,
-// validation, loading and success. Title "Add child to <number> <title>" (root without number), fields "Title
-// (required)" and "Objective" (empty), focus in the first field. The title is checked on submit with `titleRule`;
-// a server `422` shows the same way. Ctrl/Cmd+Enter submits like "Add node". While the request runs, the button shows
-// "Saving…", the fields are locked and closing is ignored. On `201` the caller closes the dialog, selects the new
-// node and shows the toast. Cancel, "x" and ESC close without change; React Aria returns the focus to "Add child".
-// The modes "Rename" and "Edit objective" and the errors in the dialog (MSG-002, -004, -005, read-only, server-down)
-// follow with their tasks.
+// UI-006 node form (docs/ux/screens/UI-006-node-form/screen.md, TechSpec 2.4), modes "Add child" and "Rename": states
+// default, validation, loading and success. "Add child": title "Add child to <number> <title>" (root without number),
+// fields "Title (required)" and "Objective" (empty), button "Add node". "Rename": title "Rename <number> <title>",
+// field "Title (required)" with the current title, button "Save title". Focus in the first field. The title is
+// checked on submit with `titleRule`; a server `422` shows the same way, and the node keeps its title (AC-REQ-012-02).
+// Ctrl/Cmd+Enter submits like the primary button. While the request runs, the button shows "Saving…", the fields are
+// locked and closing is ignored. On success the caller closes the dialog and shows the toast. Cancel, "x" and ESC
+// close without change; React Aria returns the focus to the node action. The mode "Edit objective" and the errors in
+// the dialog (MSG-002, -004, -005, read-only, server-down) follow with their tasks.
 
 const TITLE_ERROR = {
   required: messages["UI-006.titleRequired"],
   max_length: messages["UI-006.titleTooLong"],
 } as const satisfies Record<ValidationRuleName, string>;
 
-export type NodeFormParent = { id: string; number: string | null; title: string };
+export type NodeFormNode = { id: string; number: string | null; title: string };
+
+/** "Add child" to `node` or "Rename" `node`. */
+export type NodeFormMode = { kind: "add-child" | "rename"; node: NodeFormNode };
 
 export function NodeFormDialog(props: {
   api: ApiClient;
   planId: string;
-  parent: NodeFormParent;
+  mode: NodeFormMode;
   onClose: () => void;
   onAdded: (added: AddNodeResponseDto) => void;
+  onRenamed: (tree: TreeNodeDto[]) => void;
 }) {
-  const { api, planId, parent, onClose, onAdded } = props;
-  const [title, setTitle] = useState("");
+  const { api, planId, mode, onClose, onAdded, onRenamed } = props;
+  const { node } = mode;
+  const renaming = mode.kind === "rename";
+  const [title, setTitle] = useState(renaming ? node.title : "");
   const [objective, setObjective] = useState("");
   const [titleError, setTitleError] = useState<ValidationRuleName | null>(null);
   const [saving, setSaving] = useState(false);
@@ -42,6 +55,15 @@ export function NodeFormDialog(props: {
   const showTitleError = (rule: ValidationRuleName) => {
     setTitleError(rule);
     titleInput.current?.focus();
+  };
+
+  const save = async () => {
+    if (renaming) {
+      const { tree } = await api.request("PATCH", `/api/plans/${planId}/nodes/${node.id}`, updateNodeResponseSchema, { title });
+      onRenamed(tree);
+    } else {
+      onAdded(await api.post(`/api/plans/${planId}/nodes`, addNodeResponseSchema, { parentId: node.id, title, objective }));
+    }
   };
 
   const submit = async () => {
@@ -55,8 +77,7 @@ export function NodeFormDialog(props: {
     savingRef.current = true;
     setSaving(true);
     try {
-      const added = await api.post(`/api/plans/${planId}/nodes`, addNodeResponseSchema, { parentId: parent.id, title, objective });
-      onAdded(added);
+      await save();
     } catch (error) {
       savingRef.current = false;
       setSaving(false);
@@ -77,7 +98,7 @@ export function NodeFormDialog(props: {
 
   return (
     <ModalDialog
-      title={messages["UI-006.addChildTitle"](parent.number, parent.title)}
+      title={renaming ? messages["UI-006.renameTitle"](node.number, node.title) : messages["UI-006.addChildTitle"](node.number, node.title)}
       showClose
       onClose={() => !savingRef.current && onClose()}
       footer={
@@ -94,7 +115,7 @@ export function NodeFormDialog(props: {
             data-pending={saving || undefined}
             onClick={() => void submit()}
           >
-            {saving ? messages["UI-006.saving"] : messages["UI-006.addNode"]}
+            {saving ? messages["UI-006.saving"] : renaming ? messages["UI-006.saveTitle"] : messages["UI-006.addNode"]}
           </button>
         </>
       }
@@ -117,10 +138,12 @@ export function NodeFormDialog(props: {
             </Text>
           )}
         </TextField>
-        <TextField className="field" value={objective} onChange={setObjective} isReadOnly={saving}>
-          <Label>{messages["UI-006.objectiveLabel"]}</Label>
-          <TextArea rows={6} />
-        </TextField>
+        {!renaming && (
+          <TextField className="field" value={objective} onChange={setObjective} isReadOnly={saving}>
+            <Label>{messages["UI-006.objectiveLabel"]}</Label>
+            <TextArea rows={6} />
+          </TextField>
+        )}
       </div>
     </ModalDialog>
   );

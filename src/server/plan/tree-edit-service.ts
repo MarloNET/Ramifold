@@ -7,7 +7,7 @@ import type { PlanRegistry } from "./plan-registry";
 import { positionKeyBetween } from "./position-keys";
 import { buildTree } from "./tree-model";
 
-// Editing the tree (TechSpec 2.4 "Verhalten"): create a node. Renaming, changing the objective, moving and deleting
+// Editing the tree (TechSpec 2.4 "Verhalten"): create and rename a node. Changing the objective, moving and deleting
 // follow with their tasks. Each change writes in one job of the plan's WriteQueue and answers with the whole new tree,
 // so the window shows the numbers without a second request (REQ-008, REQ-053).
 
@@ -49,5 +49,22 @@ export class TreeEditService {
       };
     });
     return { nodeId, tree: buildTree(plan) };
+  }
+
+  /**
+   * Renames a node (REQ-012): `titleRule` first (`422`, nothing written), then in the write job the node must exist
+   * (`404 node_not_found`). Only its node file changes (trimmed title, new `updatedAt`); position, objective and unknown
+   * fields stay, so number, chat and result are unchanged (AC-REQ-012-01).
+   */
+  async rename(planId: string, nodeId: string, input: { title: string }): Promise<{ tree: TreeNodeDto[] }> {
+    const title = titleRule(input.title);
+    if (!title.valid) throw new ValidationFailedError([{ field: "title", rule: title.rule }]);
+    const now = isoNow(this.clock);
+    const plan = await this.deps.planRegistry.writeNode(planId, (loaded) => {
+      const node = loaded.nodes.find((existing) => existing.id === nodeId);
+      if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
+      return { ...node, title: title.value, updatedAt: now };
+    });
+    return { tree: buildTree(plan) };
   }
 }

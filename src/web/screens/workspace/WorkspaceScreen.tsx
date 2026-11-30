@@ -10,7 +10,7 @@ import { showToast } from "../../components/ToastRegion";
 import { planViewStore, usePlanViewState } from "../../state/plan-view-store";
 import { messages } from "../../text/messages";
 import { ChatSection } from "./ChatSection";
-import { NodeFormDialog, type NodeFormParent } from "./NodeFormDialog";
+import { NodeFormDialog, type NodeFormMode } from "./NodeFormDialog";
 import { NodeHeader } from "./NodeHeader";
 import { ObjectiveSection } from "./ObjectiveSection";
 import { PlanTree } from "./PlanTree";
@@ -23,6 +23,8 @@ import { ResultSection } from "./ResultSection";
 // Selecting a node opens it (TechSpec 2.4): "Loading node…" in the node area until GET /api/plans/:planId/nodes/:nodeId,
 // then node header, objective, result and chat. Only the node area scrolls; tree and header stay.
 // "Add child" in the node header opens UI-006; after `201` the new node is selected and the toast "Node added" shows.
+// "Rename" opens UI-006 in mode "Rename"; after `200` the tree and the header show the new title, the selection stays
+// and the toast "Saved" shows.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -33,7 +35,7 @@ export type UnreadablePlanNavigationState = z.infer<typeof unreadablePlanNavigat
 export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; planId: string; folderName: string | null }) {
   const { api, connected, planId, folderName } = props;
   const [planColumnOpen, setPlanColumnOpen] = useState(true);
-  const [addChildTo, setAddChildTo] = useState<NodeFormParent | null>(null);
+  const [nodeForm, setNodeForm] = useState<NodeFormMode | null>(null);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
@@ -112,7 +114,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             <NodeHeader
               number={node.node.number}
               title={node.node.title}
-              onAddChild={() => setAddChildTo({ id: node.node.id, number: node.node.number, title: node.node.title })}
+              onRename={() => setNodeForm({ kind: "rename", node: node.node })}
+              onAddChild={() => setNodeForm({ kind: "add-child", node: node.node })}
             />
             <ObjectiveSection objective={node.node.objective} />
             <ResultSection result={node.result} />
@@ -120,16 +123,21 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           </>
         )}
       </main>
-      {addChildTo !== null && (
+      {nodeForm !== null && (
         <NodeFormDialog
           api={api}
           planId={planId}
-          parent={addChildTo}
-          onClose={() => setAddChildTo(null)}
+          mode={nodeForm}
+          onClose={() => setNodeForm(null)}
           onAdded={(added) => {
-            setAddChildTo(null);
+            setNodeForm(null);
             planViewStore.nodeAdded(planId, added.tree, added.nodeId);
             showToast(messages["UI-003.nodeAdded"]);
+          }}
+          onRenamed={(tree) => {
+            setNodeForm(null);
+            planViewStore.nodeRenamed(planId, tree, nodeForm.node.id);
+            showToast(messages["UI-003.saved"]);
           }}
         />
       )}

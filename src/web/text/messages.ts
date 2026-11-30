@@ -67,15 +67,20 @@ export const messages = {
   "UI-003.noMessages": "No messages yet.",
   "UI-003.senderYou": "You",
   "UI-003.senderAi": "AI",
+  "UI-003.rename": "Rename",
   "UI-003.addChild": "Add child",
   "UI-003.nodeAdded": "Node added",
+  "UI-003.saved": "Saved",
 
   "UI-006.addChildTitle": (number: string | null, title: string) =>
     number === null ? `Add child to ${title}` : `Add child to ${number} ${title}`,
+  "UI-006.renameTitle": (number: string | null, title: string) =>
+    number === null ? `Rename ${title}` : `Rename ${number} ${title}`,
   "UI-006.titleLabel": "Title (required)",
   "UI-006.objectiveLabel": "Objective",
   "UI-006.cancel": "Cancel",
   "UI-006.addNode": "Add node",
+  "UI-006.saveTitle": "Save title",
   "UI-006.saving": "Saving…",
   "UI-006.titleRequired": "A title is required.",
   "UI-006.titleTooLong": "The title can be at most 200 characters.",
