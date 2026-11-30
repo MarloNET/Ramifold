@@ -1,7 +1,7 @@
 import type { AreaStore } from "../area/area-store";
 import { isoNow, systemClock, type Clock } from "../clock";
 import type { ErrorReporter } from "../observability/error-reporter";
-import { SaveFailedError, writeCauseOf } from "./plan-errors";
+import { ConsentRequiredError, SaveFailedError, writeCauseOf } from "./plan-errors";
 
 /** Version of the data notice text in UI-009; written to `consent.json` (TechSpec 3.2). */
 export const NOTICE_VERSION = 1;
@@ -27,6 +27,11 @@ export class ConsentService {
   async isConfirmed(): Promise<boolean> {
     const consent = await this.deps.areaStore.readConsent();
     return consent !== null && consent.noticeVersion >= NOTICE_VERSION;
+  }
+
+  /** Precondition 4 of every AI request (TechSpec 2.6, REQ-030): `409 consent_required` while not confirmed. */
+  async assertConfirmed(): Promise<void> {
+    if (!(await this.isConfirmed())) throw new ConsentRequiredError();
   }
 
   /**

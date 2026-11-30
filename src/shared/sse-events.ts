@@ -1,7 +1,9 @@
 import { z } from "zod";
 
-// Server-sent events of GET /api/events (TechSpec 2.0). The walking skeleton sends only `connected`;
-// the AI request events follow with F-06/F-07.
+import { CAUSE_CODES } from "./codes";
+
+// Server-sent events of GET /api/events (TechSpec 2.0): `connected`, `ai_request_started` and `ai_request_finished`
+// (F-06); `ai_chunk` follows with the chat (F-07).
 
 export const aiRequestInfoSchema = z.object({
   requestId: z.string(),
@@ -29,7 +31,22 @@ export const connectedEventSchema = z.object({
 });
 export type ConnectedEvent = z.infer<typeof connectedEventSchema>;
 
+/** End of an AI request, to all windows (TechSpec 2.0, 2.6); without contents. */
+export const aiRequestFinishedEventSchema = z.object({
+  requestId: z.string(),
+  planId: z.string(),
+  nodeId: z.string(),
+  kind: aiRequestInfoSchema.shape.kind,
+  outcome: z.enum(["complete", "incomplete", "aborted", "not_sent", "failed"]),
+  cause: z.enum(CAUSE_CODES).nullable(),
+  saved: z.boolean(),
+  reason: z.literal("node_deleted").nullable(),
+});
+export type AiRequestFinishedEvent = z.infer<typeof aiRequestFinishedEventSchema>;
+
 export const SSE_EVENT_CONNECTED = "connected";
+export const SSE_EVENT_AI_REQUEST_STARTED = "ai_request_started";
+export const SSE_EVENT_AI_REQUEST_FINISHED = "ai_request_finished";
 
 /** Serializes one event in the SSE wire format: `event: <name>` and `data: <JSON>`. */
 export function formatSseEvent(name: string, data: unknown): string {

@@ -1,8 +1,17 @@
 import { newId } from "../ids";
-import { formatSseEvent, SSE_EVENT_CONNECTED, type AgentFindingDto, type ConnectedEvent } from "../../shared/sse-events";
+import {
+  formatSseEvent,
+  SSE_EVENT_AI_REQUEST_FINISHED,
+  SSE_EVENT_AI_REQUEST_STARTED,
+  SSE_EVENT_CONNECTED,
+  type AgentFindingDto,
+  type AiRequestFinishedEvent,
+  type AiRequestInfo,
+  type ConnectedEvent,
+} from "../../shared/sse-events";
 
-// SSE streams of the windows (TechSpec 2.2). Window ids, `connected` with the finding about Claude Code (2.6) and
-// ping; the AI request events follow with F-06/F-07.
+// SSE streams of the windows (TechSpec 2.2). Window ids, `connected` with the running AI request and the finding about
+// Claude Code (2.6), ping, and the events `ai_request_started` and `ai_request_finished` to all windows (2.6).
 
 export type EventStream = {
   write(chunk: string): unknown;
@@ -22,6 +31,9 @@ export const CONNECTED_WAIT_MS = 3000;
 
 export class WindowHub {
   private readonly windows = new Map<string, EventStream>();
+  /** Windows that got `connected`; only they get further events, so that `connected` is always the first. */
+  private readonly connected = new Set<string>();
+  private aiRequest: AiRequestInfo | null = null;
 
   constructor(private readonly instance: { instanceId: string; simulated: boolean; agent: AgentFindingSource }) {}
 
@@ -39,6 +51,7 @@ export class WindowHub {
       clearInterval(ping);
       clearTimeout(wait);
       this.windows.delete(windowId);
+      this.connected.delete(windowId);
     });
     const waited = new Promise<void>((resolve) => {
       wait = setTimeout(resolve, CONNECTED_WAIT_MS);
@@ -50,16 +63,34 @@ export class WindowHub {
       const connected: ConnectedEvent = {
         instanceId: this.instance.instanceId,
         windowId,
-        aiRequest: null,
+        aiRequest: this.aiRequest,
         agent: this.instance.agent.finding,
         simulated: this.instance.simulated,
       };
       stream.write(formatSseEvent(SSE_EVENT_CONNECTED, connected));
+      this.connected.add(windowId);
     });
     return windowId;
   }
 
   isOpen(windowId: string): boolean {
     return this.windows.has(windowId);
+  }
+
+  /** `ai_request_started` to all windows; windows that connect later get the request in `connected` (TechSpec 2.6). */
+  aiRequestStarted(info: AiRequestInfo): void {
+    this.aiRequest = info;
+    this.broadcast(SSE_EVENT_AI_REQUEST_STARTED, info);
+  }
+
+  /** `ai_request_finished` to all windows, without contents (TechSpec 2.6); from now on `connected` says no request. */
+  aiRequestFinished(event: AiRequestFinishedEvent): void {
+    if (this.aiRequest?.requestId === event.requestId) this.aiRequest = null;
+    this.broadcast(SSE_EVENT_AI_REQUEST_FINISHED, event);
+  }
+
+  private broadcast(name: string, data: unknown): void {
+    const chunk = formatSseEvent(name, data);
+    for (const windowId of this.connected) this.windows.get(windowId)?.write(chunk);
   }
 }

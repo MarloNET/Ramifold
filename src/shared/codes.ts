@@ -49,6 +49,10 @@ export const CAUSE_CODES = [
 ] as const;
 export type CauseCode = (typeof CAUSE_CODES)[number];
 
+/** Causes of `409 agent_unavailable` (TechSpec 2.0, 2.6 precondition 5). */
+export const AGENT_UNAVAILABLE_CAUSES = ["agent_not_found", "agent_too_old"] as const;
+export type AgentUnavailableCause = (typeof AGENT_UNAVAILABLE_CAUSES)[number];
+
 /** Causes of `500 save_failed` (TechSpec 2.0). */
 export const WRITE_CAUSES = ["no_permission", "read_only_file_system", "disk_full", "file_system_error"] as const;
 export type WriteCause = (typeof WRITE_CAUSES)[number];

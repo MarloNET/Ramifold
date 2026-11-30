@@ -157,6 +157,12 @@ export type DeleteNodeResponseDto = z.infer<typeof deleteNodeResponseSchema>;
 export const saveFailedDetailsSchema = z.object({ cause: z.enum(WRITE_CAUSES) });
 export type SaveFailedDetailsDto = z.infer<typeof saveFailedDetailsSchema>;
 
+// F-06 (AI requests, TechSpec 2.6)
+
+export const abortAiRequestRequestSchema = z.strictObject({});
+export type AbortAiRequestRequestDto = z.infer<typeof abortAiRequestRequestSchema>;
+export type AbortAiRequestResponseDto = Record<string, never>;
+
 // F-07 (chat projection, TechSpec 2.7)
 
 export const chatEntrySchema = z.discriminatedUnion("kind", [

@@ -4,7 +4,7 @@ export const SHUTDOWN_TIMEOUT_MS = 5000;
 export const EXIT_CODE_SECOND_SIGINT = 130;
 
 export type ShutdownSteps = {
-  /** Ends a running AI request with cause `instance_stopped` and saves it; hook for the AI coordination (#105). */
+  /** Ends a running AI request with cause `instance_stopped` and saves it (`AiRequestCoordinator.stopForShutdown`). */
   stopAiRequest(): Promise<void>;
   /** Closes the SSE streams and the HTTP server. */
   closeHttp(): Promise<void>;

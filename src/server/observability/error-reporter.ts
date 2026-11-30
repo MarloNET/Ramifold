@@ -26,7 +26,8 @@ export type AiRequestKind = AiRequestInfo["kind"];
 export type ErrorReport =
   | {
       kind: "ai_request_failed";
-      cause: CauseCode;
+      /** Missing only for `409 agent_unavailable` with `agent_too_old`, which is no cause code (TechSpec 2.6). */
+      cause: CauseCode | undefined;
       planId: string;
       nodeId: string;
       nodeNumber: string | null;

@@ -73,3 +73,14 @@ describe("writeCauseOf", () => {
     expect(writeCauseOf("EBUSY")).toBe("file_system_error");
   });
 });
+
+describe("ConsentService.assertConfirmed (TechSpec 2.6 precondition 4)", () => {
+  it("throws 409 consent_required while not confirmed", async () => {
+    const error = await setup({ stored: null }).service.assertConfirmed().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "consent_required" });
+  });
+
+  it("resolves when confirmed", async () => {
+    await expect(setup({ stored: { confirmedAt: AT, noticeVersion: 1 } }).service.assertConfirmed()).resolves.toBeUndefined();
+  });
+});

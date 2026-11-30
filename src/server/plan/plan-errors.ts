@@ -1,5 +1,6 @@
 import type { ValidationFailedDetailsDto } from "../../shared/api-schemas";
-import type { UnreadableCause, WriteCause } from "../../shared/codes";
+import type { AgentUnavailableCause, UnreadableCause, WriteCause } from "../../shared/codes";
+import type { AiRequestInfo } from "../../shared/sse-events";
 import { DomainError } from "../domain-error";
 
 // Error classes of `plan/` (TechSpec 4.2, 4.3, v0.15, N-10); further classes of this folder go into this file.
@@ -70,5 +71,46 @@ export function writeCauseOf(errno: string): WriteCause {
 export class MoveNotPossibleError extends DomainError {
   constructor(planId: string, nodeId: string) {
     super("move_not_possible", { planId, nodeId });
+  }
+}
+
+/** `409 plan_read_only`: the plan was changed from outside and is read-only until the restart (TechSpec 2.0, 2.12). */
+export class PlanReadOnlyError extends DomainError {
+  constructor(planId: string, planTitle: string) {
+    super("plan_read_only", { planId, planTitle });
+  }
+}
+
+/** `409 ai_request_running` with node, number, title and kind of the running request (TechSpec 2.0, 2.6, REQ-069). */
+export class AiRequestRunningError extends DomainError {
+  constructor(running: AiRequestInfo) {
+    super("ai_request_running", {
+      planId: running.planId,
+      nodeId: running.nodeId,
+      nodeNumber: running.nodeNumber,
+      nodeTitle: running.nodeTitle,
+      kind: running.kind,
+    });
+  }
+}
+
+/** `409 consent_required`: the data notice is not confirmed in this project folder (TechSpec 2.6, 2.11, REQ-030). */
+export class ConsentRequiredError extends DomainError {
+  constructor() {
+    super("consent_required");
+  }
+}
+
+/** `409 agent_unavailable`: Claude Code is missing or too old by the check before the request (TechSpec 2.6). */
+export class AgentUnavailableError extends DomainError {
+  constructor(cause: AgentUnavailableCause) {
+    super("agent_unavailable", { cause });
+  }
+}
+
+/** `404 ai_request_not_found`: no AI request with this id is running (any more) (TechSpec 2.6). */
+export class AiRequestNotFoundError extends DomainError {
+  constructor() {
+    super("ai_request_not_found");
   }
 }
