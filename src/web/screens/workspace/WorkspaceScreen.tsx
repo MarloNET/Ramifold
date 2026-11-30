@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { z } from "zod";
 import {
@@ -24,6 +24,7 @@ import { NodeFormDialog, type NodeFormMode } from "./NodeFormDialog";
 import { NodeHeader } from "./NodeHeader";
 import { ObjectiveSection } from "./ObjectiveSection";
 import { PlanTree } from "./PlanTree";
+import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
 
 // UI-003 workspace, layout (TechSpec 2.3, 2.16, 4.3): plan column with the tree and the node area. Opening loads
@@ -41,6 +42,10 @@ import { ResultSection } from "./ResultSection";
 // node stays selected, the focus stays on the action, and the toast (`role="status"`) "Moved to position <n>" shows.
 // "Delete" (not at the root) loads the numbers of the subtree (`deletion-impact`) and then opens UI-007; after `200` the
 // dialog closes, the tree shows the numbers anew, the parent is selected and the toast "Node deleted" shows.
+// "Edit result" opens UI-004 (ResultEditor) in the node area instead of objective, result and chat; the tree stays
+// usable, and selecting another node closes the editor. After `201` of "Save as concept" the editor closes, the
+// section "Result" and the tree row show the text and the status, and the toast "Saved as concept" shows; after saving
+// or discarding the focus returns to "Edit result".
 // Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
@@ -54,6 +59,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [planColumnOpen, setPlanColumnOpen] = useState(true);
   const [nodeForm, setNodeForm] = useState<NodeFormMode | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
+  const [editingResultOf, setEditingResultOf] = useState<string | null>(null);
+  const editResultRef = useRef<HTMLButtonElement>(null);
+  const returnFocusToEditResult = useRef(false);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
@@ -61,6 +69,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
+  const editingResult = node !== null && node.node.id === editingResultOf;
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
 
@@ -99,6 +108,20 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       () => undefined,
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
+
+  // Another node closes the editor of the previous one.
+  useEffect(() => setEditingResultOf(null), [selectedNodeId]);
+
+  useEffect(() => {
+    if (editingResult || !returnFocusToEditResult.current) return;
+    returnFocusToEditResult.current = false;
+    editResultRef.current?.focus();
+  }, [editingResult]);
+
+  const closeResultEditor = () => {
+    returnFocusToEditResult.current = true;
+    setEditingResultOf(null);
+  };
 
   const moveNode = (nodeId: string, direction: "up" | "down") => {
     api.post(`/api/plans/${planId}/nodes/${nodeId}/move`, moveNodeResponseSchema, { direction }).then(
@@ -146,6 +169,20 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       <main className="workspace__node">
         {selectedNodeId === null ? null : node === null ? (
           <p className="loading-text">{messages["UI-003.loadingNode"]}</p>
+        ) : editingResult ? (
+          <ResultEditor
+            key={node.node.id}
+            api={api}
+            planId={planId}
+            node={node.node}
+            saved={node.result}
+            onClose={closeResultEditor}
+            onSaved={(saved) => {
+              planViewStore.resultSaved(planId, node.node.id, saved);
+              closeResultEditor();
+              showToast(messages["UI-004.savedAsConcept"]);
+            }}
+          />
         ) : (
           <>
             <NodeHeader
@@ -167,7 +204,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             />
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
-            <ResultSection result={node.result} />
+            <ResultSection
+              result={node.result}
+              editResultRef={editResultRef}
+              onEditResult={() => setEditingResultOf(node.node.id)}
+            />
             <ChatSection nodeId={node.node.id} entries={node.chat.entries} />
           </>
         )}

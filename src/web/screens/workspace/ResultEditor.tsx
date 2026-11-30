@@ -1,0 +1,187 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Button, Label, Text, TextArea, TextField } from "react-aria-components";
+import {
+  saveResultResponseSchema,
+  validationFailedDetailsSchema,
+  type NodeDetailDto,
+  type SaveResultResponseDto,
+} from "../../../shared/api-schemas";
+import { nonEmptyTextRule } from "../../../shared/validation-rules";
+import { ApiError, type ApiClient } from "../../api/api-client";
+import { Banner } from "../../components/Banner";
+import { Icon } from "../../components/Icon";
+import { MarkdownView } from "../../components/MarkdownView";
+import { ModalDialog } from "../../components/ModalDialog";
+import { messages } from "../../text/messages";
+
+// UI-004 result editor (docs/ux/screens/UI-004-result-editor/screen.md, TechSpec 2.5, 2.16) in the node area, instead
+// of objective, result and chat: node head "<number> <title>", info banner, field "Result (Markdown)" left and "Preview"
+// right (stacked below 1024 px), foot with "Discard draft", "Unsaved draft", "Save as concept" and "Save as fixed plan".
+// States default (saved text, banner "Unsaved changes"), empty (start at "No result yet", banner "New result, not saved
+// yet", preview "Nothing to preview."), validation (`nonEmptyTextRule` on save, like the server's `422`: error below
+// the field, focus in the field, nothing saved), loading (all buttons disabled, primary button "Saving…") and success
+// (the caller closes the editor and shows the toast). The preview renders with MarkdownView 250 ms after the last
+// input and is not announced (`aria-live="off"`). Ctrl/Cmd+S inside the editor saves as concept instead of the save
+// dialog of the browser. "Discard draft" asks "Discard the draft?" only if the text differs from the saved one.
+// "Save as fixed plan" is wired with its task (#91); result lock, window-local drafts (`inputStore`), AI drafts and
+// the error banners (MSG-002, -004, -005, -013) follow with their tasks.
+
+const PREVIEW_DELAY_MS = 250;
+
+export function ResultEditor(props: {
+  api: ApiClient;
+  planId: string;
+  node: { id: string; number: string | null; title: string };
+  saved: NodeDetailDto["result"];
+  onSaved: (saved: SaveResultResponseDto) => void;
+  /** Discarding ends the editor without saving. */
+  onClose: () => void;
+}) {
+  const { api, planId, node, saved, onSaved, onClose } = props;
+  const originalText = saved?.content ?? "";
+  const basis = saved === null ? "empty" : "saved";
+  const [text, setText] = useState(originalText);
+  const [preview, setPreview] = useState(originalText);
+  const [required, setRequired] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // Guards against a second save before the state update renders (double click, Ctrl+S held).
+  const savingRef = useRef(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const previewLabelId = useId();
+
+  useEffect(() => {
+    const timer = setTimeout(() => setPreview(text), PREVIEW_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [text]);
+
+  const showRequired = () => {
+    setRequired(true);
+    field.current?.focus();
+  };
+
+  const saveAsConcept = async () => {
+    if (savingRef.current) return;
+    if (!nonEmptyTextRule(text).valid) {
+      showRequired();
+      return;
+    }
+    setRequired(false);
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const body = { status: "concept", content: text, basis, aiDraftId: null };
+      onSaved(await api.post(`/api/plans/${planId}/nodes/${node.id}/results`, saveResultResponseSchema, body));
+    } catch (error) {
+      savingRef.current = false;
+      setSaving(false);
+      const fields =
+        error instanceof ApiError && error.body?.error.code === "validation_failed"
+          ? validationFailedDetailsSchema.safeParse(error.body.error.details).data?.fields
+          : undefined;
+      if (fields?.some((f) => f.field === "content")) showRequired();
+    }
+  };
+
+  const discard = () => {
+    if (savingRef.current) return;
+    if (text === originalText) onClose();
+    else setConfirmDiscard(true);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key.toLowerCase() === "s" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      void saveAsConcept();
+    }
+  };
+
+  return (
+    <section className="result-editor" aria-labelledby="result-editor-heading" onKeyDown={onKeyDown}>
+      <header className="node-header">
+        <h1 id="result-editor-heading" className="node-header__title">
+          {node.number !== null && <span className="node-header__number">{node.number} </span>}
+          {node.title}
+        </h1>
+      </header>
+      <Banner variant="info">{basis === "empty" ? messages["UI-004.newResult"] : messages["UI-004.unsavedChanges"]}</Banner>
+      <div className="result-editor__columns">
+        <TextField
+          className="field result-editor__source"
+          value={text}
+          onChange={setText}
+          isReadOnly={saving}
+          isInvalid={required}
+          autoFocus
+        >
+          <Label>{messages["UI-004.resultLabel"]}</Label>
+          <TextArea ref={field} spellCheck={false} />
+          {required && (
+            <Text slot="errorMessage" className="field__error" role="alert">
+              <Icon name="error" size="compact" />
+              {messages["UI-004.resultRequired"]}
+            </Text>
+          )}
+        </TextField>
+        <div className="result-editor__preview-column">
+          <span id={previewLabelId} className="result-editor__label">
+            {messages["UI-004.preview"]}
+          </span>
+          <div className="result-editor__preview" role="region" aria-labelledby={previewLabelId} aria-live="off" tabIndex={0}>
+            {preview.trim() === "" ? <p className="empty-text">{messages["UI-004.nothingToPreview"]}</p> : <MarkdownView text={preview} />}
+          </div>
+        </div>
+      </div>
+      <div className="result-editor__foot">
+        {/* Plain buttons like in UI-006: disabled while saving with `aria-disabled`, so they stay focusable. */}
+        <button
+          type="button"
+          className="button button--danger-text"
+          aria-disabled={saving || undefined}
+          data-pending={saving || undefined}
+          onClick={discard}
+        >
+          <Icon name="discard-draft" />
+          {messages["UI-004.discardDraft"]}
+        </button>
+        <span className="result-editor__status">{messages["UI-004.unsavedDraft"]}</span>
+        <span className="result-editor__spacer" />
+        <button
+          type="button"
+          className="button"
+          aria-disabled={saving || undefined}
+          data-pending={saving || undefined}
+          onClick={() => void saveAsConcept()}
+        >
+          {messages["UI-004.saveAsConcept"]}
+        </button>
+        <button
+          type="button"
+          className="button button--primary"
+          aria-disabled={saving || undefined}
+          aria-busy={saving || undefined}
+          data-pending={saving || undefined}
+        >
+          {!saving && <Icon name="status-fixed" />}
+          {saving ? messages["UI-004.saving"] : messages["UI-004.saveAsFixedPlan"]}
+        </button>
+      </div>
+      {confirmDiscard && (
+        <ModalDialog
+          title={messages["UI-004.discardTitle"]}
+          onClose={() => setConfirmDiscard(false)}
+          footer={
+            <>
+              <Button className="button" onPress={() => setConfirmDiscard(false)} autoFocus>
+                {messages["UI-004.keepEditing"]}
+              </Button>
+              <Button className="button button--primary" onPress={onClose}>
+                {messages["UI-004.discard"]}
+              </Button>
+            </>
+          }
+        />
+      )}
+    </section>
+  );
+}

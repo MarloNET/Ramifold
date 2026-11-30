@@ -108,6 +108,15 @@ export function createPlanViewStore() {
       const expandedIds = new Set([...state.expandedIds].filter((id) => remaining.has(id)));
       set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: parentId, node: null });
     },
+    /**
+     * A result was saved (UI-004, TechSpec 2.5): the tree of the answer replaces the loaded one, so the tree row shows
+     * the new status; the shown node gets the new result and backflow without reloading, so selection and chat stay.
+     */
+    resultSaved(planId: string, nodeId: string, saved: Pick<NodeDetailDto, "result" | "backflow"> & { tree: TreeNodeDto[] }) {
+      if (planId !== state.planId || state.view === null) return;
+      const node = state.node?.node.id === nodeId ? { ...state.node, result: saved.result, backflow: saved.backflow } : state.node;
+      set({ view: { ...state.view, nodes: saved.tree }, node });
+    },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });
     },

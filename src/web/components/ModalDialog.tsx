@@ -26,7 +26,8 @@ export function ModalDialog(props: {
   describedBy?: string;
   /** Buttons at the foot of the dialog, right-aligned. */
   footer: ReactNode;
-  children: ReactNode;
+  /** Content between head and foot; a confirmation like "Discard the draft?" has none. */
+  children?: ReactNode;
 }) {
   const { title, headIcon, onClose, showClose = false, banner, describedBy, footer, children } = props;
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);

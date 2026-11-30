@@ -245,3 +245,38 @@ describe("plan view store nodeDeleted (UI-007 success, DER-28-02)", () => {
     expect(store.getState().view?.nodes).toHaveLength(2);
   });
 });
+
+describe("plan view store resultSaved (UI-004 Save as concept, DER-30-04)", () => {
+  const saved = {
+    result: { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V9", status: "concept" as const, content: "## Ziel", savedAt: "2026-11-30T10:00:00.000Z" },
+    backflow: [],
+  };
+
+  it("replaces the tree and the result and backflow of the shown node; title, objective, chat and selection stay", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    const expandedIds = store.getState().expandedIds;
+    const tree = [treeNode(ROOT, null, 0, 1), { ...treeNode(CHILD, ROOT, 1, 0), resultStatus: "concept" as const }];
+
+    store.resultSaved(PLAN, CHILD, { ...saved, tree });
+
+    const state = store.getState();
+    expect(state.view?.nodes).toBe(tree);
+    expect(state.selectedNodeId).toBe(CHILD);
+    expect(state.expandedIds).toBe(expandedIds);
+    expect(state.node).toEqual({ ...detail(CHILD, CHILD), result: saved.result, backflow: [] });
+  });
+
+  it("keeps the detail of another selected node and ignores the answer for a plan that is no longer open", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    store.resultSaved(PLAN, ROOT, { ...saved, tree: [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)] });
+    expect(store.getState().node).toEqual(detail(CHILD, CHILD));
+
+    const view = store.getState().view;
+    store.resultSaved("01JOTHERPLAN00000000000000", CHILD, { ...saved, tree: [] });
+    expect(store.getState().view).toBe(view);
+  });
+});

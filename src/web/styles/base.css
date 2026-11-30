@@ -145,14 +145,15 @@ textarea {
   color: var(--on-primary);
 }
 
-/* "Delete" in the node header: red text button with symbol */
+/* "Delete" in the node header and "Discard draft" in UI-004: red text button with symbol */
 .button--danger-text {
   border-color: transparent;
   background: transparent;
   color: var(--error);
 }
 
-.button--danger-text[data-hovered] {
+.button--danger-text[data-hovered],
+.button--danger-text:not([data-rac]):hover {
   background: var(--error-bg);
 }
 
@@ -785,6 +786,12 @@ code {
   font-weight: var(--w-h);
 }
 
+.node-section__actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
 /* In the text color, unlike the other empty states (empty.png). */
 .result-empty {
   margin: 0;
@@ -795,6 +802,69 @@ code {
   padding: 16px 20px;
   border: 1px solid var(--divider);
   border-radius: var(--r-l);
+}
+
+/* Result editor UI-004: source left, preview right, foot with the actions; the field grows with the window height */
+.result-editor__columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.result-editor__source {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.result-editor__source textarea {
+  flex: 1;
+  min-height: max(320px, calc(100vh - 360px));
+  font-family: var(--font-mono);
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.result-editor__preview-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.result-editor__label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.result-editor__preview {
+  flex: 1;
+  min-height: max(320px, calc(100vh - 360px));
+  max-height: calc(100vh - 200px);
+  overflow: auto;
+  padding: 16px 20px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-l);
+}
+
+.result-editor__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--divider);
+}
+
+.result-editor__status {
+  color: var(--text-muted);
+}
+
+.result-editor__spacer {
+  flex: 1;
 }
 
 .chat-log {
@@ -980,5 +1050,10 @@ code {
 
   .workspace__node {
     overflow: visible;
+  }
+
+  /* UI-004: source above the preview */
+  .result-editor__columns {
+    grid-template-columns: 1fr;
   }
 }
