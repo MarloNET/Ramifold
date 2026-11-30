@@ -31,6 +31,7 @@ Dann im Browser **http://127.0.0.1:4317** öffnen. Ohne Ordnerangabe landet alle
 
 1. **+ Neues Vorhaben**: Titel und Auftrag eingeben, z. B. „Eigenes produktives RAG“.
 2. Im **Chat** des Vorhabens grob besprechen. Die KI läuft über Claude Code und darf **Web-Recherche** (WebSearch, WebFetch) und **Lesen** im Projektordner (Read, Glob, Grep) nutzen. Benutzte Tools stehen über der Antwort (🔧).
+   **Frage-Karten:** Steht eine echte Entscheidung an, stellt die KI Fragen als Karten mit Antwortvorschlägen (oft eine als „Empfohlen“ markiert, teils mehrere wählbar) und einem Feld für eine eigene Antwort. **Antworten senden** schickt alle Antworten zusammen als nächste Chatnachricht. Wer die Frage erst besprechen will, schreibt einfach normal im Chat weiter; die KI kann sie danach neu stellen.
 3. **KI schlägt Unterpunkte vor**: Vorschläge prüfen, Titel und Auftrag ändern, abwählen, **übernehmen**. Mit **+ Manuell** legst du selbst einen an. Das geht in beliebiger Tiefe.
 4. Einen Unterpunkt im Baum anklicken. Sein neuer Chat kennt automatisch **Auftrag und Ergebnis aller Vorfahren** sowie **Titel und Auftrag der Geschwister**, aber **nie Chats** anderer Knoten. Was genau die KI bekommt, zeigt **„Kontext ansehen, den die KI bekommt“**.
 5. **KI fasst zusammen**: Der Entwurf erscheint im Feld „Ergebnis“. Prüfen, bearbeiten, dann **Als Konzept speichern** oder **Plan festlegen**. **Wieder öffnen** macht einen festgelegten Plan wieder zum Konzept; der Text bleibt erhalten.
@@ -48,7 +49,7 @@ Abhängigkeiten, Versionen und Benachrichtigungen, Profile, API-Key-Anbindung, M
 - `server.js`: lokaler HTTP-Server, nur an `127.0.0.1` gebunden, ohne Abhängigkeiten
 - `lib/context.js`: Kontextregel (das, was hier getestet wird)
 - `lib/claude.js`: startet pro Anfrage `claude -p --output-format stream-json`. Der Kontext geht über eine Temp-Datei per `--append-system-prompt-file` (nicht als Argument, sonst ist die Befehlszeile unter Windows zu lang), der Chat eines Knotens wird über `--resume <session>` fortgesetzt, Vorschläge und Zusammenfassungen laufen in einer neuen Session, bekommen den gespeicherten Chat des Knotens ausdrücklich mit und landen nicht im Chat
-- `public/`: Oberfläche (reines HTML/JS)
+- `public/`: Oberfläche (reines HTML/JS). Markdown rendert `public/vendor/marked.min.js` (v15.0.12, MIT), bereinigt durch `public/vendor/purify.min.js` (DOMPurify 3.2.6); beide liegen lokal im Repo, kein npm, kein CDN
 - Tests: `npm test` (nutzt `test/fake-claude.js` statt des echten Claude Code)
 - Ändert sich der Kontext eines Knotens (z. B. ein Kind wird festgelegt), startet sein Chat eine neue Claude-Session und bekommt den gespeicherten Chat mit, denn bei `--resume` behält Claude Code den ersten System-Prompt der Session
 - Ohne Claude-Login durchklicken (Antworten sind erfunden):

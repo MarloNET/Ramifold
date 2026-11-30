@@ -1,0 +1,258 @@
+[
+  {
+    "role": "user",
+    "text": "nenne kurz und knapp die punkte die hiuerfür geplant werden müssen",
+    "at": "2026-11-30T15:38:29.706Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Für 3.2 müssen diese Punkte geplant werden:\n\n1. **Nutzungsbedingungen prüfen:** Was erlauben die aktuellen Bedingungen von Anthropic (Claude Pro/Max, Claude Code) und OpenAI (ChatGPT-Abo, Codex) für automatischen Dauerbetrieb ohne Menschen, auf einem Server und über GitHub Actions? Jede Aussage braucht eine Quelle.\n2. **Anmeldeart je Anbieter festlegen:** Abo-Login (OAuth- bzw. Setup-Token) oder API-Key. Pro Modell gibt es eine Entscheidung und einen Ausweichweg.\n3. **Limits:** Welche Kontingente und Rate-Limits gelten je Abo bzw. API-Stufe? Woran erkennt die Steuerung, dass ein Limit erreicht ist? Dieser Punkt wird an die Unterpunkte 2 und 7 übergeben.\n4. **Kosten:** Was kostet das Abo, was kostet die API pro Ticket bzw. pro Monat, und ab welcher Last lohnt sich welche Variante? Dazu gehört ein Kostendeckel für die API.\n5. **Form der Anmeldedaten:** Datei, Umgebungsvariable oder Token mit Laufzeit? Wie lange sind sie gültig, und wie werden sie erneuert (Refresh, Ablauf, erneuter Login)?\n6. **Anmeldung im Container:** Die Anmeldedaten werden erst beim Start eingebracht, liegen nicht im Image und nicht im Arbeitsverzeichnis. Zu klären ist auch, ob ein Proxy sie anhängen kann, damit der Agent sie nie sieht. Das wird an 3.1 und 3.3 übergeben.\n7. **Ablage und Pflege:** Wo liegen die Anmeldedaten, wer erneuert sie und wie oft? Was passiert, wenn sie ablaufen: pausieren oder auf das andere Modell ausweichen? Das wird an 3.3 übergeben.\n8. **Endpunkte der Modelle:** Welche Domains muss die Netzwerk-Allowlist für Login, API und Telemetrie freigeben? Das wird an 3.1 übergeben.\n9. **Umstieg auf die API:** Was muss sich ändern, um vom Abo auf die API zu wechseln (nur das Secret tauschen, Konfiguration), ohne Umbau?\n\nPunkt 1 kommt zuerst, weil alle anderen davon abhängen. Soll ich mit der Recherche zu den Nutzungsbedingungen anfangen?",
+    "tools": [],
+    "at": "2026-11-30T15:38:41.905Z"
+  },
+  {
+    "role": "user",
+    "text": "müssen wir das in unterknoten definieren oder sollen wir es lieber in diesme knoiten hier definieren",
+    "at": "2026-11-30T15:40:29.831Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich empfehle, alles hier in diesem Knoten festzulegen und keine Unterknoten anzulegen.\n\n**Warum:**\n- **Alles hängt an einer Entscheidung.** Ob Abo oder API, ergibt sich aus den Nutzungsbedingungen. Daraus folgen die Anmeldeart, die Form der Anmeldedaten, die Erneuerung, die Limits und die Kosten. Getrennt planen kann man das kaum.\n- **Der Umfang ist klein.** Das Ergebnis ist im Kern eine Recherche, eine Entscheidung mit Ausweichweg und ein paar Übergaben. Das passt gut auf eine Seite.\n- **Unterknoten tauschen nur Ergebnisse aus, keine Chats.** Bei so eng verbundenen Punkten müsste man den Kontext ständig hin- und hertragen.\n- **Ein Teil ist schon an anderer Stelle eingeplant.** Wie die Anmeldung technisch in den Container kommt, setzt 3.1 um, und die Ablage der Secrets regelt 3.3. Hier wird nur festgelegt, was übergeben wird.\n\nUnterknoten würden sich erst lohnen, wenn Claude und Codex völlig verschiedene Wege bräuchten und jeder Weg für sich viel Arbeit wäre. Das zeigt sich erst nach der Recherche. Wenn es so kommt, kann man den Knoten dann noch aufteilen.\n\nSoll ich direkt mit der Recherche zu den Nutzungsbedingungen beider Anbieter beginnen?",
+    "tools": [],
+    "at": "2026-11-30T15:40:38.849Z"
+  },
+  {
+    "role": "user",
+    "text": "als info für dich, mir ist es wichtig dass es mit den subscriptions funktioniert. Die API keys briunge mir nichts",
+    "at": "2026-11-30T15:44:16.703Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Verstanden. Ich plane 3.2 ab jetzt nur mit Abos und streiche API-Keys als Ausweichweg. Nach einer ersten Recherche geht das bei beiden Anbietern, aber nur in engen Grenzen.\n\n## Was die Quellen sagen\n\n**Claude (Pro/Max)**\n- Anthropic sieht den Weg ausdrücklich vor: `claude setup-token` erzeugt ein OAuth-Token für CI, das als `CLAUDE_CODE_OAUTH_TOKEN` gesetzt wird ([Claude Code Docs](https://code.claude.com/docs/en/github-actions)). Laut einer Sekundärquelle ist es etwa 1 Jahr gültig und wird nicht automatisch erneuert ([autonomee.ai](https://autonomee.ai/blog/claude-code-terms-of-service-explained/)).\n- **Harte Grenze:** Abo-Tokens sind nur für das offizielle Claude Code und claude.ai erlaubt. Mit dem Agent SDK oder Fremd-Tools ist ihre Nutzung ein Verstoß. Anthropic setzt das seit Anfang 2026 serverseitig durch ([GIGAZINE](https://gigazine.net/gsc_news/en/20260220-anthropic-third-party-block/), [thedroidguy](https://thedroidguy.com/anthropic-bans-oauth-tokens-from-consumer-plans-in-third-party-tools-1271021)).\n- Das Token hängt an der Person, die `setup-token` ausgeführt hat. Das Limit teilt man sich mit der eigenen interaktiven Nutzung. Die Docs raten für geteilte Nutzung zu API-Keys ([Docs](https://code.claude.com/docs/en/github-actions)).\n\n**Codex (ChatGPT Plus/Pro)**\n- OpenAI dokumentiert die Anmeldung über das ChatGPT-Konto in CI offiziell, als „advanced“ ([Maintain Codex account auth in CI/CD](https://developers.openai.com/codex/auth/ci-cd-auth)). Dafür wird `auth.json` einmal per `codex login` erzeugt. Codex erneuert die Datei selbst, und man **muss die erneuerte Datei nach jedem Lauf zurückspeichern**.\n- Für CI empfiehlt OpenAI zwar API-Keys, verbietet den Abo-Weg aber nicht ([Codex Pricing](https://developers.openai.com/codex/pricing)).\n- Es gelten ein Limit pro 5-Stunden-Fenster und ein Wochenlimit. Bei Plus und Pro lassen sich Credits nachkaufen ([TechRepublic](https://www.techrepublic.com/article/news-openai-five-hour-codex-limit-chatgpt-plus/)).\n\n## Folgen für den Plan\n\n1. **Agents laufen nur über die offiziellen CLIs**, also `claude -p` und `codex exec`. Kein Agent SDK und keine eigenen Wrapper um die API. Das ist eine harte Vorgabe für Unterpunkt 4.\n2. **Kein API-Ausweichweg mehr.** Ist ein Abo-Limit erreicht, pausiert die Arbeit, geht an das andere Modell, oder bei Codex werden Credits nachgekauft. Diese Regel muss die übergeordnete Planung übernehmen.\n3. **Der Proxy, der die Anmeldung vor dem Agent verbirgt (offene Frage 2 in Knoten 3), fällt weg.** Die Anmeldung liegt also im Container. Den Schutz müssen die Netzwerk-Allowlist (3.1) und das Fehlen jedes GitHub-Tokens (3.3) übernehmen.\n4. **Claude:** Das Token kommt als Umgebungsvariable beim Start in den Container. Die Steuerung erinnert rechtzeitig vor dem Ablauf daran, ein neues Token zu erzeugen.\n5. **Codex ist die heikle Stelle:**\n   - `auth.json` wird beim Erneuern verändert. Laufen zwei Codex-Jobs gleichzeitig mit derselben Datei, kann einer den Refresh-Token des anderen ungültig machen. Deshalb gilt: **höchstens ein Codex-Job gleichzeitig** pro Konto.\n   - Nach jedem Lauf schreibt ein Steuerungsschritt die erneuerte `auth.json` zurück, und zwar außerhalb des Arbeitsverzeichnisses, zum Beispiel in ein geschütztes Volume auf dem Runner.\n6. **Restrisiko:** Die Bedingungen ändern sich gerade oft, und eine aktuelle Quelle widerspricht den anderen. Vor dem Bau muss jemand die Rechtsseiten selbst prüfen und das Datum festhalten. Ich schlage vor, das als Abnahmekriterium aufzunehmen.\n\nEine Entscheidung brauche ich von dir:",
+    "tools": [
+      {
+        "name": "ToolSearch",
+        "detail": "select:WebSearch"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Claude Code setup-token subscription GitHub Actions CLAUDE_CODE_OAUTH_TOKEN terms allowed 2026"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Codex CLI ChatGPT login CI/CD auth.json headless runner OpenAI docs 2026"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Anthropic consumer terms \"automated or non-human means\" Claude Code subscription OAuth token third-party Agent SDK policy"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Codex usage limits ChatGPT Plus Pro plan automation CI terms of use 2026"
+      }
+    ],
+    "questions": [
+      {
+        "question": "Mit welchen Konten sollen die Agents arbeiten?",
+        "header": "Konten",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Eigene Bot-Abos",
+            "description": "Je ein eigenes Claude- und ChatGPT-Abo nur für die Agents. Die Limits stören deine eigene Arbeit nicht und sind sauber zu überwachen. Kostet zusätzliche Abo-Gebühren.",
+            "recommended": true
+          },
+          {
+            "label": "Deine persönlichen Abos",
+            "description": "Ohne Zusatzkosten. Die Agents verbrauchen aber dasselbe Limit wie deine eigene Arbeit mit Claude Code und Codex. Wenn sie es aufbrauchen, bist du selbst blockiert.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Welche Abo-Stufe ist für den Dauerbetrieb geplant?",
+        "header": "Abo-Stufe",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Max / Pro (hoch)",
+            "description": "Höchste Limits, nötig für Dauerbetrieb mit 2 parallelen Tickets plus Reviews.",
+            "recommended": true
+          },
+          {
+            "label": "Pro / Plus (Einstieg)",
+            "description": "Günstig, reicht aber wohl nur für den Pilot mit wenigen Tickets.",
+            "recommended": false
+          },
+          {
+            "label": "Erst Pilot, dann entscheiden",
+            "description": "Mit der kleinen Stufe starten, den Verbrauch messen (Unterpunkt 7) und dann hochstufen.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T15:45:09.229Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Mit welchen Konten sollen die Agents arbeiten? → Deine persönlichen Abos\n2. Welche Abo-Stufe ist für den Dauerbetrieb geplant? → Eigene Antwort: Teams ist derzeit verfügbar",
+    "answers": [
+      {
+        "selected": [
+          "Deine persönlichen Abos"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [],
+        "custom": "Teams ist derzeit verfügbar"
+      }
+    ],
+    "at": "2026-11-30T15:46:14.237Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Danke, das ändert einiges zum Positiven. Ein Team-Abo ist ein **Business-Vertrag**. Damit gelten nicht mehr die Consumer Terms, deren Verbot automatisierter Nutzung die Hauptsorge war. Die genaue Formulierung in den Business-Bedingungen habe ich aber noch nicht geprüft. Das bleibt ein Prüfpunkt vor dem Bau.\n\n## Was das Team-Abo bringt\n\n**Claude Team**\n- `setup-token` bzw. `CLAUDE_CODE_OAUTH_TOKEN` ist laut Docs ausdrücklich auch für Team-Abos vorgesehen ([Claude Code Docs](https://code.claude.com/docs/en/github-actions)).\n- Die Limits gelten pro Mitglied. Ein Standard-Sitz hat 1,25× das Pro-Limit pro Sitzung, ein Premium-Sitz 6,25×. Dazu kommt jeweils ein Wochenlimit ([Claude Help Center](https://support.claude.com/en/articles/9266767-what-is-the-claude-team-plan)).\n- Ob Claude Code beim Standard-Sitz enthalten ist, sagen die Quellen widersprüchlich ([Anthropic](https://www.anthropic.com/news/claude-code-on-team-and-enterprise), [morphllm](https://www.morphllm.com/claude-code-team-pricing)). Das muss in deiner Admin-Konsole geprüft werden.\n- **Neuer Ausweichweg:** Der Admin kann „usage credits“ freischalten. Nach Erreichen des Limits geht es dann gegen Bezahlung weiter ([Help Center](https://support.claude.com/en/articles/12004354-how-to-purchase-and-manage-premium-seats)). Das ersetzt die API als Ausweichweg, ohne API-Key.\n\n**ChatGPT Business (früher Team)**\n- Codex, ChatGPT Work und Agents teilen sich ein Kontingent mit Credits. Der Verbrauch ist per `/status` abrufbar ([OpenAI Help](https://help.openai.com/en/articles/11369540-codex-usage-limits)).\n- Der Admin legt fest, welche Rollen Codex Local nutzen dürfen. Das muss für deinen Sitz aktiv sein.\n- Die Anmeldung über `auth.json` bleibt wie oben beschrieben: Refresh, Zurückspeichern, nur 1 Codex-Job gleichzeitig.\n\n## Folgen deiner Wahl „persönliche Sitze“\n\n- Die Agents verbrauchen **dein** Kontingent. Deshalb plane ich einen Schutz ein. Die Steuerung startet keine neuen Jobs mehr, wenn das Limit erreicht ist oder ein festgelegtes Zeitfenster aktiv ist, etwa deine Arbeitszeit. Die Details dazu gehören in die Unterpunkte 2 und 7.\n- Bei „persönlicher Sitz im Team-Abo“ ist ein späterer Umstieg auf einen eigenen Bot-Sitz einfach, weil sich dabei nur das Secret ändert. Das halte ich als Option fest.\n\n## Stand von 3.2 (Entwurf)\n\n| Punkt | Claude | Codex |\n|---|---|---|\n| Abo | Claude Team, dein Sitz | ChatGPT Business, dein Sitz |\n| Werkzeug | nur `claude -p` (CLI) | nur `codex exec` (CLI) |\n| Anmeldung | `CLAUDE_CODE_OAUTH_TOKEN` als Umgebungsvariable beim Start | `auth.json` aus einem geschützten Volume, nach dem Lauf zurückschreiben |\n| Erneuerung | etwa jährlich `setup-token` von Hand, mit Erinnerung | automatisch durch Codex, nur 1 Job gleichzeitig |\n| Limit erreicht | Pause, anderes Modell oder Usage Credits | Pause, anderes Modell oder Credits |\n| Prüfung vor dem Bau | Business-Bedingungen und Claude Code im Sitz | Business-Bedingungen und Codex-Local-Freigabe |\n\nZwei Fragen sind noch offen:",
+    "tools": [
+      {
+        "name": "WebSearch",
+        "detail": "Claude Team plan premium seat Claude Code usage limits setup-token commercial terms 2026"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "ChatGPT Business (Team) Codex CLI usage limits workspace device code login admin setting"
+      }
+    ],
+    "questions": [
+      {
+        "question": "Welchen Sitztyp hast du im Claude-Team-Abo?",
+        "header": "Claude-Sitz",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Premium",
+            "description": "6,25× Pro-Limit pro Sitzung, Claude Code sicher enthalten. Passt für Dauerbetrieb plus eigene Arbeit.",
+            "recommended": true
+          },
+          {
+            "label": "Standard",
+            "description": "1,25× Pro-Limit. Für Agents und eigene Arbeit zusammen wahrscheinlich zu knapp, Claude Code eventuell nicht enthalten.",
+            "recommended": false
+          },
+          {
+            "label": "Weiß ich nicht",
+            "description": "Ich nehme es als Prüfpunkt in die Planung auf.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Sollen bezahlte Zusatz-Credits als Ausweichweg erlaubt sein, wenn das Limit erreicht ist?",
+        "header": "Credits",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nein, nur pausieren",
+            "description": "Kosten bleiben fix. Bei erreichtem Limit pausiert die Arbeit oder geht an das andere Modell.",
+            "recommended": true
+          },
+          {
+            "label": "Ja, mit Monatsdeckel",
+            "description": "Die Arbeit läuft weiter, aber nur bis zu einem festen Betrag pro Monat.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T15:46:47.677Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Welchen Sitztyp hast du im Claude-Team-Abo? → Standard\n2. Sollen bezahlte Zusatz-Credits als Ausweichweg erlaubt sein, wenn das Limit erreicht ist? → Nein, nur pausieren",
+    "answers": [
+      {
+        "selected": [
+          "Standard"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Nein, nur pausieren"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T16:03:27.578Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Damit ist 3.2 so weit entschieden, dass ich einen Entwurf für das Ergebnis schreiben kann. Der Standard-Sitz hat zwei Folgen:\n\n- **Prüfpunkt Nr. 1:** Es ist unklar, ob der Standard-Sitz Claude Code überhaupt enthält. Das lässt sich in 2 Minuten testen: Mit dem Team-Konto bei `claude` anmelden und `claude setup-token` ausführen. Klappt das nicht, ist ein Premium-Sitz Voraussetzung für den Bau.\n- **Claude ist der Engpass.** 1,25× Pro-Limit, das du dir zusätzlich mit deiner eigenen Arbeit teilst, reicht nicht für Dauerbetrieb mit 2 parallelen Tickets. Ich gebe deshalb einen Hinweis an Unterpunkt 2 (Zuteilung): Codex sollte den Großteil der Entwicklung übernehmen, Claude vor allem prüfen, weil Reviews weniger verbrauchen. Entschieden wird das dort.\n\n---\n\n## Ergebnis 3.2 (Entwurf)\n\n### Entscheidungen\n- **Nur Abos, keine API-Keys.** Es gibt keinen Ausweichweg über die API und keine Zusatz-Credits.\n- **Konten:** dein persönlicher Sitz in Claude Team (Standard) und in ChatGPT Business. Ein späterer Wechsel auf einen eigenen Bot-Sitz erfordert nur einen Tausch des Secrets.\n- **Nur die offiziellen CLIs:** `claude -p` und `codex exec`. Kein Agent SDK und keine eigenen API-Wrapper, denn Abo-Tokens sind nur mit den offiziellen Clients erlaubt. Das ist eine Vorgabe an Unterpunkt 4.\n- **Limit erreicht:** Die Arbeit geht an das andere Modell oder pausiert bis zum Reset des Limits. Das Ticket gilt nicht als fehlgeschlagen.\n- **Schutz deines Kontingents:** Die Steuerung startet keine neuen Jobs mehr, wenn ein Limit erreicht ist oder ein festes Zeitfenster aktiv ist, zum Beispiel deine Arbeitszeit. Umgesetzt wird das in den Unterpunkten 2 und 7.\n\n### Anmeldung im Container\n| | Claude | Codex |\n|---|---|---|\n| Form | `CLAUDE_CODE_OAUTH_TOKEN` aus `claude setup-token`, etwa 1 Jahr gültig | `auth.json` aus `codex login`, erneuert sich selbst |\n| Einbringen | Umgebungsvariable beim Container-Start | Mount aus einem geschützten Volume außerhalb des Arbeitsverzeichnisses |\n| Nach dem Lauf | nichts zu tun | ein Steuerungsschritt schreibt die erneuerte `auth.json` zurück |\n| Parallelität | nach Limit | **höchstens 1 Job gleichzeitig**, sonst entwerten sich die Refresh-Tokens gegenseitig |\n| Erneuerung | von Hand, die Steuerung erinnert 30 Tage vor Ablauf | automatisch. Schlägt sie fehl, wird pausiert und du wirst benachrichtigt |\n\n- Die Idee eines Proxys, der die Anmeldung vor dem Agent verbirgt, entfällt. Die Anmeldung liegt im Container, also müssen die Netzwerk-Allowlist (3.1) und das Fehlen jedes GitHub-Tokens (3.3) schützen.\n\n### Übergaben\n- **An 3.1:** Umgebungsvariable und Volume-Mount wie oben, nur 1 Codex-Container gleichzeitig. Die Endpunkte der Modelle für Login, Inferenz und Refresh müssen auf die Allowlist.\n- **An 3.3:** Es gibt zwei Secrets. Das Claude-Token liegt als Repo- bzw. Environment-Secret. Die `auth.json` liegt im Volume auf dem Runner mit Rechten 600 und darf nur von Steuerungsschritten geschrieben werden.\n- **An 2 und 7:** Limits pro 5-Stunden-Fenster und pro Woche. Erreichte Limits werden über Fehlermeldungen der CLI bzw. `/status` erkannt. Dazu kommen Pause statt Fehlschlag, die Sperrzeit für deine Arbeitszeit und der Hinweis „Claude knapp, Codex entwickelt“.\n\n### Vor dem Bau zu prüfen\n1. Ist Claude Code im Standard-Sitz enthalten und funktioniert `setup-token`?\n2. Ist Codex Local für deine Rolle im Business-Workspace freigeschaltet?\n3. Wie lauten die aktuellen Business-Bedingungen von Anthropic und OpenAI zur automatisierten Nutzung des eigenen Sitzes? Die Prüfung wird mit Datum und Link festgehalten.\n\n### Abnahmekriterien\n- Beide CLIs laufen im Container ohne Interaktion und ohne API-Key.\n- Kein Anmeldedatum steht im Image, im Arbeitsverzeichnis, im PR oder in einem Log.\n- Nach 10 Codex-Läufen hintereinander ist die Anmeldung weiterhin gültig, das Zurückschreiben funktioniert also.\n- Bei einem simulierten erreichten Limit pausiert das Ticket und gilt nicht als fehlgeschlagen.\n- Die drei Prüfpunkte sind mit Quelle erledigt.\n\n---\n\nWenn du einverstanden bist, kann der Knoten so festgelegt werden. Am sinnvollsten erledigst du vorher Prüfpunkt 1, weil davon abhängt, ob der Standard-Sitz überhaupt reicht.\n\n**Quellen:**\n- [Claude Code Docs: GitHub Actions](https://code.claude.com/docs/en/github-actions)\n- [Claude Help Center: Team-Plan](https://support.claude.com/en/articles/9266767-what-is-the-claude-team-plan)\n- [Anthropic: Claude Code on Team and Enterprise](https://www.anthropic.com/news/claude-code-on-team-and-enterprise)\n- [morphllm: Claude Code Team Pricing](https://www.morphllm.com/claude-code-team-pricing)\n- [GIGAZINE: Verbot der Abo-Anmeldung in Fremd-Tools](https://gigazine.net/gsc_news/en/20260220-anthropic-third-party-block/)\n- [OpenAI: Codex-Anmeldung in CI/CD](https://developers.openai.com/codex/auth/ci-cd-auth)\n- [OpenAI: Codex Authentication](https://developers.openai.com/codex/auth)\n- [OpenAI Help: Codex-Limits](https://help.openai.com/en/articles/11369540-codex-usage-limits)\n- [OpenAI: Codex Pricing](https://developers.openai.com/codex/pricing)",
+    "tools": [],
+    "at": "2026-11-30T16:03:53.669Z"
+  },
+  {
+    "role": "user",
+    "text": "sag mir wie ich das überprüfe",
+    "at": "2026-11-30T16:04:47.484Z"
+  },
+  {
+    "role": "assistant",
+    "text": "## 1. Ist Claude Code in deinem Standard-Sitz enthalten?\n\n**a) Sitz in der Admin-Konsole ansehen (falls du Admin bist, sonst den Admin fragen)**\nclaude.ai → Einstellungen → Organisation/Admin → Mitglieder. Dort steht dein Sitztyp und ob Claude Code für Standard-Sitze freigeschaltet ist.\n\n**b) Praktisch testen in PowerShell**\n```powershell\nclaude setup-token\n```\n- Im Browser meldest du dich an und wählst die **Team-Organisation**, nicht ein privates Konto.\n- Am Ende gibt der Befehl ein Token `sk-ant-oat…` aus. Kopiere es nur in einen Passwortmanager, nicht in einen Chat, eine Datei im Repo oder ein Ticket.\n\nDann prüfst du, ob das Token allein funktioniert:\n```powershell\n$env:CLAUDE_CODE_OAUTH_TOKEN = \"<token>\"\nclaude -p \"Antworte nur mit OK\"\nRemove-Item Env:CLAUDE_CODE_OAUTH_TOKEN\n```\n- Kommt `OK` zurück, hat der Test bestanden.\n- Kommt ein Fehler wie „no access“, „subscription does not include Claude Code“ oder 403, enthält der Standard-Sitz Claude Code nicht. Dann brauchst du einen Premium-Sitz.\n\n**c) Limit ansehen:** Starte `claude` interaktiv und gib `/status` bzw. `/usage` ein. Dort siehst du, welche Organisation angemeldet ist und wie viel vom Limit verbraucht ist.\n\n## 2. Ist Codex Local im Business-Workspace freigeschaltet?\n\n```powershell\nnpm i -g @openai/codex        # falls noch nicht installiert\ncodex login                   # Browser: Business-Workspace wählen\ncodex login status\ncodex exec \"Antworte nur mit OK\"\n```\n- Kommt `OK` zurück, hat der Test bestanden.\n- Kommt ein Fehler wie „Codex is not enabled for your workspace“: Der Admin muss unter chatgpt.com → Workspace-Einstellungen → Codex den **lokalen Zugriff (Codex Local/CLI)** für deine Rolle aktivieren.\n\nPrüfe außerdem, ob die Datei `$env:USERPROFILE\\.codex\\auth.json` existiert. Diese Datei braucht der Server später. Fehlt sie, speichert Codex die Anmeldung im Windows-Anmeldespeicher. Dann trägst du in `~\\.codex\\config.toml` die Zeile `cli_auth_credentials_store = \"file\"` ein und meldest dich neu an.\n\nMit `codex` interaktiv und `/status` siehst du das Limit für das 5-Stunden-Fenster und für die Woche.\n\n## 3. Business-Bedingungen zur automatisierten Nutzung\n\nLies diese Seiten und suche jeweils nach **„automated“**, **„OAuth“**, **„subscription“** und **„Agent SDK“**:\n- Anthropic: [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) und [Claude Code Legal & Compliance](https://code.claude.com/docs/en/legal-and-compliance)\n- OpenAI: [Business Terms](https://openai.com/policies/business-terms/) und [Service Terms](https://openai.com/policies/service-terms/)\n\nHalte das Ergebnis pro Seite so fest: Datum, Link, die wörtliche Stelle und deine Einschätzung (erlaubt, nicht geregelt oder verboten). Das kommt als Nachweis in diesen Knoten.\n\n---\n\nPunkt 3 kann ich dir abnehmen, indem ich die vier Seiten selbst lese und die relevanten Stellen mit Zitat zusammenfasse. Punkte 1 und 2 musst du selbst machen, weil sie deine Anmeldung brauchen. Soll ich Punkt 3 übernehmen?",
+    "tools": [],
+    "at": "2026-11-30T16:05:10.306Z"
+  },
+  {
+    "role": "user",
+    "text": "punkt 1 und 2 funktioniert. Punnkt 3 musst du mal machen",
+    "at": "2026-11-30T16:12:48.138Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich habe die Bedingungen gelesen. **Bei beiden Anbietern ist dein Vorhaben weder ausdrücklich erlaubt noch verboten.** Mit ein paar Auflagen halte ich es für vertretbar. Ein Restrisiko bleibt, vor allem bei OpenAI.\n\n## Anthropic (Claude Team)\n\n- **Für Team gelten die Commercial Terms, nicht die Consumer Terms.** Das sagt die Claude-Code-Rechtsseite wörtlich: *„Commercial Terms of Service – for Team, Enterprise, and Claude API users.“* Das Verbot von *„automated or non-human means“* steht nur in den Consumer Terms (Abschnitt 3) und betrifft dich damit nicht ([Claude Code Legal](https://code.claude.com/docs/en/legal-and-compliance), [Commercial Terms, gültig ab 17.06.2025](https://www.anthropic.com/legal/commercial-terms)).\n- Die Commercial Terms enthalten **keine Regel** zu Automatisierung, Bots, CI oder OAuth.\n- Die Claude-Code-Seite sagt zur Anmeldung:\n  - *„OAuth authentication is intended exclusively for purchasers of Claude Free, Pro, Max, Ultra, Team, and Enterprise subscription plans and is designed to support ordinary use of Claude Code“*\n  - Ausdrücklich erlaubt: *„signing in to the unmodified Claude Code binary with their own Claude subscription“*\n  - Wer Produkte baut, auch mit dem Agent SDK, soll dagegen API-Keys nutzen.\n- `setup-token` und CI werden in den Bedingungen nicht erwähnt. Die offiziellen Docs bieten den Weg für GitHub Actions mit Team-Abos aber ausdrücklich an.\n- **Einschätzung:** vertretbar, solange du das **unveränderte Claude-Code-Binary** mit **deinem eigenen Sitz** nutzt und kein SDK oder eigenen Client baust.\n\n## OpenAI (ChatGPT Business)\n\n- Es gelten der **OpenAI Services Agreement** (aktualisiert am 01.12.2025, gültig ab 01.01.2026) und die Service Terms (Stand 13.11.2026) ([Business Terms](https://openai.com/policies/business-terms/), [Service Terms](https://openai.com/policies/service-terms/)).\n- Diese Stellen sind relevant:\n  - 3.1: *„Customer will not share Account access credentials or individual login credentials between multiple users.“*\n  - 3.2: *„End User Accounts may only be provisioned to, registered for, and used by, a single End User.“*\n  - 3.3(i): Usage Limits dürfen nicht umgangen werden.\n- Zu Automatisierung oder CI steht dort **nichts**.\n- Die Codex-Anleitung für CI beschreibt den Weg als *„advanced workflow for enterprise and other trusted private automation“*. Für die meisten CI-Jobs empfiehlt sie API-Keys und schreibt: *„Do not use this workflow for public or open-source repositories.“* ([CI/CD-Auth](https://learn.chatgpt.com/docs/auth/ci-cd-auth)). Den Wortlaut der Anleitung konnte ich nur über eine Zusammenfassung lesen, die Zitate sind daher nicht wortgenau geprüft.\n- **Einschätzung:** Der Weg ist von OpenAI vorgesehen. Die Bedingungen verlangen aber, dass der Sitz nur **deiner** ist. Der heikle Punkt: Wenn andere Personen Tickets anlegen und Codex sie unter deinem Sitz abarbeitet, kann man das als Nutzung durch mehrere Personen auslegen.\n\n## Auflagen, die ich in den Knoten aufnehme\n\n1. Nur die unveränderten offiziellen CLIs. Kein Agent SDK, kein eigener Client.\n2. Das Repo ist privat. Das ist bei OpenAI ausdrücklich gefordert.\n3. Nur du hast Zugriff auf den Runner und die Anmeldedaten. Niemand sonst sieht oder nutzt `auth.json` oder das Claude-Token.\n4. Limits werden nie umgangen. Ist ein Limit erreicht, pausiert die Arbeit. Es gibt keinen Wechsel auf weitere Sitze, um mehr Kontingent zu bekommen.\n5. Die Allowlist der Autoren (3.3) enthält zunächst nur dich. Sollen andere Personen Tickets für die Agents freigeben, holst du vorher eine schriftliche Freigabe des Workspace-Admins bzw. von OpenAI ein.\n6. Die Prüfung wird jährlich wiederholt, bei Änderungen an den Bedingungen sofort.\n\n**Eine Korrektur zu Codex:** Die Anleitung sagt *„seed auth.json only if missing“* und *„do not overwrite a persistent runner's refreshed file“*. Außerdem gilt eine `auth.json` pro Runner bzw. pro serialisiertem Job-Strom. Daraus folgt:\n- `CODEX_HOME` liegt dauerhaft in einem Volume auf dem Runner.\n- Das Volume wird nur beim allerersten Mal befüllt.\n- Codex erneuert die Datei selbst etwa alle 8 Tage.\n\nDas ist einfacher als mein bisheriges „nach jedem Lauf zurückschreiben“. Die Regel „höchstens 1 Codex-Job gleichzeitig“ bleibt.\n\nDamit sind alle drei Prüfpunkte erledigt. Wenn du mit den Auflagen einverstanden bist, kann 3.2 festgelegt werden. Das ist eine Einschätzung der Texte, keine Rechtsberatung.",
+    "tools": [
+      {
+        "name": "Agent",
+        "detail": ""
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://www.anthropic.com/legal/commercial-terms"
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://code.claude.com/docs/en/legal-and-compliance"
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://www.anthropic.com/legal/consumer-terms"
+      },
+      {
+        "name": "Agent",
+        "detail": ""
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://openai.com/policies/business-terms/"
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://openai.com/policies/service-terms/"
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://developers.openai.com/codex/auth/ci-cd-auth"
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://openai.com/policies/usage-policies/"
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://learn.chatgpt.com/docs/auth/ci-cd-auth"
+      }
+    ],
+    "at": "2026-11-30T16:14:09.519Z"
+  }
+]

@@ -1,0 +1,25 @@
+Andere Knoten im chat referenzieren können (auf deren Plan oder Konzept zB mit #2.3.1  oder sowas)
+
+Knoten verschieben können
+
+Mittendrin Knoten erstellen/einschieben können
+
+Directory auswählen können wo gearbeitet und dort dokumentte verlinken können
+
+Dokumenten attachments zu den einzelnen knoten? (Wenn ich zB ein Bild anhängen will an einen knoten um das bildflich zu zeigen oder ich
+möchte ein extra dokument für einen knoten anfertigen, welches an den kontext des knoten gehangen wird?)
+
+knoten sollte man ein und ausklappen können
+
+question tool einbinden (das wo man die vorgeschlagenen antworten auswählen kann oder eigene gibt etc)
+
+es sollte mehr als ein chat möglich sein pro knoten, welcher ebenfalls die aktuellen informationen zu knoten/konzept/planung, etc bekommt
+
+markdown muss richtig und gut visualisiert werden
+
+MCP geben oder ähnliches, damit das LLM auch direkt selbst das Konzept verändern kann, wenn ausdrücklich gewollt.
+Sollte vorher aber immer abgefragt werden. Theoretisch reicht es ja auch, dass der agent zugriff auf die MD file hat oder?
+
+Andere Knoten können vielleicht Notizen oder Infos an andere Knoten geben?
+Zum beispiel knote 2.1 Plant "Transport"  2.5 plant "Budget", dann muss entweder Kalkulation des Transports an Budget gehen oder Budget muss den Transport kennen
+um Kosten zu berechnen

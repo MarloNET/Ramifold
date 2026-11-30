@@ -1,0 +1,379 @@
+[
+  {
+    "role": "user",
+    "text": "kurz und knapp erstmal, was müssen wir hier konkret planen",
+    "at": "2026-11-30T14:07:34.868Z"
+  },
+  {
+    "role": "assistant",
+    "text": "# Was 3.1 konkret festlegen muss\n\n1. **Server und Container-Laufzeit:** Hardware, Betriebssystem und Docker oder Podman (rootless). Ich empfehle Linux, denn Container-Isolation und Netzsperren sind unter Windows deutlich umständlicher.\n2. **Runner-Modell:** Wie wird „ein frischer Container pro Job“ umgesetzt?\n   - **a)** Ein dauerhafter Runner startet für jeden Agent-Schritt einen eigenen Container. Die Steuerungsschritte mit App-Token laufen außerhalb davon.\n   - **b)** Kurzlebige Runner (`--ephemeral`), die nach einem Job neu erzeugt werden.\n\n   Variante a passt am besten zur Trennung von Steuerung und Agent aus Knoten 3.\n3. **Basis-Image:**\n   - Inhalt: Claude Code CLI, Codex CLI, git und die Werkzeuge des Ziel-Projekts\n   - feste Versionen\n   - Bau und Ablage des Images\n   - keine Anmeldedaten im Image\n4. **Härtung des Agent-Containers:**\n   - läuft nicht als root\n   - Dateisystem nur lesbar, außer dem Arbeitsverzeichnis\n   - `cap-drop ALL`\n   - kein Docker-Socket im Container\n5. **Ressourcen-Grenzen pro Job:** CPU, RAM, Plattenplatz, maximale Zahl an Prozessen und eine harte Laufzeitgrenze. Höchstens 2 Container laufen parallel, abgestimmt mit Unterpunkt 2.\n6. **Netzwerk-Allowlist:**\n   - Umsetzung: Proxy mit Domain-Liste (z. B. Squid) oder Firewall-Regeln wie iptables/nftables, dazu die Frage der DNS-Auflösung\n   - Ziele: die Endpunkte der Modelle (kommen aus 3.2), die Paket-Registries und optional GitHub nur lesend\n7. **Anmeldung beim Start einbringen:** Nur die technische Seite wird hier festgelegt, zum Beispiel per Umgebungsvariable oder tmpfs-Mount. Welche Anmeldeart es wird, entscheidet 3.2.\n8. **Aufräumen:**\n   - Container mit `--rm` starten\n   - Arbeitsverzeichnis als Volume oder tmpfs, das nach dem Job weg ist\n   - Aufräumen garantiert auch bei Abbruch, über Job-Hooks oder einen zeitgesteuerten Prune\n9. **Wartung:**\n   - Updates für Runner und Betriebssystem\n   - Rhythmus für den Neubau des Images\n   - Versionen der CLIs anheben\n   - Plattenplatz und Zustand des Runners überwachen\n\n**Abhängigkeiten:** Die Punkte 6 und 7 warten auf 3.2. Bei Punkt 4 ist Folgendes noch offen: Bestätigt 3.3 die Regel „Agent ohne GitHub-Token“, braucht der Container keinen Schreibzugriff auf GitHub. Alles andere können wir sofort festlegen.\n\nFür den Start brauche ich zwei Angaben von dir:",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Auf welchem Server und Betriebssystem soll der Runner laufen?",
+        "header": "Server",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Linux (eigener Server/VM)",
+            "description": "z. B. Ubuntu LTS oder Debian; beste Unterstützung für Container-Isolation und Netzsperren",
+            "recommended": true
+          },
+          {
+            "label": "Windows-Server",
+            "description": "möglich, aber Container-Isolation und Egress-Filter sind deutlich aufwendiger",
+            "recommended": false
+          },
+          {
+            "label": "Noch offen",
+            "description": "Ich lege in 3.1 eine Empfehlung für Hardware und Betriebssystem vor",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Welche Container-Laufzeit soll eingesetzt werden?",
+        "header": "Runtime",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Docker",
+            "description": "verbreitet, gute Unterstützung in GitHub Actions; der Daemon läuft als root, wenn kein rootless-Modus genutzt wird",
+            "recommended": false
+          },
+          {
+            "label": "Podman rootless",
+            "description": "kein root-Daemon, dadurch bessere Isolation; etwas mehr Aufwand bei der Integration in Actions",
+            "recommended": true
+          },
+          {
+            "label": "Egal, du empfiehlst",
+            "description": "Ich wähle nach dem Betriebssystem und begründe die Wahl",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T14:08:00.308Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Auf welchem Server und Betriebssystem soll der Runner laufen? → Linux (eigener Server/VM)\n2. Welche Container-Laufzeit soll eingesetzt werden? → Eigene Antwort: wie viel mehr aufwand benötigt podman",
+    "answers": [
+      {
+        "selected": [
+          "Linux (eigener Server/VM)"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [],
+        "custom": "wie viel mehr aufwand benötigt podman"
+      }
+    ],
+    "at": "2026-11-30T14:08:52.223Z"
+  },
+  {
+    "role": "assistant",
+    "text": "# Wie viel Mehraufwand Podman rootless bedeutet\n\n**Kurz gesagt:** Bei unserem Aufbau kostet Podman einmalig etwa einen halben bis einen Tag mehr Einrichtung. Im laufenden Betrieb gibt es kaum Mehraufwand. Das ist eine Schätzung aus Erfahrung, ich habe dafür nicht recherchiert.\n\n## Warum der Mehraufwand klein bleibt\n\nWir starten die Agent-Container selbst per Skript, also mit `podman run …` in einem normalen Workflow-Schritt. Damit umgehen wir die Teile von GitHub Actions, die fest auf Docker setzen: `container:`-Jobs, `services:` und Docker-Container-Actions.\n\n## Was mit Podman rootless zusätzlich zu tun ist\n\n| Thema | Aufwand |\n|---|---|\n| Eigener Benutzer für den Runner mit `subuid`/`subgid` und `loginctl enable-linger`, damit Container ohne Login weiterlaufen | gering, einmalig |\n| **Ressourcen-Grenzen:** Rootless setzt CPU- und IO-Grenzen nur durch, wenn cgroups v2 und eine Delegation per systemd-Drop-in eingerichtet sind. Ohne Delegation werden `--cpus` und ähnliche Flags verweigert oder greifen nicht. | gering, einmalig, aber leicht zu übersehen |\n| **Netzwerk:** Rootless nutzt `pasta` bzw. `slirp4netns`, Firewall-Regeln auf dem Host greifen dort nicht direkt. Die Allowlist setzen wir deshalb ohnehin über einen Proxy um: ein internes Netz, und nur der Proxy-Container kommt nach draußen. Das funktioniert mit Docker und Podman gleich. | neutral |\n| Abweichungen bei Flags und im Verhalten, etwa bei Volume-Rechten durch das User-Namespace-Mapping (`:U`, `--userns=keep-id`) | gering, beim ersten Testlauf |\n\n## Wo es teurer werden kann\n\nNutzen Build oder Tests des Ziel-Projekts selbst Docker, zum Beispiel über Testcontainers oder `docker compose`, braucht Podman die Docker-kompatible Schnittstelle (`podman.socket` mit `DOCKER_HOST`). Das funktioniert meistens, hat aber Sonderfälle wie Ryuk bei Testcontainers oder Netzwerke in Compose. Außerdem bräuchte der Agent dann Container in Containern, und das schwächt die Isolation unabhängig von der Laufzeit.\n\n## Was es dafür bringt\n\nEs gibt keinen Daemon, der als root läuft. Bricht ein Agent aus seinem Container aus, landet er beim Benutzer des Runners und nicht bei root. Für Code, der sich von Prompt-Injection steuern lassen könnte, ist das ein echter Gewinn.\n\n## Empfehlung\n\n**Podman rootless**, aufgerufen über ein kleines Wrapper-Skript (`run-agent.sh`). Falls doch etwas hakt, lässt sich die Laufzeit an einer einzigen Stelle austauschen, notfalls gegen Docker rootless.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Soll Podman rootless als Container-Laufzeit festgelegt werden?",
+        "header": "Runtime",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Podman rootless",
+            "description": "Etwa ein halber bis ein Tag mehr Einrichtung, dafür bessere Isolation. Die Laufzeit bleibt über einen Wrapper austauschbar.",
+            "recommended": true
+          },
+          {
+            "label": "Docker rootless",
+            "description": "Kompromiss: Docker-kompatibel, ohne root-Daemon, Einrichtungsaufwand ähnlich wie bei Podman",
+            "recommended": false
+          },
+          {
+            "label": "Docker (Standard)",
+            "description": "Am wenigsten Aufwand, aber ein Daemon, der als root läuft",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Brauchen Build oder Tests des Ziel-Projekts selbst Container, zum Beispiel über Testcontainers oder docker compose?",
+        "header": "Tests",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nein",
+            "description": "Nur normale Unit- und Integrationstests ohne Container",
+            "recommended": false
+          },
+          {
+            "label": "Ja",
+            "description": "Dann planen wir die Docker-Schnittstelle bzw. einen getrennten CI-Pfad ein",
+            "recommended": false
+          },
+          {
+            "label": "Weiß noch nicht",
+            "description": "Ich plane es als Option ein, ohne es vorauszusetzen",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T14:09:17.936Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Soll Podman rootless als Container-Laufzeit festgelegt werden? → Podman rootless\n2. Brauchen Build oder Tests des Ziel-Projekts selbst Container, zum Beispiel über Testcontainers oder docker compose? → Nein",
+    "answers": [
+      {
+        "selected": [
+          "Podman rootless"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Nein"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T14:10:12.467Z"
+  },
+  {
+    "role": "assistant",
+    "text": "# Entwurf für die übrigen Punkte von 3.1\n\nFestgelegt sind Linux, Podman rootless und keine Container in den Tests. Hier mein Vorschlag für den Rest. Wo nichts anderes steht, würde ich es so festschreiben.\n\n**1. Runner-Modell:** Dauerhafte Runner-Prozesse unter einem eigenen Linux-Benutzer ohne root-Rechte. Jeder Agent- und jeder CI-Schritt läuft in einem eigenen, frischen Container, gestartet über `run-agent.sh`. Die Steuerungsschritte mit App-Token laufen im Runner selbst, nicht im Container.\n- Ein Runner-Prozess bearbeitet immer nur einen Job. Deshalb sind **4 Runner-Instanzen** geplant: 2 mit dem Label `agent` für die 2 parallelen Tickets und 2 mit dem Label `control` für Dispatcher, Übergangswächter und CI.\n- Kurzlebige Runner, die pro Job neu registriert werden, verschieben wir auf später. Vor jedem Job leert ein Job-Hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED/COMPLETED`) das Verzeichnis `_work`. Damit sind wir für den Pilot sauber genug.\n\n**2. CI im Container:** CI führt Code aus, den ein Agent geschrieben hat, und bekommt deshalb dieselbe Isolation: Container ohne Secrets und mit Netz nur über die Allowlist. Die Abstimmung dazu läuft mit Unterpunkt 5.\n\n**3. Basis-Image:** Ein gemeinsames Image für alle Rollen, damit nur eines gepflegt werden muss. Es enthält:\n- Debian slim\n- Node LTS\n- Claude Code CLI und Codex CLI mit festen Versionen\n- git und die Werkzeuge des Ziel-Projekts\n- einen Benutzer ohne root-Rechte\n\nAnmeldedaten kommen nicht ins Image. Gebaut wird per Workflow, abgelegt in der lokalen Registry oder in GHCR (privat).\n\n**4. Härtung:** `--read-only` mit beschreibbarem `/workspace` und `/tmp` (tmpfs), `--cap-drop=ALL`, `--security-opt no-new-privileges`, kein Podman-Socket im Container und `--userns=keep-id`.\n\n**5. Ressourcen pro Container (Startwerte):**\n\n| Ressource | Startwert |\n|---|---|\n| CPU | 4 vCPU |\n| RAM | 8 GB |\n| Plattenplatz im Arbeitsverzeichnis | 20 GB |\n| Prozesse (`--pids-limit`) | 1024 |\n| Laufzeit | 60 min, CI 30 min |\n\nDaraus folgt als Mindestgröße für den Server: 12–16 vCPU, 32 GB RAM und 200 GB SSD.\n\n**6. Netzwerk-Allowlist:** Die Agent-Container hängen an einem **internen Podman-Netz ohne Zugang nach draußen**. Der einzige Weg hinaus führt über einen **Squid-Proxy-Container** mit einer Domain-Allowlist (CONNECT, ohne TLS aufzubrechen), angesprochen über `HTTPS_PROXY`.\n- Auf der Liste stehen die Endpunkte der Modelle (aus 3.2), npm oder die Registry des Projekt-Stacks und `github.com` nur zum Lesen, falls nötig.\n- Die Liste liegt versioniert in `.github/egress-allowlist.txt`.\n- **Noch zu prüfen:** Beachten beide CLIs `HTTPS_PROXY`? Bei Claude Code ist das dokumentiert. Bei Codex muss es ein Test bestätigen.\n\n**7. Anmeldung einbringen:** Die Anmeldung kommt per Umgebungsvariable oder als Datei auf einem tmpfs-Mount, nur für die Laufzeit. Welche der beiden Formen, entscheidet 3.2.\n\n**8. Aufräumen:**\n- Container mit `podman run --rm`.\n- Das Arbeitsverzeichnis ist ein Volume pro Job, das am Ende des Jobs gelöscht wird (`if: always()`).\n- Zusätzlich räumt ein nächtlicher Timer per `podman system prune` auf und meldet volle Platten.\n\n**9. Wartung:**\n- Sicherheitsupdates des Betriebssystems laufen über `unattended-upgrades`.\n- Der Runner aktualisiert sich selbst. Das ist Pflicht, denn veraltete Runner bekommen keine Jobs mehr.\n- Das Image wird jede Woche neu gebaut. Neue CLI-Versionen kommen per Renovate-PR mit festen Versionen, werden also nie automatisch auf „latest“ gehoben.\n- Für den Zustand der Runner gibt es einen Health-Check. Die Meldung läuft über den Kanal aus Unterpunkt 7.\n\nOffen sind noch zwei Punkte, die das Image und die Allowlist bestimmen:",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Welchen Tech-Stack hat das Ziel-Projekt, also was muss ins Basis-Image und welche Registries kommen auf die Allowlist?",
+        "header": "Stack",
+        "multiSelect": true,
+        "options": [
+          {
+            "label": "Node/TypeScript",
+            "description": "npm-Registry, Node LTS",
+            "recommended": false
+          },
+          {
+            "label": "Python",
+            "description": "PyPI, Python-Toolchain",
+            "recommended": false
+          },
+          {
+            "label": ".NET",
+            "description": "NuGet, .NET SDK",
+            "recommended": false
+          },
+          {
+            "label": "Java/Kotlin",
+            "description": "Maven Central/Gradle",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Passt das Runner-Modell für den Pilot: dauerhafte Runner, Container pro Schritt und Leeren des Arbeitsverzeichnisses per Job-Hook?",
+        "header": "Runner",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Ja, so festlegen",
+            "description": "Am einfachsten für den Pilot. Kurzlebige Runner bleiben als späterer Ausbau möglich.",
+            "recommended": true
+          },
+          {
+            "label": "Gleich kurzlebige Runner",
+            "description": "Jeder Runner wird nach einem Job verworfen, das ist am saubersten. Dafür braucht es einen Supervisor, der Runner per JIT-Token neu registriert, also mehr Aufwand.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T14:10:46.979Z"
+  },
+  {
+    "role": "user",
+    "text": "bevor ich weiter fragen beantworte, sollen wir diesen knoten weiter ausführen und unterpunkte aufsetzen oder sollen wir auf dem knioten bleiben und die dinge weiter defnieren?",
+    "at": "2026-11-30T14:13:13.813Z"
+  },
+  {
+    "role": "assistant",
+    "text": "**Ich empfehle, auf diesem Knoten zu bleiben und ihn hier fertig zu definieren.**\n\nGründe:\n- **Der Umfang ist überschaubar.** Die neun Punkte haben eine Vorlage, und die meisten sind schon mit Standardwerten belegt. Offen sind nur zwei Antworten (Stack und Runner-Modell) und die Abhängigkeit von 3.2.\n- **Die Punkte hängen eng zusammen.** Image, Härtung, Netz und Aufräumen landen alle im selben `run-agent.sh` und in der Konfiguration von Podman. Als eigene Unterpunkte bekämen sie viele Schnittstellen und wenig eigenen Inhalt.\n- **Das Detail fehlt woanders.** Was jetzt noch fehlt, ist Umsetzungsdetail, etwa die Squid-Konfiguration oder die Drop-ins für cgroups. Das gehört in die Umsetzung, nicht in weitere Planungsknoten.\n\n**Wann ein Unterpunkt doch sinnvoll wäre:** wenn sich die Netzwerk-Allowlist im Test als schwierig herausstellt. Das wäre zum Beispiel der Fall, wenn Codex `HTTPS_PROXY` nicht beachtet und wir auf einen transparenten Proxy oder nftables im Netz-Namespace ausweichen müssen. Dann würde ich nur dieses Thema als Unterpunkt 3.1.1 auslagern.\n\n**Vorschlag für das weitere Vorgehen:**\n1. Du beantwortest die zwei offenen Fragen (Stack und Runner-Modell).\n2. Ich fasse 3.1 als fertiges Ergebnis zusammen. Die Teile, die von 3.2 abhängen, stehen darin als Schnittstelle: die Form der Anmeldung (Umgebungsvariable oder tmpfs-Datei) und die Endpunkte der Modelle auf der Allowlist.\n3. Festlegen kannst du 3.1 dann sofort. Ist 3.2 entschieden, wird nur noch die Schnittstelle ausgefüllt.",
+    "tools": [],
+    "at": "2026-11-30T14:13:25.837Z"
+  },
+  {
+    "role": "user",
+    "text": "dann frag deine fragen nochnmals",
+    "at": "2026-11-30T14:13:39.476Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Hier sind die beiden offenen Fragen noch einmal:",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Welchen Tech-Stack hat das Ziel-Projekt, also was muss ins Basis-Image und welche Registries kommen auf die Allowlist?",
+        "header": "Stack",
+        "multiSelect": true,
+        "options": [
+          {
+            "label": "Node/TypeScript",
+            "description": "npm-Registry, Node LTS",
+            "recommended": false
+          },
+          {
+            "label": "Python",
+            "description": "PyPI, Python-Toolchain",
+            "recommended": false
+          },
+          {
+            "label": ".NET",
+            "description": "NuGet, .NET SDK",
+            "recommended": false
+          },
+          {
+            "label": "Java/Kotlin",
+            "description": "Maven Central/Gradle",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Passt das Runner-Modell für den Pilot: dauerhafte Runner, Container pro Schritt und Leeren des Arbeitsverzeichnisses per Job-Hook?",
+        "header": "Runner",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Ja, so festlegen",
+            "description": "Am einfachsten für den Pilot. Kurzlebige Runner bleiben als späterer Ausbau möglich.",
+            "recommended": true
+          },
+          {
+            "label": "Gleich kurzlebige Runner",
+            "description": "Jeder Runner wird nach einem Job verworfen, das ist am saubersten. Dafür braucht es einen Supervisor, der Runner per JIT-Token neu registriert, also mehr Aufwand.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T14:13:45.935Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Welchen Tech-Stack hat das Ziel-Projekt, also was muss ins Basis-Image und welche Registries kommen auf die Allowlist? → Eigene Antwort: Naja das ist ja projekt abhängig. Für das erste projekt was wir haben ist es Node/Typescript, aber später soll das ja vielleicht auch auf andere projekte übernommen werden und dann muss das anpassbar sein\n2. Passt das Runner-Modell für den Pilot: dauerhafte Runner, Container pro Schritt und Leeren des Arbeitsverzeichnisses per Job-Hook? → Ja, so festlegen",
+    "answers": [
+      {
+        "selected": [],
+        "custom": "Naja das ist ja projekt abhängig. Für das erste projekt was wir haben ist es Node/Typescript, aber später soll das ja vielleicht auch auf andere projekte übernommen werden und dann muss das anpassbar sein"
+      },
+      {
+        "selected": [
+          "Ja, so festlegen"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T14:19:37.426Z"
+  },
+  {
+    "role": "assistant",
+    "text": "# Ergebnis 3.1: Runner und Isolation (Entwurf zum Festlegen)\n\n## Ziel\n\nJeder Agent- und CI-Schritt läuft auf einem eigenen Linux-Server in einem frischen, gehärteten Podman-Container ohne root-Rechte. Der Container hat begrenzte Ressourcen, kommt nur über eine Allowlist ins Netz und wird nach dem Job vollständig verworfen. Das Image ist **zweistufig**: Eine gemeinsame Basis enthält die Agent-Werkzeuge, eine Schicht pro Projekt den Tech-Stack. So lässt sich der Aufbau auf weitere Projekte übertragen.\n\n## Entscheidungen\n\n- **Server:** Linux (z. B. Ubuntu LTS) auf eigenem Server oder eigener VM.\n- **Container-Laufzeit:** Podman rootless. Die Container starten nur über `run-agent.sh`. Darin steckt die ganze Container-Logik, deshalb ließe sich die Laufzeit dort an einer Stelle austauschen.\n- **Runner-Modell:** dauerhafte Runner-Prozesse unter einem eigenen Linux-Benutzer ohne root-Rechte.\n  - 4 Instanzen: 2 mit Label `agent`, 2 mit Label `control` für Dispatcher, Übergangswächter und CI.\n  - Die Runner sind auf Organisationsebene registriert. Eine Runner-Gruppe beschränkt sie auf die freigegebenen Repos.\n  - Ein Job-Hook leert `_work` vor und nach jedem Job.\n  - Kurzlebige Runner, die pro Job neu registriert werden, bleiben ein späterer Ausbau.\n- **Trennung:** Steuerungsschritte mit App-Token laufen im Runner. Agent- und CI-Schritte laufen im Container und bekommen kein GitHub-Token.\n- **CI wird wie ein Agent isoliert.** Sie führt Code aus, den ein Agent geschrieben hat, und bekommt deshalb denselben Container und dieselbe Allowlist, ohne Secrets.\n- **Zweistufiges Image:**\n  - **Basis-Image `ramifold-agent-base`** (zentral gepflegt): Debian slim, Node LTS, Claude Code CLI und Codex CLI mit festen Versionen, git, ripgrep und ein Benutzer ohne root-Rechte. Anmeldedaten kommen nie hinein.\n  - **Projekt-Schicht:** Im Ziel-Repo liegt `.github/ramifold/Containerfile` mit `FROM ramifold-agent-base:<version>`. Dort stehen die Werkzeuge des Stacks. Beim Pilot ist das Node/TypeScript, ergänzt z. B. um pnpm, falls das Projekt es nutzt.\n- **Allowlist in zwei Stufen:**\n  - **Basisliste** (zentral): die Endpunkte der Modelle aus 3.2, dazu `github.com` nur zum Lesen, falls nötig.\n  - **Projektliste:** in `.github/ramifold.yml` unter `egress.allow`, für den Pilot `registry.npmjs.org`.\n- **Konfiguration nur vom Default-Branch.** Containerfile und Allowlist liest und baut die Steuerung nur vom Default-Branch, nie aus einem PR-Branch. Ein Agent kann seine eigene Umgebung also nicht über einen PR aufweiten. Dass Änderungen an diesen Dateien eine Prüfung durch den Menschen brauchen (CODEOWNERS), geht als Übergabe an 3.3.\n- **Härtung des Containers:**\n  - `--read-only` mit beschreibbarem `/workspace` und `/tmp` als tmpfs\n  - `--cap-drop=ALL`\n  - `--security-opt no-new-privileges`\n  - `--userns=keep-id`\n  - kein Podman-Socket im Container\n- **Ressourcen pro Container (Startwerte, über `ramifold.yml` anpassbar):**\n\n  | Ressource | Startwert |\n  |---|---|\n  | CPU | 4 vCPU |\n  | RAM | 8 GB |\n  | Plattenplatz im Arbeitsverzeichnis | 20 GB |\n  | Prozesse (`--pids-limit`) | 1024 |\n  | Laufzeit Agent | 60 min |\n  | Laufzeit CI | 30 min |\n\n  Damit die CPU-Grenzen auch ohne root-Rechte greifen, delegiert ein systemd-Drop-in die cgroups-v2-Controller (`cpu cpuset io memory pids`).\n- **Netz:** Die Container hängen an einem internen Podman-Netz ohne Zugang nach draußen. Der einzige Weg hinaus führt über einen Squid-Proxy-Container mit Domain-Allowlist (CONNECT, ohne TLS aufzubrechen), angesprochen über `HTTPS_PROXY`.\n- **Aufräumen:**\n  - Container mit `podman run --rm`.\n  - Das Arbeitsverzeichnis ist ein Volume pro Job, das bei `if: always()` gelöscht wird.\n  - Ein nächtlicher Timer räumt per `podman system prune` auf und meldet volle Platten.\n- **Wartung:**\n  - Sicherheitsupdates des Betriebssystems über `unattended-upgrades`.\n  - Der Runner aktualisiert sich selbst. Das ist Pflicht, sonst bekommt er keine Jobs mehr.\n  - Basis- und Projekt-Images werden jede Woche neu gebaut.\n  - Neue CLI-Versionen kommen per Renovate-PR mit festen Versionen, nie automatisch auf „latest“.\n  - Ein Health-Check prüft die Runner und meldet über den Kanal aus Unterpunkt 7.\n\n## Plan (Bausteine)\n\n| Baustein | Ort |\n|---|---|\n| Server-Einrichtung: Benutzer, subuid/subgid, linger, cgroup-Drop-in, Podman, 4 Runner als systemd-Dienste, Job-Hooks | zentrales Infra-Repo, z. B. `ramifold-runner` |\n| `run-agent.sh`: Image wählen, Härtung, Grenzen, Netz, Anmeldung einbringen, Aufräumen | Infra-Repo |\n| Basis-Image und Workflow zum Bauen | Infra-Repo, abgelegt in der privaten Registry (lokal oder GHCR) |\n| Squid-Container und Basisliste | Infra-Repo |\n| Projekt-`Containerfile`, `egress.allow`, Ressourcen-Overrides | jeweiliges Ziel-Repo unter `.github/ramifold/` und in `ramifold.yml` |\n\n**Ablauf eines Schritts:**\n1. Steuerung prüft die Allowlist der Autoren und legt den Kontext als Dateien ab.\n2. `run-agent.sh` baut das Projekt-Image vom Default-Branch oder nimmt es aus dem Cache.\n3. Start mit Härtung, Grenzen, internem Netz und Proxy, die Anmeldung kommt zur Laufzeit dazu.\n4. Ergebnisdatei.\n5. Container und Volume weg.\n6. Steuerung pusht und kommentiert.\n\n## Schnittstellen\n\n- **Von 3.2 (offen):** Form der Anmeldung (Umgebungsvariable oder tmpfs-Datei, Erneuerung) und die Endpunkte der Modelle für die Basisliste.\n- **An 3.3:**\n  - Es gibt keinen Token im Container.\n  - CODEOWNERS-Schutz für `.github/ramifold/**` und `ramifold.yml`.\n  - Test-Secrets wären ein eigener Pfad, für den Pilot sind keine nötig.\n- **An Unterpunkt 2:** 2 Runner mit Label `agent` begrenzen die Zahl paralleler Tickets. Für mehr Parallelität braucht es mehr Runner und mehr Hardware.\n- **An Unterpunkt 5:** CI läuft über `run-agent.sh` im Projekt-Image.\n\n## Abnahmekriterien\n\n- Nach einem Job sind weder Container noch Volume, `_work`-Inhalt oder Anmeldedaten auf dem Server übrig.\n- `curl https://example.com` aus dem Container scheitert, `registry.npmjs.org` und die Endpunkte der Modelle funktionieren.\n- Ein Prozess, der mehr Speicher als erlaubt belegt, wird beendet, ohne andere Jobs zu stören. Ein Job, der die Laufzeit überschreitet, wird abgebrochen und aufgeräumt.\n- Im Container ist der Benutzer nicht root. Das Dateisystem außerhalb von `/workspace` und `/tmp` ist nur lesbar.\n- Ein PR, der `egress.allow` oder das Containerfile ändert, wirkt sich auf seine eigenen Jobs nicht aus.\n- Ein zweites Projekt lässt sich nur mit einem eigenen Containerfile und eigener `ramifold.yml` anbinden, ohne Änderungen am Infra-Repo.\n\n## Offene Punkte\n\n1. **Proxy-Unterstützung von Codex:** Ob Codex `HTTPS_PROXY` beachtet, muss ein früher Test klären. Klappt es nicht, wandert das Thema in einen eigenen Unterpunkt 3.1.1 (transparenter Proxy oder nftables).\n2. **Anmeldung (von 3.2):** Die Einbringung der Anmeldung und die Endpunkte der Modelle werden ergänzt, sobald 3.2 entschieden ist.\n3. **Hardware:** Gesetzt ist eine Mindestgröße von 12–16 vCPU, 32 GB RAM und 200 GB SSD. Sie muss gegen den vorhandenen Server geprüft werden.\n\nDamit kann 3.1 festgelegt werden. Ist 3.2 entschieden, wird nur noch die Schnittstelle bei Punkt 2 ausgefüllt.",
+    "tools": [],
+    "at": "2026-11-30T14:20:15.624Z"
+  },
+  {
+    "role": "user",
+    "text": "kannst du mir das mal zusammenfassen, aber nur kurz und knapp damit ich das wichtigste lese und workflow vgerstehe etc",
+    "at": "2026-11-30T14:20:37.462Z"
+  },
+  {
+    "role": "assistant",
+    "text": "## 3.1 in Kürze\n\n**Grundidee:** Jeder Schritt eines Agents und jeder CI-Lauf läuft in einem eigenen, frischen Container. Darin gibt es keinen Zugriff auf GitHub, nur freigegebenes Internet und begrenzte Ressourcen. Nach dem Job wird der Container komplett gelöscht.\n\n**Ablauf eines Schritts:**\n```\nSteuerung (im Runner, mit App-Token)\n  → legt Ticket, Findings und Logs als Dateien ab\n  → run-agent.sh startet einen frischen Container\n       (ohne GitHub-Token, Internet nur über eine Allowlist, CPU, RAM und Zeit begrenzt)\n       → Agent programmiert und testet → schreibt eine Ergebnisdatei\n  → Container und Arbeitsverzeichnis werden gelöscht\nSteuerung → pusht, öffnet den PR, kommentiert, setzt den Status\n```\n\n**Das Wichtigste:**\n- **Server:** Linux mit Podman ohne root-Rechte. Es laufen 4 Runner: 2 für Agents und 2 für Steuerung und CI.\n- **Image in zwei Stufen:** Eine zentrale Basis enthält Claude Code, Codex und git. Darauf kommt pro Projekt eine eigene Schicht mit dem Tech-Stack, beim ersten Projekt Node/TypeScript. Damit lässt sich der Aufbau auf andere Projekte übertragen.\n- **Internet:** Freigegeben sind nur die Endpunkte der Modelle und die Paket-Registry des Projekts. Alles andere wird über einen Proxy blockiert.\n- **Grenzen pro Container:** 4 CPU, 8 GB RAM, 20 GB Platte, höchstens 60 Minuten.\n- **Schutz:** Projektkonfiguration und Image werden nur vom Haupt-Branch gelesen. Ein Agent kann sich also nicht selbst mehr Rechte geben.\n- **Wartung:** Updates laufen automatisch, die Images werden wöchentlich neu gebaut, neue Versionen der CLIs kommen per PR.\n\n**Noch offen:**\n- Ob Codex über den Proxy funktioniert, muss getestet werden.\n- Wie die Anmeldung in den Container kommt, entscheidet 3.2.\n- Ob der vorhandene Server groß genug ist. Gebraucht werden etwa 16 CPU und 32 GB RAM.",
+    "tools": [],
+    "at": "2026-11-30T14:20:47.760Z"
+  },
+  {
+    "role": "user",
+    "text": "was ist eigentlich mit Docker sandbox statt podman?",
+    "at": "2026-11-30T14:22:22.669Z"
+  },
+  {
+    "role": "assistant",
+    "text": "# Docker Sandboxes statt Podman?\n\n**Kurz:** Das ist eine interessante Option für später. Für den Pilot würde ich bei Podman bleiben, mit einem Hinweis: Durch `run-agent.sh` lässt sich die Laufzeit später austauschen.\n\n**Was Docker Sandboxes ist:** Ein Docker-Produkt, das speziell für Coding-Agents gebaut ist. Jeder Agent läuft in einer eigenen **microVM mit eigenem Kernel**. Ausgehender Verkehr läuft über einen Proxy auf dem Host mit Netz-Richtlinien (Presets plus Regeln pro Host). Unterstützt werden unter anderem Claude Code und Codex. ([Docker Blog](https://www.docker.com/blog/docker-sandboxes-run-claude-code-and-other-coding-agents-unsupervised-but-safely/), [andrewlock.net](https://andrewlock.net/running-ai-agents-safely-in-a-microvm-using-docker-sandbox/))\n\n**Was dafür spricht:**\n- **Stärkere Isolation:** Eine VM mit eigenem Kernel isoliert stärker als ein Container ohne root-Rechte.\n- **Netz-Allowlist eingebaut:** Unser eigener Squid-Proxy entfiele, und das Risiko, dass Codex den Proxy nicht beachtet, wäre wahrscheinlich kleiner.\n- **Fertige Vorlagen für Claude Code und Codex.**\n\n**Was dagegen spricht, vor allem für unseren Einsatz:**\n- **Gebaut für Entwickler-Laptops, nicht für headless CI.** Docker selbst positioniert das Produkt so ([Forbes, Nov. 2026](https://www.forbes.com/sites/janakirammsv/2026/11/26/docker-rebrands-around-trust-to-govern-ai-agents-on-developer-laptops/)). Eine Anleitung empfiehlt für CI/CD ausdrücklich Cloud-Sandboxes statt dieses Produkts ([morphllm](https://www.morphllm.com/docker-sandbox)).\n- **Unklare Lage unter Linux.** Ältere Quellen nennen Docker Desktop als Pflicht. Neuere nennen eine eigenständige `sbx`-CLI mit Ubuntu 24.04+ und KVM ([ops-imperium](https://ops-imperium.com/en/news/devops/docker-sandboxes-sbx-microvm-standalone-cli/), [Medium](https://medium.com/@vasanthank29/docker-sandboxes-running-claude-code-and-other-coding-agents-in-isolated-microvms-94cff12b2342)). Wegen KVM bräuchte eine VM als Server verschachtelte Virtualisierung.\n- **Junges Produkt mit Brüchen.** Die Releases vom November 2026 brechen den SSH- und Git-Transport und verlangen eine Migration ([wpnews](https://wpnews.pro/news/how-to-isolate-ai-coding-agents-with-docker-sandboxes-v0-54-0-and-ai-governance)).\n- **Offene Punkte, die ich nicht prüfen konnte:** Lizenz und Kosten im Firmeneinsatz, harte Ressourcen-Grenzen pro Sandbox und ein Betrieb ohne Login als Runner-Dienst. Die Quellen sind überwiegend Blogs Dritter und widersprechen sich teilweise.\n\n**Mein Vorschlag:**\n1. Wir legen 3.1 mit Podman fest, so wie geplant.\n2. Docker Sandboxes kommt als offener Punkt in 3.1: Nach dem Pilot prüfen wir in einem kurzen Test (ca. 1 Tag), ob es auf unserem Server headless läuft. Zu prüfen sind dabei KVM, Lizenz, Grenzen und Netz-Richtlinien.\n3. Passt das Ergebnis, ersetzt es die Container-Logik in `run-agent.sh` und den Squid-Proxy. Der übrige Ablauf bleibt gleich.",
+    "tools": [
+      {
+        "name": "ToolSearch",
+        "detail": "select:WebSearch"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Docker Sandboxes coding agents microVM Linux support network policy"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "\"docker sandbox\" claude codex headless CI Linux 2026"
+      }
+    ],
+    "questions": [
+      {
+        "question": "Wie gehen wir mit Docker Sandboxes um?",
+        "header": "Sandbox",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Podman, Sandbox später",
+            "description": "3.1 mit Podman festlegen. Docker Sandboxes nach dem Pilot in einem kurzen Test prüfen und über run-agent.sh austauschbar halten.",
+            "recommended": true
+          },
+          {
+            "label": "Erst Test, dann Wahl",
+            "description": "Vor dem Festlegen von 3.1 einen Tag lang Docker Sandboxes headless auf dem Server testen. Das verzögert 3.1, kann aber den Squid-Proxy einsparen.",
+            "recommended": false
+          },
+          {
+            "label": "Direkt Docker Sandboxes",
+            "description": "Auf Docker Sandboxes setzen, mit dem Risiko eines jungen Produkts für Laptops, ungeklärter Lage unter Linux und unklarer Lizenz",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T14:22:56.370Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Wie gehen wir mit Docker Sandboxes um? → Podman, Sandbox später",
+    "answers": [
+      {
+        "selected": [
+          "Podman, Sandbox später"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T14:23:00.232Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ist festgehalten: **3.1 bleibt bei Podman rootless.** Docker Sandboxes ist ein späterer Ausbau.\n\nIm Ergebnis von 3.1 ändert sich dadurch nur Folgendes:\n\n**Neue Entscheidung:**\n- **Docker Sandboxes ist ein späterer Ausbau, nicht Teil des Pilots.** Die Laufzeit bleibt hinter `run-agent.sh` gekapselt, damit sie ausgetauscht werden kann, ohne Workflows oder Steuerung zu ändern.\n\n**Neuer offener Punkt 4:**\n- **Test mit Docker Sandboxes nach dem Pilot (ca. 1 Tag).** Er prüft auf dem eigenen Server:\n  - Läuft es headless als Runner-Dienst?\n  - Ist KVM bzw. verschachtelte Virtualisierung verfügbar?\n  - Was kostet die Lizenz im Firmeneinsatz?\n  - Gibt es harte Ressourcen-Grenzen pro Sandbox?\n  - Lässt sich die Netz-Richtlinie als Datei versionieren?\n  - Erfolgt die Anmeldung über den Proxy auf dem Host?\n\n  Passt das Ergebnis, ersetzt Docker Sandboxes die Container-Logik in `run-agent.sh` und den Squid-Proxy.\n\nSonst bleibt alles wie in der Zusammenfassung. Du kannst 3.1 jetzt festlegen. Ist 3.2 entschieden, ergänze ich nur noch, wie die Anmeldung in den Container kommt und welche Endpunkte der Modelle auf die Allowlist müssen.",
+    "tools": [],
+    "at": "2026-11-30T14:23:08.899Z"
+  },
+  {
+    "role": "user",
+    "text": "kann ich später dennoch einfach die anzahl der agents die developen kontrolieren? Jeder agent bekommt einen eigenen Container oder? wenn wir aber pro container schon einiges an ressourcen zu ordnen.. oder wie genau? Also ich will immernoch in der lage sein die developer und reviewer am ende hochzuskalieren oder runter zu skalieren",
+    "at": "2026-11-30T14:28:57.953Z"
+  },
+  {
+    "role": "assistant",
+    "text": "**Ja, das geht.** Die Anzahl ist kein fester Wert im Aufbau, sondern ein Regler.\n\n## Wie es funktioniert\n\n- **Ja, jeder Agent-Schritt bekommt seinen eigenen Container.** Er existiert aber nur, solange der Schritt läuft. Ein Reviewer, der gerade nichts zu tun hat, belegt keine Ressourcen.\n- **Die Ressourcen-Werte sind Obergrenzen, keine Reservierung.** „8 GB RAM“ heißt: Der Container darf höchstens 8 GB nutzen. Fest belegt werden sie nicht. Ein Review, das nur Code liest, braucht tatsächlich viel weniger.\n\n## Die zwei Regler zum Skalieren\n\n1. **Anzahl der Agent-Runner auf dem Server.** Sie ist die harte Obergrenze, denn jeder Runner bearbeitet höchstens einen Job und damit einen Container gleichzeitig. Die Runner laufen als systemd-Vorlage (`ramifold-runner@1…N`). Hochskalieren heißt einen weiteren Runner starten, runterskalieren heißt einen stoppen.\n2. **Grenzen pro Rolle in `ramifold.yml`**, die der Dispatcher einhält, zum Beispiel:\n   ```yaml\n   concurrency:\n     developer: 2\n     reviewer: 2\n     qa: 1\n   ```\n   So steuerst du Developer und Reviewer getrennt, ohne am Server etwas anzufassen.\n\n## Ressourcen pro Rolle\n\nIch passe die Planung so an, dass jede Rolle ein eigenes Profil bekommt:\n\n| Rolle | CPU | RAM | Begründung |\n|---|---|---|---|\n| Developer | 4 | 8 GB | baut, testet, installiert Pakete |\n| Reviewer | 2 | 4 GB | liest vor allem den Diff, kann aber Tests ausführen |\n| QA | 2 | 4 GB | prüft gegen die Akzeptanzkriterien |\n| CI | 4 | 8 GB | Build und Tests |\n\n**Faustregel für die Kapazität:** Die Summe der Grenzen aller gleichzeitig laufenden Container sollte etwa 80 % des Servers nicht überschreiten. Beispiel bei 16 vCPU und 32 GB: 2 Developer, 2 Reviewer und 1 CI-Lauf ergeben 20 GB und passen gut.\n\n## Wenn ein Server nicht mehr reicht\n\nEin zweiter Server bekommt dieselbe Einrichtung, und seine Runner melden sich in derselben Runner-Gruppe an. An der Steuerung ändert sich nichts.\n\n**Wichtig:** Oft begrenzen die Abo- bzw. API-Limits früher als die Hardware. Wie viele Agents parallel sinnvoll sind, hängt deshalb auch von 3.2 und vom Monitoring in Unterpunkt 7 ab.\n\n## Was sich im Ergebnis von 3.1 ändert\n\n- „4 feste Runner-Instanzen“ wird zu: **N Runner als systemd-Vorlage. Der Startwert ist 4 Agent-Runner und 2 Runner für Steuerung und CI.**\n- Statt einer Ressourcen-Grenze für alle Container gibt es **Profile pro Rolle**, die sich in `ramifold.yml` überschreiben lassen.\n- **An Unterpunkt 2:** Der Dispatcher liest `concurrency.<rolle>` und startet nur, wenn ein Runner frei ist und die Grenze der Rolle nicht erreicht ist.",
+    "tools": [],
+    "at": "2026-11-30T14:29:17.192Z"
+  }
+]

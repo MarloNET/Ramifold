@@ -1,0 +1,97 @@
+[
+  {
+    "role": "user",
+    "text": "Wir wollen erstmal grob planen, was genau müssen wir alles planen, damit am ende ein produktiv-föhiges RAG entsteht. Welche Schritte würdest du grob dafür gehen?",
+    "at": "2026-11-24T11:32:36.978Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Hinweis vorab: Das Product Brief unter `../docs/` konnte ich nicht lesen, weil es außerhalb meines Arbeitsverzeichnisses liegt. Wenn du willst, dass ich die Schritte an Ramifold anpasse, gib mir mit `/add-dir ..\\docs` Zugriff. Bis dahin hier ein allgemeiner Fahrplan.\n\n## Was ihr planen müsst, damit das RAG produktiv laufen kann\n\n**1. Anwendungsfall und Erfolgskriterien** *(das Wichtigste, kommt zuerst)*\n- Wer fragt was, und wozu? Am besten 20–50 echte Beispielfragen sammeln.\n- Wann ist eine Antwort gut? Sie ist korrekt, nennt ihre Quellen und sagt „weiß ich nicht“, wenn nichts Passendes da ist.\n- Grenzen für Antwortzeit, Kosten pro Anfrage und Anzahl der Nutzer.\n\n**2. Datenquellen und Ingestion**\n- Welche Quellen (Dateien, Wikis, Datenbanken, APIs), welche Formate und wie viel Material?\n- Wie oft ändern sich die Daten: einmaliger Import, regelmäßige Synchronisation oder Echtzeit?\n- Parsing (PDFs, Tabellen, Bilder), Bereinigung, Entfernen von Duplikaten, Versionierung.\n- **Berechtigungen:** Darf jeder Nutzer alles sehen? Wenn nicht, braucht ihr Zugriffsrechte auf Dokumentebene. Das lässt sich später nur schwer nachrüsten.\n\n**3. Retrieval-Design**\n- Chunking-Strategie (Größe, Struktur, Metadaten)\n- Embedding-Modell, Vektor-DB, hybride Suche (Vektor + BM25), Reranking\n- Metadaten-Filter (Datum, Quelle, Mandant)\n\n**4. Generierung**\n- Welches LLM, Prompt-Design, Quellenangaben in der Antwort\n- Umgang mit „nichts gefunden“ und mit Widersprüchen zwischen Quellen\n- Optional: Agenten-Ansatz statt einfacher Abfrage, Gesprächsverlauf, Rückfragen\n\n**5. Evaluation** *(wird oft vergessen, entscheidet aber, ob es produktiv taugt)*\n- Testdatensatz aus Punkt 1 mit erwarteten Antworten und Quellen\n- Metriken: Retrieval-Trefferquote, Treue zu den Quellen (Faithfulness), Antwortqualität\n- Automatisierte Regressionstests bei jeder Änderung an Chunking, Prompt oder Modell\n\n**6. Architektur und Betrieb**\n- Hosting (Cloud oder On-Prem), Skalierung, Caching\n- Monitoring: Logging, Tracing, Kosten, Latenz, Nutzerfeedback (👍/👎)\n- Neu-Indizierung und Rollback bei schlechten Releases\n\n**7. Sicherheit, Datenschutz, Compliance**\n- DSGVO, Auftragsverarbeitung mit dem LLM-Anbieter, Speicherort der Daten\n- Prompt Injection über Dokumentinhalte, Datenabfluss zwischen Mandanten\n- Aufbewahrung und Löschung (Recht auf Vergessen betrifft auch den Index)\n\n**8. UX und Integration**\n- Wo wird es genutzt (eigene UI, Slack/Teams, API, eingebettet ins Produkt)?\n- Quellen anzeigen, Vertrauen herstellen, Feedback-Schleife\n\n**9. Rollout**\n- Prototyp, dann Pilot mit echten Nutzern, dann iterieren, dann Produktivbetrieb\n- Verantwortliche festlegen: Wer pflegt Daten, Evaluation und Betrieb?\n\n## Meine Empfehlung zur Reihenfolge\nKlärt zuerst **1, 2 und 5**. Danach ergeben sich 3 und 4 fast von selbst, und ihr könnt Entscheidungen mit Zahlen begründen statt nach Bauchgefühl. Gerade die Fragen zu Berechtigungen (Punkt 2) und Datenschutz (Punkt 7) solltet ihr früh klären, weil sie die Architektur bestimmen.\n\nWollt ihr mit Punkt 1 anfangen? Dann gehe ich die Fragen mit euch einzeln durch.",
+    "tools": [
+      {
+        "name": "Glob",
+        "detail": "**/*.md"
+      },
+      {
+        "name": "Glob",
+        "detail": "**/*.md"
+      }
+    ],
+    "at": "2026-11-24T11:33:03.355Z"
+  },
+  {
+    "role": "user",
+    "text": "meinst du wir benötigen auch ein Rollen/auth managemnt für die dokumente? hast du das hier schon drin?",
+    "at": "2026-11-24T11:35:33.879Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ja, für eine Versicherung braucht ihr das so gut wie sicher. Im Plan steht es bisher nur am Rand: als Unterpunkt „Berechtigungen“ in Punkt 2 und als „Datenabfluss zwischen Mandanten“ in Punkt 7. Ein eigener Punkt ist es noch nicht, und das sollte es werden.\n\n## Warum es bei einer Versicherung Pflicht ist\n\n- **Sensible Daten:** Kundenakten, Schadensfälle und Gesundheitsdaten (z. B. bei Kranken- oder BU-Versicherungen) sind nach Art. 9 DSGVO besonders geschützt. Nicht jeder Mitarbeiter darf alles sehen.\n- **Aufsicht:** Die BaFin-Vorgaben (VAIT/DORA) verlangen Zugriff nur nach Bedarf (Need-to-know) und nachvollziehbare Zugriffe.\n- **RAG-spezifisches Risiko:** Ein RAG ohne Rechteprüfung umgeht alle Berechtigungen der Quellsysteme. Wer im DMS ein Dokument nicht öffnen darf, bekommt dessen Inhalt sonst einfach als Antwort zusammengefasst.\n\n## Was dazugehört\n\n1. **Identität:** Anmeldung per SSO über den bestehenden Identity Provider (meist Entra ID / Active Directory). Kein eigenes Login bauen.\n2. **Berechtigungsmodell:** Hier gibt es zwei Wege:\n   - **Rechte aus den Quellsystemen übernehmen** (ACLs aus SharePoint, DMS usw.). Das ist meist der richtige Weg, weil die Rechte dort schon gepflegt werden.\n   - **Ein eigenes Rollenmodell** (z. B. Sachbearbeiter Kfz, Leistungsprüfung Kranken, Vertrieb). Das ist einfacher, muss aber doppelt gepflegt werden.\n3. **Durchsetzung beim Retrieval:** Jeder Chunk bekommt die Berechtigungen als Metadaten, und die Vektorsuche filtert **vor** der Suche danach. Erst nachträglich zu filtern ist zu riskant: Es lässt Lücken, und die Trefferzahl schwankt.\n4. **Aktualität der Rechte:** Das hängt direkt an eurem Ziel „Dokumente sollen sich updaten“. Ändern sich Rechte im Quellsystem, muss der Index nachziehen, und zwar schneller als bei inhaltlichen Änderungen.\n5. **Nebenkanäle:** Caches, der Gesprächsverlauf, vorgeschlagene Fragen und Logs dürfen keine Inhalte an Unberechtigte weitergeben.\n6. **Audit-Log:** Festhalten, wer was gefragt hat und welche Dokumente dafür herangezogen wurden.\n7. **Evaluation:** Tests auf Datenlecks gehören fest in die Evaluation. Beispiel: „Nutzer mit Rolle X fragt nach Dokument Y und darf nichts davon erfahren.“\n\n## Was ihr vorher klären müsst\n\n- Welche Quellsysteme gibt es, und haben die schon brauchbare Berechtigungen?\n- Gibt es Dokumente, die alle sehen dürfen (Bedingungswerke, interne Richtlinien)? Dann könntet ihr mit diesen anfangen und den Berechtigungsteil später angehen.\n- Wer nutzt das System: nur Innendienst, auch Makler oder Vermittler, irgendwann sogar Endkunden? Mit jeder externen Gruppe steigt der Aufwand deutlich.\n\n**Meine Empfehlung:** Macht daraus einen eigenen Planungspunkt, z. B. „Zugriffskontrolle & Identität“, und klärt ihn zusammen mit den Datenquellen (Punkt 2). Diese Entscheidung bestimmt, wie ihr Ingestion und Vektor-DB aufbaut, und lässt sich später nur schwer nachrüsten.\n\nSoll ich den Punkt als eigenen Unterknoten im Planungsbaum vorschlagen?",
+    "tools": [
+      {
+        "name": "Grep",
+        "detail": "(?i)auth|rolle|role|permission|berechtigung|rbac|login|owner"
+      },
+      {
+        "name": "Glob",
+        "detail": "**/*"
+      },
+      {
+        "name": "Read",
+        "detail": "C:\\Users\\Marlon\\Projekte\\MarloNET\\Ramifold\\project\\ramifold\\produktives-rag\\plan.json"
+      },
+      {
+        "name": "Grep",
+        "detail": "(?i)auth|rolle|role|permission|berechtigung|rbac|login|owner|zugriff|access"
+      },
+      {
+        "name": "Read",
+        "detail": "C:\\Users\\Marlon\\Projekte\\MarloNET\\Ramifold\\project\\ramifold\\produktives-rag\\chats\\abe6c081.json"
+      }
+    ],
+    "at": "2026-11-24T11:36:02.623Z"
+  },
+  {
+    "role": "user",
+    "text": "okay dann nimm das gern mit rein, aber wie siehts nun aus, wie würdest du den plan machen und erstellen. Bitte die schritte chronologisch, wie wir sie planen müssen",
+    "at": "2026-11-24T11:40:26.715Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich habe mir den Planungsknoten und unseren bisherigen Chat angesehen. Ich würde den Plan so aufbauen, dass zuerst die Punkte drankommen, von denen alles andere abhängt. Technische Entscheidungen kommen erst, wenn klar ist, woran sie gemessen werden. Zugriffskontrolle ist jetzt ein eigener Schritt.\n\n## Chronologische Planungsschritte\n\n### Phase A: Rahmen klären (vor jeder Technik)\n\n**1. Anwendungsfall, Nutzergruppen und Erfolgskriterien**\n- Wer nutzt das System (Innendienst, Leistungsprüfung, Vertrieb, Makler)? Wofür?\n- 20–50 echte Beispielfragen vom Kunden sammeln.\n- Ergebnis: Ziele, die man messen kann (Trefferquote, Antwortzeit, Kosten pro Anfrage), und die Frage, ob „weiß ich nicht“ erlaubt ist.\n\n**2. Compliance- und Datenschutzrahmen**\n- DSGVO (vor allem Art. 9 für Gesundheitsdaten), BaFin-Vorgaben (VAIT/DORA), Auftragsverarbeitung.\n- Darf ein Cloud-LLM genutzt werden oder muss alles On-Prem bzw. in der EU laufen?\n- *Das kommt so früh, weil es die Auswahl an Modellen und Hosting sofort einschränkt.*\n\n**3. Bestandsaufnahme der Datenquellen**\n- Quellsysteme (DMS, SharePoint, Bestandssystem), Formate, Menge, Qualität.\n- Wie oft ändern sich die Dokumente? Welche Versionen gelten (z. B. alte Bedingungswerke für Altverträge)?\n\n**4. Zugriffskontrolle und Identität** *(neu)*\n- SSO über den bestehenden Identity Provider.\n- Rechte aus den Quellsystemen übernehmen oder ein eigenes Rollenmodell aufbauen?\n- Vorab filtern bei der Suche, Rechte aktuell halten, Audit-Log, Nebenkanäle (Cache, Verlauf, Logs).\n- *Hängt von 1 und 3 ab und bestimmt Ingestion und Vektor-DB.*\n\n**5. Evaluationskonzept**\n- Testdatensatz aus den Fragen von Schritt 1, mit erwarteten Antworten und Quellen.\n- Metriken: Retrieval-Trefferquote, Treue zu den Quellen (Faithfulness), Antwortqualität und **Tests auf Datenlecks** aus Schritt 4.\n- Wer beim Kunden bewertet fachlich, ob eine Antwort richtig ist?\n- *Damit ist euer Ziel „perfekt für diesen Kunden“ überprüfbar.*\n\n**Meilenstein: Entscheidung für den Prototyp.** Erst wenn 1–5 stehen, wird gebaut.\n\n### Phase B: Lösung entwerfen (iterativ, jeweils an der Evaluation messen)\n\n**6. Ingestion und Aktualisierung**\n- Parsing, Bereinigung, Synchronisation (Delta-Updates), Synchronisation der Rechte, Löschen aus dem Index.\n\n**7. Retrieval-Design**\n- Chunking, Embedding-Modell, hybride Suche, Reranking, Metadaten-Filter.\n\n**8. Generierung**\n- LLM, Prompt, Quellenangaben, Umgang mit Widersprüchen und mit „nichts gefunden“.\n\n**9. UX und Integration**\n- Eigene Oberfläche, Teams oder Einbettung in ein bestehendes Tool; Quellen anzeigen, Feedback-Knopf.\n\n### Phase C: In Produktion bringen\n\n**10. Architektur und Betrieb**\n- Hosting, Skalierung, Monitoring (Qualität, Kosten, Latenz), Regressionstests bei jeder Änderung, Rollback.\n\n**11. Rollout und Verantwortlichkeiten**\n- Prototyp, dann Pilot mit einer Fachabteilung, dann iterieren, dann Produktivbetrieb.\n- Wer pflegt beim Kunden die Daten, die Evaluation und den Betrieb?\n\n## Warum diese Reihenfolge\n\n- **2 vor 3–4:** Was rechtlich nicht erlaubt ist, braucht man gar nicht erst zu planen.\n- **4 vor 6–7:** Wie die Rechte modelliert werden, bestimmt Ingestion und Index. Das lässt sich nur schwer nachrüsten.\n- **5 vor 6–8:** Ohne Messlatte sind Entscheidungen zu Chunking oder Modell nur Bauchgefühl.\n\nSoll ich diese 11 Schritte als Unterknoten unter „Produktives RAG“ im Planungsbaum anlegen? Bisher habe ich nichts in `plan.json` geschrieben. Ich frage vorher, weil die App die Datei vermutlich selbst verwaltet. Danach würde ich mit Schritt 1 anfangen und die Fragen mit euch einzeln durchgehen.",
+    "tools": [
+      {
+        "name": "Glob",
+        "detail": "**/*.md"
+      },
+      {
+        "name": "Read",
+        "detail": "C:\\Users\\Marlon\\.claude\\projects\\C--Users-Marlon-Projekte-MarloNET-Ramifold\\memory\\MEMORY.md"
+      },
+      {
+        "name": "Glob",
+        "detail": "**/*.{md,txt,json}"
+      },
+      {
+        "name": "Read",
+        "detail": "C:\\Users\\Marlon\\Projekte\\MarloNET\\Ramifold\\project\\ramifold\\produktives-rag\\plan.json"
+      },
+      {
+        "name": "Read",
+        "detail": "C:\\Users\\Marlon\\Projekte\\MarloNET\\Ramifold\\project\\ramifold\\produktives-rag\\chats\\abe6c081.json"
+      }
+    ],
+    "at": "2026-11-24T11:41:00.126Z"
+  },
+  {
+    "role": "user",
+    "text": "Wir wollen das hauptsächlich als Übung bauen, das bedeutet wir müssen uns kunde und auch die daten die wir verwenden wolllen ausdenken. Könntest du das noch alks Schritt 0 mit aufnehmen?",
+    "at": "2026-11-24T12:14:18.102Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Klar. Weil Kunde und Daten erfunden sind, braucht Schritt 0 eine eigene Regel: **Wir legen den Kunden fest, bevor wir die Daten erzeugen.** Sonst bauen wir uns Daten, die zufällig gut zu unserem RAG passen, und die Evaluation sagt wenig aus.\n\n## Neu: Schritt 0 – Fiktiver Kunde und Übungsdaten\n\n**Vorschlag für die Mission des Unterknotens:**\nEinen erfundenen Versicherungskunden festlegen (Profil, Sparten, Nutzergruppen, Systeme, Vorgaben) und dazu Übungsdaten erzeugen: Dokumente, Rechte, Nutzer und Änderungen über die Zeit. Die Daten sollen so realistisch und so schwierig sein, dass die Evaluation etwas aussagt.\n\n### 0a. Kundenprofil („Kunden-Steckbrief“)\n- Name, Größe, Sparten. **Mein Vorschlag:** 2 Sparten, zum Beispiel Kfz und Berufsunfähigkeit (BU). Mit BU haben wir Gesundheitsdaten nach Art. 9 DSGVO im Spiel und können den Rechte- und Compliance-Teil wirklich üben.\n- Nutzergruppen und Rollen, etwa Innendienst Kfz, Leistungsprüfung BU, Vertrieb und optional Makler als externe Gruppe.\n- Erfundene Systemlandschaft: DMS, SharePoint-ähnliche Ablage, Identity Provider (z. B. „Entra ID“ simuliert).\n- Vorgaben, die der Kunde „mitbringt“: Hosting (z. B. „nur EU“), Budget, Antwortzeit, Anzahl der Nutzer, wie schnell Änderungen ankommen müssen.\n- **Wirkung:** Damit beantworten wir die meisten offenen Fragen dieses Knotens, nur eben durch Festlegung statt durch Nachfragen beim Kunden.\n\n### 0b. Dokumentenkorpus\n- Dokumenttypen: Versicherungsbedingungen (AVB), Produktinfos, interne Arbeitsanweisungen, Rundschreiben, FAQs, Schadens- und Leistungsakten mit **erfundenen** Personendaten.\n- **Mögliche Basis:** Öffentliche Musterbedingungen, wie sie zum Beispiel der GDV veröffentlicht. Sie sind realistischer als rein generierte Texte. Ob wir sie nutzen dürfen, müssen wir noch prüfen. Den Rest erzeugen wir mit einem LLM.\n- Umfang klein halten: etwa 150–300 Dokumente.\n- **Absichtlich eingebaute Schwierigkeiten**, sonst ist die Übung zu leicht:\n  - Mehrere Versionen derselben AVB (alte Bedingungen gelten weiter für Altverträge)\n  - Tabellen, gescannte PDFs, Duplikate\n  - Widersprüche zwischen Rundschreiben und Arbeitsanweisung\n  - Fachbegriffe und Abkürzungen, die nur dieser Kunde verwendet. Daran lässt sich messen, ob das RAG „perfekt für diesen Kunden“ passt.\n\n### 0c. Rechte und Testnutzer\n- Zu jedem Dokument die Rechte (ACL) im simulierten Quellsystem.\n- 5–10 Testnutzer mit verschiedenen Rollen. Das ist die Grundlage für die Tests auf Datenlecks in Schritt 5.\n\n### 0d. Änderungsszenarien\n- Ein Skript oder Ablauf, der Änderungen über die Zeit simuliert: neue AVB-Version, geändertes Dokument, gelöschtes Dokument, entzogenes Recht, Löschanfrage nach DSGVO.\n- Damit können wir euer Ziel „Dokumente sollen sich updaten“ überhaupt testen.\n\n### Ergebnis von Schritt 0\nKunden-Steckbrief, Korpus (mit Version), Rechte-Tabelle, Testnutzer und Änderungsszenarien. Alles ist versioniert, damit sich Evaluationsläufe wiederholen lassen.\n\n## Was sich dadurch an den anderen Schritten ändert\n\n- **Abhängigkeit:** 0 → alle Schritte.\n- **Schritt 1:** Die Beispielfragen schreiben wir selbst. Damit sie nicht verzerrt sind, sollte sie **jemand schreiben, der die erzeugten Dokumente nicht im Detail kennt**, oder sie entstehen aus dem Steckbrief, bevor der Korpus erzeugt wird. Zusätzlich sollten auch Fragen dabei sein, auf die es keine Antwort gibt.\n- **Schritt 2:** Die Compliance-Vorgaben sind festgelegte Annahmen aus dem Steckbrief. Wir müssen sie nicht mit einem Kunden abstimmen, sie sollten aber trotzdem realistisch sein.\n- **Schritt 5:** Ein Teammitglied übernimmt die Rolle „Fachexperte beim Kunden“ und bewertet die Antworten.\n- **Schritt 7:** Statt „wer beim Kunden verantwortet“ legen wir fest, wer das in unserem Team übernimmt.\n- **Abnahmekriterien anpassen:**\n  - „mindestens 20 echte Kundenfragen“ wird zu „mindestens 20 realistische Fragen, unabhängig vom Korpus geschrieben“.\n  - „mit dem Kunden abgestimmt“ wird zu „im Steckbrief festgelegt“.\n  - Neu: „Kunden-Steckbrief, Korpus, Rechte und Änderungsszenarien liegen versioniert vor.“\n\n## Zur Struktur im Baum\nSchritt 0 wäre ein neuer, achter Unterknoten vor den bisherigen sieben. Ich habe nichts angelegt und keine Datei geändert. Bitte legt den Knoten in der App an, die Mission oben könnt ihr übernehmen.\n\nSollen wir als Nächstes den Steckbrief (0a) zusammen ausarbeiten? Am besten fangen wir mit der Wahl der Sparten an, weil davon alles Weitere abhängt.",
+    "tools": [],
+    "at": "2026-11-24T12:14:53.338Z"
+  }
+]

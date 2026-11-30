@@ -1,0 +1,111 @@
+{
+  "id": "indonesien-reiseroute",
+  "createdAt": "2026-11-24T13:14:53.604Z",
+  "rootId": "8c130f70",
+  "nodes": {
+    "8c130f70": {
+      "id": "8c130f70",
+      "parentId": null,
+      "children": [
+        "2dda6a20",
+        "06f52b56",
+        "2a12a0d1",
+        "85c20021",
+        "81cfde96",
+        "4ed0f422",
+        "975268b4"
+      ],
+      "title": "Indonesien Reiseroute",
+      "mission": "Wir wollen eine 3 Wöchige Indonesien Route für 2 Personen planen",
+      "status": "concept",
+      "result": "## Ziel\nIhr reist zu zweit vom 01.06. bis 21.06. durch Indonesien, das sind 20 Nächte. Die Route führt ohne Umwege von West nach Ost und soll wenig Reisestress machen. Eure Prioritäten in dieser Reihenfolge:\n1. Strand, Schnorcheln und Aktivitäten\n2. Dschungel, Tiere und Wasserfälle\n3. Entspannung und guter Vibe\n4. Kultur und Tempel\n\nFür alle Stationen gilt: keine überfüllten Touristenorte, keine reinen Resortorte. Ihr wollt es authentisch und Dinge selbst entdecken.\n\n## Entscheidungen (mit kurzer Begründung)\n- Reisezeit 01.06. bis 21.06.: Es ist Trockenzeit.\n- Internationale Flüge sind gebucht (850 € pro Person): Ihr landet am 01.06. um 7:30 in Jakarta (CGK) und fliegt am 21.06. um 19:30 ab Denpasar (DPS) zurück.\n- Budget vor Ort 1.500 bis 2.500 € pro Person, ohne den internationalen Flug. Ihr zahlt lieber mehr, wenn das Zeit und Stress spart.\n- Sumatra (Bukit Lawang) statt Borneo: Orang-Utans sind ein Muss, und in Sumatra gibt es dazu Trek, Wasserfälle und Tubing.\n- Yogyakarta fällt weg: Kultur hat die niedrigste Priorität.\n- 4 Nächte Bukit Lawang: Auch wenn ihr am 01.06. in Medan übernachten müsst (Fallback), bleiben noch 3 Nächte im Dschungel.\n- Hotelnacht am Flughafen Medan (KNO): Sie verteilt die lange Anreise nach Labuan Bajo auf zwei Tage.\n- 5 Nächte Komodo: Der 06.06. ist ein reiner Anreisetag. Ein Tag bleibt als Puffer für die Bootstour, falls Wind oder das Besucherlimit dazwischenkommen.\n- Komodo mit Übernachtung auf dem Boot statt Speedboot-Tagestour: Der Anbieter soll die Spots zu anderen Zeiten anfahren als die Masse, etwa Padar zum Sonnenaufgang. Dazu kommt ein Tag im Hinterland von Flores.\n- Gili Meno statt Gili Air: Sie ist die ruhigste der Gili-Inseln, die Schildkröten schwimmen direkt vor dem Strand, und Gili Air ist bei Bedarf in 15 Minuten erreichbar.\n- Tetebatu für 2 Nächte: Es liegt auf dem Weg von Gili nach Süd-Lombok. Dort gibt es Reisfelder, Wasserfälle, Affen und echte Dörfer. Die lange Fahrt wird dadurch zu zwei kurzen.\n- Süd-Lombok, aber nicht in Kuta wohnen: Kuta wächst durch das Großprojekt Mandalika stark. Ihr wohnt in einer ruhigen Bucht wie Ekas oder westlich von Kuta und erkundet die Gegend mit dem Roller.\n- Kein weiteres Bali: Bali ist euch zu überlaufen. Ihr verbringt nur 1 Puffernacht in Jimbaran (Fischerort) statt in Nusa Dua (reine Resortlandschaft). Von Lombok fliegt ihr nach Bali statt mit dem Boot zu fahren.\n\nPlan\n\nRoute\n\n| Nächte | Datum | Station | Schwerpunkt | Anreise |\n|---|---|---|---|---|\n| 4 | 01.–05.06. | Bukit Lawang (Sumatra) | Dschungeltrek, Orang-Utans, Wasserfälle, Tubing | Landung 7:30 in CGK, Flug nach Medan, dann 3–4 Std. Auto |\n| 1 | 05.–06.06. | Hotel am Flughafen Medan (KNO) | Ausruhen | Nachmittags 3–4 Std. Auto |\n| 5 | 06.–11.06. | Labuan Bajo / Komodo | Bootstour mit Übernachtung (Warane, Mantas, Padar, Pink Beach), Hinterland mit Cunca Wulang und dem Dorf Melo, Puffertag | Medan → Labuan Bajo mit einmal Umsteigen |\n| 3 | 11.–14.06. | Gili Meno | Schildkröten, Schnorcheln, Ruhe | Flug nach Lombok, dann Auto und Boot |\n| 2 | 14.–16.06. | Tetebatu | Reisfelder, Wasserfälle, Affen, Dörfer | Boot und ca. 2–2,5 Std. Auto |\n| 4 | 16.–20.06. | Süd-Lombok (ruhige Bucht) | Strände, Roller, gutes Essen | ca. 1,5 Std. Auto |\n| 1 | 20.–21.06. | Jimbaran (Bali) | Puffernacht | Flug Lombok → Denpasar, dann 15 Min. Fahrt |\n\nDas sind 4 + 1 + 5 + 3 + 2 + 4 + 1 = 20 Nächte.\n\nFallback für den 01.06.: Ihr fahrt nur dann noch nach Bukit Lawang, wenn ihr vor Einbruch der Dunkelheit ankommt. Sonst übernachtet ihr in Medan, und in Bukit Lawang bleiben 3 Nächte.\n\nReisetage:\n\n| Datum | Strecke |\n|---|---|\n| 01.06. | Langstrecke, Flug nach Medan, Auto |\n| 05.06. | Auto |\n| 06.06. | Zwei Flüge mit Umstieg |\n| 11.06. | Flug, Auto, Boot |\n| 14.06. | Boot, Auto |\n| 16.06. | Auto |\n| 20.06. | Flug |\n\nUnterpunkte, in dieser Reihenfolge bearbeiten. Die Missionen müssen an diese Route angepasst werden:\n1. Transport & Verbindungen: Alle Reisetage oben mit konkreten Verbindungen, Puffern und Preisen belegen. Besonders wichtig:\n- Am 06.06.: Umstieg über Jakarta oder Bali?\n- Am 11.06.: Gibt es einen Flug am Vormittag, damit ihr Gili Meno noch am selben Tag erreicht?\n- Fahrer für die Strecke Gili → Tetebatu → Süd-Lombok.\n2. Bukit Lawang: 01.–05.06. plus die Nacht in Medan. Zu klären: Trek mit Übernachtung im Dschungel, ein seriöser Guide, Tubing und Wasserfälle, eine Unterkunft am Fluss. Der Plan muss auch im Fallback mit 3 Nächten funktionieren.\n3. ~~Yogyakarta~~: fällt weg. Bitte löschen.\n4. Labuan Bajo & Komodo: 06.–11.06. Zu klären sind ein Anbieter für die Bootstour mit Übernachtung, der die Spots außerhalb der Stoßzeiten anfährt, die frühe Sicherung der Genehmigung wegen des Tageslimits von 1.000 Besuchern, der Tag im Hinterland und eine Unterkunft.\n5. Lombok & Bali-Puffernacht: 11.–21.06. Zu klären sind Unterkünfte auf Gili Meno, in Tetebatu, in einer ruhigen Bucht in Süd-Lombok und in Jimbaran, außerdem Roller, Aktivitäten und der Weg zum Flughafen am 21.06.\n6. Budget: Gesamtkalkulation für 2 Personen.\n7. Vorbereitung & Formalitäten: Zusätzlich die Genehmigung für den Komodo-Nationalpark und das Besucherlimit klären.\n\n## Abnahmekriterien\n- Alle 20 Nächte sind lückenlos einer Station zugeordnet, auch im Fallback.\n- Jeder Ortswechsel ist an einem Tag machbar und durch konkrete Verbindungen belegt.\n- Am 21.06. seid ihr bis etwa 16:30 am Flughafen Denpasar, und davor gibt es eine Puffernacht.\n- Orang-Utans, Dschungel und Wasserfälle sind abgedeckt. Strand und Schnorcheln bekommen die meiste Zeit.\n- Keine Unterkunft liegt in einem überfüllten Touristenort oder einer reinen Resortanlage.\n- Die Kosten vor Ort liegen bei höchstens 2.500 € pro Person.\n\n## Offene Fragen\n- Gibt es am 01.06. einen passenden Flug von CGK nach Medan, und erreicht ihr Bukit Lawang noch bei Tageslicht?\n- Welcher Umsteigeflug passt am 06.06. von Medan nach Labuan Bajo?\n- Gibt es am 11.06. einen Flug am Vormittag von Labuan Bajo nach Lombok, sodass ihr Gili Meno noch am selben Tag erreicht?\n- Welchen Ort in Süd-Lombok nehmt ihr: Ekas oder eine Bucht westlich von Kuta?\n- Ist die Obergrenze von 2.500 € pro Person fest?\n\n---",
+      "resultAt": "2026-11-24T15:30:07.198Z",
+      "sessionId": "09d05139-48f2-415c-a1db-60027551133a",
+      "contextHash": "df30f0b43ef23bb76fa2b0568eece9b81104bdced19b5663a776dac47b23bc59"
+    },
+    "2dda6a20": {
+      "id": "2dda6a20",
+      "parentId": "8c130f70",
+      "children": [],
+      "title": "Transport & Verbindungen",
+      "mission": "Alle Inlandsflüge, Transfers und Boote für die festgelegte Route prüfen und auswählen: CGK→Yogyakarta am 01.06., Yogyakarta→Medan→Bukit Lawang am 04.06., Bukit Lawang→Labuan Bajo am 08.06., Labuan Bajo→Lombok am 13.06. und Lombok→Bali am 20.06. Für jeden Reisetag ist anhand konkreter Verbindungen zu klären, ob er an einem Tag machbar ist, welche Puffer nötig sind und was es kostet. Falls ein Reisetag nicht klappt, wird eine Alternative mit Zwischenübernachtung vorgeschlagen.",
+      "status": "open",
+      "result": "",
+      "resultAt": null,
+      "sessionId": "1541e0ee-ea5c-40d9-b920-1e4d4226c3a4",
+      "contextHash": "f636b2080b09d5beb76cd99cafc6adaf2af8132442b7787e1e7bdf3ad9df3a5e"
+    },
+    "06f52b56": {
+      "id": "06f52b56",
+      "parentId": "8c130f70",
+      "children": [],
+      "title": "Budget",
+      "mission": "Alle Kosten vor Ort für 2 Personen zusammenrechnen: Inlandstransport, Unterkünfte, Touren, Eintritte, Essen, Roller, Gebühren und Reserve. Damit wird geprüft, ob die Reise innerhalb von 1.500 bis 2.500 € pro Person bleibt. Falls nicht, werden Sparhebel vorgeschlagen.",
+      "status": "open",
+      "result": "",
+      "resultAt": null,
+      "sessionId": null,
+      "contextHash": null
+    },
+    "2a12a0d1": {
+      "id": "2a12a0d1",
+      "parentId": "8c130f70",
+      "children": [],
+      "title": "Vorbereitung & Formalitäten",
+      "mission": "Alles Organisatorische vor der Abreise klären: Visum (e-VoA), All Indonesia Arrival Card und Zollerklärung, Touristenabgabe auf Bali, Eintritt und Gebühren im Komodo-Nationalpark, Impfungen und Malaria-Prophylaxe, Reise- und Krankenversicherung, internationaler Führerschein, eSIM, Bargeld und Karten sowie eine Packliste. Alles mit aktuellem Stand und Fristen.",
+      "status": "open",
+      "result": "",
+      "resultAt": null,
+      "sessionId": null,
+      "contextHash": null
+    },
+    "85c20021": {
+      "id": "85c20021",
+      "parentId": "8c130f70",
+      "children": [],
+      "title": "Bukit Lawang & Medan",
+      "mission": "Den Aufenthalt in Bukit Lawang vom 01. bis 05.06. und die Nacht am Flughafen Medan (KNO) vom 05. auf den 06.06. planen. Dazu gehören ein seriöser, lizenzierter Guide für den Dschungeltrek mit Übernachtung, Tubing, Wasserfälle, eine ruhige Unterkunft am Fluss und ein Flughafenhotel. Der Tagesplan muss mit 4 Nächten und auch im Fallback mit 3 Nächten funktionieren.",
+      "status": "open",
+      "result": "",
+      "resultAt": null,
+      "sessionId": null,
+      "contextHash": null
+    },
+    "81cfde96": {
+      "id": "81cfde96",
+      "parentId": "8c130f70",
+      "children": [],
+      "title": "Labuan Bajo & Komodo",
+      "mission": "Die 5 Nächte vom 06. bis 11.06. planen. Dazu gehören ein Anbieter für die Bootstour mit Übernachtung, der die Spots außerhalb der Stoßzeiten anfährt (z. B. Padar zum Sonnenaufgang), der Tag im Hinterland mit Cunca Wulang und Melo, die Nutzung des Puffertags und eine ruhige, authentische Unterkunft abseits des Trubels in Labuan Bajo.",
+      "status": "open",
+      "result": "",
+      "resultAt": null,
+      "sessionId": null,
+      "contextHash": null
+    },
+    "4ed0f422": {
+      "id": "4ed0f422",
+      "parentId": "8c130f70",
+      "children": [],
+      "title": "Gili Meno & Tetebatu",
+      "mission": "3 Nächte Gili Meno (11.–14.06.) und 2 Nächte Tetebatu (14.–16.06.) planen. Dazu gehören ruhige Unterkünfte, Schnorchelspots mit Schildkröten, eine optionale Schnorcheltour, ein Abstecher nach Gili Air sowie Wasserfälle, Reisfeldwanderungen und Dorfbesuche mit einem lokalen Guide in Tetebatu.",
+      "status": "open",
+      "result": "",
+      "resultAt": null,
+      "sessionId": null,
+      "contextHash": null
+    },
+    "975268b4": {
+      "id": "975268b4",
+      "parentId": "8c130f70",
+      "children": [],
+      "title": "Süd-Lombok & Jimbaran",
+      "mission": "4 Nächte Süd-Lombok (16.–20.06.) und die Puffernacht in Jimbaran (20.–21.06.) planen. Zu klären sind: Ekas oder eine ruhige Bucht westlich von Kuta, eine passende Unterkunft, Rollermiete, Strände, Schnorchel- und Bootsausflüge, gute Essensorte sowie ein ruhiges Hotel in Jimbaran mit Fischmarkt und dem Weg zum Flughafen am 21.06. bis etwa 16:30.",
+      "status": "open",
+      "result": "",
+      "resultAt": null,
+      "sessionId": null,
+      "contextHash": null
+    }
+  }
+}

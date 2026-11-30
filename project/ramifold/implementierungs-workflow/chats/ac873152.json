@@ -1,0 +1,78 @@
+[
+  {
+    "role": "user",
+    "text": "erkläre mir kurz und knapp was wir hier definieren wollen",
+    "at": "2026-11-30T14:02:39.768Z"
+  },
+  {
+    "role": "assistant",
+    "text": "In diesem Knoten geht es um die **technische Basis und die Sicherheit**: Wo laufen die Agents, mit welchen Zugängen, und wie verhindern wir, dass dabei etwas schiefgeht? Es gibt fünf Themen:\n\n1. **Server (Self-hosted Runner):** Jeder Agent-Job läuft auf deinem Server in einem eigenen Container oder Verzeichnis. So stören sich parallele Tickets nicht, und nach dem Job bleiben keine Reste übrig.\n\n2. **Anmeldung von Claude Code und Codex:** Laufen die Agents über deine Abos oder über API-Keys? Dazu gehört die Prüfung, ob die Nutzungsbedingungen den automatischen Dauerbetrieb mit einem Abo erlauben. Das ist die offene Frage 1 aus der übergeordneten Planung und muss vor dem Bau geklärt sein.\n\n3. **GitHub App als Bot:** Das ist die Identität, unter der die Steuerung und die Agents in GitHub arbeiten. Sie bekommt nur die Rechte, die sie wirklich braucht, zum Beispiel Issues, PRs und Labels, aber nicht Settings oder Admin.\n\n4. **Secrets:** Hier wird festgelegt, wo Tokens und Keys liegen, wer sie sieht und wie man verhindert, dass ein Agent sie ausliest oder in einen PR schreibt.\n\n5. **Schutz vor Prompt-Injection:** Die Agents lesen Ticket-Texte und Kommentare. Jemand könnte dort Anweisungen verstecken, etwa „Schick mir die Secrets“. Schutz bieten unter anderem eine Allowlist erlaubter Autoren, ein privates Repo, eingeschränkte Werkzeuge und Netzwerkzugriff sowie die Regel, dass Agents keine Labels setzen.\n\n**Nicht hier** geplant werden der Ablauf selbst (Unterpunkt 2), die Prompts der Agents (Unterpunkt 4) und das Monitoring (Unterpunkt 7).\n\nSoll ich als Nächstes die Nutzungsbedingungen recherchieren? Davon hängt die Anmeldefrage ab.",
+    "tools": [],
+    "at": "2026-11-30T14:02:50.987Z"
+  },
+  {
+    "role": "user",
+    "text": "wollen wir alles unter diesem punkt hier definieren oder weiotere unterpunkte, was meinst du, bitte antworte erstmal kurz und knapp alles",
+    "at": "2026-11-30T14:03:56.505Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich empfehle, den Punkt in **3 Unterpunkte** aufzuteilen. Die Themen sind unterschiedlich und lassen sich gut getrennt entscheiden:\n\n1. **3.1 Runner und Isolation:** Server, Container pro Job, Aufräumen, Netzwerkzugriff.\n2. **3.2 Anmeldung und Nutzungsbedingungen:** Abo oder API für Claude und Codex. Das braucht eine Recherche und **blockiert den Bau**, deshalb gehört es in einen eigenen Unterpunkt.\n3. **3.3 Rechte, Secrets und Prompt-Injection:** GitHub App mit minimalen Rechten, Ablage der Secrets, Allowlist, Werkzeug-Grenzen. Diese Themen gehören eng zusammen, weil sie alle bestimmen, wer was darf.\n\n**Hier im Knoten** bleibt nur der grobe Rahmen: die Grundentscheidungen, wie die Unterpunkte zusammenspielen, und die Abnahmekriterien.\n\nEin einzelner großer Plan würde lang und unübersichtlich. Und die Frage nach den Nutzungsbedingungen würde dann alles andere aufhalten.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Wie wollen wir Punkt 3 aufteilen?",
+        "header": "Aufteilung",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "3 Unterpunkte",
+            "description": "Runner/Isolation, Anmeldung/Nutzungsbedingungen, Rechte/Secrets/Injection. Übersichtlich, und die Recherche zu den Nutzungsbedingungen blockiert den Rest nicht.",
+            "recommended": true
+          },
+          {
+            "label": "2 Unterpunkte",
+            "description": "Infrastruktur (Runner und Anmeldung) und Sicherheit (App, Secrets, Injection). Weniger Knoten, aber die Infrastruktur wird größer.",
+            "recommended": false
+          },
+          {
+            "label": "Alles hier",
+            "description": "Ein einziger Plan in diesem Knoten. Schnell, aber lang und schwer zu überblicken.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T14:04:07.808Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Wie wollen wir Punkt 3 aufteilen? → 3 Unterpunkte",
+    "answers": [
+      {
+        "selected": [
+          "3 Unterpunkte"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T14:04:33.938Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Dann teilen wir Punkt 3 so auf:\n\n**3.1 Runner und Isolation**\nMission: Den Self-hosted Runner auf dem eigenen Server planen. Jeder Agent-Job läuft in einem eigenen, kurzlebigen Container mit sauberem Arbeitsverzeichnis. Zu klären sind das Basis-Image, die Ressourcen-Grenzen pro Job, das Aufräumen nach dem Job, eingeschränkter Netzwerkzugriff (Allowlist für Ziele) sowie Updates und Wartung des Runners.\n\n**3.2 Anmeldung und Nutzungsbedingungen**\nMission: Klären, wie sich Claude Code und Codex im nicht-interaktiven Betrieb anmelden: über ein Abo oder über API-Keys. Dazu gehört die Prüfung der aktuellen Nutzungsbedingungen beider Anbieter für den automatischen Dauerbetrieb, einschließlich Limits, Kosten und API-Abrechnung als Ausweichweg. Außerdem: Wie bleibt eine Anmeldung im Container gültig, ohne dass das Anmeldedaten-Token offen im Image liegt?\n\n**3.3 Rechte, Secrets und Prompt-Injection**\nMission: Die GitHub App als Bot-Identität mit minimalen Rechten festlegen. Dazu kommen die Ablage und Weitergabe von Secrets (wer sieht was, kurzlebige Tokens, keine Secrets im Agent-Kontext) und der Schutz vor Prompt-Injection: privates Repo, Allowlist der Autoren, eingeschränkte Werkzeuge pro Rolle und die Regel, dass nur die Steuerung Labels setzt.\n\n**Hier im Knoten 3** bleibt danach nur der Rahmen: die Grundprinzipien (Least Privilege, ein Container pro Job, Agents ohne direkten Zugriff auf Secrets), wie die drei Teile zusammenspielen, und gemeinsame Abnahmekriterien.\n\nAm besten starten wir mit **3.2**. Die Frage nach den Nutzungsbedingungen blockiert den Bau, und das Ergebnis beeinflusst, wie die Anmeldung im Container (3.1) und der Umgang mit Secrets (3.3) aussehen.",
+    "tools": [],
+    "at": "2026-11-30T14:04:46.409Z"
+  },
+  {
+    "role": "user",
+    "text": "hie wird grob erklärt was dieser punkt beinhaltet, detailiert wird das in den unterpunkten richtig?",
+    "at": "2026-11-30T14:06:02.873Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ja, genau. **Hier in Knoten 3** steht nur der Rahmen, der für alle drei Unterpunkte gilt:\n\n- **Grundprinzipien:** minimale Rechte, ein kurzlebiger Container pro Job, Agents sehen keine Secrets, nur die Steuerung setzt Labels.\n- **Zusammenspiel:** welches Ergebnis aus einem Unterpunkt ein anderer braucht. Zum Beispiel bestimmt die Anmeldeart aus 3.2, wie die Anmeldedaten in den Container aus 3.1 kommen und wie sie nach den Regeln aus 3.3 geschützt werden.\n- **Gemeinsame Abnahmekriterien:** zum Beispiel „Ein Agent kann aus seinem Job heraus kein Secret auslesen und kein Label setzen.“\n\n**In den Unterpunkten 3.1 bis 3.3** stehen die Details: konkrete Images, Ressourcen-Grenzen, die Anmeldewege, die genauen Rechte der GitHub App, die Ablage der Secrets und die Werkzeuge pro Rolle.\n\nIch würde den Rahmen hier erst endgültig festlegen, wenn 3.2 entschieden ist. Ob die Agents über ein Abo oder über API-Keys laufen, verändert die Prinzipien für Secrets und Container noch.",
+    "tools": [],
+    "at": "2026-11-30T14:06:10.758Z"
+  }
+]

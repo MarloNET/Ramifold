@@ -1,0 +1,229 @@
+[
+  {
+    "role": "user",
+    "text": "wie wollen wir hier das ganze gestalten",
+    "at": "2026-11-30T12:49:02.905Z"
+  },
+  {
+    "role": "assistant",
+    "text": "# Vorschlag: Deterministische Steuerung\n\nMein Vorschlag besteht aus **einem einzigen Steuerprogramm** und **wenigen, dünnen Workflows**, die es aufrufen. Die Steuerung arbeitet ereignisgetrieben. Ein zeitgesteuerter Abgleich dient als Sicherheitsnetz. Jeder Schritt ist idempotent: Läuft er zweimal, ändert sich nichts.\n\n## 1. Architektur\n\n**`ctl`: ein Steuerprogramm im Repo** (`tools/ctl/`) mit Unterbefehlen:\n\n| Befehl | Aufgabe |\n|---|---|\n| `ctl on-event` | Reagiert auf Issue-, PR-, Check- und Kommentar-Events. Prüft Übergänge, setzt unerlaubte zurück und verbucht Agent-Ergebnisse. |\n| `ctl dispatch` | Holt `ready`-Tickets, prüft Abhängigkeiten und freie Plätze, claimt Tickets und startet Agent-Jobs. |\n| `ctl reconcile` | Sucht hängende Leases, verpasste Events, abgelaufene Timer und abgelaufene Limit-Sperren. |\n| `ctl report-result` | Wird am Ende jedes Agent-Jobs aufgerufen. Übersetzt `done`, `blocked` und Findings in einen Übergang. |\n\nDie Zustandsmaschine selbst ist **Daten, kein Code**: eine Übergangstabelle mit `von → nach`, erlaubtem Akteur und Bedingung. Die Inhalte kommen aus Unterpunkt 1, `ctl` führt sie nur aus.\n\n**Workflows:**\n- `ctl-events.yml`: läuft bei `issues`, `pull_request`, `check_suite`/`workflow_run` und `issue_comment` und ruft `ctl on-event` auf.\n- `ctl-tick.yml`: läuft alle 5 Minuten per Cron, außerdem per `workflow_dispatch`. Ruft `ctl reconcile` und danach `ctl dispatch` auf. Hat `concurrency: ctl-tick`, damit nie zwei Dispatcher gleichzeitig laufen.\n- `agent-run.yml`: wird per `workflow_dispatch` gestartet, mit den Eingaben `issue`, `role` (dev/review/qa/req), `agent` und `lease_id`. Läuft auf dem Self-hosted Runner, das Innenleben liegt bei Unterpunkt 3 und 4. Der letzte Schritt ist immer `ctl report-result`, auch bei einem Fehler (`if: always()`).\n\nWichtig: Cron ist bei GitHub frühestens alle 5 Minuten möglich und kann sich unter Last verzögern. Deshalb stößt jeder abgeschlossene Agent-Job den Tick sofort selbst an, über `workflow_dispatch` mit dem Token der GitHub App. Cron ist nur der Fallback.\n\n## 2. Dispatcher-Algorithmus\n\n```\n1. ctl:paused am Steuer-Issue?            → Ende\n2. freie Plätze = max_parallel − aktive Leases\n3. Kandidaten = status:ready\n     ∧ nicht ctl:hold\n     ∧ alle \"blocked by\" auf done\n     ∧ kein Pfad-Konflikt mit aktiven Tickets (optional, über \"betroffene Pfade\")\n   sortiert nach Priorität, dann Alter\n4. Für jeden Kandidaten, solange Plätze frei sind:\n     Agent wählen (s. 4) → kein Agent verfügbar? überspringen\n     Claim: Label → in-progress, Statuskommentar schreiben\n            {agent, lease_id, lease_until, attempt}\n     Zurücklesen: Stimmen Label und lease_id? Sonst abbrechen.\n     agent-run.yml starten\n```\n\nDer Claim ist atomar, weil immer nur ein Dispatcher läuft (Concurrency-Gruppe) und `ctl` nach dem Schreiben zurückliest. Ein Lock-Server ist dafür nicht nötig.\n\n**Zwei getrennte Grenzen:**\n- **WIP-Grenze für Tickets** (`max_parallel: 2` in `ramifold.yml`): So viele Tickets sind gleichzeitig zwischen `in-progress` und Merge unterwegs.\n- **Job-Grenze**: die Zahl der Runner mit dem Label `agent`. Laufen mehr Jobs an, als Runner frei sind, stellt GitHub sie in eine Warteschlange. Das ist die physische Grenze, die die Steuerung nicht selbst nachbauen muss.\n\n## 3. Zähler und Runden\n\nDie Zähler stehen im JSON-Statuskommentar. Nur `ctl` schreibt sie:\n\n| Ereignis | Wirkung |\n|---|---|\n| Review mit ≥1 `blocking` | `review_rounds++` → `changes-requested`, Dev-Job neu starten |\n| Review ohne `blocking` | → nächster Zustand (QA oder merge-gate) |\n| CI rot auf Agent-PR | `ci_rounds++` → Dev-Job mit Log neu starten |\n| `review_rounds` > 3 oder `ci_rounds` > Grenze | → `escalated` (das Wie liegt bei Unterpunkt 6) |\n\nMein Vorschlag für die CI-Grenze: **3 Versuche pro Review-Runde**, höchstens **6 insgesamt**. Den Zähler `ci_rounds` setze ich nach jedem erfolgreichen Review zurück. Sonst würde rote CI aus Runde 1 das Ticket in Runde 3 bestrafen.\n\n## 4. Zuteilung an Claude oder Codex\n\nDie **Entwickler-Rolle** bekommt der Agent mit den wenigsten aktiven Leases. Bei Gleichstand wechseln sich die beiden ab. Ein Label `agent:claude` oder `agent:codex` erzwingt eine bestimmte Zuteilung.\nDie **Reviewer-Rolle** übernimmt immer das andere Modell, ohne Ausnahme.\n**QA** macht ebenfalls das Nicht-Entwickler-Modell, der **Requirements-Agent** ein fest konfiguriertes Modell.\n\nDiese Regel ist einfach, verteilt die Abo-Last gleichmäßig und erzeugt Daten für einen späteren Vergleich nach Ticket-Typ (Unterpunkt 7).\n\n## 5. Timeouts, Leases und Wiederholungen\n\n**Job-Timeout:** `timeout-minutes` pro Rolle, zum Beispiel dev 60, review 20, qa 30, req 15.\n**Lease:** `lease_until` = Start + Job-Timeout + Puffer. Findet `reconcile` eine abgelaufene Lease ohne laufenden Workflow-Run, gilt der Job als verloren.\n**Jedes Job-Ende wird einer Klasse zugeordnet.** Das ist der Kern:\n\n| Klasse | Erkennung | Reaktion | Zählt als Runde? |\n|---|---|---|---|\n| Ergebnis | gültiges Ergebnis-JSON | normaler Übergang | ggf. |\n| Abo-Limit | CLI-Adapter erkennt Exit-Code bzw. Fehlertext | Agent sperren (s. 6) | nein |\n| Infrastruktur | Runner-Absturz, Netzwerk, Timeout, verlorene Lease | Retry mit Backoff (5 / 20 min), höchstens 2× | nein |\n| Agent kaputt | kein bzw. ungültiges JSON nach 2 Retries | → `escalated` | – |\n\n**Zustands-Timer:** `reconcile` prüft Fristen pro Zustand, etwa wie lange ein Ticket schon in `in-review` steht. Welche Fristen gelten und wen sie benachrichtigen, legt Unterpunkt 6 fest. Hier wird nur der Mechanismus gebaut.\n\n## 6. Verhalten bei erreichtem Abo-Limit\n\n- Pro CLI gibt es einen kleinen Adapter, der „Limit erreicht“ samt Reset-Zeit aus Exit-Code und Ausgabe erkennt. Die genauen Muster muss Unterpunkt 3 am echten CLI verifizieren, weil sie sich zwischen Versionen ändern.\n- `ctl` schreibt dann ins Steuer-Issue: `agents.claude.blocked_until = <Reset oder jetzt+1h>`.\n- Das Ticket bleibt in seinem Zustand. Die Lease wird freigegeben, und `pending_role` merkt sich, was noch zu tun ist.\n- Der Dispatcher behandelt das gesperrte Modell als nicht verfügbar:\n  - **Dev-Arbeit** geht an das andere Modell, wenn noch kein Review lief. Hat das Ticket schon einen PR, wartet es. Ein Modellwechsel mitten in der Nachbesserung würde die Kreuzprüfung aushebeln.\n  - **Review** wartet immer, weil es zwingend das andere Modell sein muss.\n- Sind beide Modelle gesperrt, macht der Dispatcher nichts. Das ist kein Fehler, nur eine Kennzahl für Unterpunkt 7.\n\n## 7. Konfiguration (Auszug `ramifold.yml`)\n\n```yaml\nmax_parallel: 2\nlimits: { review_rounds: 3, ci_per_round: 3, ci_total: 6, infra_retries: 2 }\ntimeouts_min: { dev: 60, review: 20, qa: 30, req: 15 }\nassignment: { strategy: least-loaded, requirements_agent: claude }\ncontrol_issue: 1\n```\n\n## Was ich von dir brauche\n\nDrei Punkte sollten wir jetzt entscheiden. Der Rest folgt daraus oder kann im Pilot nachjustiert werden.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Nach welcher Regel soll der Dispatcher die Entwickler-Rolle an Claude oder Codex geben?",
+        "header": "Zuteilung",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Geringste Last",
+            "description": "Der Agent mit den wenigsten aktiven Tickets bekommt das nächste, bei Gleichstand abwechselnd. Ein Label kann die Zuteilung überschreiben. Verteilt die Abo-Last gleichmäßig.",
+            "recommended": true
+          },
+          {
+            "label": "Strikt abwechselnd",
+            "description": "Am einfachsten, ignoriert aber, ob ein Modell gerade gesperrt oder ausgelastet ist.",
+            "recommended": false
+          },
+          {
+            "label": "Nach Ticket-Typ",
+            "description": "Zum Beispiel Frontend für Claude und Backend für Codex. Braucht Erfahrungswerte, die wir erst im Pilot sammeln.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wie streng soll die Obergrenze für rote CI sein?",
+        "header": "CI-Grenze",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "3 pro Runde, 6 gesamt",
+            "description": "Der Zähler wird nach jedem bestandenen Review zurückgesetzt, insgesamt gibt es eine harte Grenze. Fair gegenüber späteren Runden.",
+            "recommended": true
+          },
+          {
+            "label": "3 gesamt",
+            "description": "Einfach und sparsam. Kann aber Tickets eskalieren, die nur in späten Runden kleine CI-Fehler haben.",
+            "recommended": false
+          },
+          {
+            "label": "5 gesamt",
+            "description": "Mehr Spielraum bei wackligen Tests, kostet aber mehr Tokens.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "In welcher Sprache soll das Steuerprogramm ctl geschrieben werden?",
+        "header": "Sprache",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "TypeScript/Node",
+            "description": "Octokit und GraphQL sind erstklassig unterstützt und passen zum Actions-Ökosystem. Typisierte Zustandstabelle.",
+            "recommended": true
+          },
+          {
+            "label": "Python",
+            "description": "Gut lesbar, PyGithub bzw. gql verfügbar. Sinnvoll, wenn das Team eher Python spricht.",
+            "recommended": false
+          },
+          {
+            "label": "Bash + gh CLI",
+            "description": "Ohne Build-Schritt, wird bei Zustandsmaschine, JSON und Leases aber schnell unübersichtlich.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T12:50:04.170Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Nach welcher Regel soll der Dispatcher die Entwickler-Rolle an Claude oder Codex geben? → Eigene Antwort: geringste last, aber hier muss man aufpassen, wenn zB codex bereits am subscription limit ist und deshalb alles auf claude gelegt wird, dann hat zwar codex die geringste last, aber kann auch nicht angesteuert werden.\n2. Wie streng soll die Obergrenze für rote CI sein? → 3 pro Runde, 6 gesamt\n3. In welcher Sprache soll das Steuerprogramm ctl geschrieben werden? → TypeScript/Node",
+    "answers": [
+      {
+        "selected": [],
+        "custom": "geringste last, aber hier muss man aufpassen, wenn zB codex bereits am subscription limit ist und deshalb alles auf claude gelegt wird, dann hat zwar codex die geringste last, aber kann auch nicht angesteuert werden."
+      },
+      {
+        "selected": [
+          "3 pro Runde, 6 gesamt"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "TypeScript/Node"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T12:51:54.178Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Dein Einwand ist berechtigt. Ich trenne die Zuteilung deshalb in zwei Stufen: Zuerst wird geprüft, ob ein Modell überhaupt verfügbar ist. Erst danach zählt die Last. Ein gesperrtes Modell wird gar nicht erst verglichen, egal wie wenig es gerade zu tun hat. Daraus ergeben sich drei weitere Punkte, die ich mit eingebaut habe.\n\n## Zuteilungsregel (überarbeitet)\n\n**Stufe 1: Ist das Modell verfügbar?** Ein Modell kommt nur in Frage, wenn alle drei Punkte erfüllt sind:\n- Es hat keine aktive Sperre `blocked_until` im Steuer-Issue.\n- Es steht nicht auf `probe` (siehe unten), oder der eine Probe-Platz ist noch frei.\n- Es ist nicht von Hand mit `ctl:disable-claude` oder `ctl:disable-codex` abgeschaltet.\n\n**Stufe 2: Wer hat die geringste Last?** Unter den verfügbaren Modellen gewinnt das mit den wenigsten aktiven Leases. Bei Gleichstand wechseln sie sich ab. Ein Label `agent:*` kann die Wahl überschreiben. Ist das erzwungene Modell aber gesperrt, wartet das Ticket, statt umgeleitet zu werden.\n\nIst kein Modell verfügbar, bleibt das Ticket auf `ready`. Es gilt nicht als fehlgeschlagen.\n\n### Die drei Folgeprobleme\n\n**1. Reviews stauen sich beim gesperrten Modell.** Ist Codex gesperrt und Claude entwickelt weiter, braucht jedes dieser Tickets später ein Review von Codex. Die WIP-Grenze begrenzt das bereits: Tickets in `in-review` und Tickets, die auf ein Review warten, zählen mit zu `max_parallel`. Mehr als 2 Tickets können sich also nicht stauen. Dafür braucht es keine eigene Regel, aber die Zählweise muss so festgelegt sein.\n\n**2. Ein entsperrtes Modell bekommt sofort zu viel.** Ist Codex wieder frei, hat es die geringste Last und bekäme alles auf einmal. Dagegen hilft ein Probebetrieb nach dem Muster eines Circuit Breakers. Läuft die Sperre ab, geht das Modell zuerst auf `probe` und bekommt genau einen Job, vorzugsweise ein wartendes Review. Klappt der Job, wird es wieder voll verfügbar. Kommt erneut ein Limit, wird es wieder gesperrt, und die Sperrzeit verdoppelt sich, maximal auf 6 h.\n\n**3. Die Reset-Zeit ist oft unbekannt.** Nicht jede CLI meldet, wann ihr Limit zurückgesetzt wird. Gibt der Adapter eine Zeit aus, nutzt `ctl` sie. Sonst beginnt die Sperre bei 30 min und verlängert sich wie bei Punkt 2.\n\nDen Sperrzustand jedes Modells schreibt `ctl` als Teil des JSON in den Statuskommentar des Steuer-Issues:\n\n```json\n\"agents\": {\n  \"codex\":  { \"state\": \"blocked\", \"blocked_until\": \"2026-11-30T14:00Z\", \"backoff_min\": 60, \"source\": \"cli-reset\" },\n  \"claude\": { \"state\": \"available\" }\n}\n```\n\nZustände: `available` → (Limit erreicht) → `blocked` → (Zeit abgelaufen) → `probe` → (Erfolg) `available` bzw. (Limit) `blocked`.\n\n## Festgelegte Punkte für diesen Knoten\n\n- **Sprache:** TypeScript/Node mit Octokit, also REST und GraphQL. Die Übergangstabelle ist typisiert und kommt als Daten aus Unterpunkt 1.\n- **Komponenten:** das Programm `ctl` mit den Befehlen `on-event`, `dispatch`, `reconcile` und `report-result`, dazu die Workflows `ctl-events.yml`, `ctl-tick.yml` (Cron alle 5 Minuten plus Anstoß nach jedem Job, `concurrency: ctl-tick`) und `agent-run.yml`.\n- **Claim:** Es läuft immer nur ein Dispatcher, und `ctl` liest nach dem Schreiben Label und `lease_id` zurück.\n- **Parallelität:** Die WIP-Grenze `max_parallel: 2` zählt alle Zustände von `in-progress` bis zum Merge. Die Job-Grenze ergibt sich aus der Zahl der Agent-Runner.\n- **Zuteilung:** erst Verfügbarkeit (Sperre, Probe, Abschaltung), dann geringste Last, bei Gleichstand abwechselnd. Den Review macht immer das andere Modell. Hat ein Ticket schon einen PR, wechselt es das Modell nicht mehr.\n- **Zähler:** höchstens 3 Review-Runden. CI-Versuche: 3 pro Runde und 6 insgesamt, der Zähler pro Runde wird nach jedem bestandenen Review zurückgesetzt.\n- **Job-Ende:** Jedes Ende wird einer Klasse zugeordnet: Ergebnis, Abo-Limit, Infrastruktur (höchstens 2 Retries, zählt nicht als Runde) oder Agent kaputt (→ `escalated`).\n- **Abo-Limit:** Das Modell wird gesperrt, mit Reset-Zeit oder steigender Sperrdauer. Danach folgt ein Probe-Job. Das Ticket behält seinen Zustand und merkt sich in `pending_role`, was noch zu tun ist.\n- **Timeouts:** pro Rolle über `timeout-minutes` und eine Lease. `reconcile` gibt verlorene Leases wieder frei.\n\n## Offen bzw. an Nachbarknoten\n\n- **Unterpunkt 3:** Wie zeigen Claude Code und Codex im nicht-interaktiven Modus genau an, dass ein Limit erreicht ist (Exit-Code, Text, Reset-Zeit)? Das lässt sich nur am echten CLI prüfen, die Adapter hängen davon ab.\n- **Unterpunkt 1:** Die Zustände `in-review` und `qa`/`awaiting-approval` müssen ausdrücklich zur WIP-Grenze zählen.\n- **Unterpunkt 6:** Fristen pro Zustand und wer benachrichtigt wird. `ctl reconcile` liefert nur den Timer.\n- **Unterpunkt 7:** Sind beide Modelle gesperrt, ist das eine Kennzahl, kein Alarm. Das ist dort zu bestätigen.\n\nWenn das so passt, kann der Plan dieses Knotens so festgeschrieben werden.",
+    "tools": [],
+    "at": "2026-11-30T12:52:26.064Z"
+  },
+  {
+    "role": "user",
+    "text": "würdest du dieses thema weiter aufsplitten in untertenehmen? ja oder nein und knappe erklärung",
+    "at": "2026-11-30T13:38:25.813Z"
+  },
+  {
+    "role": "assistant",
+    "text": "**Nein.**\n\nDispatcher, Zähler, Leases und Limit-Behandlung sind Teile *eines* Programms (`ctl`). Sie teilen sich dieselbe Zustandstabelle und denselben Statuskommentar. Würde man sie in eigene Knoten aufteilen, gäbe es mehrere Stellen, die denselben Zustand definieren. Genau das soll die deterministische Steuerung vermeiden.\n\nDie offenen Punkte hängen außerdem an Nachbarknoten und nicht an fehlender Tiefe hier: die Limit-Erkennung an Unterpunkt 3, die WIP-Zählweise an Unterpunkt 1, die Fristen an Unterpunkt 6.\n\nAufteilen sollte man erst bei der Umsetzung, und dann in GitHub-Tickets statt Planungsknoten, zum Beispiel: `ctl`-Grundgerüst mit Zustandstabelle, Dispatcher mit Claim, Abgleich (`reconcile`) mit Leases, Agent-Sperren mit Probe-Job, Workflows.",
+    "tools": [],
+    "at": "2026-11-30T13:38:34.755Z"
+  },
+  {
+    "role": "user",
+    "text": "hast du noch offene fragen an mich",
+    "at": "2026-11-30T13:39:31.780Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ja, drei kleine. Alles andere ist entschieden oder liegt bei Nachbarknoten.\n\n1. **Reihenfolge:** Wonach sortiert der Dispatcher die `ready`-Tickets? Ein Prioritäts-Label bräuchte Unterpunkt 1 als Pflicht- oder Kann-Feld.\n2. **Konflikte zwischen Dateien:** Soll der Dispatcher zwei Tickets mit überlappenden „betroffenen Pfaden“ nicht gleichzeitig starten? Das spart Merge-Konflikte, bremst aber, wenn die Angaben ungenau sind.\n3. **Not-Aus:** Was passiert mit laufenden Jobs, wenn jemand `ctl:paused` setzt?",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Wonach soll der Dispatcher ready-Tickets sortieren?",
+        "header": "Reihenfolge",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Priorität, dann Alter",
+            "description": "Optionales Label priority:high/normal/low, fehlt es, gilt normal. Gleiche Priorität geht nach Alter. Unterpunkt 1 nimmt das Label als Kann-Feld auf.",
+            "recommended": true
+          },
+          {
+            "label": "Nur Alter (FIFO)",
+            "description": "Am einfachsten, aber dringende Tickets lassen sich nicht vorziehen.",
+            "recommended": false
+          },
+          {
+            "label": "Reihenfolge im Epic",
+            "description": "Die Reihenfolge der Sub-Issues im Epic bestimmt den Rang. Lässt sich bequem per Drag & Drop ändern, ist aber schwerer abzufragen.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Soll der Dispatcher Tickets mit überlappenden betroffenen Pfaden nicht gleichzeitig starten?",
+        "header": "Pfade",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Ja, sperren",
+            "description": "Weniger Merge-Konflikte und Rebase-Runden. Bei 2 parallelen Tickets kostet das kaum Durchsatz.",
+            "recommended": true
+          },
+          {
+            "label": "Nein",
+            "description": "Konflikte werden erst beim Merge gelöst (Unterpunkt 5). Mehr Durchsatz, mehr Nacharbeit.",
+            "recommended": false
+          },
+          {
+            "label": "Nur warnen",
+            "description": "Starten und einen Kommentar setzen. Liefert Daten für den Pilot.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Was passiert mit laufenden Jobs, wenn ctl:paused gesetzt wird?",
+        "header": "Not-Aus",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Auslaufen lassen",
+            "description": "Laufende Jobs werden fertig und ihre Ergebnisse verbucht. Es startet aber nichts Neues. Sanft und ohne halbe Zustände.",
+            "recommended": true
+          },
+          {
+            "label": "Sofort abbrechen",
+            "description": "Laufende Runs werden abgebrochen und Leases freigegeben. Echter Not-Aus, hinterlässt aber halbfertige Branches.",
+            "recommended": false
+          },
+          {
+            "label": "Zwei Stufen",
+            "description": "ctl:paused lässt auslaufen, ctl:stop bricht sofort ab. Flexibel, aber ein Label mehr.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T13:39:45.907Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Wonach soll der Dispatcher ready-Tickets sortieren? → Priorität, dann Alter\n2. Soll der Dispatcher Tickets mit überlappenden betroffenen Pfaden nicht gleichzeitig starten? → Ja, sperren\n3. Was passiert mit laufenden Jobs, wenn ctl:paused gesetzt wird? → Eigene Antwort: sie sollen laufen gelassen werden aber wir sollten trotzdem die möglichkeit haben über eine andere flag das komplett zu interrupten",
+    "answers": [
+      {
+        "selected": [
+          "Priorität, dann Alter"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Ja, sperren"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [],
+        "custom": "sie sollen laufen gelassen werden aber wir sollten trotzdem die möglichkeit haben über eine andere flag das komplett zu interrupten"
+      }
+    ],
+    "at": "2026-11-30T13:41:07.207Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Alles klar. Damit sind alle Fragen beantwortet. Hier die Ergänzungen zum Plan:\n\n## Ergänzungen\n\n**Reihenfolge:** Es gibt ein optionales Label `priority:high`, `priority:normal` oder `priority:low`. Fehlt es, gilt `normal`. Innerhalb einer Priorität geht das ältere Ticket vor, gemessen am Zeitpunkt des Übergangs auf `ready`. → Unterpunkt 1 nimmt das Label als Kann-Feld auf.\n\n**Konflikte zwischen Dateien:** Der Dispatcher überspringt ein Ticket, wenn sich seine „betroffenen Pfade“ mit denen eines aktiven Tickets überschneiden. Verglichen werden Glob-Muster, ein gemeinsames Präfix gilt als Überschneidung. Ein übersprungenes Ticket bleibt auf `ready`, und der Dispatcher nimmt den nächsten Kandidaten. Damit ein Ticket nicht ewig hinten bleibt, kommt es nach 3 Ticks direkt nach dem Ende des blockierenden Tickets an die Reihe.\n\n**Not-Aus in zwei Stufen** (beide Labels werden am Steuer-Issue gesetzt):\n\n| Label | Neue Jobs | Laufende Jobs | Tickets |\n|---|---|---|---|\n| `ctl:paused` | starten nicht | laufen zu Ende, Ergebnisse werden verbucht | normale Übergänge |\n| `ctl:stop` | starten nicht | werden sofort über die API abgebrochen | Lease wird frei, Zustand wird zurückgesetzt (s. u.), Zähler bleiben unverändert |\n\nWas `ctl:stop` mit den Tickets macht:\n- Ein Ticket in `in-progress` ohne PR geht zurück auf `ready`. Sein Branch bleibt erhalten, und der nächste Dev-Job macht darauf weiter.\n- Für jeden abgebrochenen Job (Dev mit PR, Review oder QA) speichert `ctl` die Rolle in `pending_role`, wie bei einem Abo-Limit. Das Ticket behält seinen Zustand.\n- Der Abbruch steht in `history[]`, mit Akteur und Zeitpunkt.\n- Nach dem Entfernen von `ctl:stop` gilt automatisch `ctl:paused`. Weiter geht es erst, wenn ein Mensch bewusst auch `ctl:paused` entfernt. So kann ein versehentliches Entfernen nicht sofort alles neu starten.\n\n## Hinweise an Nachbarknoten\n\n- **Unterpunkt 1:** das Label `priority:*` als Kann-Feld aufnehmen. Die Angaben zu den betroffenen Pfaden sollten Glob-Muster sein.\n- **Unterpunkt 3:** Die GitHub App braucht das Recht, Workflow-Runs abzubrechen (`actions: write`). Der Agent-Job muss einen Abbruch vertragen: Halbfertige Commits dürfen nicht auf `main` landen, nur auf dem Agent-Branch.\n- **Unterpunkt 7:** Der Not-Aus aus Unterpunkt 7 sind genau diese beiden Labels.\n\nVon meiner Seite gibt es keine offenen Fragen mehr. Der Plan dieses Knotens kann festgeschrieben werden.",
+    "tools": [],
+    "at": "2026-11-30T13:41:22.252Z"
+  }
+]

@@ -1,0 +1,214 @@
+[
+  {
+    "role": "user",
+    "text": "Beschreibe mir kurz was wir in diesem knoten planen wollen",
+    "at": "2026-11-24T13:33:50.555Z"
+  },
+  {
+    "role": "assistant",
+    "text": "In diesem Knoten planen wir **alle Ortswechsel der Reise**: Inlandsflüge, Transfers und Boote. Für jeden Reisetag prüfen wir anhand echter Verbindungen, ob er an einem Tag zu schaffen ist.\n\n**Die fünf Reisetage**\n\n| Datum | Strecke | Worauf es ankommt |\n|---|---|---|\n| 01.06. | Jakarta (CGK) → Yogyakarta | Welcher Anschlussflug passt nach der Landung um 7:30? Wie viel Puffer braucht es für Einreise, Gepäck und Terminalwechsel? |\n| 04.06. | Yogyakarta → Medan → Bukit Lawang | Gibt es einen Flug nach Medan (direkt oder mit Umstieg)? Danach kommen noch 3–4 Std. Fahrt. Kommt ihr noch bei Tageslicht an? |\n| 08.06. | Bukit Lawang → Medan → Labuan Bajo | Der kritischste Tag: Fahrt plus wahrscheinlich 2 Flüge. Geht das an einem Tag, oder braucht es eine Zwischenübernachtung? |\n| 13.06. | Labuan Bajo → Lombok | Gibt es einen Direktflug, oder muss man über Bali umsteigen? |\n| 20.06. | Lombok → Bali | Schnellboot oder Flug? Danach folgt die Puffernacht nahe dem Flughafen Denpasar. |\n\n**Was am Ende herauskommen soll**\n- **Pro Reisetag:** eine konkrete Verbindung mit Airline oder Anbieter, Uhrzeiten, Puffern und Kosten für 2 Personen.\n- **Eine Einschätzung:** Ist der Tag gut machbar, knapp oder nicht machbar?\n- **Ein Plan B**, falls ein Tag nicht klappt: eine Alternative mit Zwischenübernachtung. Dazu kommt der Vorschlag, welche Station dafür eine Nacht abgibt.\n- **Die Transportkosten** als Grundlage für den Budget-Knoten.\n\n**Nicht Teil dieses Knotens:** Unterkünfte, Touren und Aktivitäten an den Stationen sowie die Strecke von der Bali-Unterkunft zum Flughafen am 21.06. Das wird in den jeweiligen Stations-Knoten geplant.\n\nSoll ich als Nächstes die aktuellen Verbindungen recherchieren? Ich würde mit dem 08.06. anfangen, weil an diesem Tag die ganze Route hängt.",
+    "tools": [],
+    "at": "2026-11-24T13:34:02.125Z"
+  },
+  {
+    "role": "user",
+    "text": "ja recherciere bitte",
+    "at": "2026-11-24T13:34:47.440Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich habe recherchiert. Fast alles ist machbar, nur **der 08.06. ist an einem Tag zu knapp**. Dafür schlage ich eine Zwischennacht in Medan vor.\n\nVorab: Die Reise ist im Juni 2027. Für dieses Datum gibt es noch keine Flugpläne. Alle Zeiten unten stammen von Buchungsportalen mit Stand 2026, und die Portale widersprechen sich teilweise. Sie zeigen, welche Verbindungen es gibt, sind aber keine festen Abflugzeiten.\n\n## Die Reisetage im Überblick\n\n| Datum | Verbindung | Machbar? | Kosten für 2 Personen (geschätzt) |\n|---|---|---|---|\n| 01.06. | CGK → YIA, Nonstop-Flug, ca. 1:20 Std. | ✅ gut | ca. 100–180 € |\n| 04.06. | YIA → KNO mit Lion Air nonstop, ca. 2:45 Std., danach Auto nach Bukit Lawang | ✅ hängt von der Abflugzeit ab | Flug ca. 160–360 €, Auto ca. 45–110 € |\n| 08.06. | Bukit Lawang → KNO → Jakarta oder Bali → Labuan Bajo | ⚠️ zu knapp, Zwischennacht nötig | ca. 300–500 € plus Hotel |\n| 13.06. | LBJ → LOP mit Wings Air direkt, ca. 1:20 Std. | ✅ mit Vorbehalt | ca. 120–200 € |\n| 20.06. | LOP → DPS, Flug ca. 40 Min. | ✅ gut | ca. 140–220 € |\n\n**Alle Inlandsflüge und Transfers zusammen: grob 1.000–1.600 € für 2 Personen.** Diese Zahl geht an den Budget-Knoten.\n\n## Die einzelnen Tage\n\n**01.06., Jakarta → Yogyakarta**\n- Auf der Strecke gibt es täglich viele Flüge, laut Portalen etwa 13 pro Tag zwischen 06:00 und 19:15 Uhr (Garuda, Batik Air und andere).\n- Nehmt einen Flug ab etwa 11:30 Uhr, also mit rund 4 Stunden Puffer nach der Landung um 7:30. In der Zeit fallen Einreise, Gepäck und vermutlich ein Terminalwechsel an.\n- Der Inlandsflug ist ein eigenes Ticket. Verspätet sich der Langstreckenflug, haftet niemand für den Anschluss. Deshalb lieber großzügig planen und einen umbuchbaren Tarif nehmen.\n- Ihr landet am Flughafen YIA. Von dort sind es etwa 1 bis 1,5 Stunden bis in die Stadt Yogyakarta.\n\n**04.06., Yogyakarta → Medan → Bukit Lawang**\n- Lion Air fliegt nonstop von YIA nach KNO. Ob täglich, ist unklar: Die Portale nennen 3-mal pro Woche bis täglich.\n- Auch die Abflugzeit ist unklar. Ein Portal nennt 07:00 Uhr (Ankunft 09:40), ein anderes 13:15 Uhr.\n  - Bei 07:00 Uhr seid ihr gegen 14 Uhr in Bukit Lawang. Das ist ideal.\n  - Bei 13:15 Uhr kommt ihr erst gegen 20 Uhr im Dunkeln an. Das geht, ist aber anstrengend.\n- Plan B ist ein Flug über Jakarta. Zwischen Jakarta und Medan gibt es sehr viele Flüge.\n- Für die Fahrt vom Flughafen nach Bukit Lawang nehmt ihr am besten ein privates Auto. Es kostet etwa 0,7 bis 1,8 Mio. IDR und braucht 3 bis 4 Stunden. Ein Shuttlebus kostet etwa 300.000 IDR pro Person.\n\n**08.06., Bukit Lawang → Labuan Bajo: der kritische Tag**\n- Es gibt keinen Direktflug von Medan nach Labuan Bajo. Man muss in Jakarta oder Bali umsteigen und ist laut Traveloka insgesamt 6 bis 12 Stunden unterwegs.\n- Ob es einen Nonstop-Flug von Medan nach Bali noch gibt, ist unsicher. Die Angaben widersprechen sich, deshalb plane ich mit Jakarta als Umsteigeort.\n- Von Jakarta nach Labuan Bajo fliegen Garuda, Batik, Citilink und Super Air Jet. Die Abflüge liegen etwa zwischen 09:15 und 13:30 Uhr.\n- Für den Flug um 13:30 Uhr müsstet ihr gegen 9 Uhr in Medan abfliegen. Dafür müsstet ihr um 4 bis 5 Uhr in Bukit Lawang losfahren. Mit drei Etappen und zwei Flügen, die meist auf getrennten Tickets laufen, ist das zu riskant und passt nicht zu eurem Wunsch nach wenig Stress.\n\n**Mein Vorschlag für den 08.06.:** Am **07.06. nachmittags fahrt ihr zu einem Hotel am Flughafen Kualanamu** und übernachtet dort. Am 08.06. nehmt ihr dann einen Morgenflug nach Jakarta und fliegt mittags weiter nach Labuan Bajo. Dort seid ihr am späten Nachmittag.\n- Das kostet eine Nacht in Bukit Lawang: 3 statt 4 Nächte. Ein Trek über 2 Tage mit 1 Nacht im Dschungel bleibt möglich.\n- Die Alternative wäre eine Zwischennacht in Bali am 08.06. Das würde aber eine Nacht in Komodo kosten. Ich finde die Lösung mit Medan besser.\n\n**13.06., Labuan Bajo → Lombok**\n- Wings Air fliegt direkt von LBJ nach LOP. Wie oft, ist widersprüchlich: zwischen 4-mal pro Woche und täglich. Ein Portal nennt einen Abflug um 12:45 Uhr.\n- Der 13.06.2027 ist ein Sonntag. Ob an diesem Tag geflogen wird, muss geprüft werden, sobald der Flugplan buchbar ist.\n- Wings Air fliegt kleine Propellermaschinen (ATR). Rechnet mit wenig Freigepäck.\n- Plan B ist ein Umstieg in Bali (Labuan Bajo → Denpasar → Lombok). Auf beiden Strecken gibt es viele Flüge, das geht problemlos an einem Tag.\n\n**20.06., Lombok → Bali: Flug statt Schnellboot**\n- Der Flug dauert etwa 40 Minuten und kostet etwa 73–129 USD pro Person.\n- Von Kuta Lombok zum Flughafen LOP ist es nicht weit. Ich schätze etwa 30 Minuten Fahrt, das habe ich nicht recherchiert.\n- Das Schnellboot ist billiger (ca. 9–25 USD), aber von Süd-Lombok aus deutlich umständlicher. Es legt in Lembar ab, das über 1 Stunde von Kuta entfernt ist, und kommt in Padang Bai an. Von dort ist es noch ein langer Weg zum Flughafen Denpasar.\n\n## Was sich dadurch am Gesamtplan ändert\n- **Bukit Lawang hat nur noch 3 Nächte (04.–07.06.), dazu kommt 1 Nacht am Flughafen Medan (07.–08.06.).** Insgesamt bleiben es 20 Nächte. Bitte bestätigen, danach muss Knoten 3 (Bukit Lawang) die Trek-Planung anpassen.\n\n## Was beim Buchen wichtig ist\n- Inlandsflüge erst buchen, wenn die Flugpläne für Juni 2027 freigeschaltet sind, also voraussichtlich ab Anfang 2027. Dann die Zeiten oben prüfen.\n- Tarife mit Freigepäck wählen. Bei Lion Air und Wings Air ist Gepäck oft knapp bemessen.\n- Wenn möglich, die Strecke Medan → Jakarta → Labuan Bajo auf einem Ticket buchen. Dann muss die Airline euch umbuchen, falls der erste Flug sich verspätet.\n\n**Soll ich den Plan mit der Zwischennacht in Medan so festlegen?**\n\nSources:\n- [Traveloka KNO–LBJ](https://www.traveloka.com/en-id/flight/route/Medan-Labuan-Bajo.KNO.LBJ)\n- [Lion Air KNO–DPS (2024)](https://www.lionair.co.id/en/about-us/newsroom/2024/11/07/lion-air-fly-every-day-non-stop-medan-kualanamu---bali-route-starting-december-6-2024)\n- [Google Flights Medan–Denpasar](https://www.google.com/travel/flights/flights-from-medan-to-denpasar.html)\n- [Traveloka KNO–DPS](https://www.traveloka.com/en-en/flight/route/Medan-Bali-Denpasar.KNO.DPS)\n- [Traveloka YIA–KNO](https://www.traveloka.com/en-sg/flight/route/Yogyakarta-Kulon-Progo-Medan.YIA.KNO)\n- [FlightConnections YIA–KNO](https://www.flightconnections.com/flights-from-yia-to-kno)\n- [FlightConnections CGK–YIA](https://www.flightconnections.com/flights-from-cgk-to-yia)\n- [FlightsFrom CGK–YIA](https://www.flightsfrom.com/CGK-YIA)\n- [Agoda CGK–LBJ](https://www.agoda.com/flights/airport/cgk/lbj/jakarta-labuan-bajo.html)\n- [FlightsFrom CGK–LBJ](https://www.flightsfrom.com/CGK-LBJ)\n- [Directflights DPS–LBJ](https://www.directflights.com/DPS-LBJ)\n- [Traveloka DPS–LBJ](https://www.traveloka.com/en-id/flight/route/Bali-Denpasar-Labuan-Bajo.DPS.LBJ)\n- [FlightConnections LBJ–LOP](https://www.flightconnections.com/flights-from-lbj-to-lop)\n- [Airpaz Wings Air LBJ–LOP](https://www.airpaz.com/en/airlines/IW-Wings-Air/city-city/labuan-bajo-id-lombok-praya-id)\n- [Casa de Capulet LBJ–Lombok](https://casadecapulet.com/labuan-bajo-to-lombok/)\n- [12go Lombok–Bali](https://12go.asia/en/travel/lombok/bali)\n- [Journey Era Fähre Bali–Lombok](https://www.journeyera.com/ferry-from-bali-to-lombok/)\n- [Uncharted Lens KNO–Bukit Lawang](https://unchartedlens.com/routes/indonesia/kualanamu-airport-to-bukit-lawang/)\n- [Bukit Lawang Tours Anreise](https://bukit-lawang-tours.odoo.com/blog/our-blog-1/how-to-get-to-bukit-lawang-in-2024-1)",
+    "tools": [
+      {
+        "name": "ToolSearch",
+        "detail": "select:WebSearch"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Medan Kualanamu to Labuan Bajo flight connection same day via Jakarta or Bali"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Yogyakarta YIA to Medan Kualanamu direct flight airline schedule"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Labuan Bajo to Lombok direct flight 2026"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Jakarta CGK to Yogyakarta YIA flights daily schedule terminal international arrival transfer time"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Lombok to Bali fast boat vs flight Kuta Lombok to Denpasar airport time price"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Bukit Lawang to Kualanamu airport transfer time private car price"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Medan Kualanamu Denpasar Bali direct flight 2026 Lion Air schedule departure time"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Denpasar to Labuan Bajo flights last departure afternoon schedule Batik Air Garuda Wings Air TransNusa 2026"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Jakarta CGK to Labuan Bajo direct flights schedule departure times Garuda Batik Citilink"
+      }
+    ],
+    "at": "2026-11-24T13:36:06.354Z"
+  },
+  {
+    "role": "user",
+    "text": "ehrliche einschätzung von dir, wie anstrengend wird das?",
+    "at": "2026-11-24T13:46:49.371Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ehrlich gesagt: **Die erste Hälfte wird anstrengend, die zweite sehr entspannt.** „Wenig Stress“ trifft auf die Reise insgesamt nur teilweise zu.\n\n## Wie sich die drei Wochen verteilen\n\n| Zeitraum | Wie anstrengend | Warum |\n|---|---|---|\n| 01.–08.06. | 🔴 hoch | 4 Reisetage in 8 Tagen, dazu Jetlag und Dschungeltrek |\n| 08.–13.06. | 🟡 mittel | Ihr kommt erschöpft an, danach Bootstouren mit frühem Start |\n| 13.–21.06. | 🟢 niedrig | 7 Nächte am selben Ort, kurzer Flug, Puffernacht |\n\n## Warum die erste Woche hart wird\n- **Jetlag:** Ihr landet um 7:30 nach einem Nachtflug, wartet dann noch 4 Stunden in Jakarta und fliegt weiter. Gegen 15 Uhr seid ihr in Yogyakarta. Der erste Tag fällt praktisch aus.\n- **Kaum Zeit zum Ankommen:** Yogyakarta hat 3 Nächte, aber nur etwa 1,5 echte Tage. Den Rest kostet die Anreise.\n- **Der 04.06.** ist ein voller Reisetag: Flughafen, Flug, danach 3 bis 4 Stunden Autofahrt über holprige Straßen.\n- **Bukit Lawang ist körperlich fordernd.** Der Trek geht steil durch Matsch und ist schwül-heiß. Die Nacht im Dschungel verbringt man im einfachen Camp. Danach seid ihr müde.\n- **Danach kommen zwei Reisetage hintereinander:** am 07.06. die Fahrt nach Medan, am 08.06. zwei Flüge.\n\n## Was mich am meisten beunruhigt\n- **Pünktlichkeit:** Die Lion-Air-Gruppe (Lion, Wings, Batik, Super Air Jet) ist bekannt für Verspätungen und kurzfristige Flugplanänderungen. Ihr nutzt sie wahrscheinlich auf 3 bis 4 Strecken. Mindestens eine Verspätung von mehreren Stunden ist realistisch.\n- **Keine Reserve am Anfang:** Platzt am 04.06. oder 08.06. ein Anschluss, verliert ihr eine Nacht an einer Station. Es gibt dort keinen Puffer.\n- **Ab Labuan Bajo ist der Plan gutmütig:** Auch wenn etwas schiefgeht, hält es sich in Grenzen. Dafür sorgt die Puffernacht auf Bali.\n\n## Mein Fazit\nMachbar ist das für zwei fitte Leute, die Reisetage gelassen nehmen. Aber die erste Woche fühlt sich eher nach **Rundreise** an, nicht nach „ausgewogen, wenig Stress“. Der Hauptgrund ist Sumatra: Es bringt zwei zusätzliche Flugtage, die langen Autofahrten und den körperlich anstrengendsten Programmpunkt.\n\n## Was es spürbar entspannter machen würde\n1. **Komodo um eine Nacht kürzen und Bukit Lawang wieder 4 Nächte geben.** Dann habt ihr nach dem Trek einen freien Tag zum Erholen. Das ist mein Favorit, weil es kaum etwas kostet.\n2. **Den Trek als Tagestour statt mit Nacht im Dschungel machen.** Das ist deutlich weniger anstrengend, Orang-Utans sieht man trotzdem fast sicher. Das wird im Knoten Bukit Lawang entschieden.\n3. **Sumatra streichen und stattdessen mehr Zeit in Yogyakarta oder Ost-Java verbringen.** Das wäre der radikalste Schritt. Er widerspricht aber eurer Entscheidung für Route B, und die Orang-Utans fielen weg. Ich nenne ihn nur der Vollständigkeit halber.\n\nWollt ihr Option 1 umsetzen? Dann passe ich die Nächte so an: Bukit Lawang 4 Nächte plus 1 Nacht in Medan, Komodo 4 Nächte.",
+    "tools": [],
+    "at": "2026-11-24T13:47:09.097Z"
+  },
+  {
+    "role": "user",
+    "text": "siehst du den change der route, welcher im hauptknoten gemacht wurde?",
+    "at": "2026-11-24T14:02:33.251Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ja, ich sehe die Änderung. Im Hauptknoten wurde die Reihenfolge auf **„Sumatra zuerst“** umgestellt, und die Route verläuft jetzt geradlinig von West nach Ost. Dort steht ausdrücklich, dass die alte Mission dieses Knotens nicht mehr gilt. Die Missionsbeschreibung oben in diesem Knoten ist aber noch die alte, mit Yogyakarta zuerst. Die solltet ihr anpassen. Ich arbeite ab jetzt mit den neuen Reisetagen.\n\n## Was davon betroffen ist\n\n| Datum | Neue Strecke | Stand meiner Recherche |\n|---|---|---|\n| 01.06. | CGK → Medan (KNO) → Bukit Lawang | **Neu zu prüfen.** Dass es zwischen Jakarta und Medan viele Flüge gibt, weiß ich schon. Konkrete Zeiten fehlen noch. Das ist jetzt der kritische Tag. |\n| 05.06. | Medan → Yogyakarta | **Teilweise bekannt.** Lion Air fliegt YIA → KNO nonstop. Ob die Gegenrichtung täglich und zu welcher Uhrzeit fliegt, muss ich noch prüfen. |\n| 08.06. | Yogyakarta → Labuan Bajo | **Neu zu prüfen**: Gibt es einen Direktflug, oder geht es nur über Bali oder Jakarta? |\n| 13.06. | Labuan Bajo → Lombok | ✅ unverändert, Recherche gilt weiter |\n| 20.06. | Lombok → Bali | ✅ unverändert, Recherche gilt weiter |\n\n## Was damit wegfällt\n- **Die Zwischennacht in Medan am 07.06.** Der früher kritische Reisetag Bukit Lawang → Labuan Bajo existiert nicht mehr. Bukit Lawang hat damit wieder volle 4 Nächte.\n- **Meine Einschätzung, wie anstrengend die Reise wird, gilt so nicht mehr.** Mit der neuen Reihenfolge gibt es weniger Reisetage hintereinander. Dafür ist der Ankunftstag härter.\n\n## Was neu kritisch wird: der 01.06.\nEine erste, noch nicht geprüfte Rechnung:\n- Ihr landet um 7:30. Mit etwa 3 bis 4 Stunden Puffer startet der Flug nach Medan gegen 10:30 bis 11:30 Uhr.\n- Nach ca. 2,5 Std. Flug seid ihr gegen 13:30 bis 14:00 Uhr in KNO.\n- Danach kommen 3 bis 4 Std. Fahrt. Ankunft in Bukit Lawang wäre damit **etwa 17:30 bis 18:30 Uhr.**\n- In Nord-Sumatra geht die Sonne im Juni grob gegen 18:30 Uhr unter. Die genaue Zeit muss ich noch prüfen.\n\nDas wird also knapp. Ob ihr am selben Tag weiterfahrt oder in Medan übernachtet, hängt davon ab, wann genau der Anschlussflug startet.\n\n**Soll ich jetzt die drei neuen Reisetage recherchieren (01.06., 05.06., 08.06.)?** Ich fange mit dem 01.06. an, weil davon abhängt, ob Bukit Lawang 3 oder 4 Nächte bekommt.",
+    "tools": [],
+    "at": "2026-11-24T14:02:52.970Z"
+  },
+  {
+    "role": "user",
+    "text": "glaubst du, dass wir damit zeit sparen, im gegensatz von davor?",
+    "at": "2026-11-24T14:03:36.568Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ja, aber weniger, als man denkt. Ihr spart **einen Reisetag und einen Flug**, mehr nicht. Der größere Gewinn ist, dass weniger schiefgehen kann.\n\n## Vergleich: alte und neue Reihenfolge\n\n| | Alt (Yogyakarta zuerst) | Neu (Sumatra zuerst) |\n|---|---|---|\n| Reisetage | 4 (01., 04., 07., 08.06.) | 3 (01., 05., 08.06.) |\n| Inlandsflüge bis Labuan Bajo | 4 (CGK–YIA, YIA–KNO, KNO–CGK, CGK–LBJ) | 3, vielleicht 4 (CGK–KNO, KNO–YIA, YIA–LBJ, falls direkt) |\n| Tage mit 2 Flügen | 1 (08.06.) | 0, falls es YIA–LBJ direkt gibt |\n| Nächte in Bukit Lawang | 3 + 1 Hotelnacht in Medan | 4 (3, falls ihr am 01.06. in Medan übernachten müsst) |\n| Reisezeit bis Labuan Bajo (grob) | ca. 27–30 Std. | ca. 22–26 Std. |\n\n**Unterm Strich spart ihr etwa einen halben bis ganzen Tag.** Vor allem fällt die Nacht in einem Flughafenhotel weg. Bukit Lawang bekommt sie zurück.\n\n## Wo es keinen Gewinn gibt\n- **Der 05.06. wird ein voller Reisetag:** 3 bis 4 Std. Fahrt nach Medan, Flug, dann noch 1 bis 1,5 Std. vom Flughafen YIA in die Stadt. Ihr kommt erst abends in Yogyakarta an. Von den 3 Nächten dort bleiben etwa 2 echte Tage.\n- **Der Ankunftstag wird härter.** Alt waren es nach der Landung etwa 6 Stunden bis Yogyakarta, ohne Autofahrt. Neu sind es etwa 10 bis 11 Stunden bis Bukit Lawang, mit Jetlag und einer holprigen Fahrt am Ende.\n- **Müsst ihr am 01.06. in Medan übernachten, schrumpft der Vorteil fast auf null.** Dann habt ihr in Bukit Lawang wieder nur 3 Nächte wie vorher. Es bleibt nur noch der eingesparte Umsteigeflug.\n\n## Wo der eigentliche Vorteil liegt\n- **Weniger Verspätungsrisiko:** Weniger Flüge und kein Tag mit zwei Flügen auf getrennten Tickets. Das spart bei der Lion-Air-Gruppe im Zweifel mehr Zeit als der Fahrplan.\n- **Die Anstrengung ist besser verteilt:** Den härtesten Programmpunkt, den Trek, macht ihr am Anfang, solange ihr noch frisch seid. Kultur und Strand kommen danach.\n\n## Meine Einschätzung\nDie neue Reihenfolge ist besser, aber eher **wegen weniger Stress als wegen Zeitersparnis**. Ob sie wirklich Zeit spart, entscheiden zwei Punkte:\n1. Schafft ihr es am 01.06. noch bei Tageslicht nach Bukit Lawang?\n2. Gibt es einen Direktflug von Yogyakarta nach Labuan Bajo? Das weiß ich noch nicht.\n\nBeides kläre ich mit der Recherche zu den neuen Reisetagen. Soll ich loslegen?",
+    "tools": [],
+    "at": "2026-11-24T14:03:59.811Z"
+  },
+  {
+    "role": "user",
+    "text": "ich schätze übernachtung in medan wäre ein muss, weill wir bis jakarta ja schon super lange unterwegs sind. Also entweder aufenthalt in Jakarta oder in Medan würde ich sagen, weil nach dem internationalen flug nochmal so lange unterwegs ist echt heftig, was meiunst du?",
+    "at": "2026-11-24T14:07:23.757Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich stimme zu: **Plant die Übernachtung fest ein. Ich würde Medan nehmen, nicht Jakarta.**\n\n## Medan oder Jakarta?\n\n| | Nacht in Medan | Nacht in Jakarta |\n|---|---|---|\n| 01.06. | Ca. 4 Std. Puffer am Flughafen, 2,5 Std. Flug, gegen 14 Uhr im Hotel | Nach der Landung direkt ins Hotel, kürzester Tag |\n| 02.06. | Nur 3–4 Std. Auto, mittags in Bukit Lawang | Flughafen, Flug, 3–4 Std. Auto: wieder ein voller Reisetag, Ankunft am späten Nachmittag |\n| Nachmittag in Bukit Lawang | ✅ ankommen, Fluss, ausruhen | ❌ praktisch weg |\n\nMit der Nacht in Medan ist der Flug am 01.06. schon erledigt, solange ihr ohnehin unterwegs seid. Am nächsten Morgen bleibt nur die Autofahrt. Mit der Nacht in Jakarta verschiebt ihr den langen Reisetag nur auf den 02.06. Der 01.06. wird zwar leichter, aber ihr verliert einen halben Tag in Bukit Lawang.\n\n**Ein Hinweis zur Lage:** Der Flughafen Kualanamu liegt etwa 40 km außerhalb von Medan, und der Stadtverkehr dort ist zäh. Ein Hotel direkt am Flughafen oder an der Mautstraße ist am bequemsten. Welches Hotel genau, wird im Knoten Bukit Lawang entschieden.\n\n## Was das für die Nächte bedeutet\n- 01.–02.06.: Medan (1 Nacht)\n- 02.–05.06.: Bukit Lawang (3 Nächte statt 4)\n\nDamit bleibt es bei 20 Nächten. Das entspricht genau dem Fallback, der im Hauptknoten schon vorgesehen ist. Er wird jetzt nur fest eingeplant.\n\n**Der Haken:** Bei 3 Nächten wird es in Bukit Lawang eng. Ein Trek über 2 Tage am 03. und 04.06. mit anschließendem Reisetag am 05.06. lässt keinen Tag zur Erholung. Es gibt zwei Auswege:\n- **Eine Tagestour** statt eines Treks mit Nacht im Dschungel. Das entscheidet der Knoten Bukit Lawang.\n- **Komodo um eine Nacht kürzen (5 → 4)**, damit Bukit Lawang wieder 4 Nächte hat. Das müsste im Hauptknoten entschieden werden.\n\n## Was ich daraus mitnehme\n- Für den Flug am 01.06. braucht ihr keine frühe Verbindung mehr. Ein Flug gegen Mittag mit viel Puffer reicht. Das macht den Tag entspannter und ihr könnt einen günstigeren Tarif wählen.\n- Am 02.06. fahrt ihr morgens mit einem privaten Auto von Medan nach Bukit Lawang.\n\n**Soll ich das so festhalten und jetzt die konkreten Verbindungen recherchieren?** Das wären am 01.06. CGK → KNO gegen Mittag, am 05.06. KNO → YIA und am 08.06. YIA → Labuan Bajo.",
+    "tools": [],
+    "at": "2026-11-24T14:07:46.948Z"
+  },
+  {
+    "role": "user",
+    "text": "wie würde denn jetzt kurz und knapp der transport aussehen? fasse das mal simpel für mich zusammen damit ich einen überblick habe",
+    "at": "2026-11-24T14:11:20.093Z"
+  },
+  {
+    "role": "assistant",
+    "text": "## Transport im Überblick\n\n| Datum | Strecke | Wie | Dauer (grob) |\n|---|---|---|---|\n| **01.06.** | Jakarta → Medan | Flug gegen Mittag, vorher ca. 4 Std. Puffer nach der Landung | ca. 2,5 Std. Flug |\n| | Medan | Nacht im Hotel am Flughafen | – |\n| **02.06.** | Medan → Bukit Lawang | Privates Auto am Vormittag | 3–4 Std. |\n| **05.06.** | Bukit Lawang → Medan → Yogyakarta | Auto zum Flughafen, Flug, Transfer in die Stadt | voller Reisetag |\n| **08.06.** | Yogyakarta → Labuan Bajo | Flug, direkt oder mit Umstieg (noch offen) | halber bis voller Tag |\n| **13.06.** | Labuan Bajo → Lombok | Flug mit Wings Air direkt, sonst Umstieg in Bali | ca. 1,5 Std. Flug |\n| **20.06.** | Lombok → Bali | Kurzer Flug (statt Boot) | ca. 40 Min. Flug |\n| **21.06.** | Bali → Heimflug | Bis ca. 16:30 am Flughafen Denpasar | – |\n\n**In Summe:** 5 bis 6 Inlandsflüge, 2 längere Autofahrten. Kosten grob **900–1.400 € für 2 Personen**. Das ist eine vorläufige Schätzung auf Basis der alten Recherche.\n\n**Fest steht schon:** die Nacht in Medan, Flug statt Boot am 20.06. und die Strecke am 13.06.\n\n**Noch offen:**\n- Uhrzeiten für den 01.06. und 05.06.\n- Gibt es einen Direktflug von Yogyakarta nach Labuan Bajo am 08.06.?\n\nSoll ich das jetzt recherchieren?",
+    "tools": [],
+    "at": "2026-11-24T14:11:29.367Z"
+  },
+  {
+    "role": "user",
+    "text": "so es gab wieder eine änderung in 1. Kannst du nochmal prüfen und grundsätzlich überlegen wie viel effizienter und entspannter der neue vorschlag ist",
+    "at": "2026-11-24T14:46:38.830Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich habe den gespeicherten Stand geprüft (`ramifold/indonesien-reiseroute/plan.json`). **Eine neue Änderung finde ich dort nicht.** Der Hauptknoten steht noch auf „Sumatra zuerst“, gespeichert um 14:02 Uhr. Das ist der Stand, mit dem ich schon arbeite. Wenn ihr danach noch etwas geändert habt, ist es noch nicht gespeichert. Gebt mir dann kurz Bescheid, was sich geändert hat.\n\nAußerdem stehen die Missionen dieses Knotens und der Knoten Yogyakarta und Bukit Lawang noch auf den alten Daten. Die solltet ihr anpassen.\n\n## Wie viel besser ist die neue Reihenfolge?\nIch vergleiche beide Varianten mit fest eingeplanter Nacht in Medan, so wie ihr es wollt:\n\n| | Alt: Yogyakarta zuerst | Neu: Sumatra zuerst |\n|---|---|---|\n| Reisetage bis Labuan Bajo | 4 (01., 04., 07., 08.06.) | 4 (01., 02., 05., 08.06.) |\n| Nächte in Bukit Lawang | 3 + 1 Nacht in Medan | 3 + 1 Nacht in Medan |\n| Inlandsflüge bis Labuan Bajo | 4 | 3, oder 4 ohne Direktflug am 08.06. |\n| Tage mit 2 Flügen | 1 (08.06.) | 0, oder 1 ohne Direktflug |\n| Ankunftstag 01.06. | Flug nach Yogyakarta, dann ausruhen | Flug nach Medan, dann ausruhen |\n| Härtester Tag | 08.06.: zwei Flüge mit Umstieg | 05.06.: Auto, Flug, Transfer |\n\n## Meine ehrliche Einschätzung\n- **Effizienter ist die neue Reihenfolge kaum.** Seit die Nacht in Medan fest eingeplant ist, haben beide Varianten gleich viele Reisetage und gleich viele Nächte an den Stationen. Ihr spart höchstens einen Flug und ein paar Stunden.\n- **Entspannter ist sie etwas:**\n  - weniger Flüge und kein Umstieg auf getrennten Tickets, also weniger Verspätungsrisiko\n  - der Trek kommt am Anfang, solange ihr noch frisch seid\n  - die Route ist logischer und hat keinen Rückweg nach Westen\n- **Ob sich das wirklich lohnt, entscheidet der 08.06.:** Gibt es einen Direktflug von Yogyakarta nach Labuan Bajo, ist die neue Variante klar besser. Wenn nicht, habt ihr wieder einen Tag mit 2 Flügen, und der Vorteil ist fast weg.\n\n**Fazit:** Die neue Reihenfolge ist die bessere Wahl, aber nur leicht. Sie macht die Reise vor allem robuster gegen Verspätungen, nicht deutlich kürzer. Echte Erholung bringt eher ein anderer Hebel: Komodo von 5 auf 4 Nächte kürzen und Bukit Lawang 4 Nächte geben. Das müsste im Hauptknoten entschieden werden.\n\nSoll ich als Nächstes prüfen, ob es den Direktflug Yogyakarta → Labuan Bajo gibt? Davon hängt die Bewertung am meisten ab.",
+    "tools": [
+      {
+        "name": "Grep",
+        "detail": "Indonesien Reiseroute"
+      },
+      {
+        "name": "Grep",
+        "detail": "Indonesien"
+      },
+      {
+        "name": "Grep",
+        "detail": "\"(title|mission|status)\""
+      },
+      {
+        "name": "Read",
+        "detail": "C:\\Users\\Marlon\\Projekte\\MarloNET\\Ramifold\\project\\ramifold\\indonesien-reiseroute\\plan.json"
+      }
+    ],
+    "at": "2026-11-24T14:47:09.729Z"
+  },
+  {
+    "role": "user",
+    "text": "sorry, prüfe nochmal kurz",
+    "at": "2026-11-24T14:50:21.440Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Jetzt sehe ich die Änderung. **Yogyakarta ist gestrichen**, und die Route geht direkt von Sumatra nach Komodo und dann nach Lombok. Die Missionsbeschreibung dieses Knotens steht allerdings noch auf dem allerersten Stand mit Yogyakarta. Die solltet ihr anpassen.\n\n## Neue Reisetage\n\n| Datum | Strecke | Wie | Einschätzung |\n|---|---|---|---|\n| 01.06. | Jakarta → Medan | Flug gegen Mittag, danach Hotel in Medan | ✅ entspannt |\n| 02.06. | Medan → Bukit Lawang | Privates Auto, 3–4 Std. | ✅ leicht |\n| 04.06. | Bukit Lawang → Hotel am Flughafen Medan | Auto am Nachmittag | ✅ leicht |\n| 05.06. | Medan → Jakarta oder Bali → Labuan Bajo | 2 Flüge, möglichst auf einem Ticket | 🟡 einziger anstrengender Tag |\n| 11.06. | Labuan Bajo → Lombok | Wings Air direkt, sonst Umstieg in Bali | ✅ |\n| 20.06. | Lombok → Bali | Kurzer Flug | ✅ |\n\n## Wie viel besser ist das?\n\n| | Vorher (mit Yogyakarta) | Jetzt |\n|---|---|---|\n| Stationswechsel | 6 | 5 |\n| Inlandsflüge | 5–6 | 5 |\n| Volle, harte Reisetage | 2–3 (05.06., 08.06., eventuell 01.06.) | 1 (05.06.) |\n| Nächte am Meer | 12 | 15 |\n| Längster Aufenthalt an einem Ort | 7 Nächte | 9 Nächte |\n\n**Effizienter: ja, deutlich.** Ein ganzer Ortswechsel fällt weg, und damit auch der Abend, an dem ihr erst spät in Yogyakarta angekommen wärt. Die gewonnenen 3 Nächte gehen an den Strand, also an Priorität 1.\n\n**Entspannter: ja, klar.** Ab dem 05.06. habt ihr in 16 Tagen nur noch zwei kurze Flüge. Der Tag mit zwei Flügen ist harmlos, weil ihr direkt am Flughafen übernachtet und morgens ohne Autofahrt startet. Wenn ihr Hin- und Weiterflug auf einem Ticket bucht, trägt die Airline das Risiko, dass ihr den Anschluss verpasst.\n\n## Ein Punkt passt noch nicht zusammen\nIm Hauptknoten ist die Nacht in Medan am 01.06. nur als **Fallback** vorgesehen. Ihr wolltet sie aber **fest einplanen**. Dann bleiben für Bukit Lawang nur noch **2 Nächte** (02.–04.06.). Davon geht eine Nacht für den Trek drauf, und der 04.06. ist schon wieder Reisetag. Das ist zu knapp.\n\n**Mein Vorschlag:** Nehmt eine Nacht von Lombok (9 → 8) und gebt sie Bukit Lawang (2 → 3). Lombok bleibt trotzdem lang genug, und ihr habt in Sumatra einen Tag Luft. Das müsste im Hauptknoten entschieden werden.\n\n## Noch zu prüfen\n- **05.06.:** Fliegt ihr über Jakarta oder über Bali? Gibt es Medan → Bali noch nonstop? Wann kommt ihr in Labuan Bajo an?\n- **11.06.:** Der 11.06.2027 ist ein Freitag. Fliegt Wings Air von Labuan Bajo nach Lombok an diesem Tag?\n- **Kosten:** Durch die wegfallende Strecke nach Yogyakarta grob **800–1.200 € für 2 Personen**, alle Inlandsflüge und Autos zusammen. Das ist eine Schätzung, noch nicht neu recherchiert.\n\nSoll ich den 05.06. und den 11.06. jetzt konkret recherchieren?",
+    "tools": [],
+    "at": "2026-11-24T14:50:46.506Z"
+  },
+  {
+    "role": "user",
+    "text": "konuzept der route wurde wieder angepasst, einmal prüfen bitte",
+    "at": "2026-11-24T15:30:26.646Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich habe die neue Fassung geprüft. **Für den Transport ist sie gut machbar. Es gibt aber zwei Reisetage mehr, und ein Punkt widerspricht eurem Wunsch.**\n\n## Was sich geändert hat\n\n| | Vorige Fassung | Neue Fassung |\n|---|---|---|\n| 01.06. | Nacht in Medan fest eingeplant | Nacht in Medan nur als **Fallback** |\n| Bukit Lawang | 2 Nächte | 4 Nächte (3 im Fallback) |\n| Komodo | 6 Nächte (05.–11.06.) | 5 Nächte (06.–11.06.) |\n| Lombok | 9 Nächte an einem Ort | Gili Meno 3, Tetebatu 2, Süd-Lombok 4 |\n| Bali | Hotel nahe Flughafen | Jimbaran |\n| Reisetage | 6 | **7** |\n\n## Die Reisetage, neu bewertet\n\n| Datum | Strecke | Einschätzung |\n|---|---|---|\n| 01.06. | CGK → Medan, eventuell weiter nach Bukit Lawang | 🟡 hängt an der Abflugzeit (siehe unten) |\n| 05.06. | Bukit Lawang → Hotel am Flughafen KNO, nachmittags | ✅ leicht |\n| 06.06. | KNO → Jakarta oder Bali → Labuan Bajo | 🟡 2 Flüge, aber Start direkt vom Flughafenhotel |\n| 11.06. | LBJ → Lombok, Auto ca. 2 Std. zum Hafen, Boot nach Gili Meno | 🟡 **neu der knappste Tag** |\n| 14.06. | Boot zurück nach Lombok, Auto ca. 2–2,5 Std. nach Tetebatu | ✅ leicht |\n| 16.06. | Tetebatu → Süd-Lombok, ca. 1,5 Std. | ✅ leicht |\n| 20.06. | Süd-Lombok → Flughafen LOP → Denpasar → Jimbaran | ✅ leicht. Von Ekas aus sind es eher 1 bis 1,25 Std. zum Flughafen, nicht 30 Minuten. |\n\n## Zwei Punkte, die ich anmerken muss\n\n**1. Die Nacht in Medan am 01.06.**\nIhr wolltet sie fest einplanen. Im Konzept steht sie aber nur als Fallback, über den ihr am Tag selbst entscheidet. Meine grobe Rechnung: Startet der Flug gegen 11 Uhr in Jakarta, seid ihr gegen 17 bis 18 Uhr in Bukit Lawang. Die Sonne geht dort etwa um 18:40 Uhr unter, das ist meine Schätzung und noch nicht geprüft. Das klappt also nur, wenn alles pünktlich ist, und das nach dem Langstreckenflug.\n**Meine Empfehlung:** Bucht die Nacht in Medan fest. Bukit Lawang hat dann 3 Nächte, und das Konzept ist darauf schon ausgelegt. Es gibt nur einen Haken: Ein Trek mit Übernachtung am 03. und 04.06. lässt danach keinen Tag zum Erholen. Das wird im Knoten Bukit Lawang geklärt. Ob die Nacht fest gebucht wird, entscheidet ihr im Hauptknoten.\n\n**2. Der 11.06. ist jetzt der heikle Tag**\n- Wings Air fliegt laut einem Portal um 12:45 Uhr. Damit wärt ihr etwa 14 Uhr in Lombok, gegen 16:30 Uhr am Hafen (Bangsal oder Teluk Nara) und gegen 17 Uhr auf Gili Meno. Sonnenuntergang ist dort etwa um 18 Uhr.\n- Die öffentlichen Boote fahren nachmittags nur noch unregelmäßig. Rechnet deshalb mit einem **privaten Speedboot**.\n- Ob es überhaupt einen Flug am Vormittag gibt, ist noch offen. Der 11.06.2027 ist ein Freitag, und ob Wings Air an diesem Tag fliegt, ist unklar. Fällt der Direktflug aus, geht es nur mit Umstieg in Bali. Dann wird Gili Meno am selben Tag sehr knapp. Als Plan B bliebe eine Nacht in der Nähe von Senggigi oder Bangsal, und Gili Meno bekäme nur 2 Nächte.\n\n## Effizienter und entspannter?\n- **Ein Reisetag mehr als vorher, aber die neuen Tage sind kurz.** Der 14. und der 16.06. sind halbe Tage mit dem Auto. So wird aus einer langen Fahrt zwei kurze, wie im Konzept gedacht.\n- **Die erste Woche ist deutlich entspannter:** 4 Nächte in Bukit Lawang statt 2, und am 05.06. nur eine kurze Fahrt am Nachmittag.\n- **Die zweite Hälfte wird etwas unruhiger:** Ihr wechselt viermal die Unterkunft statt einmal. Jeder Wechsel kostet einen halben Tag. Dafür passt die Abwechslung aus Insel, Dschungel und Strand gut zu euren Prioritäten.\n\nUnterm Strich ist diese Fassung die beste bisher, wenn ihr die Nacht in Medan fest einplant.\n\nDie Kosten für den Transport schätze ich grob auf **900–1.300 € für 2 Personen**. Neu dazu kommen der Fahrer auf Lombok mit etwa 3 Fahrten und das Boot nach Gili. Das ist noch nicht recherchiert.\n\nHinweis: Die Missionsbeschreibung dieses Knotens steht noch auf dem allerersten Stand mit Yogyakarta. Die solltet ihr anpassen.\n\n**Soll ich jetzt konkret recherchieren?** Ich würde mit dem 11.06. anfangen (Wings Air, Bootszeiten, Preis fürs Privatboot), dann den 06.06. klären (Umstieg in Jakarta oder Bali) und zuletzt die Preise für den Fahrer auf Lombok.",
+    "tools": [],
+    "at": "2026-11-24T15:31:10.005Z"
+  },
+  {
+    "role": "user",
+    "text": "recherchiere mal bitte kurz, danach zeig mir auf wie die route mit zeiten etc wäre, aber kurz, übersichtlich und simpel",
+    "at": "2026-11-24T16:11:34.511Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Kurz recherchiert. **Alle Reisetage sind an einem Tag machbar.** Die Uhrzeiten unten stammen von Buchungsportalen (Stand 2026). Für Juni 2027 sind noch keine Flugpläne buchbar, die Zeiten können sich also verschieben.\n\n## Die Route mit Zeiten\n\n| Datum | Strecke | Zeiten (Ortszeit) | Kosten für 2 Personen |\n|---|---|---|---|\n| **01.06.** | Landung CGK 7:30 → Flug nach Medan, z. B. Lion Air 12:00 | Ankunft KNO ca. 14:30, **Nacht in Medan** | ca. 140–240 € |\n| **02.06.** | Privates Auto nach Bukit Lawang | Abfahrt ca. 9:00, Ankunft ca. 12:30 | ca. 45–110 € |\n| **05.06.** | Auto zum Hotel am Flughafen KNO | Abfahrt ca. 14:00, Ankunft ca. 17:30 | ca. 45–110 € |\n| **06.06.** | KNO → Jakarta → Labuan Bajo | Abflug ca. 7–8 Uhr, Weiterflug ab CGK zwischen 9:15 und 13:30, **Ankunft LBJ ca. 16–17 Uhr** | ca. 300–500 € |\n| **11.06.** | Wings Air LBJ → Lombok, dann Auto ca. 2 Std. und Boot nach Gili Meno | Flug **9:20** (Alternative 12:45), Landung ca. 10:40, auf Gili Meno ca. 14 Uhr | Flug 120–200 €, Auto ca. 35 €, Boot 20–80 € |\n| **14.06.** | Boot nach Lombok, Fahrer nach Tetebatu | Abfahrt ca. 10:00, Ankunft ca. 13:30 | ca. 50–100 € |\n| **16.06.** | Fahrer von Tetebatu nach Süd-Lombok | ca. 1,5 Std., Uhrzeit frei wählbar | ca. 25–40 € |\n| **20.06.** | Auto zum Flughafen LOP, Flug nach Denpasar, Taxi nach Jimbaran | Flug z. B. 11:05 oder nachmittags, ca. 40 Min., in Jimbaran am frühen Nachmittag | ca. 170–260 € |\n| **21.06.** | Jimbaran → Flughafen DPS | Abfahrt ca. 15:30, ca. 20 Min. Fahrt, am Flughafen bis 16:30 | ca. 10 € |\n\n**Transport gesamt: ca. 1.000–1.500 € für 2 Personen.** Diese Zahl geht an den Budget-Knoten.\n\n## Was die Recherche geklärt hat\n- **01.06.:** Es gibt viele Flüge von Jakarta nach Medan (Garuda, Batik, Citilink, Lion und andere). Ein Flug gegen Mittag ist leicht zu finden, und bei Ankunft um 14:30 bleibt genug Puffer. Ich empfehle, die Nacht in Medan fest zu buchen. Bis Bukit Lawang würdet ihr erst ca. 18:30 Uhr ankommen, und es dämmert dort schon.\n- **06.06.:** **Steigt in Jakarta um.** Einen Direktflug von Medan nach Bali gibt es laut einigen Portalen nicht mehr, laut anderen nur dreimal pro Woche. Über Jakarta ist es sicher. Bucht beide Flüge möglichst auf einem Ticket.\n- **11.06.:** **Es gibt einen Vormittagsflug um 9:20.** Damit seid ihr gegen 14 Uhr entspannt auf Gili Meno. Öffentliche Boote fahren etwa bis 16 Uhr, aber seltener nach Gili Meno als zu den anderen Inseln. Ein vorab gebuchtes Privatboot ist deshalb sicherer.\n- **Fahrer auf Lombok:** Einzelfahrten kosten pro Auto ca. 25–45 €, ein ganzer Tag mit Fahrer ca. 50–70 €. Am einfachsten bucht ihr einen lokalen Fahrer für alle drei Fahrten am 11., 14. und 16.06.\n\n**Zur Zeitzone:** Lombok, Flores und Bali liegen eine Stunde vor Medan und Jakarta. Das ist in den Ankunftszeiten oben schon eingerechnet.\n\n## Noch offen, sobald die Flugpläne für 2027 buchbar sind\n- Fliegt Wings Air am **Freitag, 11.06.**, um 9:20 Uhr? Falls nicht, gibt es den Flug um 12:45. Dann seid ihr gegen 17 Uhr auf Gili Meno, das geht nur mit Privatboot.\n- Die genauen Abflugzeiten am 06.06.\n\nSoll ich das so als Plan für diesen Knoten festlegen?\n\nQuellen:\n- [FlightConnections CGK–KNO](https://www.flightconnections.com/flights-from-cgk-to-kno)\n- [Traveloka CGK–KNO](https://www.traveloka.com/en-id/flight/route/Jakarta-Medan.CGK.KNO)\n- [Traveloka KNO–LBJ](https://www.traveloka.com/en-id/flight/route/Medan-Labuan-Bajo.KNO.LBJ)\n- [Rome2rio Medan–LBJ](https://www.rome2rio.com/s/Medan/Labuan-Bajo-Airport-LBJ)\n- [Kayak KNO–DPS](https://www.kayak.com/flight-routes/Medan-Kuala-Namu-Intl-KNO/Denpasar-Bali-Ngurah-Rai-DPS)\n- [FlightsFrom KNO–DPS](https://www.flightsfrom.com/KNO-DPS)\n- [FlightConnections LBJ–LOP](https://www.flightconnections.com/flights-from-lbj-to-lop)\n- [Avionio IW1946](https://www.avionio.com/en/flight/iw-1946)\n- [Gili Bookings Lombok–Gili](https://www.gilibookings.com/lombok-to-gili)\n- [12go Gili Meno–Lombok](https://12go.asia/en/travel/gili-meno/lombok?z=14813844)\n- [Expedia Privatboot Gili](https://www.expedia.co.nz/things-to-do/gili-islands-private-speedboat-transfer-to-lombok.a52815751.activity-details)\n- [Civitatis Transfers Lombok](https://www.civitatis.com/en/lombok/transfers/?aid=104870)\n- [Expedia Fahrer Tetebatu](https://www.expedia.co.nz/things-to-do/lombok-private-car-with-driver.a48321803.activity-details)\n- [FlightConnections LOP–DPS](https://www.flightconnections.com/flights-from-lop-to-dps)\n- [Traveloka LOP–DPS](https://www.traveloka.com/en-my/flight/route/lombok-bali-denpasar.lop.dps)",
+    "tools": [
+      {
+        "name": "ToolSearch",
+        "detail": "select:WebSearch"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Labuan Bajo to Lombok direct flight Wings Air schedule departure time 2026"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Medan Kualanamu to Labuan Bajo flight via Jakarta or Bali schedule morning"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "private speedboat Teluk Nara or Bangsal to Gili Meno price afternoon public boat last departure"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Lombok private driver price per day Bangsal to Tetebatu, Tetebatu to Kuta Lombok transfer price"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Jakarta CGK to Medan KNO flights schedule daily times Garuda Batik Citilink"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Medan Kualanamu to Denpasar Bali nonstop flight 2026 departure time"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "Lombok LOP to Denpasar DPS flights daily schedule times"
+      }
+    ],
+    "at": "2026-11-24T16:12:29.095Z"
+  }
+]

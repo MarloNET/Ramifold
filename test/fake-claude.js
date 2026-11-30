@@ -36,6 +36,22 @@ process.stdin.on('end', () => {
     text = 'Here you go:\n```json\n{"children":[{"title":"Chunking","mission":"Decide the chunking strategy."},{"title":"Embedding model","mission":"Pick an embedding model."}]}\n```';
   } else if (prompt.includes('Write the plan for THIS node')) {
     text = '## Goal\nFake plan.\n## Decisions\n- Use fake decisions.';
+  } else if (prompt.split('\n---\n').at(-1).includes('frag mich')) {
+    // Question cards (only the latest message counts, not the history handed over).
+    const block = {
+      questions: [
+        { question: 'Which vector store?', header: 'Vector DB', options: [
+          { label: 'pgvector', description: 'Inside Postgres', recommended: true },
+          { label: 'Qdrant', description: 'Separate service' },
+        ] },
+        { question: 'Which sources?', header: 'Sources', multiSelect: true, options: [
+          { label: 'Wiki', description: '' },
+          { label: 'Git', description: '' },
+          { label: 'Tickets', description: '' },
+        ] },
+      ],
+    };
+    text = `Two decisions are due.\n\n\`\`\`ramifold-questions\n${JSON.stringify(block)}\n\`\`\``;
   } else {
     out({ type: 'system', subtype: 'init' });
     out({ type: 'assistant', message: { content: [{ type: 'server_tool_use', name: 'WebSearch', input: { query: 'embedding models 2026' } }] } });

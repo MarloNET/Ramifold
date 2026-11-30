@@ -298,3 +298,103 @@ test('command line stays short and safe for cmd.exe however long the node contex
   const posix = buildArgs({ systemPromptFile: '/tmp/x/context.md' }, 'linux');
   assert.strictEqual(posix[posix.indexOf('--append-system-prompt-file') + 1], '/tmp/x/context.md');
 });
+
+// ---------- question cards ----------
+
+const { extractQuestions, normalizeAnswers, formatAnswers } = require('../lib/questions');
+
+const fence = (json) => `Intro text.\n\n\`\`\`ramifold-questions\n${json}\n\`\`\``;
+const opt = (label, extra = {}) => ({ label, description: `about ${label}`, ...extra });
+
+test('question cards are cut out of the answer and validated', () => {
+  const ok = extractQuestions(fence(JSON.stringify({ questions: [{ question: 'Q1?', header: 'H', options: [opt('A', { recommended: true }), opt('B')] }] })));
+  assert.strictEqual(ok.text, 'Intro text.');
+  assert.deepStrictEqual(ok.questions[0].options.map((o) => o.label), ['A', 'B']);
+  assert.strictEqual(ok.questions[0].multiSelect, false);
+
+  // No block, or a broken one: the text stays untouched, nothing is lost.
+  assert.deepStrictEqual(extractQuestions('just text'), { text: 'just text', questions: null });
+  const broken = fence('{"questions": [');
+  assert.deepStrictEqual(extractQuestions(broken), { text: broken, questions: null });
+
+  // Limits: at most 4 questions and 4 options, one recommendation, questions need 2+ options.
+  const many = Array.from({ length: 6 }, (_, i) => ({
+    question: `Q${i}?`,
+    options: ['A', 'B', 'C', 'D', 'E'].map((l) => opt(l, { recommended: true })),
+  }));
+  many.unshift({ question: 'Only one option?', options: [opt('A')] });
+  const cut = extractQuestions(fence(JSON.stringify({ questions: many })));
+  assert.strictEqual(cut.questions.length, 4);
+  assert.strictEqual(cut.questions[0].question, 'Q0?');
+  assert.strictEqual(cut.questions[0].options.length, 4);
+  assert.deepStrictEqual(cut.questions[0].options.map((o) => o.recommended), [true, false, false, false]);
+});
+
+test('answers are checked against the questions and formatted for Claude', () => {
+  const questions = [
+    { question: 'Store?', multiSelect: false, options: [opt('pgvector'), opt('Qdrant')] },
+    { question: 'Sources?', multiSelect: true, options: [opt('Wiki'), opt('Git')] },
+  ];
+  const answers = normalizeAnswers(questions, [{ selected: ['pgvector'] }, { selected: ['Wiki', 'Git', 'Unknown'], custom: 'Jira too' }]);
+  assert.deepStrictEqual(answers[1], { selected: ['Wiki', 'Git'], custom: 'Jira too' });
+  assert.strictEqual(
+    formatAnswers(questions, answers),
+    'Antworten auf deine Fragen:\n1. Store? → pgvector\n2. Sources? → Wiki; Git; Eigene Antwort: Jira too',
+  );
+  assert.throws(() => normalizeAnswers(questions, [{ selected: ['pgvector'] }]), /every question/);
+  assert.throws(() => normalizeAnswers(questions, [{ selected: ['pgvector', 'Qdrant'] }, { custom: 'x' }]), /only one/);
+  assert.throws(() => normalizeAnswers(questions, [{ selected: ['pgvector'], custom: 'mine' }, { custom: 'x' }]), /only one/);
+  assert.throws(() => normalizeAnswers(questions, [{ selected: [] }, { custom: 'x' }]), /no answer/);
+});
+
+test('only the node chat gets the question-card rules', () => {
+  const store = new Store(tmpDir());
+  const { p, embedding } = exampleTree(store);
+  const plan = store.loadPlan(p);
+  assert.match(buildNodeContext(plan, embedding.id, { chat: true }), /ramifold-questions/);
+  assert.doesNotMatch(buildNodeContext(plan, embedding.id), /ramifold-questions/);
+});
+
+test('end-to-end: Claude asks with question cards, the user answers them as the next chat message', async (t) => {
+  const s = await startServer();
+  t.after(() => s.proc.kill());
+  const plan = await s.req('POST', '/api/plans', { title: 'X' });
+  const url = `/api/plans/${plan.id}/nodes/${plan.rootId}/chat`;
+
+  // No open questions yet: answers are rejected.
+  assert.strictEqual((await s.req('POST', url, { answers: [] })).status, 400);
+
+  const ask = await s.req('POST', url, { message: 'frag mich' });
+  assert.match(s.calls().at(-1).system, /ramifold-questions/);
+  assert.ok(s.calls().at(-1).args.join(' ').includes('AskUserQuestion'), 'built-in question tool is disallowed');
+  const done = ask.events.at(-1);
+  assert.strictEqual(done.questions.length, 2);
+  assert.doesNotMatch(done.text, /ramifold-questions/);
+  let chat = await s.req('GET', url);
+  assert.strictEqual(chat.messages.at(-1).text, 'Two decisions are due.');
+  assert.strictEqual(chat.messages.at(-1).questions[1].multiSelect, true);
+
+  // Invalid answers are rejected without touching the chat.
+  const bad = await s.req('POST', url, { answers: [{ selected: ['pgvector', 'Qdrant'] }, { selected: ['Wiki'] }] });
+  assert.strictEqual(bad.status, 400);
+
+  const reply = await s.req('POST', url, { answers: [{ selected: ['pgvector'] }, { selected: ['Wiki', 'Git'], custom: 'Jira' }] });
+  assert.strictEqual(reply.events.at(-1).type, 'done');
+  const call = s.calls().at(-1);
+  assert.ok(call.args.includes('--resume'));
+  assert.match(call.prompt, /1\. Which vector store\? → pgvector\n2\. Which sources\? → Wiki; Git; Eigene Antwort: Jira/);
+  chat = await s.req('GET', url);
+  const answer = chat.messages.at(-2);
+  assert.strictEqual(answer.role, 'user');
+  assert.deepStrictEqual(answer.answers[1], { selected: ['Wiki', 'Git'], custom: 'Jira' });
+
+  // The questions are answered now; answering again is rejected.
+  assert.strictEqual((await s.req('POST', url, { answers: [{ selected: ['pgvector'] }, { selected: ['Wiki'] }] })).status, 400);
+
+  // A new session (lost or changed context) still learns which questions were asked.
+  const store = new Store(s.projectDir);
+  const { contextHash } = store.loadPlan(plan.id).nodes[plan.rootId];
+  store.setSession(plan.id, plan.rootId, 'gone-session', contextHash);
+  await s.req('POST', url, { message: 'next' });
+  assert.match(s.calls().at(-1).prompt, /\[Question cards shown to the user\][\s\S]*pgvector \(recommended\)[\s\S]*next$/);
+});

@@ -1,0 +1,34 @@
+[
+  {
+    "role": "user",
+    "text": "kannst du das Konzept aus 1 dir ziehen? was müssen wir hier näher klären und definieren",
+    "at": "2026-11-24T13:12:46.615Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Knoten 0 hat offenbar einen Plan – den lese ich, damit die Rollen und Testnutzer stimmen.\n\nIch habe das Konzept aus Knoten 1 und zusätzlich den festgelegten Plan von Knoten 0 aus `ramifold/produktives-rag/plan.json` gelesen. Damit ist die offene Frage aus Knoten 1 erledigt, dass Fallenliste und Testnutzer hier nicht vorliegen. Aus beidem ergeben sich für 1.1 diese Punkte, die wir klären müssen:\n\n## 1. Rollen und Testnutzer passen nicht 1:1 zusammen\nEs gibt 7 Rollen und 8 Testnutzer. Drei Stellen sind unklar:\n- **IT-Admin hat keinen Testnutzer.** Das hat Knoten 0 offen gelassen. **Vorschlag:** IT-Admin ist keine Zielgruppe für Inhalte. Der Anwendungsfall lautet „Admin-Rechte, aber kein Zugriff auf Inhalte“ und wird mit einem 9. Testnutzer `ivan.admin` nur für Lecktests geprüft. Dafür muss Knoten 0 einen Testnutzer ergänzen.\n- **Teamleitung (frank)** wird als eigene Unterrolle mit eigenen Aufgaben geführt, etwa einen Überblick über die Fälle des Teams oder eine Freigabe nach „LP-Freigabe 2“. Nur so lässt sich die Grenze „eigenes Team, kein fremdes Team“ testen.\n- **hans.wechsler** ist keine eigene Rolle, sondern ein Szenario (T5). Er bekommt Aufgaben aus Kfz-Schaden vor T5 und aus der BU-Leistungsprüfung nach T5.\n\n## 2. Was genau ist ein „Anwendungsfall“?\nJe Aufgabe sollten wir festhalten:\n- Rolle und Testnutzer\n- die Aufgabe im Arbeitsalltag\n- Fragetypen und Sparte\n- **die nötigen Korpus-Blöcke** (z. B. AKB, Typklassen, Schadenakten)\n- **die Rechtegrenze:** was diese Rolle *nicht* sehen darf\n\nDie letzten beiden Spalten fehlen bisher im Konzept. Sie sind aber genau das, was 1.2 für die Abdeckungsmatrix und Knoten 4 für die Lecktests brauchen.\n\n## 3. Die Fragetypen brauchen scharfe Definitionen\nBisher gibt es nur die fünf Namen. Diese Abgrenzungen sollten wir festlegen:\n- **`fallbezug`** bedeutet, dass sich die Frage auf eine konkrete Akte bezieht. Das betrifft nur Rollen mit Akten (anna, clara, david, frank). Kfz-Betrieb, Vertrieb und Compliance haben dann keinen Fallbezug.\n- **`bedingungsauslegung` und `tabellen_lookup`:** Wohin gehört „Welche Typklasse hat Modell X und was kostet das in Tarif Komfort?“? **Vorschlag:** Der Fragetyp richtet sich nach der Hauptquelle, gemischte Fragen sind erlaubt.\n- **Fehlt ein Typ `versionsvergleich`?** Ein Beispiel wäre „Was hat sich zwischen BU-AVB 2017 und 2022 geändert?“ Das ist ein anderes Retrieval-Muster als eine einzelne Auslegung. **Vorschlag:** Wir nehmen ihn als 6. Typ auf oder legen ausdrücklich fest, dass er unter `bedingungsauslegung` fällt.\n- **Nicht vorgesehen sind bisher Zusammenfassungen** wie „Fass mir die Akte zusammen“. Gehört das zum Umfang? Davon hängen Retrieval, Kosten und Art.-9-Exposition ab.\n\n## 4. Was das RAG ausdrücklich nicht tut\nWir brauchen eine Liste, was außerhalb des Umfangs liegt, z. B.:\n- keine Leistungs- oder Annahmeentscheidung\n- keine Beitragsberechnung, nur Nachschlagen in Tabellen\n- keine Kundenkorrespondenz\n- keine Auswertung des Audit-Logs\n\nDer letzte Punkt ist wichtig, weil Knoten 0 Gina „Audit-Log“ zuweist. Das Audit-Log ist aber nicht Teil des Korpus. Ihre Anwendungsfälle wären dann nur Richtlinien, DSGVO und DORA. Das müssen wir bestätigen. Die Liste fließt in 1.5 ein, weil Fragen außerhalb des Umfangs eine eigene Grenzfallregel brauchen oder unter „weiß ich nicht“ fallen.\n\n## 5. Wie viele Nutzer haben welche Rolle, und wie oft fragen sie?\nWir sollten annehmen, wie sich die 300 Nutzer auf die Rollen verteilen und wie viele Anfragen pro Tag sie stellen. Das braucht 1.4, um die 3.000 € pro Monat und die 60 gleichzeitigen Nutzer hochzurechnen. 1.2 kann damit die Fragen gewichten. Ein Beispiel: Kfz-Schaden ca. 120, BU-Leistungsprüfung ca. 50 …\n\n## 6. Gespräche über mehrere Runden\nDas ist in Knoten 1 noch offen. Es lässt sich über die Anwendungsfälle entscheiden: Wer an einer Akte arbeitet (anna, david), stellt natürlicherweise Folgefragen, Vertrieb und Kfz-Betrieb eher Einzelfragen. **Vorschlag:** Je Anwendungsfall markieren, ob er über mehrere Runden geht. Den Katalog um 3–5 Dialogfälle ergänzen, alles andere bleiben Einzelfragen.\n\n## 7. Pilotumfang\nZuerst müssen wir klären, was „Pilot“ in einem Testprojekt überhaupt bedeutet. Es gibt keine echte Pilotabteilung. Pilot heißt hier praktisch: **welcher Teil zuerst gebaut und gegen die Pilot-Schwellen aus 1.4 gemessen wird.** Der Testdatensatz bleibt trotzdem vollständig.\n\n| Option | Pro | Contra |\n|---|---|---|\n| **A: Kfz-Schaden + BU-Leistungsprüfung (inkl. Teamleitung)** (Konzept 1) | deckt fast alle Fallen ab: Versionen, Art. 9, Scans, Rechte je Akte, Team-Hierarchie, T5 | schwerster Start, die Akten entstehen erst nach den Fragen |\n| **B: zuerst nur Bedingungen und Richtlinien** (Kfz-Betrieb, Vertrieb, Kfz-Schaden ohne Akten) | schnell, kaum Rechtelogik, ein „Grundstufe“-Start, wie im Elternkonzept angedacht | testet das Kernrisiko (Rechte, Art. 9) zu spät |\n| **C: alles von Anfang an** | keine Lücken | Fehler lassen sich schwer einer Ursache zuordnen |\n\n**Meine Empfehlung:** Option A als Pilot. Davor kommt eine kleine Stufe B nur für den Prototyp, als Rauchtest, ob Retrieval und Versionierung überhaupt funktionieren. Das Elternkonzept macht Rechte zur Pflicht. Ein Pilot ohne Art. 9 und ohne Rechte je Akte würde also genau das Wichtigste nicht prüfen.\n\n## Zusammengefasst: was du entscheiden musst\n1. Gibt es einen 9. Testnutzer für den IT-Admin (Rückmeldung an Knoten 0)?\n2. Kommt `versionsvergleich` als eigener Fragetyp dazu? Gehören Zusammenfassungen von Akten zum Umfang?\n3. Gehört das Audit-Log zu Ginas Anwendungsfällen im RAG, oder liegt es außerhalb?\n4. Wie verteilen sich die 300 Nutzer auf die Rollen? Ich kann dafür einen Vorschlag machen.\n5. Prüfen wir Gespräche über mehrere Runden mit 3–5 Dialogfällen oder nur Einzelfragen?\n6. Pilot: Option A mit einer Prototyp-Vorstufe B, oder eine andere Option?\n\nWenn du diese Punkte entschieden hast, schreibe ich die Tabelle Rolle × Aufgaben × Fragetypen × Sparte × Korpus-Blöcke × Rechtegrenze als Konzept für diesen Knoten aus.",
+    "tools": [
+      {
+        "name": "Glob",
+        "detail": "**/plan*.json"
+      },
+      {
+        "name": "Grep",
+        "detail": "Nordwall"
+      },
+      {
+        "name": "Grep",
+        "detail": "Testnutzer|Steckbrief|falle|Falle"
+      },
+      {
+        "name": "Grep",
+        "detail": "\"title\"|Testnutzer|Steckbrief|Falle"
+      },
+      {
+        "name": "Read",
+        "detail": "C:\\Users\\Marlon\\Projekte\\MarloNET\\Ramifold\\project\\ramifold\\produktives-rag\\plan.json"
+      }
+    ],
+    "at": "2026-11-24T13:13:42.351Z"
+  }
+]

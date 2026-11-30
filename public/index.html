@@ -42,7 +42,7 @@
         <button id="down-btn" type="button" class="secondary" title="Nach unten">↓</button>
         <button id="delete-btn" type="button" class="danger">Knoten löschen</button>
       </div>
-      <pre id="context-view" hidden></pre>
+      <div id="context-view" class="md" hidden></div>
 
       <div class="columns">
         <div class="col chat-col">
@@ -60,6 +60,11 @@
           <div class="row">
             <button id="summarize-btn" type="button">KI fasst zusammen</button>
           </div>
+          <div class="tabs" role="tablist">
+            <button id="result-view-tab" type="button" class="tab" role="tab">Ansicht</button>
+            <button id="result-edit-tab" type="button" class="tab" role="tab">Bearbeiten</button>
+          </div>
+          <div id="result-view" class="md md-box" hidden></div>
           <textarea id="result" rows="14" placeholder="Noch kein Ergebnis. Lass die KI zusammenfassen oder schreib selbst."></textarea>
           <div class="row">
             <button id="save-concept-btn" type="button" class="secondary">Als Konzept speichern</button>
@@ -101,13 +106,17 @@
   <dialog id="export-dialog">
     <h2>Export</h2>
     <p class="small" id="export-file"></p>
-    <textarea id="export-text" rows="24" readonly></textarea>
+    <div id="export-view" class="md md-box"></div>
+    <textarea id="export-text" rows="24" readonly hidden></textarea>
     <div class="row">
       <button id="copy-export-btn" type="button">Kopieren</button>
+      <button id="export-raw-btn" type="button" class="secondary">Markdown-Text zeigen</button>
       <button id="close-export-btn" type="button" class="secondary">Schließen</button>
     </div>
   </dialog>
 
+  <script src="/vendor/marked.min.js"></script>
+  <script src="/vendor/purify.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

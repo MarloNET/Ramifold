@@ -1,0 +1,604 @@
+[
+  {
+    "role": "user",
+    "text": "Was müssen wir hier am besten alles genauer definieren?",
+    "at": "2026-11-30T10:28:55.257Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Für diesen Knoten sollten wir neun Punkte festlegen. Zu jedem steht ein Vorschlag dabei, damit wir nicht bei null anfangen.\n\n## 1. Die eine Zustandsquelle (zuerst klären)\nDie Mission verlangt genau eine Quelle, die die Steuerung ausliest. Zur Wahl stehen:\n- **Labels am Issue:** Sie lassen sich per REST lesen und schreiben und lösen `issues: labeled` in Actions aus. Jede Änderung landet in der Timeline und ist damit auditierbar.\n- **Status-Feld im Project (v2):** Es ist für Menschen angenehmer, geht aber nur über GraphQL. Nach meinem Stand löst eine Änderung an einem Projektfeld keinen GitHub-Actions-Workflow aus. Das prüfe ich, bevor wir es festlegen.\n\n**Vorschlag:** Die Labels der Familie `status:*` sind die Wahrheit, und an einem Ticket hängt immer genau eines davon. Die Projekt-Spalten sind nur eine Ansicht, die die Steuerung daraus nachzieht. Menschen setzen nur wenige Zustände selbst, siehe Punkt 5.\n\n## 2. Definition of Ready (Pflichtfelder)\nWir legen sie als **Issue Form (YAML)** an, damit die Felder maschinenlesbar sind. Ein Skript ohne KI prüft dann, ob alles ausgefüllt ist.\n- **Ziel / Problem:** ein bis drei Sätze.\n- **Akzeptanzkriterien:** nummeriert und testbar, zum Beispiel als Given/When/Then. Das ist die Grundlage für die Tests und das Review.\n- **Anforderungsverweise:** Wir brauchen ein festes ID-Format (z. B. `REQ-012` → Datei im Repo) und eine Regel, wo die Anforderungen liegen.\n- **Abhängigkeiten:** entweder die eingebauten GitHub-Beziehungen „blocked by“ oder ein festes Textformat. Zu klären ist, ob „erfüllt“ heißt, dass das andere Ticket Done ist, oder schon, dass sein PR gemerged ist.\n- **Risiko:** `risk:low|medium|high` mit Kriterien (Punkt 3).\n- **Scope-Grenzen:** Nicht-Ziele, betroffene Module oder Pfade und eine maximale Größe, damit ein Ticket in einen PR passt.\n- **Optional:** eine Agent-Präferenz und Hinweise zum Testen.\n\nAußerdem müssen wir festlegen, wer „Ready“ setzen darf. Mein Vorschlag: nur ein Mensch, nachdem der DoR-Check grün ist.\n\n## 3. Kriterien für das Risiko\nWas macht ein Ticket zu `risk:high`? Zum Beispiel Auth, Rechte, Geld, Datenmigrationen, das Löschen von Daten, Infrastruktur und Secrets.\n\nDazu kommt die Frage, ob das Risiko **automatisch hochgestuft** wird, wenn ein PR bestimmte Pfade berührt. So etwas lässt sich ähnlich wie eine CODEOWNERS-Liste umsetzen. Das Gate selbst plant Knoten 5, die Kriterien legen wir hier fest.\n\n## 4. Zustände\nEin Entwurf:\n\n| Zustand | Bedeutung |\n|---|---|\n| `backlog` | erfasst, noch nicht fertig beschrieben |\n| `ready` | DoR erfüllt und von einem Menschen freigegeben |\n| `in-progress` | von der Steuerung an Claude oder Codex vergeben |\n| `needs-clarification` | Agent hat eine Rückfrage gestellt (Ablauf → Knoten 6) |\n| `in-review` | PR offen; CI und Review durch das andere Modell laufen |\n| `changes-requested` | Nachbesserungsrunde läuft |\n| `qa` | nur bei risk:high |\n| `awaiting-approval` | manuelle Freigabe bei risk:high |\n| `escalated` | Mensch muss eingreifen |\n| `done` / `cancelled` | Endzustände |\n\nNeben dem Zustand gibt es **unabhängige Merkmale**, die keine eigenen Zustände sind: `agent:claude|codex`, `risk:*` und ein Pause-Flag für den Not-Aus aus Knoten 7.\n\n## 5. Erlaubte Übergänge\nWir brauchen eine Tabelle mit Ausgangszustand, Auslöser, **Akteur** (Mensch, Steuerung oder Agent), Bedingung und Zielzustand. Dazu gehören zwei Regeln:\n- **Agents setzen nie selbst Labels.** Sie liefern ihr Ausgabeformat, und die Steuerung übersetzt es in einen Übergang.\n- **Menschen** setzen nur wenige Zustände selbst: `ready`, die Freigabe und `cancelled`. Den Wiedereinstieg nach einer Eskalation legen wir hier als Übergang fest, den Ablauf dazu plant Knoten 6.\n- GitHub kann nicht pro Label einschränken, wer es setzen darf. Die Steuerung muss deshalb unerlaubte Übergänge erkennen, zurücksetzen und protokollieren.\n\n## 6. Ablage von Zählern und Metadaten\nReview-Runden, CI-Runden, der zugeteilte Agent, die PR-Nummer und Zeitstempel passen nicht gut in Labels.\n\n**Vorschlag:** ein Status-Kommentar des Bots am Issue mit einem JSON-Block im HTML-Kommentar. Die Alternative sind Zahlenfelder im Project. Eins davon müssen wir festlegen, sonst gibt es doch zwei Quellen.\n\n## 7. Verknüpfung von Issue und PR\n- Ein Ticket bekommt genau einen PR.\n- Branch-Schema: `agent/<issue-nr>-<slug>`.\n- Im PR steht `Closes #n`, damit das Ticket beim Merge automatisch geschlossen wird.\n\n## 8. Nebenläufigkeit beim Zuteilen\nEine Zuteilung muss atomar sein: Nur ein Lauf darf ein Ticket von `ready` auf `in-progress` setzen. Das Modell legt hier die Regel fest, die technische Umsetzung plant Knoten 2.\n\n## 9. Labels als Code\nDie Labels stehen mit Namen, Farbe und Beschreibung in einer `labels.yml` im Repo. Ein Sync-Job legt sie an, damit nichts von Hand auseinanderläuft.\n\n---\n\n**Fragen an dich, bevor ich einen festen Plan schreibe:**\n1. Nutzt ihr GitHub Projects schon, und liegt es unter einer Organisation oder einem persönlichen Account?\n2. Wo liegen die Anforderungen heute, und haben sie schon IDs?\n3. Wer soll Tickets auf „Ready“ setzen dürfen: nur du oder mehrere Personen?\n4. Wie groß darf ein Ticket höchstens sein, zum Beispiel gemessen in Akzeptanzkriterien oder geänderten Dateien?",
+    "tools": [],
+    "at": "2026-11-30T10:29:40.282Z"
+  },
+  {
+    "role": "user",
+    "text": "stelle mir die fragen mit dem question tool",
+    "at": "2026-11-30T10:54:07.050Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Hier sind die vier Fragen. Bei den Fragen 1 und 2 geht es um euren aktuellen Stand, deshalb habe ich dort nichts empfohlen. Bei 3 und 4 müssen wir entscheiden, dort ist jeweils meine Empfehlung markiert.\n\nZur Ticketgröße: Vor dem Start kann die Steuerung nur die Zahl der Akzeptanzkriterien prüfen. Die Zahl der geänderten Zeilen lässt sich erst am PR messen. Sie wäre also eine Warnung beim Review und keine Bedingung, ohne die ein Ticket nicht „Ready“ wird.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Nutzt ihr GitHub Projects bereits, und wenn ja, unter welchem Account?",
+        "header": "Projects",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Ja, unter Organisation",
+            "description": "Das Project gehört einer GitHub-Organisation. Eine GitHub App kann dann mit Organisationsrechten auf das Project zugreifen.",
+            "recommended": false
+          },
+          {
+            "label": "Ja, persönlicher Account",
+            "description": "Das Project liegt unter deinem Benutzerkonto. Eine GitHub App hat darauf eingeschränkteren Zugriff, eventuell ist ein Umzug in eine Organisation sinnvoll.",
+            "recommended": false
+          },
+          {
+            "label": "Noch nicht genutzt",
+            "description": "Wir legen das Project neu an, und zwar als reine Ansicht neben den Status-Labels.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wo liegen die Anforderungen heute, und haben sie feste IDs?",
+        "header": "Anforderung",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Im Repo mit IDs",
+            "description": "Markdown-Dateien im Repo, die bereits IDs wie REQ-012 haben. Das Ticket kann direkt darauf verweisen.",
+            "recommended": false
+          },
+          {
+            "label": "Im Repo ohne IDs",
+            "description": "Markdown-Dateien im Repo ohne feste IDs. Wir müssten ein ID-Schema einführen.",
+            "recommended": false
+          },
+          {
+            "label": "Extern",
+            "description": "Zum Beispiel in Confluence, Notion oder Word. Die Agents brauchen dann Zugriff darauf, oder wir übernehmen die Anforderungen ins Repo.",
+            "recommended": false
+          },
+          {
+            "label": "Nur in den Issues",
+            "description": "Es gibt keine eigene Anforderungsquelle. Das Ticket ist selbst die Anforderung.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wer darf Tickets auf „Ready“ setzen?",
+        "header": "Ready-Recht",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nur ich (Allowlist)",
+            "description": "Eine Allowlist mit genau einer Person. Das ist für den Pilot am sichersten und lässt sich später erweitern.",
+            "recommended": true
+          },
+          {
+            "label": "Feste Gruppe",
+            "description": "Ein GitHub-Team oder eine Liste in der Konfiguration. Die Steuerung setzt Übergänge von allen anderen zurück.",
+            "recommended": false
+          },
+          {
+            "label": "Alle mit Schreibrecht",
+            "description": "Das ist am einfachsten, aber die menschliche Freigabe verliert dadurch an Wert.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wie groß darf ein Ticket höchstens sein?",
+        "header": "Max. Größe",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Klein: ≤5 AK / ~300 Zeilen",
+            "description": "Höchstens 5 Akzeptanzkriterien, das prüft die DoR hart. Etwa 300 geänderte Zeilen als Warnung am PR. Kleine PRs führen zu besseren Reviews und weniger Konflikten.",
+            "recommended": true
+          },
+          {
+            "label": "Mittel: ≤8 AK / ~600 Zeilen",
+            "description": "Es braucht weniger Tickets, dafür steigt das Risiko, dass mehr Review-Runden nötig werden und häufiger eskaliert wird.",
+            "recommended": false
+          },
+          {
+            "label": "Keine harte Grenze",
+            "description": "Die Größe wird nur von Hand eingeschätzt. Die Steuerung prüft nichts.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T10:54:27.905Z"
+  },
+  {
+    "role": "user",
+    "text": "stelle mir fragen",
+    "at": "2026-11-30T10:55:32.871Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Hier sind die vier Fragen noch einmal als Karten. Bei 1 und 2 geht es um euren aktuellen Stand. Bei 3 und 4 entscheiden wir, dort ist meine Empfehlung markiert.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Nutzt ihr GitHub Projects bereits, und wenn ja, unter welchem Account?",
+        "header": "Projects",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Ja, unter Organisation",
+            "description": "Das Project gehört einer GitHub-Organisation. Eine GitHub App bekommt Zugriff darauf über Organisationsrechte.",
+            "recommended": false
+          },
+          {
+            "label": "Ja, persönlicher Account",
+            "description": "Das Project liegt unter deinem Benutzerkonto. Eine GitHub App kommt dort schlechter heran, eventuell ist ein Umzug in eine Organisation sinnvoll.",
+            "recommended": false
+          },
+          {
+            "label": "Noch nicht genutzt",
+            "description": "Wir legen es neu an, und zwar nur als Ansicht neben den Status-Labels.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wo liegen die Anforderungen heute, und haben sie feste IDs?",
+        "header": "Anforderung",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Im Repo mit IDs",
+            "description": "Markdown-Dateien im Repo, die schon IDs wie REQ-012 haben.",
+            "recommended": false
+          },
+          {
+            "label": "Im Repo ohne IDs",
+            "description": "Markdown-Dateien im Repo ohne feste IDs. Wir müssten ein ID-Schema einführen.",
+            "recommended": false
+          },
+          {
+            "label": "Extern",
+            "description": "Zum Beispiel in Confluence, Notion oder Word. Dann brauchen die Agents Zugriff darauf, oder wir übernehmen die Anforderungen ins Repo.",
+            "recommended": false
+          },
+          {
+            "label": "Nur in den Issues",
+            "description": "Es gibt keine eigene Anforderungsquelle. Das Ticket ist selbst die Anforderung.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wer darf Tickets auf „Ready“ setzen?",
+        "header": "Ready-Recht",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nur ich (Allowlist)",
+            "description": "Genau eine Person steht auf der Allowlist. Das ist für den Pilot am sichersten und lässt sich später erweitern.",
+            "recommended": true
+          },
+          {
+            "label": "Feste Gruppe",
+            "description": "Ein GitHub-Team oder eine Liste in der Konfiguration. Setzt jemand anderes Ready, nimmt die Steuerung das zurück.",
+            "recommended": false
+          },
+          {
+            "label": "Alle mit Schreibrecht",
+            "description": "Das ist am einfachsten, aber die menschliche Freigabe sagt dann wenig aus.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wie groß darf ein Ticket höchstens sein?",
+        "header": "Max. Größe",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Klein: ≤5 AK / ~300 Zeilen",
+            "description": "Höchstens 5 Akzeptanzkriterien als feste Bedingung für Ready. Bei mehr als etwa 300 geänderten Zeilen kommt am PR eine Warnung. Kleine PRs bekommen bessere Reviews und machen weniger Konflikte.",
+            "recommended": true
+          },
+          {
+            "label": "Mittel: ≤8 AK / ~600 Zeilen",
+            "description": "Es braucht weniger Tickets, dafür gibt es eher mehr Review-Runden und Eskalationen.",
+            "recommended": false
+          },
+          {
+            "label": "Keine harte Grenze",
+            "description": "Die Größe schätzt nur ein Mensch ein, die Steuerung prüft sie nicht.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T10:55:45.227Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Nutzt ihr GitHub Projects bereits, und wenn ja, unter welchem Account? → Eigene Antwort: Über organisation die meinem privaten account gehört und habe dort bereits ein project\n2. Wo liegen die Anforderungen heute, und haben sie feste IDs? → Im Repo mit IDs\n3. Wer darf Tickets auf „Ready“ setzen? → Eigene Antwort: gern sollen das auch agents können, ich möchte nicht mehrere 100 Tickets manuell auf ready setzen müssen\n4. Wie groß darf ein Ticket höchstens sein? → Eigene Antwort: an sich solten die tasks so klein wie möglich sein, ich weiß aber niucht ob eine harte grenze von maximal 5 acc wirklich sinn  macht, weil manchmal muss ein ticket vielleicht mehr haben",
+    "answers": [
+      {
+        "selected": [],
+        "custom": "Über organisation die meinem privaten account gehört und habe dort bereits ein project"
+      },
+      {
+        "selected": [
+          "Im Repo mit IDs"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [],
+        "custom": "gern sollen das auch agents können, ich möchte nicht mehrere 100 Tickets manuell auf ready setzen müssen"
+      },
+      {
+        "selected": [],
+        "custom": "an sich solten die tasks so klein wie möglich sein, ich weiß aber niucht ob eine harte grenze von maximal 5 acc wirklich sinn  macht, weil manchmal muss ein ticket vielleicht mehr haben"
+      }
+    ],
+    "at": "2026-11-30T11:16:35.638Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Danke. Das ändert ein paar Punkte am Entwurf, besonders bei „Ready“. Ich gehe deine vier Antworten der Reihe nach durch und stelle danach noch vier Fragen.\n\n## 1. Zustandsquelle: Es bleibt bei den Labels\nEin Project unter deiner eigenen Organisation passt gut: Die GitHub App aus Knoten 3 bekommt darüber Zugriff auf das Project. Als Zustandsquelle bleibe ich trotzdem bei den Labels `status:*`. Das habe ich nachgeprüft:\n- **Statusfeld im Project:** Änderungen daran gibt es nur als Webhook `projects_v2_item`. Unter den Ereignissen, die einen GitHub-Actions-Workflow starten können, ist es nicht aufgeführt. Die Steuerung bräuchte dafür also einen eigenen Webhook-Empfänger.\n- **Neuer eingebauter Issue-Status:** GitHub hat inzwischen einen eingebauten Status am Issue. Er löst `issues: [status_changed]` in Actions aus, ist aber noch **Public Preview**. GitHub schreibt selbst, dass sich die Payloads noch ändern können. Ob man eigene Status-Werte wie `needs-clarification` anlegen kann, ist auf den Seiten, die ich gelesen habe, nicht dokumentiert.\n- **Folgerung:** Die Labels sind die Wahrheit. Die Projekt-Spalte und gegebenenfalls später der Issue-Status sind nur Ansichten, die die Steuerung daraus nachzieht. Wenn der Issue-Status aus der Preview kommt, schauen wir ihn uns noch einmal an.\n\n## 2. Anforderungen im Repo mit IDs\nDas ist der beste Fall, weil der DoR-Check ohne KI prüfen kann, ob jede genannte ID im Repo wirklich vorkommt. Dafür muss ich noch wissen, wie die IDs aufgebaut sind (Frage 3 unten).\n\n## 3. Agents dürfen Tickets auf „Ready“ bringen\nDas widerspricht meiner Regel „Agents setzen nie Labels“, lässt sich aber sauber lösen. Ein Agent entscheidet dabei nie selbst „das ist Ready“:\n- Agents, vor allem der Requirements-Agent aus Knoten 4, **schreiben und verfeinern** Tickets im Zustand `backlog`.\n- Den Übergang `backlog → ready` führt **die Steuerung** aus. Sie tut das nur, wenn der DoR-Check grün ist **und** eine Freigaberegel greift. Die Freigaberegel ist Frage 1 unten.\n- **Zusätzliche Schutzregel:** Ein Agent kann das Risiko nur nach oben setzen, nie nach unten. Die Steuerung leitet aus den betroffenen Pfaden und den Anforderungs-IDs eine Untergrenze ab, zum Beispiel macht `auth/` das Ticket automatisch zu `risk:high`. Sonst könnte ein Agent ein Ticket auf `low` stufen und damit QA und die menschliche Freigabe umgehen. Ob ein PR später tatsächlich solche Pfade berührt, prüft Knoten 5.\n\n## 4. Größe: weiche statt harte Grenze\nEin fester Deckel von 5 Akzeptanzkriterien ist zu starr, da hast du recht. Mein Vorschlag ist eine **Stufenregel**:\n- **Bis 5 Akzeptanzkriterien:** normal.\n- **6 bis 9:** nur mit ausgefülltem Pflichtfeld „Warum nicht teilbar?“. Das Ticket bekommt das Merkmal `size:large`.\n- **Ab 10:** der DoR-Check wird rot, das Ticket muss geteilt werden.\n\nAm PR gibt es zusätzlich eine Warnung, wenn mehr als etwa 400 Zeilen geändert wurden. Die Zahlen lassen sich nach dem Pilot aus Knoten 7 anpassen.\n\n---\n\nDamit ich den festen Plan schreiben kann, brauche ich noch vier Entscheidungen:\n\n\n\nQuellen:\n- [Issue status webhooks and workflows (GitHub Docs)](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/issue-status-webhooks-and-workflows)\n- [Events that trigger workflows (GitHub Docs)](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)\n- [GitHub Changelog: Projects GraphQL and webhook support](https://github.blog/changelog/2024-06-27-github-issues-projects-graphql-and-webhook-support-for-project-status-updates-and-more)",
+    "tools": [
+      {
+        "name": "ToolSearch",
+        "detail": "select:WebSearch"
+      },
+      {
+        "name": "WebSearch",
+        "detail": "GitHub Actions trigger projects_v2_item event workflow status field change"
+      },
+      {
+        "name": "Agent",
+        "detail": ""
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/issue-status-webhooks-and-workflows"
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows"
+      },
+      {
+        "name": "WebFetch",
+        "detail": "https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows"
+      }
+    ],
+    "questions": [
+      {
+        "question": "Wann darf die Steuerung ein Ticket mit grünem DoR-Check automatisch auf „Ready“ setzen?",
+        "header": "Auto-Ready",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Freigabe pro Paket",
+            "description": "Du gibst ein Epic oder einen Meilenstein einmal frei. Alle Unter-Tickets mit grünem DoR werden dann automatisch ready. Du behältst die Kontrolle, ohne hunderte Klicks.",
+            "recommended": true
+          },
+          {
+            "label": "Vollautomatisch",
+            "description": "Jedes Ticket mit grünem DoR wird sofort ready. Du kannst nur noch per Veto-Label oder Not-Aus eingreifen. Das ist am schnellsten, aber du siehst Agent-Tickets erst, wenn schon daran gearbeitet wird.",
+            "recommended": false
+          },
+          {
+            "label": "Auto außer risk:high",
+            "description": "Tickets mit low und medium werden automatisch ready. Jedes Ticket mit risk:high gibst du einzeln frei, zusätzlich zur Freigabe vor dem Merge.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Passt die Stufenregel für die Ticketgröße?",
+        "header": "Größe",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Stufenregel",
+            "description": "Bis 5 Akzeptanzkriterien normal, 6 bis 9 nur mit Begründung und dem Merkmal size:large, ab 10 muss das Ticket geteilt werden.",
+            "recommended": true
+          },
+          {
+            "label": "Nur Warnungen",
+            "description": "Kein Ticket wird wegen seiner Größe gesperrt. Es gibt nur Hinweise am Ticket und am PR.",
+            "recommended": false
+          },
+          {
+            "label": "Keine Größenregel",
+            "description": "Agents und Menschen schneiden Tickets nach eigenem Ermessen.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wie sind die Anforderungs-IDs im Repo aufgebaut?",
+        "header": "REQ-Format",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "ID in Überschriften",
+            "description": "Mehrere Anforderungen pro Markdown-Datei, jede mit einer ID in der Überschrift, zum Beispiel '## REQ-012 Login'.",
+            "recommended": false
+          },
+          {
+            "label": "Eine Datei je ID",
+            "description": "Jede Anforderung ist eine eigene Datei, zum Beispiel docs/requirements/REQ-012.md.",
+            "recommended": false
+          },
+          {
+            "label": "Strukturierte Datei",
+            "description": "Die Anforderungen stehen in YAML, JSON oder einer Tabelle, mit der ID als Feld.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wer legt das Risiko eines Tickets fest?",
+        "header": "Risiko",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Agent + Pfadregeln",
+            "description": "Der Autor, Mensch oder Agent, schlägt das Risiko vor. Die Steuerung hebt es über Pfad- und Anforderungsregeln an, senkt es aber nie. Das funktioniert auch bei hunderten Tickets.",
+            "recommended": true
+          },
+          {
+            "label": "Nur Pfadregeln",
+            "description": "Das Risiko wird rein deterministisch aus den betroffenen Pfaden berechnet. Das ist vollständig nachvollziehbar, übersieht aber riskante Fachlogik außerhalb der markierten Pfade.",
+            "recommended": false
+          },
+          {
+            "label": "Mensch bestätigt high",
+            "description": "Wie bei Agent + Pfadregeln, aber risk:high muss zusätzlich ein Mensch bestätigen, bevor das Ticket ready wird.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T11:17:55.068Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Wann darf die Steuerung ein Ticket mit grünem DoR-Check automatisch auf „Ready“ setzen? → Freigabe pro Paket\n2. Passt die Stufenregel für die Ticketgröße? → Stufenregel\n3. Wie sind die Anforderungs-IDs im Repo aufgebaut? → ID in Überschriften\n4. Wer legt das Risiko eines Tickets fest? → Agent + Pfadregeln",
+    "answers": [
+      {
+        "selected": [
+          "Freigabe pro Paket"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Stufenregel"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "ID in Überschriften"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Agent + Pfadregeln"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T11:22:36.072Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Danke, damit sind alle Entscheidungen beisammen. Hier ist der Plan, wie ich ihn festschreiben würde. Was ich selbst festgelegt habe, ist mit **(V)** markiert. Darauf solltest du kurz schauen.\n\n# Plan: Ticket- und Statusmodell\n\n## A. Zustandsquelle\n- **Die Wahrheit sind die Labels.** Jedes offene Ticket trägt **genau ein** Label `status:*`. Die Steuerung liest nur dieses Label aus.\n- Die Statusspalte im Project der Organisation ist nur eine **Ansicht**. Die Steuerung überträgt jeden Übergang dorthin, und Änderungen von Hand in der Spalte zählen nicht. Den eingebauten Issue-Status (noch Public Preview) nutzen wir vorerst nicht.\n- **Zähler und Metadaten** stehen in **einem** Statuskommentar des Bots am Issue, als JSON in einem HTML-Kommentar. Dazu gehören zum Beispiel `agent`, `pr`, `review_rounds`, `ci_rounds`, `resume_state`, `claimed_by_run` und Zeitstempel. Andere Speicherorte für diese Daten gibt es nicht. **(V)**\n\n## B. Labels (gepflegt in `.github/labels.yml`, ein Sync-Job legt sie an)\n| Familie | Werte | Wer setzt sie |\n|---|---|---|\n| `status:` | backlog, ready, in-progress, needs-clarification, in-review, changes-requested, qa, awaiting-approval, escalated, done, cancelled | Steuerung; Menschen nur bei den Übergängen in Abschnitt F |\n| `risk:` | low, medium, high | Steuerung (effektives Risiko, siehe D) |\n| `agent:` | claude, codex | Steuerung bei der Zuteilung |\n| `size:` | large | Steuerung (DoR-Check) |\n| `type:` | epic | Mensch oder Agent |\n| `package:` | approved | **nur Menschen auf der Allowlist** (am Epic) |\n| `ctl:` | hold (Veto für ein einzelnes Ticket), paused (global, am Steuer-Issue für den Not-Aus aus Knoten 7) | nur Menschen auf der Allowlist |\n\n## C. Definition of Ready\nTickets werden über ein **Issue Form** (`.github/ISSUE_TEMPLATE/task.yml`) erfasst. Der DoR-Check läuft ohne KI und schreibt sein Ergebnis in den Statuskommentar.\n\n| Feld | Pflicht | Prüfung |\n|---|---|---|\n| Ziel / Problem | ja | nicht leer |\n| Akzeptanzkriterien | ja | nummerierte Liste mit mindestens einem Eintrag; Größe siehe unten |\n| Anforderungs-IDs | ja | jede ID passt auf `REQ-\\d+` und kommt **genau einmal** als Überschrift (`^#{1,6} REQ-…`) in `docs/requirements/**/*.md` vor **(V: Pfad anpassen)** |\n| Betroffene Pfade | ja | Glob-Liste; daraus wird die Risiko-Untergrenze berechnet |\n| Abhängigkeiten | ja („keine“ ist erlaubt) | Format `#123`; jedes genannte Issue existiert. **(V)** Dieses Textfeld ist die Wahrheit, nicht die eingebauten Beziehungen von GitHub. |\n| Risiko-Vorschlag | ja | low, medium oder high |\n| Nicht-Ziele | ja | nicht leer |\n| Warum nicht teilbar? | ab 6 Akzeptanzkriterien | nicht leer |\n| Testhinweise, Agent-Präferenz | nein | — |\n\n**Größenregel:**\n- Bis 5 Akzeptanzkriterien: normal.\n- 6 bis 9: nur mit Begründung, das Ticket bekommt `size:large`.\n- Ab 10: der DoR-Check ist rot, das Ticket muss geteilt werden.\n- Mehr als etwa 400 geänderte Zeilen im PR lösen nur eine Warnung aus. Umgesetzt wird das in Knoten 5.\n\n**Abhängigkeit erfüllt** heißt: Das andere Ticket steht auf `status:done`, sein PR ist also in `main` gemerged.\n\n## D. Risiko\n- Effektives Risiko = **max(Vorschlag des Autors, Untergrenze)**. Die Untergrenze kommt aus `.github/risk-rules.yml`, die Pfad-Globs und Anforderungs-IDs auf Risikostufen abbildet, zum Beispiel `auth/**`, Migrationen, Infrastruktur und Secrets auf `high`.\n- Das Risiko kann **nur steigen**. Das gilt für Agents und für Menschen. Wer eine Untergrenze senken will, muss `risk-rules.yml` per PR ändern, und dieser Pfad ist selbst `high`.\n- Fasst ein PR Pfade an, die eine höhere Untergrenze haben, wird das Risiko nachträglich angehoben. Das Gate dafür plant Knoten 5.\n\n## E. Freigabe pro Paket\n- Ein **Paket** ist ein Epic (`type:epic`) mit Sub-Issues.\n- Ein Mensch auf der Allowlist (`.github/ramifold.yml`, Start: nur du) setzt `package:approved` am Epic.\n- Danach setzt die Steuerung **jedes Sub-Issue mit grünem DoR** automatisch von `backlog` auf `ready`. Das gilt auch für Sub-Issues, die erst später hinzukommen oder später grün werden.\n- Mit `ctl:hold` hältst du ein einzelnes Ticket zurück. Nimmst du `package:approved` wieder weg, werden keine neuen Tickets mehr ready. Tickets, an denen schon gearbeitet wird, laufen weiter.\n- Ein Ticket ohne Epic setzt ein Mensch auf der Allowlist direkt auf `ready`. Das geht nur bei grünem DoR, sonst setzt die Steuerung es zurück.\n- Agents legen Tickets an und verfeinern sie, aber nur im Zustand `backlog`.\n\n## F. Zustände und erlaubte Übergänge\n| Von | Nach | Akteur | Bedingung / Auslöser |\n|---|---|---|---|\n| backlog | ready | Steuerung | DoR grün **und** (Epic hat `package:approved` oder ein Mensch auf der Allowlist hat das Ticket freigegeben) und kein `ctl:hold` |\n| ready | backlog | Steuerung | DoR wird rot, zum Beispiel weil das Ticket bearbeitet wurde |\n| ready | in-progress | Steuerung | Zuteilung: Abhängigkeiten erfüllt, Kapazität frei, kein `paused` oder `hold`; **atomarer Claim** (siehe G) |\n| in-progress | in-review | Steuerung | Agent meldet `done`, PR ist offen |\n| in-progress / in-review / changes-requested | needs-clarification | Steuerung | Agent meldet `blocked` mit Frage; `resume_state` wird gespeichert |\n| needs-clarification | `resume_state` | Steuerung | Antwort liegt vor (Ablauf in Knoten 6) |\n| in-review | changes-requested | Steuerung | blocking-Findings und `review_rounds` < 3 |\n| changes-requested | in-review | Steuerung | Nachbesserung gepusht |\n| in-review | qa | Steuerung | Review ohne blocking-Findings, CI grün, `risk:high` |\n| qa | changes-requested | Steuerung | QA findet blocking-Probleme |\n| qa | awaiting-approval | Steuerung | QA bestanden |\n| in-review / awaiting-approval | done | Steuerung | PR gemerged (Ablauf in Knoten 5) |\n| jeder aktive Zustand | escalated | Steuerung | 3 Review-Runden, wiederholt rote CI, Timeout (Schwellen in Knoten 2 und 6) |\n| escalated | ready / in-review / cancelled | **nur Menschen auf der Allowlist** | Wiedereinstieg mit neuem Start oder mit dem bestehenden PR; ob die Zähler zurückgesetzt werden, regelt Knoten 6 |\n| jeder offene Zustand | cancelled | nur Menschen auf der Allowlist | — |\n\nDie Merge-Freigabe bei `awaiting-approval` ist ein Review oder Label des Menschen am PR. Das legt Knoten 5 fest. Den Übergang danach führt immer die Steuerung aus.\n\n**Durchsetzung:** GitHub kann Labels nicht einzeln mit Rechten versehen. Die Steuerung reagiert deshalb auf `issues: labeled/unlabeled`, prüft den Übergang gegen diese Tabelle und den Akteur gegen die Allowlist. Unerlaubte Änderungen setzt sie zurück und schreibt einen Kommentar dazu. Agents setzen nie selbst Labels, sie liefern nur ihr Ausgabeformat aus Knoten 4.\n\n## G. Verknüpfung und Nebenläufigkeit\n- Ein Ticket hat genau einen aktiven PR.\n- Der Branch heißt `agent/<issue-nr>-<slug>`, im PR steht `Closes #<nr>`.\n- **Claim-Regel:** Ein Übergang `ready → in-progress` ist nur gültig, wenn die Steuerung `claimed_by_run` gesetzt hat und das Label danach erneut gelesen und bestätigt hat. Die technische Umsetzung, etwa eine concurrency-group pro Issue, plant Knoten 2.\n\n## Übergaben an die Geschwisterknoten\n- **Knoten 2:** Claim-Mechanik, Parallelität, Timeouts, Abo-Limits.\n- **Knoten 4:** Requirements-Agent, der Tickets im Issue-Form-Format anlegt.\n- **Knoten 5:** Prüfung von Pfaden und PR-Größe, Merge-Freigabe, Abschluss auf `done`.\n- **Knoten 6:** Ablauf von `needs-clarification` und Wiedereinstieg nach `escalated`.\n- **Knoten 7:** `ctl:paused` als Not-Aus, Anpassung der Größengrenzen nach dem Pilot.\n\n---\n\nOffen von meiner Seite sind nur noch die **(V)**-Punkte:\n- der Pfad der Anforderungsdateien,\n- das Textfeld als Quelle für Abhängigkeiten statt der eingebauten Beziehungen von GitHub,\n- der Statuskommentar als Ablage für Zähler und Metadaten.\n\nWenn die so passen, kann der Plan als fester Plan übernommen werden. Sonst sag mir, was geändert werden soll.",
+    "tools": [],
+    "at": "2026-11-30T11:23:23.817Z"
+  },
+  {
+    "role": "user",
+    "text": "bevor wir den plan festhalten, haben wir alles in der tiefe besprochen was wichtig ist oder willst du unterpunkte noch aufbauen und weiter definieren? Antworte nur mit ja oder nein und kleine begründung",
+    "at": "2026-11-30T11:36:14.406Z"
+  },
+  {
+    "role": "assistant",
+    "text": "**Nein.** Weitere Unterpunkte braucht dieser Knoten nicht. Zustände, Übergänge, Labels, Definition of Ready, Risiko und Freigabe sind so genau festgelegt, wie die Steuerung sie braucht. Alles Weitere wäre Umsetzung oder gehört zu den Knoten 2, 4, 5 und 6. Offen sind nur die drei **(V)**-Punkte und eine kleine Lücke: Was passiert, wenn jemand ein Ticket bearbeitet, das schon `in-progress` ist? Mein Vorschlag: Die Arbeit läuft weiter, und die Steuerung schreibt einen Hinweis in den Statuskommentar. Das kann direkt in den Plan.",
+    "tools": [],
+    "at": "2026-11-30T11:36:22.386Z"
+  },
+  {
+    "role": "user",
+    "text": "frag gern noch wenn offene fragne da sind",
+    "at": "2026-11-30T11:39:12.756Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Offen sind noch vier Punkte. Bei Frage 2 weiche ich vom übergeordneten Konzept ab: Dort prüft der Dispatcher Abhängigkeiten über die „blocked by“-API. Da das Konzept noch nicht fest ist, gehört die Entscheidung hierher.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Wo liegen die Anforderungsdateien mit den REQ-Überschriften im Repo?",
+        "header": "REQ-Pfad",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "docs/requirements/",
+            "description": "Alle Anforderungsdateien liegen unter docs/requirements/**/*.md. Der DoR-Check durchsucht nur diesen Ordner.",
+            "recommended": true
+          },
+          {
+            "label": "Konfigurierbar",
+            "description": "Der Pfad oder mehrere Globs stehen in .github/ramifold.yml. Das ist flexibler, falls die Dateien heute woanders liegen.",
+            "recommended": false
+          },
+          {
+            "label": "Ganzes Repo",
+            "description": "Der Check sucht REQ-Überschriften in allen .md-Dateien. Das ist einfach, kann aber Treffer aus README oder Changelog liefern.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Welche Quelle gilt für Abhängigkeiten zwischen Tickets?",
+        "header": "Abhängig.",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "GitHub „blocked by“",
+            "description": "Die eingebauten Beziehungen von GitHub. Man sieht sie direkt am Issue, Agents setzen sie über die API, und das passt zum übergeordneten Konzept. Das Textfeld im Formular entfällt.",
+            "recommended": true
+          },
+          {
+            "label": "Textfeld im Formular",
+            "description": "Abhängigkeiten stehen als #123 im Issue Form. Das lässt sich leicht parsen, ist aber bei Änderungen fehleranfälliger und in der GitHub-Oberfläche nicht als Beziehung sichtbar.",
+            "recommended": false
+          },
+          {
+            "label": "Beides, synchron",
+            "description": "Das Textfeld ist die Eingabe, die Steuerung legt daraus die Beziehungen an. Der Aufwand ist höher, und es entstehen zwei Stellen, die auseinanderlaufen können.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wo speichert die Steuerung Zähler und Metadaten wie Review-Runden, CI-Runden, PR-Nummer und resume_state?",
+        "header": "Metadaten",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Statuskommentar (JSON)",
+            "description": "Ein Bot-Kommentar am Issue mit JSON im HTML-Kommentar. Das geht über REST, ist schnell und nachvollziehbar und braucht keinen Zugriff auf das Project.",
+            "recommended": true
+          },
+          {
+            "label": "Project-Felder",
+            "description": "Zahlen- und Textfelder im Project. Du siehst sie direkt in der Tabelle, sie gehen aber nur über GraphQL, und die Steuerung hängt dann vom Project ab.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Was passiert, wenn jemand ein Ticket bearbeitet, das schon in Arbeit ist (in-progress oder später)?",
+        "header": "Edit aktiv",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Hinweis, weiterlaufen",
+            "description": "Die Arbeit läuft weiter. Die Steuerung vermerkt die Änderung im Statuskommentar, und der Reviewer bekommt den neuen Text. Bei großen Änderungen setzt ein Mensch ctl:hold.",
+            "recommended": true
+          },
+          {
+            "label": "Zurück auf ready",
+            "description": "Jede Änderung an Akzeptanzkriterien oder Scope bricht den Lauf ab, und das Ticket startet neu. Das ist sauber, verbraucht aber Tokens und Arbeit.",
+            "recommended": false
+          },
+          {
+            "label": "Felder sperren",
+            "description": "Ab in-progress setzt die Steuerung jede Änderung an den Pflichtfeldern zurück. Änderungen gehen dann nur über ein neues Ticket.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T11:39:28.017Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Wo liegen die Anforderungsdateien mit den REQ-Überschriften im Repo? → Eigene Antwort: die struktur ist /docs/uc  /docs/product  /docs/architecture   ... in product liegen auch die requirements.md\n2. Welche Quelle gilt für Abhängigkeiten zwischen Tickets? → GitHub „blocked by“\n3. Wo speichert die Steuerung Zähler und Metadaten wie Review-Runden, CI-Runden, PR-Nummer und resume_state? → Statuskommentar (JSON)\n4. Was passiert, wenn jemand ein Ticket bearbeitet, das schon in Arbeit ist (in-progress oder später)? → Hinweis, weiterlaufen",
+    "answers": [
+      {
+        "selected": [],
+        "custom": "die struktur ist /docs/uc  /docs/product  /docs/architecture   ... in product liegen auch die requirements.md"
+      },
+      {
+        "selected": [
+          "GitHub „blocked by“"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Statuskommentar (JSON)"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Hinweis, weiterlaufen"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T11:42:02.794Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Danke, damit sind alle Punkte entschieden. Hier sind nur die Abschnitte, die sich gegenüber dem letzten Entwurf ändern. Alles andere bleibt so.\n\n## C. Definition of Ready (geänderte Zeilen)\n\n| Feld | Pflicht | Prüfung |\n|---|---|---|\n| Anforderungs-IDs | ja | Jede ID passt auf `REQ-\\d+` und steht **genau einmal** als Überschrift (`^#{1,6} REQ-…`) in den Dateien, die `.github/ramifold.yml` unter `requirements_globs` nennt. Vorgabe: `docs/product/**/*.md`. |\n| Weitere Verweise | nein | Freie Verweise auf `docs/uc/…` oder `docs/architecture/…` als Kontext für die Agents. Der Check prüft hier nur, ob die Datei existiert, und keine IDs. |\n| ~~Abhängigkeiten (Textfeld)~~ | entfällt | Ersetzt durch die Beziehungen von GitHub, siehe unten. |\n\n**Abhängigkeiten:**\n- Die einzige Quelle ist die eingebaute Beziehung **„blocked by“** von GitHub. Menschen und Agents legen sie am Issue an.\n- Der DoR-Check liest die Beziehungen über die API. Er wird rot, wenn ein blockierendes Issue nicht existiert oder die Abhängigkeiten einen **Zyklus** bilden.\n- **Erfüllt** ist eine Abhängigkeit, wenn das blockierende Ticket auf `status:done` steht. Die Prüfung macht der Dispatcher bei jedem Lauf. Er reagiert also nicht auf ein Event, damit es nicht darauf ankommt, ob eine Änderung an der Beziehung einen Workflow auslöst.\n- Steht das blockierende Ticket auf **`cancelled`**, ist die Abhängigkeit **nicht** erfüllt. Die Steuerung schreibt dazu einen Hinweis, und ein Mensch entfernt die Beziehung oder ersetzt sie.\n\n## A. Ablage der Metadaten (bestätigt)\nEs gibt einen Statuskommentar des Bots pro Issue mit JSON in einem HTML-Kommentar. Das ist die einzige Ablage für Zähler und Metadaten. Das Project zeigt nur an.\n\n## H. Änderungen an aktiven Tickets (neu)\n- Wird ein Ticket in `in-progress` oder einem späteren Zustand bearbeitet, läuft die Arbeit **weiter**.\n- Die Steuerung reagiert auf `issues: edited` und trägt die Änderung im Statuskommentar ein: Zeitpunkt, Autor und die geänderten Felder. Danach lässt sie den DoR-Check erneut laufen.\n- Wird der DoR-Check dabei rot, ändert sich der Zustand **nicht**. Die Steuerung schreibt nur einen Kommentar.\n- Reviewer und QA bekommen immer den **aktuellen** Ticket-Text. Das legt Knoten 4 fest.\n- Bei großen Änderungen setzt ein Mensch `ctl:hold` oder bricht ab, indem er `cancelled` setzt und ein neues Ticket anlegt.\n\n## Übergaben (ergänzt)\n- **Knoten 2:** Der Dispatcher prüft „blocked by“ über die API und erkennt Zyklen.\n- **Knoten 4:** Der Requirements-Agent legt „blocked by“-Beziehungen statt Text an. Reviewer und QA lesen den aktuellen Ticket-Text.\n\n---\n\nVon meiner Seite ist nichts mehr offen. Der Plan kann als fester Plan übernommen werden.",
+    "tools": [],
+    "at": "2026-11-30T11:42:23.272Z"
+  },
+  {
+    "role": "user",
+    "text": "Nachträge für Unterpunkt 1\nBitte in Unterpunkt 1 einbringen:\n\nLabels in labels.yml ergänzen: ctl:stop und ctl:disable-claude|codex (am Steuer-Issue, nur Allowlist) sowie priority:high|normal|low (Kann-Feld, ohne Angabe gilt normal).\nÜbergang ergänzen: in-progress → ready durch die Steuerung, bei ctl:stop, solange noch kein PR existiert. Der Branch bleibt erhalten.\nFelder im Statuskommentar angleichen:\nlease (id, role, agent, run_id, until, attempt) ersetzt claimed_by_run.\nci_round und ci_total ersetzen ci_rounds.\nNeu kommen pending_role, infra_retries, ready_since und path_skips hinzu.\nagent heißt künftig agent_dev.\nKlarstellen: in-review, changes-requested, qa und awaiting-approval zählen zur WIP-Grenze.\nÜbergang zu in-review präzisieren: Nach Unterpunkt 2 geht das Ticket erst bei grüner CI auf in-review, Unterpunkt 1 nennt bisher „PR offen“ bzw. „Nachbesserung gepusht“. Unterpunkt 1 sollte die Fassung von Unterpunkt 2 übernehmen.",
+    "at": "2026-11-30T13:48:04.765Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich habe alle Nachträge eingearbeitet. Nebenbei ist mir aufgefallen: Im Feld „Current Result“ dieses Knotens steht gerade der Plan des übergeordneten Knotens, nicht der Plan von Unterpunkt 1. Deshalb steht unten der **vollständige** Plan für Unterpunkt 1, damit du den gespeicherten Stand damit ersetzen kannst. Neue und geänderte Stellen sind mit **(N)** markiert.\n\n# Plan: Ticket- und Statusmodell\n\n## A. Zustandsquelle\n- **Die Wahrheit sind die Labels.** Jedes offene Ticket trägt **genau ein** Label `status:*`. **(N)** Ausnahme sind Epics (`type:epic`): Sie haben kein `status:*`-Label und werden nie verteilt.\n- Die Spalte im Project der Organisation ist nur eine **Ansicht**. Die Steuerung zieht sie nach, Änderungen von Hand in der Spalte zählen nicht. Den eingebauten Issue-Status (Public Preview) nutzen wir vorerst nicht.\n- **Zähler, Lease und Verlauf** stehen in **einem** Statuskommentar des Bots am Issue, als JSON in einem HTML-Kommentar. Einen anderen Speicherort dafür gibt es nicht.\n\n## B. Labels (`.github/labels.yml`, ein Sync-Job legt sie an)\n| Familie | Werte | Wer setzt sie |\n|---|---|---|\n| `status:` | backlog, ready, in-progress, needs-clarification, in-review, changes-requested, qa, awaiting-approval, escalated, done, cancelled | Steuerung; Menschen nur bei den Übergängen in F |\n| `risk:` | low, medium, high | Steuerung (effektives Risiko, siehe D) |\n| `agent:` | claude, codex | Steuerung bei der Zuteilung. **(N)** Ein Mensch auf der Allowlist kann es vorher setzen, um ein bestimmtes Modell zu erzwingen. |\n| `priority:` **(N)** | high, normal, low | Steuerung, aus dem Feld im Issue Form (Kann-Feld). Ohne Angabe gilt `normal`. Ein Mensch auf der Allowlist darf den Wert jederzeit ändern. |\n| `size:` | large | Steuerung (DoR-Check) |\n| `type:` | epic | Mensch oder Agent (beim Anlegen) |\n| `package:` | approved | nur Menschen auf der Allowlist, am Epic |\n| `ctl:` | `hold` (am Ticket) | nur Menschen auf der Allowlist |\n| `ctl:` **(N)** | `paused`, `stop`, `disable-claude`, `disable-codex` (am Steuer-Issue) | nur Menschen auf der Allowlist |\n\nAgents setzen nie selbst Labels. Was sie angeben (Risiko-Vorschlag, Priorität, Agent-Präferenz), steht als Feld im Formular, und die Steuerung setzt daraus die Labels. Die Agent-Präferenz im Formular ist nur ein Hinweis. Ein Modell erzwingt nur `agent:*` von einem Menschen.\n\n## C. Definition of Ready\nTickets werden über das Issue Form `.github/ISSUE_TEMPLATE/task.yml` erfasst. Der DoR-Check läuft ohne KI und schreibt sein Ergebnis in den Statuskommentar.\n\n| Feld | Pflicht | Prüfung |\n|---|---|---|\n| Ziel / Problem | ja | nicht leer |\n| Akzeptanzkriterien | ja | nummerierte Liste mit mindestens einem Eintrag; Größe siehe unten |\n| Anforderungs-IDs | ja | Jede ID passt auf `REQ-\\d+` und steht **genau einmal** als Überschrift (`^#{1,6} REQ-…`) in `requirements_globs` aus `ramifold.yml`. Vorgabe: `docs/product/**/*.md` |\n| Weitere Verweise | nein | Pfade unter `docs/uc/…` oder `docs/architecture/…`; geprüft wird nur, ob die Datei existiert |\n| Betroffene Pfade | ja | Glob-Liste; daraus kommen die Risiko-Untergrenze und die Prüfung auf Pfad-Konflikte |\n| Risiko-Vorschlag | ja | low, medium oder high |\n| Priorität **(N)** | nein | high, normal oder low; Vorgabe normal |\n| Nicht-Ziele | ja | nicht leer |\n| Warum nicht teilbar? | ab 6 Akzeptanzkriterien | nicht leer |\n| Testhinweise, Agent-Präferenz | nein | — |\n\n**Größenregel:**\n- Bis 5 Akzeptanzkriterien: normal.\n- 6 bis 9: nur mit Begründung, das Ticket bekommt `size:large`.\n- Ab 10: DoR rot, das Ticket muss geteilt werden.\n- Mehr als etwa 400 geänderte Zeilen im PR lösen nur eine Warnung aus. Das setzt Knoten 5 um.\n\n**Abhängigkeiten:**\n- Die einzige Quelle ist die GitHub-Beziehung **„blocked by“**.\n- Der DoR-Check wird rot, wenn ein blockierendes Issue fehlt oder die Abhängigkeiten einen Zyklus bilden.\n- **Erfüllt** ist eine Abhängigkeit, wenn das blockierende Ticket auf `status:done` steht. Das prüft der Dispatcher bei jedem Lauf.\n- Steht das blockierende Ticket auf `cancelled`, ist die Abhängigkeit nicht erfüllt. Die Steuerung schreibt einen Hinweis, und ein Mensch entfernt oder ersetzt die Beziehung.\n\n## D. Risiko\n- Effektives Risiko = **max(Vorschlag, Untergrenze aus `.github/risk-rules.yml`)**. Die Datei bildet Pfad-Globs und REQ-IDs auf Risikostufen ab.\n- Das Risiko kann nur steigen, auch durch Menschen. Eine Untergrenze senkt man nur per PR an `risk-rules.yml`, und dieser Pfad ist selbst `high`.\n- Berührt ein PR Pfade mit einer höheren Untergrenze, wird das Risiko nachträglich angehoben. Das Gate dafür plant Knoten 5.\n\n## E. Freigabe pro Paket\n- Ein Paket ist ein Epic mit Sub-Issues. Ein Mensch auf der Allowlist (`ramifold.yml`, zum Start nur du) setzt `package:approved` am Epic.\n- Danach setzt die Steuerung jedes Sub-Issue mit grünem DoR und ohne `ctl:hold` auf `ready`. Das gilt auch für Sub-Issues, die später dazukommen oder später grün werden.\n- Wird `package:approved` entfernt, werden keine neuen Tickets mehr ready. Tickets in Arbeit laufen weiter.\n- Ein Ticket ohne Epic setzt ein Mensch auf der Allowlist direkt auf `ready`. Ist der DoR rot, setzt die Steuerung es zurück.\n- Agents legen Tickets an und verfeinern sie, aber nur im Zustand `backlog`.\n\n## F. Zustände und erlaubte Übergänge\n\n**WIP-Zustände (N):** `in-progress`, `in-review`, `changes-requested`, `qa` und `awaiting-approval` zählen zur Grenze `max_parallel` und reservieren ihre betroffenen Pfade. Wie `needs-clarification` und `escalated` zählen, ist die Frage unten.\n\n| Von | Nach | Akteur | Bedingung / Auslöser |\n|---|---|---|---|\n| backlog | ready | Steuerung | DoR grün **und** (Epic hat `package:approved` oder Freigabe durch einen Menschen auf der Allowlist) **und** kein `ctl:hold`; `ready_since` wird gesetzt |\n| ready | backlog | Steuerung | DoR wird rot |\n| ready | in-progress | Steuerung | Dispatch: Abhängigkeiten erfüllt, Kapazität frei, kein Pfad-Konflikt, kein `paused`/`stop`/`hold`, Modell nicht gesperrt; Lease gesetzt und zur Kontrolle zurückgelesen (siehe G) |\n| in-progress | ready **(N)** | Steuerung | `ctl:stop`, solange `pr == null`. Lease wird freigegeben, **der Branch bleibt erhalten**. Zähler bleiben. |\n| in-progress | in-review **(N)** | Steuerung | Agent meldet `done`, PR offen **und CI grün** |\n| in-progress | changes-requested **(N)** | Steuerung | Agent meldet `done`, PR offen, CI rot, Grenzen nicht erreicht (`ci_round`, `ci_total` +1) |\n| changes-requested | in-review **(N)** | Steuerung | Nachbesserung gepusht **und CI grün** |\n| changes-requested | changes-requested **(N)** | Steuerung | erneut rote CI innerhalb der Grenzen (nur die Zähler steigen) |\n| in-review | changes-requested | Steuerung | Review mit blocking-Findings und `review_rounds` < 3; `ci_round` wird auf 0 gesetzt |\n| in-review | qa | Steuerung | Review ohne blocking-Findings, CI grün, `risk:high` |\n| qa | changes-requested | Steuerung | QA meldet blocking-Probleme (zählt als Review-Runde) **(V)** |\n| qa | awaiting-approval | Steuerung | QA bestanden |\n| in-review / awaiting-approval | done | Steuerung | PR gemerged (Ablauf in Knoten 5) |\n| in-progress / in-review / changes-requested / qa | needs-clarification | Steuerung | Agent meldet `blocked` mit Frage; `resume_state` wird gespeichert |\n| needs-clarification | `resume_state` | Steuerung | Antwort liegt vor (Ablauf in Knoten 6) |\n| jeder WIP-Zustand | escalated | Steuerung | blocking-Findings in Runde 3, 4. rote CI in einer Runde, 7. rote CI insgesamt, Agent kaputt (aus `report-result`) oder ein Timer ist abgelaufen |\n| escalated | ready / in-review / cancelled | nur Menschen auf der Allowlist | Wiedereinstieg; ob Zähler zurückgesetzt werden, regelt Knoten 6 |\n| jeder offene Zustand | cancelled | nur Menschen auf der Allowlist | — |\n\n**Keine Übergänge (N):**\n- Abo-Limit, Absturz, Infrastrukturfehler, `ctl:paused` und `ctl:stop` bei Tickets mit PR ändern weder Zustand noch Zähler. Die Steuerung gibt nur die Lease frei und setzt `pending_role`.\n- Ein Wechsel des Dev-Modells ist nur erlaubt, solange `pr == null`. Er ändert `agent_dev` und `agent:*`, aber nicht den Zustand.\n\n**Durchsetzung:** Die Steuerung prüft jedes `issues: labeled/unlabeled` gegen diese Tabelle und den Akteur gegen die Allowlist. Unerlaubte Änderungen setzt sie zurück und schreibt einen Kommentar dazu.\n\n## G. Statuskommentar, Verknüpfung, Nebenläufigkeit\n\n**Schema des Statuskommentars (N):**\n```json\n{\n  \"schema\": 1,\n  \"agent_dev\": \"claude|codex|null\",\n  \"pr\": 123, \"branch\": \"agent/123-slug\",\n  \"review_rounds\": 0,\n  \"ci_round\": 0, \"ci_total\": 0,\n  \"infra_retries\": 0,\n  \"pending_role\": \"dev|review|qa|req|null\",\n  \"lease\": { \"id\": \"…\", \"role\": \"dev\", \"agent\": \"codex\", \"run_id\": 0, \"until\": \"ISO\", \"attempt\": 1 },\n  \"resume_state\": null,\n  \"ready_since\": \"ISO\",\n  \"path_skips\": 0,\n  \"risk\": { \"proposed\": \"low\", \"floor\": \"medium\", \"effective\": \"medium\" },\n  \"dor\": { \"ok\": true, \"checked_at\": \"ISO\", \"errors\": [] },\n  \"edits\": [ { \"at\": \"ISO\", \"by\": \"…\", \"fields\": [\"…\"] } ],\n  \"history\": [ { \"from\": \"…\", \"to\": \"…\", \"actor\": \"…\", \"at\": \"ISO\", \"reason\": \"…\" } ]\n}\n```\n- `lease` ersetzt `claimed_by_run`. Ist das Ticket frei, steht dort `null`.\n- `ci_round` zählt die roten CI-Läufe der aktuellen Review-Runde und wird bei jeder neuen Runde auf 0 gesetzt. `ci_total` wird nie automatisch zurückgesetzt.\n- `path_skips` zählt, wie oft das Ticket wegen eines Pfad-Konflikts übersprungen wurde. Das dient Knoten 7 als Kennzahl gegen Verhungern.\n- Ein Feld für das Review-Modell gibt es nicht. Es ergibt sich immer als das andere Modell zu `agent_dev`.\n\n**Verknüpfung und Claim:**\n- Ein Ticket hat genau einen aktiven PR auf `agent/<nr>-<slug>` mit `Closes #<nr>`.\n- Ein Claim ist nur gültig, wenn die Steuerung `lease` geschrieben und danach Label und Kommentar zur Kontrolle zurückgelesen hat. Die Mechanik plant Knoten 2.\n\n## H. Änderungen an aktiven Tickets\n- Wird ein Ticket ab `in-progress` bearbeitet, läuft die Arbeit weiter. Die Steuerung trägt die Änderung unter `edits[]` ein und lässt den DoR-Check erneut laufen.\n- Wird der DoR dabei rot, ändert sich der Zustand nicht. Die Steuerung schreibt nur einen Kommentar.\n- Reviewer und QA bekommen immer den aktuellen Ticket-Text.\n- Bei großen Änderungen setzt ein Mensch `ctl:hold` oder `cancelled`.\n\n## Übergaben an die Geschwisterknoten\n- **Knoten 2:** Lease-Mechanik, Dispatch-Reihenfolge, Pfad-Konflikte, `pending_role`, Modellsperren, „blocked by“ und Zyklen über die API.\n- **Knoten 4:** Der Requirements-Agent legt Tickets im Format des Issue Forms an, einschließlich Priorität und „blocked by“. Reviewer und QA lesen den aktuellen Ticket-Text.\n- **Knoten 5:** Pfad- und Größenprüfung am PR, Merge-Freigabe, Abschluss auf `done`.\n- **Knoten 6:** `needs-clarification`, Wiedereinstieg nach `escalated`, Zurücksetzen der Zähler, Fristen pro Zustand.\n- **Knoten 7:** Not-Aus über `ctl:paused` und `ctl:stop`, Kennzahl `path_skips`, Anpassung der Größengrenzen.\n\n---\n\nZwei Punkte sind noch offen:\n- **(V)** Ob QA-Findings als Review-Runde zählen. Mein Vorschlag ist ja, damit es keine unbegrenzte Schleife zwischen QA und Nachbesserung gibt. Wenn du nichts anderes sagst, bleibt es so.\n- **Die Frage unten:** Der übergeordnete Plan sagt „gezählt von in-progress bis zum Merge“. Ob wartende Tickets dabei mitzählen, ist dort nicht festgelegt.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Zählen needs-clarification und escalated zur WIP-Grenze von 2 parallelen Tickets?",
+        "header": "WIP-Wartende",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nein, Pfade bleiben",
+            "description": "Wartende Tickets belegen keinen Slot, damit die Arbeit weiterläuft, während ein Mensch antwortet. Ein Ticket mit PR reserviert aber weiter seine Pfade. Nach der Antwort steigt es erst wieder ein, wenn ein Slot frei ist.",
+            "recommended": true
+          },
+          {
+            "label": "Ja, voll mitzählen",
+            "description": "Das ist am einfachsten und hält Konflikte klein. Zwei offene Rückfragen legen dann aber den ganzen Ablauf still, bis du antwortest.",
+            "recommended": false
+          },
+          {
+            "label": "Nein, ganz frei",
+            "description": "Wartende Tickets belegen weder einen Slot noch ihre Pfade. Das gibt den höchsten Durchsatz, aber beim Wiedereinstieg drohen Merge-Konflikte mit dem bestehenden PR.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T13:49:25.589Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Zählen needs-clarification und escalated zur WIP-Grenze von 2 parallelen Tickets? → Nein, Pfade bleiben",
+    "answers": [
+      {
+        "selected": [
+          "Nein, Pfade bleiben"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T13:56:06.502Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Danke, ich übernehme das. Geändert haben sich nur die folgenden Stellen. Der Rest des Plans bleibt so wie in meiner letzten Antwort.\n\n## F. Zustände und erlaubte Übergänge (ergänzt)\n\n**WIP-Zustände:** `in-progress`, `in-review`, `changes-requested`, `qa` und `awaiting-approval` zählen zur Grenze `max_parallel` und reservieren ihre betroffenen Pfade.\n\n**Wartezustände (neu):** `needs-clarification` und `escalated` zählen **nicht** zur WIP-Grenze, belegen also keinen Slot.\n- **Pfade bleiben reserviert, wenn `pr != null`:** Solange ein Ticket in einem dieser Zustände einen PR hat, behält es seine Pfade. Der Dispatcher verteilt also kein anderes Ticket, dessen Pfade sich damit überschneiden. Das verhindert Merge-Konflikte, wenn das Ticket wieder einsteigt.\n- **Ohne PR wird nichts reserviert:** Ist noch kein PR offen, gibt das Ticket seine Pfade frei.\n- **Wiedereinstieg erst mit freiem Slot:** Liegt die Antwort vor oder entscheidet ein Mensch über den Wiedereinstieg, prüft die Steuerung zuerst, ob ein Slot frei ist.\n  - Ist einer frei, geht das Ticket in seinen Zielzustand, also `resume_state`, `ready` oder `in-review`.\n  - Ist keiner frei, bleibt das Ticket im Wartezustand. Die Steuerung trägt das Ziel in `resume_pending` ein, und der Dispatcher übernimmt es beim nächsten freien Slot.\n  - Bei der Vergabe kommt so ein Wiedereinsteiger **vor** neuen `ready`-Tickets dran, so wie die offenen Rollen in Knoten 2.\n- **Kein Gate für ready und cancelled:** Ein Wiedereinstieg nach `ready` belegt keinen Slot, er läuft normal über den Dispatch. Auch `cancelled` braucht keinen freien Slot.\n\nDie Tabelle ändert sich in zwei Zeilen:\n\n| Von | Nach | Akteur | Bedingung / Auslöser |\n|---|---|---|---|\n| needs-clarification | `resume_state` | Steuerung | Antwort liegt vor **und** ein WIP-Slot ist frei, sonst wird `resume_pending` gesetzt |\n| escalated | ready / in-review / cancelled | Mensch auf der Allowlist löst aus, Steuerung führt aus | Wiedereinstieg; `in-review` nur mit freiem Slot, sonst wird `resume_pending` gesetzt |\n\n## G. Statuskommentar (ergänzt)\n- Neues Feld `resume_pending`: entweder `null` oder `{ \"to\": \"<zustand>\", \"since\": \"ISO\" }`. Es zeigt einen freigegebenen Wiedereinstieg an, der auf einen Slot wartet.\n\n## Übergaben (ergänzt)\n- **Knoten 2:** Der Dispatcher behandelt `resume_pending` als offene Aufgabe mit Vorrang. Bei Pfad-Konflikten zählen auch Wartezustände mit PR.\n- **Knoten 7:** Die Wartezeit in `resume_pending` ist eine Kennzahl dafür, ob `max_parallel` zu knapp ist.\n\n---\n\nOffen ist nichts mehr. QA-Findings zählen wie vorgeschlagen als Review-Runde. Den Plan kannst du jetzt als festen Plan übernehmen. Ersetze dabei den Text im Feld „Current Result“ durch die Fassung aus meiner letzten Antwort zusammen mit diesen Änderungen. Dort steht im Moment noch der Plan des übergeordneten Knotens.",
+    "tools": [],
+    "at": "2026-11-30T13:56:23.033Z"
+  }
+]

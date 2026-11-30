@@ -11,6 +11,7 @@ const { Store } = require('./lib/store');
 const { getNode, numberOf, hasNewChildPlans } = require('./lib/tree');
 const { buildNodeContext, SUGGEST_PROMPT, SUMMARIZE_PROMPT } = require('./lib/context');
 const { runClaude, parseSuggestions } = require('./lib/claude');
+const { extractQuestions, normalizeAnswers, formatAnswers, questionsAsText } = require('./lib/questions');
 
 const PORT = Number(process.env.PORT || 4317);
 const HOST = '127.0.0.1';
@@ -63,12 +64,20 @@ function withHistory(history, prompt, sayIfEmpty = false) {
   if (!history.length) {
     return sayIfEmpty ? `There is no conversation in this node yet; work from the context only.\n\n---\n\n${prompt}` : prompt;
   }
-  const transcript = history.map((m) => `[${m.role}]\n${m.text}`).join('\n\n');
+  const transcript = history
+    .map((m) => `[${m.role}]\n${m.text}${m.questions ? `\n\n${questionsAsText(m.questions)}` : ''}`)
+    .join('\n\n');
   return `Earlier conversation in THIS node (for continuity):\n\n${transcript}\n\n---\n\n${prompt}`;
 }
 
 // Streams NDJSON events to the browser while Claude works.
-async function streamClaude(res, planId, nodeId, { prompt, userText, kind }) {
+// The open question cards of a node: those of the last message, if it is Claude's.
+function pendingQuestions(planId, nodeId) {
+  const last = store.loadChat(planId, nodeId).filter((m) => m.role !== 'error').at(-1);
+  return last && last.role === 'assistant' && last.questions ? last.questions : null;
+}
+
+async function streamClaude(res, planId, nodeId, { prompt, userMessage, kind }) {
   const key = `${planId}/${nodeId}`;
   if (busy.has(key)) return send(res, 409, { error: 'This node is already working on a request.' });
   busy.add(key);
@@ -77,10 +86,10 @@ async function streamClaude(res, planId, nodeId, { prompt, userText, kind }) {
   try {
     const plan = store.loadPlan(planId);
     const node = getNode(plan, nodeId);
-    const systemPrompt = buildNodeContext(plan, nodeId);
+    const systemPrompt = buildNodeContext(plan, nodeId, { chat: kind === 'chat' });
     const contextHash = crypto.createHash('sha256').update(systemPrompt).digest('hex');
     const history = store.loadChat(planId, nodeId).filter((m) => m.role !== 'error');
-    if (userText) store.appendChat(planId, nodeId, { role: 'user', text: userText });
+    if (userMessage) store.appendChat(planId, nodeId, { role: 'user', ...userMessage });
     const tools = [];
     let streamed = false;
     const run = (sessionId, text) =>
@@ -117,8 +126,9 @@ async function streamClaude(res, planId, nodeId, { prompt, userText, kind }) {
     }
     if (kind === 'chat') {
       if (out.sessionId) store.setSession(planId, nodeId, out.sessionId, contextHash);
-      store.appendChat(planId, nodeId, { role: 'assistant', text: out.text, tools });
-      emit({ type: 'done', text: out.text });
+      const { text, questions } = extractQuestions(out.text);
+      store.appendChat(planId, nodeId, { role: 'assistant', text, tools, ...(questions ? { questions } : {}) });
+      emit({ type: 'done', text, questions });
     } else if (kind === 'suggest') {
       emit({ type: 'done', suggestions: parseSuggestions(out.finalText) });
     } else {
@@ -179,12 +189,26 @@ async function api(req, res, parts) {
   }
   if (action === 'chat' && method === 'GET') return send(res, 200, { messages: store.loadChat(planId, nodeId) });
   if (action === 'context' && method === 'GET') {
-    return send(res, 200, { context: buildNodeContext(store.loadPlan(planId), nodeId) });
+    return send(res, 200, { context: buildNodeContext(store.loadPlan(planId), nodeId, { chat: true }) });
   }
   if (action === 'chat' && method === 'POST') {
-    const text = String((await readBody(req)).message || '').trim();
-    if (!text) return send(res, 400, { error: 'Message is empty.' });
-    return streamClaude(res, planId, nodeId, { prompt: text, userText: text, kind: 'chat' });
+    const body = await readBody(req);
+    const note = String(body.message || '').trim();
+    let userMessage = { text: note };
+    // Answers to question cards become an ordinary chat message for Claude.
+    if (body.answers !== undefined) {
+      const questions = pendingQuestions(planId, nodeId);
+      if (!questions) return send(res, 400, { error: 'There are no open questions to answer.' });
+      let answers;
+      try {
+        answers = normalizeAnswers(questions, body.answers);
+      } catch (err) {
+        return send(res, 400, { error: err.message });
+      }
+      userMessage = { text: formatAnswers(questions, answers, note), answers };
+    }
+    if (!userMessage.text) return send(res, 400, { error: 'Message is empty.' });
+    return streamClaude(res, planId, nodeId, { prompt: userMessage.text, userMessage, kind: 'chat' });
   }
   // Suggestions and summaries see the node's chat but are not added to it.
   if (action === 'suggest' && method === 'POST') {
@@ -213,7 +237,8 @@ const server = http.createServer(async (req, res) => {
     const file = parts.length ? parts.join('/') : 'index.html';
     const full = path.join(PUBLIC_DIR, file);
     if (!full.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(full)) return send(res, 404, { error: 'Not found' });
-    res.writeHead(200, { 'Content-Type': `${MIME[path.extname(full)] || 'text/plain'}; charset=utf-8` });
+    // no-cache: after a code change the browser must not keep running an old app.js.
+    res.writeHead(200, { 'Content-Type': `${MIME[path.extname(full)] || 'text/plain'}; charset=utf-8`, 'Cache-Control': 'no-cache' });
     fs.createReadStream(full).pipe(res);
   } catch (err) {
     const status = /Unknown node|Invalid|ENOENT/.test(err.message) ? 404 : 400;

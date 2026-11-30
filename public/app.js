@@ -46,31 +46,23 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// Minimal Markdown: code blocks, headings, lists, bold, inline code, links. Input is escaped first.
+// Markdown (GitHub flavour: headings, tables, lists, quotes, code) via the vendored marked,
+// sanitized with DOMPurify because the text comes from the AI and may contain raw HTML.
+const markdownReady = Boolean(window.marked && window.DOMPurify);
+if (markdownReady) {
+  marked.setOptions({ gfm: true, breaks: true });
+  // Links open in a new tab, so a click never leaves the app.
+  DOMPurify.addHook('afterSanitizeAttributes', (el) => {
+    if (el.tagName === 'A' && el.getAttribute('href')) {
+      el.setAttribute('target', '_blank');
+      el.setAttribute('rel', 'noopener noreferrer');
+    }
+  });
+}
+
 function renderMarkdown(text) {
-  const parts = escapeHtml(text).split(/```[a-z]*\n?/);
-  return parts
-    .map((part, i) => {
-      if (i % 2) return `<pre>${part}</pre>`;
-      return part
-        .split(/\n{2,}/)
-        .map((block) => {
-          const inline = (s) =>
-            s
-              .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-              .replace(/`([^`]+)`/g, '<code>$1</code>')
-              .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-          const lines = block.split('\n');
-          if (lines.every((l) => /^\s*([-*]|\d+\.)\s/.test(l) || !l.trim())) {
-            return `<ul>${lines.filter((l) => l.trim()).map((l) => `<li>${inline(l.replace(/^\s*([-*]|\d+\.)\s/, ''))}</li>`).join('')}</ul>`;
-          }
-          const h = block.match(/^(#{1,6})\s+(.*)$/);
-          if (h && lines.length === 1) return `<p><strong>${inline(h[2])}</strong></p>`;
-          return `<p>${lines.map(inline).join('<br>')}</p>`;
-        })
-        .join('');
-    })
-    .join('');
+  if (!markdownReady) return `<pre class="plain">${escapeHtml(text)}</pre>`;
+  return DOMPurify.sanitize(marked.parse(text || ''));
 }
 
 // ---------- plans and tree ----------
@@ -145,6 +137,7 @@ function renderNode(fillFields = false) {
     $('#node-title').value = n.title;
     $('#node-mission').value = n.mission;
     $('#result').value = n.result;
+    showResult(n.result.trim() ? 'view' : 'edit');
   }
   const status = $('#node-status');
   status.textContent = STATUS_LABEL[n.status];
@@ -161,23 +154,124 @@ function renderNode(fillFields = false) {
     .join('') || '<li class="small">Noch keine Unterpunkte.</li>';
 }
 
-function messageHtml(m) {
+// The result shows rendered Markdown ('view') or the editable text ('edit'); the textarea stays
+// the single source, so saving works the same in both modes.
+function showResult(mode) {
+  const view = $('#result-view');
+  const text = $('#result').value;
+  if (mode === 'view') {
+    view.innerHTML = text.trim() ? renderMarkdown(text) : '<p class="small">Noch kein Ergebnis.</p>';
+  }
+  view.hidden = mode !== 'view';
+  $('#result').hidden = mode === 'view';
+  $('#result-view-tab').classList.toggle('active', mode === 'view');
+  $('#result-edit-tab').classList.toggle('active', mode !== 'view');
+}
+
+// ---------- question cards ----------
+
+const ANSWERS_HEADING = 'Antworten auf deine Fragen:';
+const CUSTOM = '__custom';
+
+// mode: 'pending' (clickable), 'answered' (answers given, read-only), 'stale' (never answered).
+function questionsHtml(questions, mode, answers) {
+  const cards = questions
+    .map((q, qi) => {
+      const a = answers && answers[qi];
+      const type = q.multiSelect ? 'checkbox' : 'radio';
+      const name = `q-${qi}`;
+      const lock = mode === 'pending' ? '' : ' disabled';
+      const options = q.options
+        .map((o) => {
+          const chosen = a ? a.selected.includes(o.label) : mode === 'pending' && o.recommended;
+          return `<label class="opt${o.recommended ? ' recommended' : ''}${a && chosen ? ' chosen' : ''}">
+            <input type="${type}" name="${name}" value="${escapeHtml(o.label)}"${chosen ? ' checked' : ''}${lock}>
+            <span><span class="opt-label">${escapeHtml(o.label)}</span>${o.recommended ? ' <span class="badge rec">Empfohlen</span>' : ''}
+            ${o.description ? `<span class="small opt-desc">${escapeHtml(o.description)}</span>` : ''}</span></label>`;
+        })
+        .join('');
+      const custom = a
+        ? (a.custom ? `<div class="opt chosen custom-done"><span class="small">Eigene Antwort:</span> ${escapeHtml(a.custom)}</div>` : '')
+        : `<label class="opt custom"><input type="${type}" name="${name}" value="${CUSTOM}"${lock}>
+            <span class="custom-wrap"><span class="opt-label">Eigene Antwort</span>
+            <textarea class="custom-text" rows="1" placeholder="Deine Antwort …"${lock}></textarea></span></label>`;
+      const multi = q.multiSelect ? ' <span class="small">(mehrere möglich)</span>' : '';
+      return `<fieldset class="qcard" data-qi="${qi}"><legend>${q.header ? `<span class="chip">${escapeHtml(q.header)}</span> ` : ''}${escapeHtml(q.question)}${multi}</legend>${options}${custom}</fieldset>`;
+    })
+    .join('');
+  const footer = mode === 'pending'
+    ? `<div class="row"><button type="button" class="answer-btn">Antworten senden</button>
+       <span class="small">Oder unten normal schreiben, um die Fragen erst zu besprechen.</span></div>`
+    : mode === 'stale' ? '<div class="small">Nicht beantwortet.</div>' : '';
+  return `<div class="questions ${mode}">${cards}${footer}</div>`;
+}
+
+// Collects the answers of the open cards; returns {answers} or {error}.
+function collectAnswers(container) {
+  const answers = [];
+  for (const card of container.querySelectorAll('.qcard')) {
+    const checked = [...card.querySelectorAll('input:checked')].map((i) => i.value);
+    const selected = checked.filter((v) => v !== CUSTOM);
+    const custom = checked.includes(CUSTOM) ? card.querySelector('.custom-text').value.trim() : '';
+    if (checked.includes(CUSTOM) && !custom) return { error: `Frage ${Number(card.dataset.qi) + 1}: Bitte eigene Antwort eintragen.` };
+    if (!selected.length && !custom) return { error: `Frage ${Number(card.dataset.qi) + 1} ist noch nicht beantwortet.` };
+    answers.push({ selected, custom });
+  }
+  return { answers };
+}
+
+function answersText(questions, answers) {
+  return [ANSWERS_HEADING, ...questions.map((q, i) => {
+    const parts = [...answers[i].selected];
+    if (answers[i].custom) parts.push(`Eigene Antwort: ${answers[i].custom}`);
+    return `${i + 1}. ${q.question} → ${parts.join('; ')}`;
+  })].join('\n');
+}
+
+function updateAnswerButton(container) {
+  const btn = container.querySelector('.answer-btn');
+  if (btn) btn.disabled = state.busy || Boolean(collectAnswers(container).error);
+}
+
+// ---------- messages ----------
+
+function messageHtml(m, cards = '') {
   const tools = m.tools && m.tools.length
     ? `<div class="tools">${m.tools.map((t) => `🔧 ${escapeHtml(t.name)}${t.detail ? `: ${escapeHtml(t.detail)}` : ''}`).join('<br>')}</div>`
     : '';
-  return `<div class="msg ${m.role}">${tools}${renderMarkdown(m.text || '')}</div>`;
+  // Answers to question cards: drop the heading line, the rest renders as a list.
+  const text = m.answers ? (m.text || '').replace(`${ANSWERS_HEADING}\n`, '') : m.text || '';
+  const head = m.answers ? '<div class="small">Antworten auf die Fragen</div>' : '';
+  return `<div class="msg ${m.role}">${tools}${head}<div class="md">${renderMarkdown(text)}</div>${cards}</div>`;
 }
 
 function renderMessages(messages) {
   const box = $('#messages');
+  state.pendingQuestions = null;
+  const real = messages.filter((m) => m.role !== 'error');
+  const html = messages.map((m) => {
+    if (m.role !== 'assistant' || !m.questions) return messageHtml(m);
+    const next = real[real.indexOf(m) + 1];
+    if (!next) {
+      state.pendingQuestions = m.questions;
+      return messageHtml(m, questionsHtml(m.questions, 'pending'));
+    }
+    const answered = next.role === 'user' && next.answers;
+    return messageHtml(m, questionsHtml(m.questions, answered ? 'answered' : 'stale', answered ? next.answers : null));
+  });
   box.innerHTML = messages.length
-    ? messages.map(messageHtml).join('')
+    ? html.join('')
     : '<p class="small">Neuer Chat. Die KI kennt Auftrag und Ergebnisse von oben sowie die Geschwister – du musst nichts neu erklären.</p>';
+  const open = box.querySelector('.questions.pending');
+  if (open) updateAnswerButton(open);
   box.scrollTop = box.scrollHeight;
 }
 
 function setBusy(busy) {
+  state.busy = busy;
   for (const id of ['#chat-send', '#summarize-btn', '#suggest-btn']) $(id).disabled = busy;
+  const open = document.querySelector('.questions.pending');
+  if (open) updateAnswerButton(open);
 }
 
 async function refreshPlan() {
@@ -195,25 +289,45 @@ async function guarded(fn) {
 
 // ---------- actions ----------
 
+// While streaming, the raw JSON of question cards is hidden; the cards appear once the answer is done.
+function liveText(raw) {
+  const cut = raw.indexOf('```ramifold-questions');
+  return cut < 0 ? raw : `${raw.slice(0, cut).trimEnd()}\n\nFragen werden vorbereitet …`;
+}
+
 async function sendChat(event) {
   event.preventDefault();
   const input = $('#chat-input');
   const text = input.value.trim();
   if (!text) return;
-  const nodeId = state.nodeId;
   input.value = '';
+  await postChat({ message: text }, { role: 'user', text });
+}
+
+async function sendAnswers(container) {
+  const questions = state.pendingQuestions;
+  const { answers, error } = collectAnswers(container);
+  if (!questions) return;
+  if (error) throw new Error(error);
+  container.classList.replace('pending', 'answered');
+  for (const el of container.querySelectorAll('input, textarea, button')) el.disabled = true;
+  await postChat({ answers }, { role: 'user', text: answersText(questions, answers), answers });
+}
+
+async function postChat(body, preview) {
+  const nodeId = state.nodeId;
   const box = $('#messages');
   if (box.querySelector('p.small')) box.innerHTML = '';
-  box.insertAdjacentHTML('beforeend', messageHtml({ role: 'user', text }));
-  box.insertAdjacentHTML('beforeend', '<div class="msg assistant live"><div class="tools"></div><div class="body">…</div></div>');
+  box.insertAdjacentHTML('beforeend', messageHtml(preview));
+  box.insertAdjacentHTML('beforeend', '<div class="msg assistant live"><div class="tools"></div><div class="body md">…</div></div>');
   const live = box.lastElementChild;
   let raw = '';
   setBusy(true);
   try {
-    await stream(`/api/plans/${state.planId}/nodes/${nodeId}/chat`, { message: text }, (ev) => {
+    await stream(`/api/plans/${state.planId}/nodes/${nodeId}/chat`, body, (ev) => {
       if (ev.type === 'delta') {
         raw += ev.text;
-        live.querySelector('.body').innerHTML = renderMarkdown(raw);
+        live.querySelector('.body').innerHTML = renderMarkdown(liveText(raw));
       } else if (ev.type === 'tool') {
         live.querySelector('.tools').insertAdjacentHTML('beforeend', `🔧 ${escapeHtml(ev.name)}${ev.detail ? `: ${escapeHtml(ev.detail)}` : ''}<br>`);
         raw += raw ? '\n\n' : '';
@@ -241,6 +355,7 @@ async function summarize() {
     const out = await stream(`/api/plans/${state.planId}/nodes/${nodeId}/summarize`, {}, () => {});
     if (state.nodeId === nodeId) {
       $('#result').value = out.text;
+      showResult('view');
       alert('Zusammenfassung eingefügt. Bitte prüfen und dann als Konzept speichern oder festlegen.');
     }
   } finally {
@@ -331,7 +446,7 @@ async function toggleContext() {
     return;
   }
   const { context } = await call('GET', `/api/plans/${state.planId}/nodes/${state.nodeId}/context`);
-  view.textContent = context;
+  view.innerHTML = renderMarkdown(context);
   view.hidden = false;
 }
 
@@ -339,7 +454,15 @@ async function exportPlan() {
   const { markdown, file } = await call('POST', `/api/plans/${state.planId}/export`);
   $('#export-file').textContent = `Gespeichert in ${file}`;
   $('#export-text').value = markdown;
+  $('#export-view').innerHTML = renderMarkdown(markdown);
+  showExportRaw(false);
   $('#export-dialog').showModal();
+}
+
+function showExportRaw(raw) {
+  $('#export-text').hidden = !raw;
+  $('#export-view').hidden = raw;
+  $('#export-raw-btn').textContent = raw ? 'Gerendert zeigen' : 'Markdown-Text zeigen';
 }
 
 // ---------- wiring ----------
@@ -366,6 +489,19 @@ $('#new-plan-dialog').addEventListener('close', () => {
   }
 });
 $('#chat-form').addEventListener('submit', (e) => guarded(() => sendChat(e)));
+$('#messages').addEventListener('click', (e) => {
+  const btn = e.target.closest('.questions.pending .answer-btn');
+  if (btn) guarded(() => sendAnswers(btn.closest('.questions')));
+});
+$('#messages').addEventListener('input', (e) => {
+  const open = e.target.closest('.questions.pending');
+  if (!open) return;
+  // Typing an own answer selects the "own answer" choice of that question.
+  if (e.target.classList.contains('custom-text') && e.target.value.trim()) {
+    e.target.closest('.opt').querySelector('input').checked = true;
+  }
+  updateAnswerButton(open);
+});
 $('#chat-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#chat-form').requestSubmit();
 });
@@ -386,5 +522,8 @@ $('#context-btn').addEventListener('click', () => guarded(toggleContext));
 $('#export-btn').addEventListener('click', () => guarded(exportPlan));
 $('#copy-export-btn').addEventListener('click', () => navigator.clipboard.writeText($('#export-text').value));
 $('#close-export-btn').addEventListener('click', () => $('#export-dialog').close());
+$('#export-raw-btn').addEventListener('click', () => showExportRaw($('#export-text').hidden));
+$('#result-view-tab').addEventListener('click', () => showResult('view'));
+$('#result-edit-tab').addEventListener('click', () => showResult('edit'));
 
 guarded(() => loadPlans());
