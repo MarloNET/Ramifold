@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
 import { writePlanFiles } from "../helpers/plan-files";
 import { expect, ramifoldTest as test } from "./fixtures";
 
@@ -145,3 +146,103 @@ test.describe("UI-001.default", () => {
     expect(tail.right).toBeLessThanOrEqual(box.x + box.width + 0.5);
   });
 });
+
+// 200 % zoom of the 1280-px minimum width, effectively 640 × 400 (Baseline 6, REQ-062). UIP-3-01: column "Created"
+// moves below the title, the table stays a table (UI-001 screen.md, "Responsive und Barrierefreiheit"). UIP-3-02:
+// "Data notice" and "Simulated AI" each stay on one line, symbol beside the text (mockup default.html, base.css).
+test.describe("narrow width 640 × 400 (UIP-3-01, UIP-3-02)", () => {
+  test.use({ viewport: { width: 640, height: 400 }, timezoneId: "Europe/Berlin" });
+
+  test("UI-001.empty@640: header on one line, no horizontal overflow, without axe violations", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByText("No project in this folder yet.")).toBeVisible();
+
+    await expectHeaderSingleLine(page);
+    await expectNoHorizontalOverflow(page);
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
+  test("UI-001.default@640: Created below the title in a real table, header on one line, no overflow", async ({
+    page,
+    project,
+  }) => {
+    await writePlanFiles(project.dir, {
+      planId: "01JDQ7Z8M3A6Y2W4X5V7T9R1P1",
+      rootNodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1",
+      title: "Eigenes produktives RAG",
+      createdAt: "2026-11-02T23:30:00.000Z",
+    });
+    await page.goto("/");
+
+    const table = page.getByRole("table");
+    await expect(table.getByRole("columnheader")).toHaveText(["Title", "Created", "Actions"]);
+    const cells = table.getByRole("row").filter({ has: page.getByRole("cell") }).getByRole("cell");
+    await expect(cells).toHaveText(["Eigenes produktives RAG", "Nov 3, 2026", ""]);
+    const title = (await cells.nth(0).boundingBox())!;
+    const created = (await cells.nth(1).boundingBox())!;
+    expect(created.y).toBeGreaterThanOrEqual(title.y + title.height - 0.5);
+    expect(Math.abs(created.x - title.x)).toBeLessThanOrEqual(0.5);
+
+    await expectHeaderSingleLine(page);
+    await expectNoHorizontalOverflow(page);
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations).toEqual([]);
+  });
+});
+
+test("UI-001.default@1280: Created stays beside the title", async ({ page, project }) => {
+  await writePlanFiles(project.dir, {
+    planId: "01JDQ7Z8M3A6Y2W4X5V7T9R1P1",
+    rootNodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1",
+    title: "Eigenes produktives RAG",
+    createdAt: "2026-11-02T23:30:00.000Z",
+  });
+  await page.goto("/");
+
+  const cells = page.getByRole("row").filter({ has: page.getByRole("cell") }).getByRole("cell");
+  await expect(cells).toHaveCount(3);
+  const title = (await cells.nth(0).boundingBox())!;
+  const created = (await cells.nth(1).boundingBox())!;
+  expect(created.y).toBe(title.y);
+  expect(created.x).toBeGreaterThanOrEqual(title.x + title.width - 0.5);
+});
+
+/** The text of "Simulated AI" and "Data notice" renders on one line; the symbol of the mark sits left of its text. */
+async function expectHeaderSingleLine(page: Page) {
+  const header = page.getByRole("banner");
+  for (const element of [
+    header.getByText("Simulated AI", { exact: true }),
+    header.getByRole("link", { name: "Data notice" }),
+  ]) {
+    const layout = await element.evaluate((node) => {
+      const text = Array.from(node.childNodes).find((child) => child.nodeType === Node.TEXT_NODE)!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const rects = Array.from(range.getClientRects());
+      const icon = node.querySelector("[data-icon]")?.getBoundingClientRect() ?? null;
+      return {
+        lines: new Set(rects.map((rect) => Math.round(rect.top))).size,
+        textLeft: Math.min(...rects.map((rect) => rect.left)),
+        textTop: rects[0]!.top,
+        textBottom: rects[0]!.bottom,
+        icon: icon && { right: icon.right, top: icon.top, bottom: icon.bottom },
+      };
+    });
+    expect(layout.lines).toBe(1);
+    if (layout.icon) {
+      expect(layout.icon.right).toBeLessThanOrEqual(layout.textLeft + 0.5);
+      // Side by side: the symbol overlaps the line of the text vertically.
+      expect(layout.icon.bottom).toBeGreaterThan(layout.textTop);
+      expect(layout.icon.top).toBeLessThan(layout.textBottom);
+    }
+  }
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(scrollWidth).toBe(clientWidth);
+}
