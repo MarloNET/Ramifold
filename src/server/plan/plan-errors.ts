@@ -1,3 +1,4 @@
+import type { ValidationFailedDetailsDto } from "../../shared/api-schemas";
 import type { UnreadableCause } from "../../shared/codes";
 import { DomainError } from "../domain-error";
 
@@ -14,5 +15,12 @@ export class PlanNotFoundError extends DomainError {
 export class PlanUnreadableError extends DomainError {
   constructor(details: { title: string | null; cause: UnreadableCause; location: string }) {
     super("plan_unreadable", details);
+  }
+}
+
+/** `422 validation_failed` with the violated rule per field (TechSpec 2.0); the web-ui shows it like its own check. */
+export class ValidationFailedError extends DomainError {
+  constructor(fields: ValidationFailedDetailsDto["fields"]) {
+    super("validation_failed", { fields });
   }
 }

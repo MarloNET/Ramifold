@@ -1,8 +1,9 @@
 import { constants } from "node:fs";
 import fsp from "node:fs/promises";
+import path from "node:path";
 import type { AreaPaths } from "./area-paths";
-import { syncFolder, writeAndSync } from "./atomic-write";
-import type { SessionEntry } from "./file-schemas";
+import { syncFolder, writeAndSync, writeJsonFileAtomic } from "./atomic-write";
+import type { NodeFile, PlanFile, SessionEntry } from "./file-schemas";
 import { LocalStateFiles } from "./local-state-files";
 import { loadPlanFromDisk } from "./plan-loader";
 import { PlanStamp } from "./plan-stamp";
@@ -103,6 +104,21 @@ export class AreaStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+  }
+
+  /**
+   * Creates a plan (TechSpec 2.3, Baseline 9): folder `plans/<planId>/nodes/`, the root node, then `plan.json`, each
+   * atomically. Until `plan.json` exists the folder counts as an aborted creation and is ignored when listing. Nothing
+   * is written if `.ramifold/` or `plans/` is a symbolic link (`ELOOP`, REQ-052, N-06).
+   */
+  async createPlan(plan: PlanFile, root: NodeFile): Promise<void> {
+    await assertNoSymlink(this.paths.root, "plans");
+    const nodesDir = this.paths.nodesDir(plan.id);
+    await fsp.mkdir(nodesDir, { recursive: true });
+    await syncFolder(fsp, this.paths.plans);
+    await syncFolder(fsp, this.paths.planDir(plan.id));
+    await writeJsonFileAtomic(path.join(nodesDir, `${root.id}.json`), root);
+    await writeJsonFileAtomic(this.paths.planJson(plan.id), plan);
   }
 
   /**

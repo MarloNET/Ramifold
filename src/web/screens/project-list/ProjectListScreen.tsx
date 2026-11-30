@@ -3,17 +3,20 @@ import { Button, Link } from "react-aria-components";
 import { planListResponseSchema, type PlanListItemDto } from "../../../shared/api-schemas";
 import type { ApiClient } from "../../api/api-client";
 import { usePageTitle } from "../../app/page-title";
-import { takeNavigationState } from "../../app/router";
+import { navigate, takeNavigationState } from "../../app/router";
 import { Banner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
+import { showToast } from "../../components/ToastRegion";
 import { messages } from "../../text/messages";
 import { unreadablePlanNavigationStateSchema } from "../workspace/WorkspaceScreen";
+import { CreateProjectDialog } from "./CreateProjectDialog";
 import { UnreadableProjectDialog, type UnreadableProjectInfo } from "./UnreadableProjectDialog";
 
 // UI-001 project list: states loading, empty, default, error and permission/disabled (unreadable entry with
 // "Details" -> UI-011, TechSpec 2.3). After `409 plan_unreadable` when opening, the workspace navigates here with the
 // unreadable plan as navigation state: the list loads and UI-011 opens; "Close" puts the focus on "Details" of that
-// row (v0.15, N-10). "New project" opens UI-002 with task #76.
+// row (v0.15, N-10). "New project" opens UI-002; after creating, the toast "Project created" appears and UI-003 of the
+// new plan opens with the root selected (TechSpec 2.3, UI-002 success).
 
 const createdFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -21,6 +24,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
   const { api, connected, folderName } = props;
   const [plans, setPlans] = useState<PlanListItemDto[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [unreadableDetails, setUnreadableDetails] = useState<UnreadableProjectInfo | null>(null);
   const [failedOpen] = useState(() => unreadablePlanNavigationStateSchema.safeParse(takeNavigationState()).data?.unreadablePlan ?? null);
   const failedOpenShown = useRef(false);
@@ -53,7 +57,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
   }, [plans, failedOpen]);
 
   const newProjectButton = (
-    <Button className="button button--primary">
+    <Button className="button button--primary" onPress={() => setCreating(true)}>
       <Icon name="new-project" />
       {messages["UI-001.newProject"]}
     </Button>
@@ -127,6 +131,17 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
             })}
           </tbody>
         </table>
+      )}
+      {creating && (
+        <CreateProjectDialog
+          api={api}
+          onClose={() => setCreating(false)}
+          onCreated={(planId) => {
+            setCreating(false);
+            showToast(messages["UI-003.projectCreated"]);
+            navigate(`/plans/${planId}`);
+          }}
+        />
       )}
       {unreadableDetails !== null && (
         <UnreadableProjectDialog {...unreadableDetails} onClose={() => setUnreadableDetails(null)} />

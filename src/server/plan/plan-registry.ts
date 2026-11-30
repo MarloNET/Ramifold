@@ -1,8 +1,11 @@
-import type { PlanListItemDto } from "../../shared/api-schemas";
+import type { CreatePlanResponseDto, PlanListItemDto } from "../../shared/api-schemas";
 import type { UnreadableCause } from "../../shared/codes";
 import type { AreaStore } from "../area/area-store";
 import type { PlanStamp } from "../area/plan-stamp";
 import type { LoadedPlan } from "../area/plan-validator";
+import { WriteQueue } from "../area/write-queue";
+import { isoNow, systemClock, type Clock } from "../clock";
+import { newId } from "../ids";
 import type { ErrorReporter } from "../observability/error-reporter";
 import { PlanNotFoundError, PlanUnreadableError } from "./plan-errors";
 
@@ -28,12 +31,21 @@ export class PlanRegistry {
   /** Loads in progress, so that parallel listings load and report a plan only once. */
   private readonly loading = new Map<string, Promise<PlanRuntime | null>>();
 
+  private readonly writeQueue: Pick<WriteQueue, "run">;
+  private readonly clock: Clock;
+
   constructor(
     private readonly deps: {
-      areaStore: Pick<AreaStore, "listPlanFolders" | "loadPlan">;
+      areaStore: Pick<AreaStore, "listPlanFolders" | "loadPlan" | "createPlan">;
       errorReporter: Pick<ErrorReporter, "report">;
+      /** The write queue shared by all writing services; tests without writes may leave it out. */
+      writeQueue?: Pick<WriteQueue, "run">;
+      clock?: Clock;
     },
-  ) {}
+  ) {
+    this.writeQueue = deps.writeQueue ?? new WriteQueue();
+    this.clock = deps.clock ?? systemClock;
+  }
 
   /**
    * GET /api/plans: reads `plans/` anew and loads new folders with `plan.json`; folders without it are ignored; a loaded
@@ -57,6 +69,26 @@ export class PlanRegistry {
       throw new PlanUnreadableError({ title: runtime.title, cause: runtime.cause, location: runtime.location });
     }
     return runtime;
+  }
+
+  /**
+   * POST /api/plans (TechSpec 2.3): writes the root node (`position: "a0"`) and then `plan.json` in one write job of the
+   * new plan, then loads the plan with its stamp in the same job, so it is `writable` before the answer. The title is
+   * already checked and trimmed (`titleRule`); same titles of several plans are allowed. Not affected by read-only
+   * states of other plans (AC-REQ-074-06).
+   */
+  async create(input: { title: string; objective: string }): Promise<CreatePlanResponseDto> {
+    const now = isoNow(this.clock);
+    const planId = newId();
+    const rootNodeId = newId();
+    await this.writeQueue.run(planId, async () => {
+      await this.deps.areaStore.createPlan(
+        { format: 1, id: planId, createdAt: now, profile: "software" },
+        { id: rootNodeId, parentId: null, position: "a0", title: input.title, objective: input.objective, createdAt: now, updatedAt: now },
+      );
+      await this.ensureLoaded(planId);
+    });
+    return { planId, rootNodeId };
   }
 
   /** The runtime of a plan, loaded at most once; null if there is no plan folder with `plan.json`. */

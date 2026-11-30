@@ -27,6 +27,11 @@ export class ApiClient {
     return this.request("GET", path, schema);
   }
 
+  /** Changing request with a JSON body; every call gets a new request id (TechSpec 2.0). */
+  post<S extends z.ZodType>(path: string, schema: S, body: unknown): Promise<z.infer<S>> {
+    return this.request("POST", path, schema, body);
+  }
+
   async request<S extends z.ZodType>(method: Method, path: string, schema: S, body?: unknown): Promise<z.infer<S>> {
     const { connection, connected } = this.store.getState();
     if (connection !== "connected" || connected === null) throw new Error("Not connected");

@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import type { WindowHub } from "../events/window-hub";
 import type { PlanService } from "../plan/plan-service";
 import { BODY_LIMIT_BYTES, errorBody, toHttpError } from "./http-error-mapper";
+import { IdempotencyCache, registerIdempotency } from "./idempotency-cache";
 import { requestGuard } from "./request-guard";
 import { registerEventRoutes } from "./routes/event-routes";
 import { registerInstanceRoutes, type InstanceDeps } from "./routes/instance-routes";
@@ -31,6 +32,8 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
       isOpenWindow: (windowId) => deps.windowHub.isOpen(windowId),
     }),
   );
+  // After requestGuard: rejected requests never reach the cache (TechSpec 2.0 "Idempotenz").
+  registerIdempotency(app, new IdempotencyCache());
   app.setErrorHandler((error, _request, reply) => {
     const { statusCode, body } = toHttpError(error);
     return reply.code(statusCode).send(body);
