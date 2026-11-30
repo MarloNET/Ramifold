@@ -14,3 +14,11 @@ export function titleRule(title: string): RuleResult {
   if ([...value].length > TITLE_MAX_LENGTH) return { valid: false, rule: "max_length" };
   return { valid: true, value };
 }
+
+/**
+ * A text that must not be empty, for example a result (TechSpec 2.5, 3.1): trimmed only for the check; returns the
+ * text unchanged, because it is saved as typed.
+ */
+export function nonEmptyTextRule(text: string): RuleResult {
+  return text.trim() === "" ? { valid: false, rule: "required" } : { valid: true, value: text };
+}

@@ -189,6 +189,18 @@ export type ChatViewDto = z.infer<typeof chatViewSchema>;
 
 // F-04/F-05 (node detail, TechSpec 2.5)
 
+/** The current result of a node: its latest version (TechSpec 2.5, 3.1). */
+export const resultSchema = z.object({
+  versionId: ulidSchema,
+  status: z.enum(["concept", "fixed"]),
+  content: z.string(),
+  savedAt: isoTimestampSchema,
+});
+export type ResultDto = z.infer<typeof resultSchema>;
+
+/** Backflow note of a node (TechSpec 2.5, REQ-046): children fixed after its latest version, in tree order. */
+export const backflowSchema = z.array(z.object({ nodeId: ulidSchema, number: z.string(), title: z.string() }));
+
 /** GET /api/plans/:planId/nodes/:nodeId */
 export const nodeDetailSchema = z.object({
   node: z.object({
@@ -199,10 +211,8 @@ export const nodeDetailSchema = z.object({
     title: z.string(),
     objective: z.string(),
   }),
-  result: z
-    .object({ versionId: ulidSchema, status: z.enum(["concept", "fixed"]), content: z.string(), savedAt: isoTimestampSchema })
-    .nullable(),
-  backflow: z.array(z.object({ nodeId: ulidSchema, number: z.string(), title: z.string() })),
+  result: resultSchema.nullable(),
+  backflow: backflowSchema,
   chat: chatViewSchema,
   aiDraft: z.object({ draftId: ulidSchema, content: z.string(), createdAt: isoTimestampSchema }).nullable(),
   suggestions: z.array(z.object({ suggestionId: ulidSchema, title: z.string(), objective: z.string() })).nullable(),
@@ -211,3 +221,22 @@ export const nodeDetailSchema = z.object({
   readOnly: readOnlyInfoSchema.nullable(),
 });
 export type NodeDetailDto = z.infer<typeof nodeDetailSchema>;
+
+// F-05 (results, TechSpec 2.5)
+
+/**
+ * POST /api/plans/:planId/nodes/:nodeId/results (TechSpec 2.5 "Speichern"): `content` is checked with
+ * `nonEmptyTextRule` and saved unchanged; `basis` says where the edited text started (saved result, AI draft or empty)
+ * and `aiDraftId` names the AI draft it started from.
+ */
+export const saveResultRequestSchema = z.object({
+  status: z.enum(["concept", "fixed"]),
+  content: z.string(),
+  basis: z.enum(["saved", "ai_draft", "empty"]),
+  aiDraftId: z.string().nullable(),
+});
+export type SaveResultRequestDto = z.infer<typeof saveResultRequestSchema>;
+
+/** `201` of the save: the new current result, the backflow note of the node and the whole new tree in tree order. */
+export const saveResultResponseSchema = z.object({ result: resultSchema, backflow: backflowSchema, tree: z.array(treeNodeSchema) });
+export type SaveResultResponseDto = z.infer<typeof saveResultResponseSchema>;

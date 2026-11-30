@@ -3,6 +3,7 @@ import {
   createPlanRequestSchema,
   deleteNodeRequestSchema,
   moveNodeRequestSchema,
+  saveResultRequestSchema,
   updateNodeRequestSchema,
   type AddNodeResponseDto,
   type CreatePlanResponseDto,
@@ -12,12 +13,14 @@ import {
   type NodeDetailDto,
   type PlanListResponseDto,
   type PlanViewDto,
+  type SaveResultResponseDto,
   type UpdateNodeResponseDto,
 } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
 import { projectChat } from "./chat-projection";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
+import type { ResultService } from "./result-service";
 import type { TreeEditService } from "./tree-edit-service";
 import { buildTree, latestResultVersion } from "./tree-model";
 
@@ -33,6 +36,7 @@ export class PlanService {
         TreeEditService,
         "addChild" | "rename" | "changeObjective" | "moveSibling" | "deletionImpact" | "deleteSubtree"
       >;
+      resultService: Pick<ResultService, "saveResult">;
     },
   ) {}
 
@@ -98,6 +102,14 @@ export class PlanService {
   async deleteNode(planId: string, nodeId: string, body: unknown): Promise<DeleteNodeResponseDto> {
     deleteNodeRequestSchema.parse(body);
     return this.deps.treeEditService.deleteSubtree(planId, nodeId);
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/results (TechSpec 2.5): checks the body (schema → 400) and saves the result
+   * as a new version.
+   */
+  async saveResult(planId: string, nodeId: string, body: unknown): Promise<SaveResultResponseDto> {
+    return this.deps.resultService.saveResult(planId, nodeId, saveResultRequestSchema.parse(body));
   }
 
   /**

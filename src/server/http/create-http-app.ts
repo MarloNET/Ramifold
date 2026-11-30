@@ -9,6 +9,7 @@ import { registerEventRoutes } from "./routes/event-routes";
 import { registerInstanceRoutes, type InstanceDeps } from "./routes/instance-routes";
 import { registerNodeRoutes } from "./routes/node-routes";
 import { registerPlanRoutes } from "./routes/plan-routes";
+import { registerResultRoutes } from "./routes/result-routes";
 import { isApiRequest, securityHeaders } from "./security-headers";
 import { staticAssets } from "./static-assets";
 
@@ -53,6 +54,7 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
   registerInstanceRoutes(app, deps);
   registerNodeRoutes(app, deps);
   registerPlanRoutes(app, deps);
+  registerResultRoutes(app, deps);
 
   app.register((instance) => staticAssets(instance, deps.webRoot));
   return app;
