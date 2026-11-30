@@ -654,6 +654,12 @@ code {
   text-overflow: ellipsis;
 }
 
+/* "+n" of a collapsed node (mockup `.row .plus`) */
+.tree-row__hidden {
+  color: var(--tree-muted);
+  font-size: 0.8rem;
+}
+
 .tree-row__status {
   display: inline-flex;
 }

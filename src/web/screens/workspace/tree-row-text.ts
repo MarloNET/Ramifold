@@ -30,6 +30,11 @@ export function treeRowName(row: TreeRowTextInput): string {
   return parts.join(", ");
 }
 
+/** "+n" of a row (REQ-009): all descendants of a collapsed node are hidden, not only its children; 0 when expanded. */
+export function hiddenCount(node: Pick<TreeNodeDto, "descendantCount">, isExpanded: boolean): number {
+  return isExpanded ? 0 : node.descendantCount;
+}
+
 /** The one tooltip of a row: "<full title> · <status word>" when the title is shortened, else the status word. */
 export function treeRowTooltipText(title: string, statusWord: string, isTruncated: boolean): string {
   return isTruncated ? `${title} · ${statusWord}` : statusWord;

@@ -3,13 +3,14 @@ import { Button, Tree, TreeItem, TreeItemContent, type Key, type TreeItemContent
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon, type IconName } from "../../components/Icon";
 import { messages } from "../../text/messages";
-import { STATUS_WORD, treeRowName } from "./tree-row-text";
+import { STATUS_WORD, hiddenCount, treeRowName } from "./tree-row-text";
 import { TreeRowTooltip } from "./TreeRowTooltip";
 
 // The tree of UI-003 (TechSpec 2.16 "Baumzeile", 2.4; ARIA tree pattern of React Aria `Tree`, role treegrid): per row
 // the expand arrow (only with children), number, title (one line, shortened with "…") and the status symbol; the
 // accessible name of the row comes from `treeRowName`. One tab stop, arrow keys, Home/End, Enter selects the node.
-// "+n", "Draft" and "AI running" in the row follow with their tasks (#77, #131, #112).
+// A collapsed node shows "+n" (all hidden descendants, REQ-009); the expansion state lives only in `planViewStore`.
+// "Draft" and "AI running" in the row follow with their tasks (#131, #112).
 
 const STATUS_ICON: Record<TreeNodeDto["resultStatus"], IconName> = {
   open: "status-none",
@@ -35,12 +36,14 @@ export function PlanTree(props: {
     <TreeItem
       key={node.id}
       id={node.id}
-      textValue={treeRowName(node)}
+      textValue={treeRowName({ ...node, hiddenCount: hiddenCount(node, expandedIds.has(node.id)) })}
       className="tree-row"
       data-root={node.parentId === null || undefined}
       style={{ paddingInlineStart: `${8 + node.depth * 16}px` }}
     >
-      <TreeItemContent>{(state) => <PlanTreeRow node={node} state={state} />}</TreeItemContent>
+      <TreeItemContent>
+        {(state) => <PlanTreeRow node={node} state={state} hidden={hiddenCount(node, expandedIds.has(node.id))} />}
+      </TreeItemContent>
       {(childrenOf.get(node.id) ?? []).map(renderItem)}
     </TreeItem>
   );
@@ -84,7 +87,7 @@ function focusFirstChild(event: KeyboardEvent<HTMLDivElement>) {
   next.focus();
 }
 
-function PlanTreeRow({ node, state }: { node: TreeNodeDto; state: TreeItemContentRenderProps }) {
+function PlanTreeRow({ node, state, hidden }: { node: TreeNodeDto; state: TreeItemContentRenderProps; hidden: number }) {
   const titleRef = useRef<HTMLSpanElement>(null);
   return (
     <>
@@ -104,6 +107,12 @@ function PlanTreeRow({ node, state }: { node: TreeNodeDto; state: TreeItemConten
       <span ref={titleRef} className="tree-row__title">
         {node.title}
       </span>
+      {/* In the accessible name of the row (`treeRowName`); hidden here so that it is not announced twice. */}
+      {hidden > 0 && (
+        <span className="tree-row__hidden" aria-hidden="true">
+          +{hidden}
+        </span>
+      )}
       <span className="tree-row__status" data-status={node.resultStatus}>
         <Icon name={STATUS_ICON[node.resultStatus]} size="compact" />
       </span>
