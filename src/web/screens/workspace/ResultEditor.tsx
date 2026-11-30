@@ -4,6 +4,7 @@ import {
   saveResultResponseSchema,
   validationFailedDetailsSchema,
   type NodeDetailDto,
+  type ResultDto,
   type SaveResultResponseDto,
 } from "../../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../../shared/validation-rules";
@@ -23,8 +24,9 @@ import { messages } from "../../text/messages";
 // (the caller closes the editor and shows the toast). The preview renders with MarkdownView 250 ms after the last
 // input and is not announced (`aria-live="off"`). Ctrl/Cmd+S saves as concept instead of the save dialog of the
 // browser while the editor is open, wherever the focus is (listener on `document`). "Discard draft" asks "Discard the draft?" only if the text differs from the saved one.
-// "Save as fixed plan" is wired with its task (#91); result lock, window-local drafts (`inputStore`), AI drafts and
-// the error banners (MSG-002, -004, -005, -013) follow with their tasks.
+// "Save as fixed plan" saves the same way with status `fixed`, without a confirmation dialog (A-UX-02). Result lock,
+// window-local drafts (`inputStore`), AI drafts and the error banners (MSG-002, -004, -005, -013) follow with their
+// tasks.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -60,7 +62,7 @@ export function ResultEditor(props: {
     field.current?.focus();
   };
 
-  const saveAsConcept = async () => {
+  const save = async (status: ResultDto["status"]) => {
     if (savingRef.current) return;
     if (!nonEmptyTextRule(text).valid) {
       showRequired();
@@ -70,7 +72,7 @@ export function ResultEditor(props: {
     savingRef.current = true;
     setSaving(true);
     try {
-      const body = { status: "concept", content: text, basis, aiDraftId: null };
+      const body = { status, content: text, basis, aiDraftId: null };
       onSaved(await api.post(`/api/plans/${planId}/nodes/${node.id}/results`, saveResultResponseSchema, body));
     } catch (error) {
       savingRef.current = false;
@@ -90,6 +92,7 @@ export function ResultEditor(props: {
   };
 
   // The document listener is registered once and always calls the save of the latest render.
+  const saveAsConcept = () => save("concept");
   const saveRef = useRef(saveAsConcept);
   saveRef.current = saveAsConcept;
   useEffect(() => {
@@ -168,6 +171,7 @@ export function ResultEditor(props: {
           aria-disabled={saving || undefined}
           aria-busy={saving || undefined}
           data-pending={saving || undefined}
+          onClick={() => void save("fixed")}
         >
           {!saving && <Icon name="status-fixed" />}
           {saving ? messages["UI-004.saving"] : messages["UI-004.saveAsFixedPlan"]}

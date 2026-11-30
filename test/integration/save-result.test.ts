@@ -7,8 +7,8 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
 
-// POST /api/plans/:planId/nodes/:nodeId/results as concept (TechSpec 2.5 "Speichern", 3.1; AC-REQ-042-01/-02) on a
-// real project folder: a new version file `results/<nodeId>/<versionId>.json` per save, earlier versions unchanged.
+// POST /api/plans/:planId/nodes/:nodeId/results as concept or fixed plan (TechSpec 2.5 "Speichern", 3.1;
+// AC-REQ-042-01/-02, AC-REQ-043-01, AC-REQ-044-01) on a real project folder: a new version file `results/<nodeId>/<versionId>.json` per save, earlier versions unchanged.
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R7P1";
 const ID = {
@@ -66,6 +66,7 @@ function saveResult(app: TestApp, body: unknown, options: { planId?: string; nod
 }
 
 const concept = (content: string, basis: "saved" | "empty" = "empty") => ({ status: "concept", content, basis, aiDraftId: null });
+const fixed = (content: string) => ({ status: "fixed", content, basis: "saved", aiDraftId: null });
 
 function get(app: TestApp, url: string) {
   const headers: Record<string, string> = headersOf(app);
@@ -118,6 +119,34 @@ describe("POST /api/plans/:planId/nodes/:nodeId/results", () => {
     expect(await fsp.readFile(path.join(resultsDir(ID.n2), `${SAVED_VERSION}.json`), "utf8")).toBe(before);
     const detail = nodeDetailSchema.parse((await get(t, `/api/plans/${PLAN_ID}/nodes/${ID.n2}`)).json());
     expect(detail.result).toEqual(result);
+  });
+
+  it("AC-REQ-043-01, AC-REQ-044-01: saves as fixed plan with the same version logic; a changed text saved again stays fixed", async () => {
+    t = await startTestApp({ projectFolder });
+
+    const first = saveResultResponseSchema.parse((await saveResult(t, fixed("BAAI/bge-m3"), { nodeId: ID.n2 })).json());
+    expect(first.result).toEqual({ versionId: expect.any(String), status: "fixed", content: "BAAI/bge-m3", savedAt: expect.any(String) });
+    expect(first.tree.find((node) => node.id === ID.n2)?.resultStatus).toBe("fixed");
+
+    const res = await saveResult(t, fixed("BAAI/bge-m3 und e5"), { nodeId: ID.n2 });
+
+    expect(res.statusCode).toBe(201);
+    const second = saveResultResponseSchema.parse(res.json());
+    expect(second.result).toMatchObject({ status: "fixed", content: "BAAI/bge-m3 und e5" });
+    expect(second.tree.find((node) => node.id === ID.n2)?.resultStatus).toBe("fixed");
+    // Every save is a further version file; the earlier ones stay.
+    const versions = [SAVED_VERSION, first.result.versionId, second.result.versionId].map((id) => `${id}.json`);
+    expect((await fsp.readdir(resultsDir(ID.n2))).sort()).toEqual(versions.sort());
+    const raw = await fsp.readFile(path.join(resultsDir(ID.n2), `${second.result.versionId}.json`), "utf8");
+    expect(JSON.parse(raw)).toMatchObject({ nodeId: ID.n2, status: "fixed", content: "BAAI/bge-m3 und e5" });
+
+    await t.close();
+    t = await startTestApp({ projectFolder });
+    const detail = nodeDetailSchema.parse((await get(t, `/api/plans/${PLAN_ID}/nodes/${ID.n2}`)).json());
+    expect(detail.result).toEqual(second.result);
+    const tree = planViewSchema.parse((await get(t, `/api/plans/${PLAN_ID}`)).json()).nodes;
+    expect(tree.find((node) => node.id === ID.n2)?.resultStatus).toBe("fixed");
+    expect(t.errorLines).toEqual([]);
   });
 
   it.each(["", "   ", "\n\t \n"])(

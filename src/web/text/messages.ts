@@ -107,6 +107,7 @@ export const messages = {
   "UI-004.saveAsFixedPlan": "Save as fixed plan",
   "UI-004.saving": "Saving…",
   "UI-004.savedAsConcept": "Saved as concept",
+  "UI-004.savedAsFixedPlan": "Saved as fixed plan",
   "UI-004.discardTitle": "Discard the draft?",
   "UI-004.discard": "Discard",
   "UI-004.keepEditing": "Keep editing",
