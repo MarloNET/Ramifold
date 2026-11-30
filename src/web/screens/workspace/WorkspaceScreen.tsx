@@ -43,8 +43,9 @@ import { ResultSection } from "./ResultSection";
 // "Delete" (not at the root) loads the numbers of the subtree (`deletion-impact`) and then opens UI-007; after `200` the
 // dialog closes, the tree shows the numbers anew, the parent is selected and the toast "Node deleted" shows.
 // "Edit result" opens UI-004 (ResultEditor) in the node area instead of objective, result and chat; the tree stays
-// usable, and selecting another node closes the editor. After `201` of "Save as concept" the editor closes, the
-// section "Result" and the tree row show the text and the status, and the toast "Saved as concept" shows; after saving
+// usable, and selecting another node closes the editor. After `201` of "Save as concept" or "Save as fixed plan" the
+// editor closes, the section "Result" and the tree row show the text and the status from the answer (no reload), and
+// the toast "Saved as concept" or "Saved as fixed plan" shows; after saving
 // or discarding the focus returns to "Edit result".
 // Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
 
@@ -180,7 +181,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             onSaved={(saved) => {
               planViewStore.resultSaved(planId, node.node.id, saved);
               closeResultEditor();
-              showToast(messages["UI-004.savedAsConcept"]);
+              showToast(messages[saved.result.status === "fixed" ? "UI-004.savedAsFixedPlan" : "UI-004.savedAsConcept"]);
             }}
           />
         ) : (
