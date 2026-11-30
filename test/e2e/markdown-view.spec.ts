@@ -82,8 +82,11 @@ async function attachScreenshot(page: Page, name: string) {
   await test.info().attach(`${name}@1280.png`, { body: await page.screenshot(), contentType: "image/png" });
 }
 
-async function expectNoAxeViolations(page: Page) {
-  const axe = await new AxeBuilder({ page }).analyze();
+async function expectNoAxeViolations(page: Page, options: { tooltipOpen?: boolean } = {}) {
+  const builder = new AxeBuilder({ page });
+  // React Aria portals an open tooltip into document.body, outside every landmark; a tooltip is referenced by
+  // aria-describedby of its trigger, so the best-practice rule "region" does not apply to it.
+  const axe = await (options.tooltipOpen ? builder.disableRules(["region"]) : builder).analyze();
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
 }
 
@@ -151,12 +154,14 @@ test.describe("images", () => {
       await expect(blank.locator('[data-icon="image-link"]')).toHaveCount(1);
     }
 
+    await expectNoAxeViolations(page);
+
     // Tooltip on hover; with an empty alt text it also names the address.
     const area = result(page);
     await area.getByRole("link", { name: "Architektur", exact: true }).hover();
     await expect(page.getByRole("tooltip")).toHaveText("Images are not loaded. Opens in a new tab.");
     await attachScreenshot(page, "UI-003.default-markdown-image");
-    await expectNoAxeViolations(page);
+    await expectNoAxeViolations(page, { tooltipOpen: true });
     await page.mouse.move(0, 0);
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     await area.getByRole("link", { name: "Image", exact: true }).hover();
