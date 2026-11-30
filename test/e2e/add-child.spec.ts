@@ -78,6 +78,10 @@ test("UI-006.default (DER-24-01): Add child opens the dialog with title, empty f
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("tooltip")).toHaveText("Add child");
+  // Esc closes the tooltip (TechSpec 2.16). It is portalled outside the landmarks, so axe checks the page without it.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(addChild(page)).toBeFocused();
   await expectNoAxeViolations(page);
 
   await page.keyboard.press("Enter");
@@ -242,6 +246,9 @@ test.describe("UI-006 actions (DER-24-04)", () => {
       expect(requests()).toBe(0);
       expect(await checksums(project.dir)).toEqual(before);
       await expect(tree(page).getByRole("row")).toHaveCount(5);
+      // A tooltip of the focused button lies outside the landmarks; Esc closes it before the axe check.
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
       await expectNoAxeViolations(page);
     });
   }

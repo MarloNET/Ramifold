@@ -478,6 +478,9 @@ test.describe("UI-003 below 1024 px (DER-19-07)", () => {
     // Not in the tab order: Tab from the button does not reach the tree.
     await page.keyboard.press("Tab");
     await expect(tree(page).locator(":focus")).toHaveCount(0);
+    // Tab reaches the node actions, whose icon button shows its tooltip outside the landmarks; Esc closes it.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await expectNoAxeViolations(page, "UI-003");
 
     await show.click();
