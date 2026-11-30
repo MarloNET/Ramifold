@@ -6,7 +6,7 @@ import { Icon, type IconName } from "./Icon";
 // with keyboard focus, and `Esc` closes it. Disabled means `aria-disabled`: the button stays focusable and shows its
 // tooltip, pressing does nothing.
 
-/** Delay of icon button tooltips on hover (TechSpec 2.16). */
+/** Delay of tooltips on hover, for icon buttons and the tree row tooltip (TechSpec 2.16). */
 export const TOOLTIP_DELAY_MS = 600;
 
 export function IconButton(props: {

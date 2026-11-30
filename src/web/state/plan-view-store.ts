@@ -54,13 +54,14 @@ export function createPlanViewStore() {
       set({ node });
     },
     /**
-     * A node was added (UI-006 "Add child", TechSpec 2.4): the tree of the answer replaces the loaded one, the parent is
-     * expanded so that the new node is visible, and the new node is selected (its detail loads like on selection).
+     * A node was added (UI-006 "Add child", TechSpec 2.4): the tree of the answer replaces the loaded one, all ancestors
+     * are expanded so that the new node is visible, and the new node is selected (its detail loads like on selection).
      */
     nodeAdded(planId: string, tree: TreeNodeDto[], nodeId: string) {
       if (planId !== state.planId || state.view === null) return;
-      const parentId = tree.find((node) => node.id === nodeId)?.parentId ?? null;
-      const expandedIds = parentId === null ? state.expandedIds : new Set([...state.expandedIds, parentId]);
+      const parentById = new Map(tree.map((node) => [node.id, node.parentId]));
+      const expandedIds = new Set(state.expandedIds);
+      for (let id = parentById.get(nodeId) ?? null; id !== null; id = parentById.get(id) ?? null) expandedIds.add(id);
       set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: nodeId, node: null });
     },
     setExpanded(expandedIds: ReadonlySet<string>) {
