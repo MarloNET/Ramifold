@@ -13,7 +13,7 @@ import { PlanUnreadableError } from "../../src/server/plan/plan-errors";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { planListResponseSchema } from "../../src/shared/api-schemas";
 import { connectedEventSchema } from "../../src/shared/sse-events";
-import { resolvedRagConflictNode, UNREADABLE_SEED } from "../../tools/seed/seed-scenarios";
+import { resolvedRagConflictNode, UNREADABLE_SEED, writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
@@ -199,4 +199,55 @@ describe("DER-18-08: symbolic link in a plan, Ramifold as a process", () => {
       expect(errorsLog.split("\n").filter((line) => line.includes(`plan_unreadable`) && line.includes(monitoring.planId))).toHaveLength(1);
     });
   }
+});
+
+describe("DER-18-09: position key that fractional-indexing does not accept, on a real file system", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1";
+  const rootId = "01JDQ7Z8M3A6Y2W4X5V7T9R1Q2";
+  const childId = "01JDQ7Z8M3A6Y2W4X5V7T9R1Q3";
+  const title = "Handbearbeitetes Vorhaben";
+  const location = `.ramifold/plans/${planId}/nodes/${childId}.json`;
+  const planDir = () => path.join(project!.dir, ".ramifold", "plans", planId);
+
+  /** A plan whose child node file has the key "a" (edited by hand). */
+  async function seedInvalidKey(): Promise<void> {
+    project = await createTempProject();
+    await writeSeedArea(project.dir);
+    await writeSeedPlan(project.dir, {
+      planId,
+      createdAt: "2026-11-03T10:00:00.000Z",
+      nodes: [
+        { id: rootId, parentId: null, title },
+        { id: childId, parentId: rootId, title: "Kind", position: "a" },
+      ],
+    });
+  }
+
+  it("getLoaded throws PlanUnreadableError damaged with the node file; no repair, no new keys", async () => {
+    await seedInvalidKey();
+    const before = await checksums(planDir());
+
+    const error = await caught(realRegistry(project!.dir).registry.getLoaded(planId));
+
+    expect(error).toBeInstanceOf(PlanUnreadableError);
+    expect(error).toMatchObject({ details: { title, cause: "damaged", location } });
+    expect(await checksums(planDir())).toEqual(before);
+  });
+
+  it("GET /api/plans reports readable false, one plan_unreadable entry in the error log, files unchanged", async () => {
+    await seedInvalidKey();
+    const before = await checksums(planDir());
+
+    running = await startRamifold({ folder: project!.dir });
+    const window = await openWindow(running);
+    const response = await fetch(`${running.url}/api/plans`, { headers: window.headers });
+    window.close();
+
+    expect(response.status).toBe(200);
+    const entry = planListResponseSchema.parse(await response.json()).plans.find((p) => p.planId === planId);
+    expect(entry).toMatchObject({ readable: false, unreadable: { cause: "damaged", location } });
+    const errorsLog = await fsp.readFile(areaPaths(project!.dir).errorsLog, "utf8");
+    expect(errorsLog.split("\n").filter((line) => line.includes("plan_unreadable") && line.includes(planId))).toHaveLength(1);
+    expect(await checksums(planDir())).toEqual(before);
+  });
 });
