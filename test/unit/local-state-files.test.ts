@@ -138,3 +138,62 @@ describe("LocalStateFiles – local/ as a symbolic link (DER-70-04, TechSpec 2.1
     await expect(new AreaStore(paths).writeSessionEntry(CHAT, ENTRY)).rejects.toMatchObject({ code: "ELOOP" });
   });
 });
+
+// consent.json in .ramifold/local/ (TechSpec 3.2, 2.11).
+
+describe("LocalStateFiles consent.json", () => {
+  const CONSENT = { confirmedAt: "2026-11-30T08:00:00.000Z", noticeVersion: 1 };
+  const readConsentRaw = () => fsp.readFile(paths.consentJson, "utf8");
+
+  it("reads null while consent.json does not exist", async () => {
+    await expect(new LocalStateFiles(paths).readConsent()).resolves.toBeNull();
+  });
+
+  it("writes the confirmation to .ramifold/local/consent.json as indented JSON with a final newline and reads it back", async () => {
+    const files = new LocalStateFiles(paths);
+    await files.writeConsent(CONSENT);
+    expect(paths.consentJson).toBe(`${project.dir}/.ramifold/local/consent.json`);
+    expect(await readConsentRaw()).toBe(`${JSON.stringify(CONSENT, null, 2)}\n`);
+    await expect(files.readConsent()).resolves.toEqual(CONSENT);
+  });
+
+  it.each([
+    ["no JSON", "{not json"],
+    ["a missing confirmedAt", JSON.stringify({ noticeVersion: 1 })],
+    ["a confirmedAt that is no timestamp", JSON.stringify({ confirmedAt: "yesterday", noticeVersion: 1 })],
+    ["a noticeVersion 0", JSON.stringify({ confirmedAt: CONSENT.confirmedAt, noticeVersion: 0 })],
+    ["an array", "[]"],
+  ])("treats an unreadable file (%s) as missing", async (_name, content) => {
+    await fsp.writeFile(paths.consentJson, content);
+    await expect(new LocalStateFiles(paths).readConsent()).resolves.toBeNull();
+  });
+
+  it("writes atomically: a failure at any step leaves no consent.json and throws", async () => {
+    for (const step of [1, 2, 3, 4]) {
+      const { fs } = faultFs({ failAtStep: step });
+      await expect(new LocalStateFiles(paths, fs).writeConsent(CONSENT)).rejects.toBeInstanceOf(InjectedFault);
+      await expect(new LocalStateFiles(paths).readConsent()).resolves.toBeNull();
+    }
+    expect(await fsp.readdir(paths.local)).toEqual([]);
+  });
+
+  it("AreaStore reads and writes the confirmation through LocalStateFiles", async () => {
+    const store = new AreaStore(paths);
+    await expect(store.readConsent()).resolves.toBeNull();
+    await store.writeConsent(CONSENT);
+    await expect(store.readConsent()).resolves.toEqual(CONSENT);
+  });
+
+  it("writeConsent rejects like a write error with ELOOP when local/ is a link, the target stays byte-equal", async () => {
+    const outside = await createTempProject();
+    try {
+      await fsp.rmdir(paths.local);
+      await fsp.symlink(outside.dir, paths.local);
+      const before = await checksums(outside.dir);
+      await expect(new LocalStateFiles(paths).writeConsent(CONSENT)).rejects.toMatchObject({ code: "ELOOP" });
+      expect(await checksums(outside.dir)).toEqual(before);
+    } finally {
+      await outside.cleanup();
+    }
+  });
+});

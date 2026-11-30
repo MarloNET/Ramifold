@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
@@ -10,7 +10,8 @@ import { IconButton } from "./IconButton";
 // heading. `showClose` adds the close button "x" (`IconButton` with symbol `close`, name and tooltip "Close") at the
 // top right; it is the last element in the tab order, after the buttons at the foot. `banner` is the place of an
 // error banner in the dialog, below the head; the head stays as it is (TechSpec 2.16). `describedBy` names the
-// element that describes the dialog (`aria-describedby`, e.g. text and list of UI-007).
+// element that describes the dialog (`aria-describedby`, e.g. text and list of UI-007). `focusTitle` puts the initial
+// focus on the heading (UI-009 "Initialfokus auf Titel"); it runs before React Aria focuses the dialog itself.
 
 export type ModalDialogHeadIcon = { icon: IconName; tone: "error" | "status-concept" };
 
@@ -24,13 +25,19 @@ export function ModalDialog(props: {
   banner?: ReactNode;
   /** Id of the element that describes the dialog. */
   describedBy?: string;
+  /** Initial focus on the heading instead of the dialog or an `autoFocus` element. */
+  focusTitle?: boolean;
   /** Buttons at the foot of the dialog, right-aligned. */
   footer: ReactNode;
   /** Content between head and foot; a confirmation like "Discard the draft?" has none. */
   children?: ReactNode;
 }) {
-  const { title, headIcon, onClose, showClose = false, banner, describedBy, footer, children } = props;
+  const { title, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, footer, children } = props;
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusTitle) heading.current?.focus();
+  }, [focusTitle]);
   return (
     <ModalOverlay className="modal-overlay" isOpen onOpenChange={(open) => !open && onClose()}>
       <Modal className="modal">
@@ -42,7 +49,9 @@ export function ModalDialog(props: {
         >
           <div className="modal-dialog__head" data-tone={headIcon?.tone}>
             {headIcon !== undefined && <Icon name={headIcon.icon} size="heading" />}
-            <Heading slot="title" level={2}>{title}</Heading>
+            <Heading slot="title" level={2} ref={heading} tabIndex={focusTitle ? -1 : undefined}>
+              {title}
+            </Heading>
           </div>
           {banner}
           {children}

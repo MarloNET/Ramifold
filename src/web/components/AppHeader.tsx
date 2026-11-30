@@ -4,16 +4,18 @@ import { messages } from "../text/messages";
 import { Icon } from "./Icon";
 
 // Header of both screens: brand, mark "Simulated AI", link "Data notice"; in UI-001 the project folder, in UI-003 the
-// breadcrumbs "Projects" › plan title (TechSpec 2.16, AL-04). The mark "Read-only" follows with task #140, "Export"
-// with #148, the dialog UI-009 behind "Data notice" with task T-09.
+// breadcrumbs "Projects" › plan title (TechSpec 2.16, AL-04). "Data notice" opens UI-009 (TechSpec 2.11). The mark
+// "Read-only" follows with task #140, "Export" with #148.
 
 export function AppHeader(props: {
   instance: InstanceInfoDto | null;
   simulated: boolean;
   /** Set in UI-003: the title of the opened plan, null while it loads. */
   workspace?: { planTitle: string | null };
+  /** "Data notice": opens UI-009. */
+  onDataNotice: () => void;
 }) {
-  const { instance, simulated, workspace } = props;
+  const { instance, simulated, workspace, onDataNotice } = props;
   return (
     <header className="app-header">
       <span className="app-header__brand">{messages["AppHeader.brand"]}</span>
@@ -31,7 +33,9 @@ export function AppHeader(props: {
             {messages["AppHeader.simulatedAi"]}
           </span>
         )}
-        <Link className="app-header__link">{messages["AppHeader.dataNotice"]}</Link>
+        <Link className="app-header__link" onPress={onDataNotice}>
+          {messages["AppHeader.dataNotice"]}
+        </Link>
       </div>
     </header>
   );

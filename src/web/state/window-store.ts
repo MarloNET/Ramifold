@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import type { InstanceInfoDto } from "../../shared/api-schemas";
 import type { ConnectedEvent } from "../../shared/sse-events";
 
-// State of this window (TechSpec 2.2): connection, instance and the data of `connected`.
-// AI request, live parts, read-only and consent follow with their features.
+// State of this window (TechSpec 2.2): connection, instance, the data of `connected` and the confirmation of the data
+// notice (TechSpec 2.11). AI request, live parts and read-only follow with their features.
 
 export type Connection = "connecting" | "connected" | "server_down";
 
@@ -11,6 +11,8 @@ export type WindowState = {
   connection: Connection;
   connected: ConnectedEvent | null;
   instance: InstanceInfoDto | null;
+  /** From GET /api/consent after `connected`; null until it has loaded (TechSpec 2.11). */
+  consentConfirmed: boolean | null;
 };
 
 type Listener = () => void;
@@ -18,7 +20,7 @@ type Listener = () => void;
 export type WindowStore = ReturnType<typeof createWindowStore>;
 
 export function createWindowStore() {
-  let state: WindowState = { connection: "connecting", connected: null, instance: null };
+  let state: WindowState = { connection: "connecting", connected: null, instance: null, consentConfirmed: null };
   const listeners = new Set<Listener>();
   const set = (next: Partial<WindowState>) => {
     state = { ...state, ...next };
@@ -36,6 +38,9 @@ export function createWindowStore() {
     },
     setInstance(instance: InstanceInfoDto) {
       set({ instance });
+    },
+    setConsentConfirmed(consentConfirmed: boolean) {
+      set({ consentConfirmed });
     },
     /** Final for this window: no reconnect, no further requests (CC-11). */
     setServerDown() {
