@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { NodeDetailDto, PlanViewDto } from "../../shared/api-schemas";
+import type { NodeDetailDto, PlanViewDto, TreeNodeDto } from "../../shared/api-schemas";
 
 // The opened plan of this window (TechSpec 4.3, 2.4): loaded tree, selected node and expansion state. Only in the
 // memory of the window; nothing is saved (REQ-009). The node detail of the selected node is loaded on each selection.
@@ -52,6 +52,17 @@ export function createPlanViewStore() {
     setNode(planId: string, node: NodeDetailDto) {
       if (planId !== state.planId || node.node.id !== state.selectedNodeId) return;
       set({ node });
+    },
+    /**
+     * A node was added (UI-006 "Add child", TechSpec 2.4): the tree of the answer replaces the loaded one, all ancestors
+     * are expanded so that the new node is visible, and the new node is selected (its detail loads like on selection).
+     */
+    nodeAdded(planId: string, tree: TreeNodeDto[], nodeId: string) {
+      if (planId !== state.planId || state.view === null) return;
+      const parentById = new Map(tree.map((node) => [node.id, node.parentId]));
+      const expandedIds = new Set(state.expandedIds);
+      for (let id = parentById.get(nodeId) ?? null; id !== null; id = parentById.get(id) ?? null) expandedIds.add(id);
+      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: nodeId, node: null });
     },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });

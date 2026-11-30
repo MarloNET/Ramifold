@@ -1,5 +1,7 @@
 import {
+  addNodeRequestSchema,
   createPlanRequestSchema,
+  type AddNodeResponseDto,
   type CreatePlanResponseDto,
   type NodeDetailDto,
   type PlanListResponseDto,
@@ -9,6 +11,7 @@ import { titleRule } from "../../shared/validation-rules";
 import { projectChat } from "./chat-projection";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
+import type { TreeEditService } from "./tree-edit-service";
 import { buildTree, latestResultVersion } from "./tree-model";
 
 /**
@@ -16,7 +19,12 @@ import { buildTree, latestResultVersion } from "./tree-model";
  * of `plan/` without own domain logic.
  */
 export class PlanService {
-  constructor(private readonly deps: { planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create"> }) {}
+  constructor(
+    private readonly deps: {
+      planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create">;
+      treeEditService: Pick<TreeEditService, "addChild">;
+    },
+  ) {}
 
   /** GET /api/plans with readability (TechSpec 2.3). */
   async listPlans(): Promise<PlanListResponseDto> {
@@ -42,6 +50,11 @@ export class PlanService {
     const title = titleRule(input.title);
     if (!title.valid) throw new ValidationFailedError([{ field: "title", rule: title.rule }]);
     return this.deps.planRegistry.create({ title: title.value, objective: input.objective });
+  }
+
+  /** POST /api/plans/:planId/nodes (TechSpec 2.4): checks the body (schema → 400) and creates the node as last child. */
+  async addNode(planId: string, body: unknown): Promise<AddNodeResponseDto> {
+    return this.deps.treeEditService.addChild(planId, addNodeRequestSchema.parse(body));
   }
 
   /**

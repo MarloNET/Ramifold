@@ -1,15 +1,12 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { Button, Tooltip, TooltipTrigger } from "react-aria-components";
 import { messages } from "../text/messages";
-import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 
 // Fleeting success messages (TechSpec 4.3, 2.16; DESIGN.md "Feedback"): text only, no symbol, `role="status"`, shown
 // for 6 s and closable. Lives in the frame of the window, so a toast stays when the screen changes (for example
 // "Project created" while UI-003 opens).
 
 const TOAST_MS = 6000;
-/** Delay of icon button tooltips on hover (TechSpec 2.16). */
-const TOOLTIP_DELAY_MS = 600;
 
 type Toast = { id: number; text: string };
 
@@ -56,18 +53,13 @@ function ToastItem({ toast }: { toast: Toast }) {
   return (
     <div className="toast">
       <span>{toast.text}</span>
-      <TooltipTrigger delay={TOOLTIP_DELAY_MS}>
-        <Button
-          className="button button--icon toast__close"
-          aria-label={messages["ToastRegion.close"]}
-          onPress={() => dismissToast(toast.id)}
-        >
-          <Icon name="close" />
-        </Button>
-        <Tooltip className="tooltip" placement="top">
-          {messages["ToastRegion.close"]}
-        </Tooltip>
-      </TooltipTrigger>
+      <IconButton
+        icon="close"
+        label={messages["ToastRegion.close"]}
+        onPress={() => dismissToast(toast.id)}
+        className="toast__close"
+        tooltipPlacement="top"
+      />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { TOOLTIP_DELAY_MS } from "../../components/IconButton";
 import { treeRowTooltipText } from "./tree-row-text";
 
 // The one tooltip of a tree row (TechSpec 2.16 "Tooltip der Baumzeile", DL-02, WCAG 1.4.13). React Aria offers
@@ -9,8 +10,6 @@ import { treeRowTooltipText } from "./tree-row-text";
 // does resizing the window (position and shortening were measured when it appeared).
 // Exactly one tooltip in the document: the one claimed last is shown.
 
-/** Delay of tooltips on hover (also for IconButton, TechSpec 2.16). */
-export const TOOLTIP_DELAY_MS = 600;
 const HIDE_DELAY_MS = 150;
 
 const claims: string[] = [];

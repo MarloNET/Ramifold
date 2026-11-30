@@ -187,3 +187,23 @@ describe("AreaStore.readInstanceLock – no reading through a symbolic link (DER
     await expect(read()).rejects.toMatchObject({ code: "EACCES" });
   });
 });
+
+describe("AreaStore.writeNode (TechSpec 2.4, 3.1)", () => {
+  it("writes nodes/<nodeId>.json atomically, two spaces indented with a final newline, no temp file left", async () => {
+    const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+    await writePlanFiles(project.dir, { planId, rootNodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N0", title: "RAG", createdAt: "2026-11-03T10:00:00.000Z" });
+    const node = {
+      id: "01JDQ7Z8M3A6Y2W4X5V7T9R1N1",
+      parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N0",
+      position: "a0",
+      title: "Retrieval",
+      objective: "",
+      createdAt: "2026-11-27T09:42:00.000Z",
+      updatedAt: "2026-11-27T09:42:00.000Z",
+    };
+    await new AreaStore(areaPaths(project.dir)).writeNode(planId, node);
+    const nodesDir = path.join(project.dir, ".ramifold", "plans", planId, "nodes");
+    expect(await fsp.readFile(path.join(nodesDir, `${node.id}.json`), "utf8")).toBe(`${JSON.stringify(node, null, 2)}\n`);
+    expect((await fsp.readdir(nodesDir)).sort()).toEqual(["01JDQ7Z8M3A6Y2W4X5V7T9R1N0.json", `${node.id}.json`]);
+  });
+});

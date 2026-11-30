@@ -17,6 +17,7 @@ import { WindowHub } from "./events/window-hub";
 import { createHttpApp } from "./http/create-http-app";
 import { ErrorReporter } from "./observability/error-reporter";
 import { PlanService } from "./plan/plan-service";
+import { TreeEditService } from "./plan/tree-edit-service";
 import { PlanRegistry } from "./plan/plan-registry";
 import { InstanceGuard } from "./startup/instance-guard";
 import { InstanceLock } from "./startup/instance-lock";
@@ -50,7 +51,7 @@ const guard = new InstanceGuard({
     const app = createHttpApp({
       instance: { instanceId, projectFolder, simulated: options.simulated, ramifoldVersion },
       windowHub,
-      planService: new PlanService({ planRegistry }),
+      planService: new PlanService({ planRegistry, treeEditService: new TreeEditService({ planRegistry, clock: systemClock }) }),
       webRoot,
     });
     return {
