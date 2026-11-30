@@ -93,3 +93,35 @@ describe("WriteQueue with PlanStamp (FIND-024)", () => {
     await expect(check).resolves.toBe(true);
   });
 });
+
+describe("WriteQueue.write (TechSpec 2.12 \"Schreibauftrag\")", () => {
+  let project: TempProject;
+  let planDir: string;
+  beforeEach(async () => {
+    project = await createTempProject();
+    planDir = path.join(project.dir, ".ramifold", "plans", "P");
+    await fsp.mkdir(planDir, { recursive: true });
+    await fsp.writeFile(path.join(planDir, "plan.json"), "{}\n");
+  });
+  afterEach(() => project.cleanup());
+
+  it.each([
+    ["finishes", false],
+    ["fails midway", true],
+  ])("refreshes the stamp of the touched paths in the same job (write job %s)", async (_name, fails) => {
+    const queue = new WriteQueue();
+    const stamp = await PlanStamp.capture(areaPaths(project.dir), "P");
+    const job = queue.write("P", stamp, async (touch) => {
+      touch("nodes/N.json");
+      await fsp.mkdir(path.join(planDir, "nodes"));
+      await fsp.writeFile(path.join(planDir, "nodes", "N.json"), "{}\n");
+      if (fails) throw new Error("EIO");
+      return "done";
+    });
+    const check = queue.run("P", () => stamp.matchesDisk());
+    if (fails) await expect(job).rejects.toThrow("EIO");
+    else await expect(job).resolves.toBe("done");
+    await expect(check).resolves.toBe(true);
+    expect(stamp.paths()).toEqual(["nodes/N.json", "plan.json"]);
+  });
+});

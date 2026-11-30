@@ -128,6 +128,11 @@ export class AreaStore {
     await writeJsonFileAtomic(this.paths.planJson(plan.id), plan);
   }
 
+  /** Writes a node file `nodes/<nodeId>.json` of a loaded plan atomically (TechSpec 2.4, 2.14, 3.1). */
+  async writeNode(planId: string, node: NodeFile): Promise<void> {
+    await writeJsonFileAtomic(path.join(this.paths.nodesDir(planId), `${node.id}.json`), node);
+  }
+
   /**
    * Loads a plan completely and checks it (TechSpec 2.3); the file stamp is recorded before reading, so that a change
    * during loading shows up as a deviation (TechSpec 2.12). null if the folder has no `plan.json` (aborted creation).

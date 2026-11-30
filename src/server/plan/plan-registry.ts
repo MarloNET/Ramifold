@@ -2,6 +2,7 @@ import type { CreatePlanResponseDto, PlanListItemDto } from "../../shared/api-sc
 import type { UnreadableCause } from "../../shared/codes";
 import type { AreaStore } from "../area/area-store";
 import type { PlanStamp } from "../area/plan-stamp";
+import type { NodeFile } from "../area/file-schemas";
 import type { LoadedPlan } from "../area/plan-validator";
 import { WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
@@ -31,15 +32,15 @@ export class PlanRegistry {
   /** Loads in progress, so that parallel listings load and report a plan only once. */
   private readonly loading = new Map<string, Promise<PlanRuntime | null>>();
 
-  private readonly writeQueue: Pick<WriteQueue, "run">;
+  private readonly writeQueue: Pick<WriteQueue, "run" | "write">;
   private readonly clock: Clock;
 
   constructor(
     private readonly deps: {
-      areaStore: Pick<AreaStore, "listPlanFolders" | "loadPlan" | "createPlan">;
+      areaStore: Pick<AreaStore, "listPlanFolders" | "loadPlan" | "createPlan" | "writeNode">;
       errorReporter: Pick<ErrorReporter, "report">;
       /** The write queue shared by all writing services; tests without writes may leave it out. */
-      writeQueue?: Pick<WriteQueue, "run">;
+      writeQueue?: Pick<WriteQueue, "run" | "write">;
       clock?: Clock;
     },
   ) {
@@ -89,6 +90,26 @@ export class PlanRegistry {
       await this.ensureLoaded(planId);
     });
     return { planId, rootNodeId };
+  }
+
+  /**
+   * Write job for one node file of a loaded plan (TechSpec 2.4, 2.12): `build` gets the loaded plan inside the job of
+   * the plan's WriteQueue, so it sees all writes enqueued before, and returns the node to write (an error of `build`
+   * writes nothing). The node is written atomically and then kept in the loaded plan, replacing a node with the same
+   * id; a failed write leaves the loaded plan unchanged. Returns the loaded plan.
+   */
+  async writeNode(planId: string, build: (plan: LoadedPlan) => NodeFile): Promise<LoadedPlan> {
+    const runtime = await this.getLoaded(planId);
+    const { plan } = runtime;
+    return this.writeQueue.write(planId, runtime.stamp, async (touch) => {
+      const node = build(plan);
+      touch(`nodes/${node.id}.json`);
+      await this.deps.areaStore.writeNode(planId, node);
+      const index = plan.nodes.findIndex((existing) => existing.id === node.id);
+      if (index === -1) plan.nodes.push(node);
+      else plan.nodes[index] = node;
+      return plan;
+    });
   }
 
   /** The runtime of a plan, loaded at most once; null if there is no plan folder with `plan.json`. */

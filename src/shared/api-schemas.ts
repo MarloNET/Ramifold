@@ -97,6 +97,23 @@ export const planViewSchema = z.object({
 });
 export type PlanViewDto = z.infer<typeof planViewSchema>;
 
+// F-04
+
+/**
+ * POST /api/plans/:planId/nodes (TechSpec 2.4): the title is checked with `titleRule`, the objective may be empty; an
+ * unknown `parentId` is `404 node_not_found`.
+ */
+export const addNodeRequestSchema = z.object({
+  parentId: z.string(),
+  title: z.string(),
+  objective: z.string(),
+});
+export type AddNodeRequestDto = z.infer<typeof addNodeRequestSchema>;
+
+/** `201` of POST /api/plans/:planId/nodes: the new node and the whole new tree in tree order. */
+export const addNodeResponseSchema = z.object({ nodeId: ulidSchema, tree: z.array(treeNodeSchema) });
+export type AddNodeResponseDto = z.infer<typeof addNodeResponseSchema>;
+
 // F-07 (chat projection, TechSpec 2.7)
 
 export const chatEntrySchema = z.discriminatedUnion("kind", [

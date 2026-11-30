@@ -218,3 +218,75 @@ describe("PlanRegistry.create (TechSpec 2.3)", () => {
     expect((await registry.list()).map((p) => p.title)).toEqual(["Monitoring-Konzept", "Monitoring-Konzept"]);
   });
 });
+
+describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
+  const at = "2026-11-27T09:42:00.000Z";
+  const rootId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N0";
+  const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N1";
+  const root: NodeFile = { id: rootId, parentId: null, position: "a0", title: "RAG", objective: "", createdAt: at, updatedAt: at };
+  const child: NodeFile = { id: nodeId, parentId: rootId, position: "a0", title: "Retrieval", objective: "", createdAt: at, updatedAt: at };
+
+  function setupWrite(options: { failWrite?: boolean } = {}) {
+    const log: string[] = [];
+    const plan = { planId: A, title: "RAG", createdAt: at, nodes: [root], results: new Map(), chats: new Map() } as LoadedPlan;
+    const stamp = { refresh: async (paths: string[]) => void log.push(`refresh:${paths.join(",")}`) } as PlanStamp;
+    const areaStore = {
+      listPlanFolders: async () => [A],
+      loadPlan: async () => ({ check: { readable: true, plan } as PlanTreeCheck, stamp }),
+      writeNode: async (planId: string, node: NodeFile) => {
+        log.push(`write:${planId}/${node.id}:${node.title}`);
+        if (options.failWrite) throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+      },
+    } as Pick<AreaStore, "listPlanFolders" | "loadPlan" | "writeNode"> as AreaStore;
+    const writeQueue = {
+      write: async <T>(planId: string, jobStamp: PlanStamp, job: (touch: (relPath: string) => void) => Promise<T>) => {
+        log.push(`job:${planId}`);
+        const touched: string[] = [];
+        try {
+          return await job((relPath) => touched.push(relPath));
+        } finally {
+          await jobStamp.refresh(touched);
+        }
+      },
+    } as unknown as WriteQueue;
+    const registry = new PlanRegistry({ areaStore, errorReporter: { report: async () => undefined }, writeQueue });
+    return { registry, plan, log };
+  }
+
+  it("builds the node inside the write job of the plan, writes nodes/<nodeId>.json and refreshes its stamp", async () => {
+    const { registry, log } = setupWrite();
+    const built: string[][] = [];
+    const result = await registry.writeNode(A, (loaded) => {
+      built.push(loaded.nodes.map((n) => n.id));
+      return child;
+    });
+    expect(built).toEqual([[rootId]]);
+    expect(log).toEqual([`job:${A}`, `write:${A}/${nodeId}:Retrieval`, `refresh:nodes/${nodeId}.json`]);
+    expect(result.nodes).toEqual([root, child]);
+  });
+
+  it("keeps the written node in the loaded plan; writing it again replaces it", async () => {
+    const { registry } = setupWrite();
+    await registry.writeNode(A, () => child);
+    await registry.writeNode(A, () => ({ ...child, title: "Reranking" }));
+    const { plan } = await registry.getLoaded(A);
+    expect(plan.nodes.map((n) => n.title)).toEqual(["RAG", "Reranking"]);
+  });
+
+  it("a failed write passes the error on, still refreshes the stamp and leaves the loaded plan unchanged", async () => {
+    const { registry, log } = setupWrite({ failWrite: true });
+    await expect(registry.writeNode(A, () => child)).rejects.toMatchObject({ code: "ENOSPC" });
+    expect(log).toContain(`refresh:nodes/${nodeId}.json`);
+    expect((await registry.getLoaded(A)).plan.nodes).toEqual([root]);
+  });
+
+  it("an error of build writes nothing (e.g. the parent does not exist)", async () => {
+    const { registry, log } = setupWrite();
+    await expect(
+      registry.writeNode(A, () => {
+        throw new PlanNotFoundError(A);
+      }),
+    ).rejects.toBeInstanceOf(PlanNotFoundError);
+    expect(log).toEqual([`job:${A}`, "refresh:"]);
+  });
+});
