@@ -49,13 +49,15 @@ function setup() {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
       const built = build(plan);
       written.push(built);
-      plan.nodes.push(built);
+      const index = plan.nodes.findIndex((n) => n.id === built.id);
+      if (index === -1) plan.nodes.push(built);
+      else plan.nodes[index] = built;
       return plan;
     },
     writeNodes: async () => expect.unreachable(),
   };
   const service = new TreeEditService({ planRegistry, clock: { now: () => new Date(at) } });
-  return { service, written };
+  return { service, written, plan };
 }
 
 describe("TreeEditService.addChild", () => {
@@ -129,6 +131,69 @@ describe("TreeEditService.addChild", () => {
     await service.addChild(PLAN_ID, { parentId: ID.n2, title: "Reranking", objective: "" });
     await service.addChild(PLAN_ID, { parentId: ID.n2, title: "Caching", objective: "" });
     expect(written.map((n) => n.position)).toEqual(["a2", "a3"]);
+  });
+});
+
+// TechSpec 2.4 "Verhalten" (Umbenennen, REQ-012): only the node file changes (title and updatedAt); number, position,
+// objective and unknown fields stay. Validation with `titleRule`.
+describe("TreeEditService.rename", () => {
+  function renameSetup() {
+    const ctx = setup();
+    const plan = ctx.plan;
+    // An unknown field of a newer version stays when the file is written again (TechSpec 3.1).
+    const target = plan.nodes.find((n) => n.id === ID.n22)!;
+    Object.assign(target, { title: "Embedding", objective: "Modell für Embeddings wählen", futureField: { keep: true } });
+    return ctx;
+  }
+
+  it("AC-REQ-012-01: 2.2 Embedding renamed to Embedding-Modell keeps number 2.2; only title and updatedAt change", async () => {
+    const { service, written } = renameSetup();
+    const { tree } = await service.rename(PLAN_ID, ID.n22, { title: "Embedding-Modell" });
+
+    expect(written).toEqual([
+      {
+        id: ID.n22,
+        parentId: ID.n2,
+        position: "a1",
+        title: "Embedding-Modell",
+        objective: "Modell für Embeddings wählen",
+        createdAt: "2026-11-03T10:00:00.000Z",
+        updatedAt: at,
+        futureField: { keep: true },
+      },
+    ]);
+    expect(tree.map((n) => [n.number, n.title])).toEqual([
+      [null, "Eigenes produktives RAG"],
+      ["1", "Datenquellen und Ingestion"],
+      ["2", "Retrieval"],
+      ["2.1", "Chunking"],
+      ["2.2", "Embedding-Modell"],
+    ]);
+  });
+
+  it("the title is saved trimmed", async () => {
+    const { service, written } = renameSetup();
+    await service.rename(PLAN_ID, ID.n22, { title: "  Embedding-Modell  " });
+    expect(written[0]).toMatchObject({ title: "Embedding-Modell" });
+  });
+
+  it("AC-REQ-012-02: an empty title (also only spaces) or over 200 code points changes nothing: ValidationFailedError", async () => {
+    const { service, written } = renameSetup();
+    for (const [title, rule] of [["", "required"], ["   ", "required"], ["x".repeat(201), "max_length"]] as const) {
+      const error = await service.rename(PLAN_ID, ID.n22, { title }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ValidationFailedError);
+      expect((error as ValidationFailedError).details).toEqual({ fields: [{ field: "title", rule }] });
+    }
+    expect(written).toEqual([]);
+  });
+
+  it("an unknown node: NodeNotFoundError with planId and nodeId, nothing written", async () => {
+    const { service, written } = renameSetup();
+    const unknown = "01JDQ7Z8M3A6Y2W4X5V7T9R1Z9";
+    const error = await service.rename(PLAN_ID, unknown, { title: "Reranking" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NodeNotFoundError);
+    expect((error as NodeNotFoundError).details).toEqual({ planId: PLAN_ID, nodeId: unknown });
+    expect(written).toEqual([]);
   });
 });
 

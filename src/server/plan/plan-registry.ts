@@ -96,7 +96,8 @@ export class PlanRegistry {
    * Write job for one node file of a loaded plan (TechSpec 2.4, 2.12): `build` gets the loaded plan inside the job of
    * the plan's WriteQueue, so it sees all writes enqueued before, and returns the node to write (an error of `build`
    * writes nothing). The node is written atomically and then kept in the loaded plan, replacing a node with the same
-   * id; a failed write leaves the loaded plan unchanged. Returns the loaded plan.
+   * id; a written root also sets the plan title (the title of the root, TechSpec 3.1). A failed write leaves the loaded
+   * plan unchanged. Returns the loaded plan.
    */
   async writeNode(planId: string, build: (plan: LoadedPlan) => NodeFile): Promise<LoadedPlan> {
     return this.writeNodes(planId, (plan) => [build(plan)]);
@@ -117,6 +118,7 @@ export class PlanRegistry {
         const index = plan.nodes.findIndex((existing) => existing.id === node.id);
         if (index === -1) plan.nodes.push(node);
         else plan.nodes[index] = node;
+        if (node.parentId === null) plan.title = node.title;
       }
       return plan;
     });

@@ -10,43 +10,50 @@ describe("NodeHeader", () => {
   const noAction = () => undefined;
 
   it("is the h1 with number and title", () => {
-    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="Embedding-Modell" onAddChild={noAction} move={null} />);
+    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="Embedding-Modell" onRename={noAction} onAddChild={noAction} move={null} />);
     expect(html).toMatch(/^<header[^>]*><h1[^>]*><span class="node-header__number">2\.2 <\/span>Embedding-Modell<\/h1>/);
   });
 
   it("the root has no number", () => {
-    const html = renderToStaticMarkup(<NodeHeader number={null} title="Eigenes produktives RAG" onAddChild={noAction} move={null} />);
+    const html = renderToStaticMarkup(<NodeHeader number={null} title="Eigenes produktives RAG" onRename={noAction} onAddChild={noAction} move={null} />);
     expect(html).not.toContain("node-header__number");
   });
 
   it("has the icon button Add child (symbol add-child, name Add child), also at the root (TechSpec 2.16)", () => {
     for (const number of ["2.2", null]) {
-      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onAddChild={noAction} move={null} />);
+      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onRename={noAction} onAddChild={noAction} move={null} />);
       expect(html).toMatch(/<button[^>]*aria-label="Add child"[^>]*><svg[^>]*data-icon="add-child"/);
     }
   });
 
   it("DER-27-01: Move up and Move down after Add child for a node other than the root; the root has neither", () => {
     const move = { canMoveUp: true, canMoveDown: true, onMove: noAction };
-    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="T" onAddChild={noAction} move={move} />);
+    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="T" onRename={noAction} onAddChild={noAction} move={move} />);
     expect(html).toMatch(/aria-label="Add child".*aria-label="Move up"[^>]*><svg[^>]*data-icon="move-up".*aria-label="Move down"[^>]*><svg[^>]*data-icon="move-down"/s);
     expect(html).not.toContain("aria-disabled");
-    const root = renderToStaticMarkup(<NodeHeader number={null} title="T" onAddChild={noAction} move={null} />);
+    const root = renderToStaticMarkup(<NodeHeader number={null} title="T" onRename={noAction} onAddChild={noAction} move={null} />);
     expect(root).not.toContain("Move up");
     expect(root).not.toContain("Move down");
   });
 
   it("DER-27-01: Move up is aria-disabled at the first child, Move down at the last; both stay buttons (focusable)", () => {
     const first = renderToStaticMarkup(
-      <NodeHeader number="2.1" title="T" onAddChild={noAction} move={{ canMoveUp: false, canMoveDown: true, onMove: noAction }} />,
+      <NodeHeader number="2.1" title="T" onRename={noAction} onAddChild={noAction} move={{ canMoveUp: false, canMoveDown: true, onMove: noAction }} />,
     );
     expect(first).toMatch(/<button[^>]*aria-label="Move up"[^>]*aria-disabled="true"|<button[^>]*aria-disabled="true"[^>]*aria-label="Move up"/);
     expect(first).not.toMatch(/<button[^>]*aria-disabled="true"[^>]*aria-label="Move down"|<button[^>]*aria-label="Move down"[^>]*aria-disabled="true"/);
     expect(first).not.toMatch(/\sdisabled(=|\s|>)/);
     const last = renderToStaticMarkup(
-      <NodeHeader number="2.3" title="T" onAddChild={noAction} move={{ canMoveUp: true, canMoveDown: false, onMove: noAction }} />,
+      <NodeHeader number="2.3" title="T" onRename={noAction} onAddChild={noAction} move={{ canMoveUp: true, canMoveDown: false, onMove: noAction }} />,
     );
     expect(last).toMatch(/<button[^>]*aria-label="Move down"[^>]*aria-disabled="true"|<button[^>]*aria-disabled="true"[^>]*aria-label="Move down"/);
+  });
+
+  it("has the icon button Rename (symbol rename, name Rename) before Add child, also at the root (TechSpec 2.16)", () => {
+    for (const number of ["2.2", null]) {
+      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onRename={noAction} onAddChild={noAction} move={null} />);
+      expect(html).toMatch(/<button[^>]*aria-label="Rename"[^>]*><svg[^>]*data-icon="rename"[\s\S]*aria-label="Add child"/);
+    }
   });
 });
 

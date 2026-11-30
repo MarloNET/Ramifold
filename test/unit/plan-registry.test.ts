@@ -273,6 +273,15 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
     expect(plan.nodes.map((n) => n.title)).toEqual(["RAG", "Reranking"]);
   });
 
+  it("renaming the root also renames the plan (the plan title is the root title, TechSpec 3.1)", async () => {
+    const { registry } = setupWrite();
+    await registry.writeNode(A, () => ({ ...root, title: "RAG im Eigenbetrieb" }));
+    expect((await registry.getLoaded(A)).plan.title).toBe("RAG im Eigenbetrieb");
+    expect((await registry.list()).map((item) => item.title)).toEqual(["RAG im Eigenbetrieb"]);
+    await registry.writeNode(A, () => ({ ...child, title: "Reranking" }));
+    expect((await registry.getLoaded(A)).plan.title).toBe("RAG im Eigenbetrieb");
+  });
+
   it("a failed write passes the error on, still refreshes the stamp and leaves the loaded plan unchanged", async () => {
     const { registry, log } = setupWrite({ failWrite: true });
     await expect(registry.writeNode(A, () => child)).rejects.toMatchObject({ code: "ENOSPC" });

@@ -114,6 +114,17 @@ export type AddNodeRequestDto = z.infer<typeof addNodeRequestSchema>;
 export const addNodeResponseSchema = z.object({ nodeId: ulidSchema, tree: z.array(treeNodeSchema) });
 export type AddNodeResponseDto = z.infer<typeof addNodeResponseSchema>;
 
+/**
+ * PATCH /api/plans/:planId/nodes/:nodeId (TechSpec 2.4), "Rename": `{title}`, checked with `titleRule`. Other fields
+ * (also `objective` together with `title`) are `400 bad_request`; "Edit objective" follows with its task.
+ */
+export const updateNodeRequestSchema = z.strictObject({ title: z.string() });
+export type UpdateNodeRequestDto = z.infer<typeof updateNodeRequestSchema>;
+
+/** `200` of PATCH /api/plans/:planId/nodes/:nodeId: the whole new tree in tree order. */
+export const updateNodeResponseSchema = z.object({ tree: z.array(treeNodeSchema) });
+export type UpdateNodeResponseDto = z.infer<typeof updateNodeResponseSchema>;
+
 /** POST /api/plans/:planId/nodes/:nodeId/move (TechSpec 2.4): one place up or down among the siblings. */
 export const moveNodeRequestSchema = z.object({ direction: z.enum(["up", "down"]) });
 export type MoveNodeRequestDto = z.infer<typeof moveNodeRequestSchema>;

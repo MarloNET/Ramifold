@@ -1,10 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import type { PlanService } from "../../plan/plan-service";
 
-/** Node endpoints (TechSpec 2.4): create, move and open a node. Changing and deleting follow with their tasks. */
+/** Node endpoints (TechSpec 2.4): create, rename, move and open a node. Deleting follows with its task. */
 export function registerNodeRoutes(app: FastifyInstance, deps: { planService: PlanService }): void {
   app.post<{ Params: { planId: string } }>("/api/plans/:planId/nodes", async (request, reply) =>
     reply.code(201).send(await deps.planService.addNode(request.params.planId, request.body)),
+  );
+  app.patch<{ Params: { planId: string; nodeId: string } }>("/api/plans/:planId/nodes/:nodeId", (request) =>
+    deps.planService.updateNode(request.params.planId, request.params.nodeId, request.body),
   );
   app.post<{ Params: { planId: string; nodeId: string } }>("/api/plans/:planId/nodes/:nodeId/move", (request) =>
     deps.planService.moveNode(request.params.planId, request.params.nodeId, request.body),
