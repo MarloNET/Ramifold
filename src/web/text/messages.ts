@@ -14,6 +14,9 @@ export const messages = {
 
   "ToastRegion.close": "Close",
 
+  "MarkdownView.image": "Image",
+  "MarkdownView.imageTooltip": "Images are not loaded. Opens in a new tab.",
+
   "StatusBadge.open": "No result yet",
   "StatusBadge.concept": "Concept",
   "StatusBadge.fixed": "Fixed plan",

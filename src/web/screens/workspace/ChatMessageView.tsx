@@ -1,10 +1,11 @@
 import type { ChatEntryDto } from "../../../shared/api-schemas";
 import { Icon } from "../../components/Icon";
+import { MarkdownView } from "../../components/MarkdownView";
 import { messages } from "../../text/messages";
 
 // One chat message of UI-003 (TechSpec 2.7, 2.16): sender ("You", or the bot symbol with "AI"), time in local time
-// ("Nov 24, 10:42") and text. Display only; marks, causes and "Send again" follow with tasks #109, #116, #98, the
-// Markdown view with task #89. A derived answer without time shows no time (TechSpec 2.7, MAR-1553).
+// ("Nov 24, 10:42") and text as Markdown (MarkdownView, REQ-048). Display only; marks, causes and "Send again" follow
+// with tasks #109, #116, #98. A derived answer without time shows no time (TechSpec 2.7, MAR-1553).
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -30,7 +31,7 @@ export function ChatMessageView({ entry }: { entry: ChatEntryDto }) {
         </span>
         {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
       </div>
-      {entry.text !== "" && <div className="plain-text">{entry.text}</div>}
+      {entry.text !== "" && <MarkdownView text={entry.text} />}
     </div>
   );
 }
