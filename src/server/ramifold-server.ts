@@ -41,7 +41,7 @@ const createErrorReporter = (projectFolder: string) =>
 const guard = new InstanceGuard({
   terminal,
   openHttp: (projectFolder) => {
-    const windowHub = new WindowHub({ instanceId, simulated: options.simulated });
+    const windowHub = new WindowHub({ instanceId, simulated: options.simulated, agent: agentGateway });
     const planRegistry = new PlanRegistry({
       areaStore: new AreaStore(areaPaths(projectFolder)),
       errorReporter: createErrorReporter(projectFolder),

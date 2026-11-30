@@ -1,7 +1,10 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WindowHub } from "../../src/server/events/window-hub";
-import { connectedEventSchema } from "../../src/shared/sse-events";
+import { CONNECTED_WAIT_MS, WindowHub, type AgentFindingSource } from "../../src/server/events/window-hub";
+import { connectedEventSchema, type AgentFindingDto } from "../../src/shared/sse-events";
+
+// WindowHub (TechSpec 2.2, 2.6): `connected` carries the finding about Claude Code once the first check is done,
+// at the latest after 3 s with `checking`.
 
 const INSTANCE_ID = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
 
@@ -13,28 +16,108 @@ class FakeStream extends EventEmitter {
   }
 }
 
+/** Agent finding that stays `checking` until `set` ends the first check (like AgentGateway). */
+function pendingAgent() {
+  let finish!: () => void;
+  const checked = new Promise<void>((resolve) => (finish = resolve));
+  const agent: { finding: AgentFindingDto; whenChecked(): Promise<void>; set(finding: AgentFindingDto): void } = {
+    finding: { status: "checking", version: null },
+    whenChecked: () => checked,
+    set(finding) {
+      this.finding = finding;
+      finish();
+    },
+  };
+  return agent;
+}
+
+const checkedAgent = (finding: AgentFindingDto): AgentFindingSource => ({ finding, whenChecked: () => Promise.resolve() });
+
+function connectedOf(stream: FakeStream) {
+  const [eventLine, dataLine] = stream.written[0]!.split("\n");
+  expect(eventLine).toBe("event: connected");
+  return connectedEventSchema.parse(JSON.parse(dataLine!.slice("data: ".length)));
+}
+
 afterEach(() => vi.useRealTimers());
 
 describe("WindowHub", () => {
-  it("sends connected with a new window id as the first event", () => {
-    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: true });
+  it("sends connected with a new window id and the agent finding as the first event", async () => {
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: true, agent: checkedAgent({ status: "ok", version: "2.1.300" }) });
     const stream = new FakeStream();
     const windowId = hub.open(stream);
-    expect(stream.written).toHaveLength(1);
-    const [eventLine, dataLine] = stream.written[0]!.split("\n");
-    expect(eventLine).toBe("event: connected");
-    const data = connectedEventSchema.parse(JSON.parse(dataLine!.slice("data: ".length)));
-    expect(data).toEqual({
+    await vi.waitFor(() => expect(stream.written).toHaveLength(1));
+    expect(connectedOf(stream)).toEqual({
       instanceId: INSTANCE_ID,
       windowId,
       aiRequest: null,
-      agent: { status: "checking", version: null },
+      agent: { status: "ok", version: "2.1.300" },
       simulated: true,
     });
   });
 
+  it("registers the window at once but waits with connected until the first check of Claude Code is done", async () => {
+    const agent = pendingAgent();
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent });
+    const stream = new FakeStream();
+    const windowId = hub.open(stream);
+    expect(hub.isOpen(windowId)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(stream.written).toEqual([]);
+    agent.set({ status: "not_found", version: null });
+    await vi.waitFor(() => expect(stream.written).toHaveLength(1));
+    expect(connectedOf(stream).agent).toEqual({ status: "not_found", version: null });
+  });
+
+  it.each([
+    { status: "not_found", version: null },
+    { status: "too_old", version: "2.1.247" },
+  ] as const)("sends the negative finding $status to every later window", async (finding) => {
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent: checkedAgent(finding) });
+    const stream = new FakeStream();
+    hub.open(stream);
+    await vi.waitFor(() => expect(stream.written).toHaveLength(1));
+    expect(connectedOf(stream).agent).toEqual(finding);
+  });
+
+  it("sends connected with checking after 3 s at the latest when the first check is not done", async () => {
+    vi.useFakeTimers();
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent: pendingAgent() });
+    const stream = new FakeStream();
+    hub.open(stream);
+    await vi.advanceTimersByTimeAsync(CONNECTED_WAIT_MS - 1);
+    expect(stream.written).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stream.written).toHaveLength(1);
+    expect(connectedOf(stream).agent).toEqual({ status: "checking", version: null });
+    expect(CONNECTED_WAIT_MS).toBe(3000);
+  });
+
+  it("sends connected only once, also when the check ends after the 3 s", async () => {
+    vi.useFakeTimers();
+    const agent = pendingAgent();
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent });
+    const stream = new FakeStream();
+    hub.open(stream);
+    await vi.advanceTimersByTimeAsync(CONNECTED_WAIT_MS);
+    agent.set({ status: "ok", version: "2.1.300" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stream.written).toHaveLength(1);
+  });
+
+  it("writes nothing to a stream that closed before connected", async () => {
+    const agent = pendingAgent();
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent });
+    const stream = new FakeStream();
+    hub.open(stream);
+    stream.emit("close");
+    agent.set({ status: "ok", version: "2.1.300" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(stream.written).toEqual([]);
+  });
+
   it("never reuses window ids and forgets closed windows", () => {
-    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false });
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent: pendingAgent() });
     const a = new FakeStream();
     const first = hub.open(a);
     const second = hub.open(new FakeStream());
@@ -45,15 +128,15 @@ describe("WindowHub", () => {
     expect(hub.isOpen(second)).toBe(true);
   });
 
-  it("writes a ping comment every 5 s until the stream closes", () => {
+  it("writes a ping comment every 5 s until the stream closes", async () => {
     vi.useFakeTimers();
-    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false });
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent: checkedAgent({ status: "ok", version: "2.1.300" }) });
     const stream = new FakeStream();
     hub.open(stream);
-    vi.advanceTimersByTime(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(stream.written.slice(1)).toEqual([": ping\n\n", ": ping\n\n"]);
     stream.emit("close");
-    vi.advanceTimersByTime(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(stream.written).toHaveLength(3);
   });
 });
