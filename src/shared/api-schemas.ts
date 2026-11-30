@@ -126,6 +126,14 @@ export type UpdateNodeRequestDto = z.infer<typeof updateNodeRequestSchema>;
 export const updateNodeResponseSchema = z.object({ tree: z.array(treeNodeSchema) });
 export type UpdateNodeResponseDto = z.infer<typeof updateNodeResponseSchema>;
 
+/** POST /api/plans/:planId/nodes/:nodeId/move (TechSpec 2.4): one place up or down among the siblings. */
+export const moveNodeRequestSchema = z.object({ direction: z.enum(["up", "down"]) });
+export type MoveNodeRequestDto = z.infer<typeof moveNodeRequestSchema>;
+
+/** `200` of the move: the whole new tree in tree order and the new position, 1-based under the parent. */
+export const moveNodeResponseSchema = z.object({ tree: z.array(treeNodeSchema), position: z.number().int().min(1) });
+export type MoveNodeResponseDto = z.infer<typeof moveNodeResponseSchema>;
+
 // F-07 (chat projection, TechSpec 2.7)
 
 export const chatEntrySchema = z.discriminatedUnion("kind", [

@@ -41,3 +41,23 @@ describe("positionKeysBetween", () => {
     for (const key of keys) expect(key).toMatch(POSITION);
   });
 });
+
+describe("positionKeyBetween for moving a sibling (TechSpec 2.4, REQ-014)", () => {
+  it("at the start: a key before the first sibling", () => {
+    const key = positionKeyBetween(null, "a1");
+    expect(key).toMatch(POSITION);
+    expect(key < "a1").toBe(true);
+  });
+
+  it("in the middle: a key between the two new neighbours", () => {
+    const key = positionKeyBetween("a1", "a2");
+    expect(key).toMatch(POSITION);
+    expect(key > "a1" && key < "a2").toBe(true);
+  });
+
+  it("at the end: a key after the last sibling", () => {
+    const key = positionKeyBetween("a2", null);
+    expect(key).toMatch(POSITION);
+    expect(key > "a2").toBe(true);
+  });
+});

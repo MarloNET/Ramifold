@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { z } from "zod";
-import { nodeDetailSchema, planUnreadableDetailsSchema, planViewSchema } from "../../../shared/api-schemas";
+import { moveNodeResponseSchema, nodeDetailSchema, planUnreadableDetailsSchema, planViewSchema } from "../../../shared/api-schemas";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
 import { AgentFindingBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
-import { planViewStore, usePlanViewState } from "../../state/plan-view-store";
+import { planViewStore, siblingPlace, usePlanViewState } from "../../state/plan-view-store";
 import { useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ChatSection } from "./ChatSection";
@@ -29,6 +29,9 @@ import { ResultSection } from "./ResultSection";
 // "Rename" opens UI-006 in mode "Rename"; after `200` the tree and the header show the new title, the selection stays
 // and the toast "Saved" shows. "Edit objective" opens UI-006 in mode "Edit objective"; after `200` the block "Objective"
 // shows the new objective, number, result and chat stay, and the toast "Saved" shows.
+// "Move up"/"Move down" swap the node with its sibling (TechSpec 2.4): after `200` the tree and the number change, the
+// node stays selected, the focus stays on the action, and the toast (`role="status"`) "Moved to position <n>" shows.
+// Error messages (MSG-002, -004, -005) follow with their tasks.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -46,6 +49,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const node = usePlanViewState((s) => s.node);
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
   const loaded = view !== null;
+  const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
 
@@ -85,6 +89,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
 
+  const moveNode = (nodeId: string, direction: "up" | "down") => {
+    api.post(`/api/plans/${planId}/nodes/${nodeId}/move`, moveNodeResponseSchema, { direction }).then(
+      (moved) => {
+        planViewStore.nodeMoved(planId, moved.tree, nodeId);
+        showToast(messages["UI-003.movedToPosition"](moved.position));
+      },
+      () => undefined,
+    );
+  };
+
   return (
     <div className="workspace" data-plan-open={planColumnOpen}>
       <aside className="workspace__plan" aria-label={messages["UI-003.plan"]}>
@@ -122,6 +136,15 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               onRename={() => setNodeForm({ kind: "rename", node: node.node })}
               onEditObjective={() => setNodeForm({ kind: "edit-objective", node: node.node })}
               onAddChild={() => setNodeForm({ kind: "add-child", node: node.node })}
+              move={
+                place === null
+                  ? null
+                  : {
+                      canMoveUp: place.position > 1,
+                      canMoveDown: place.position < place.count,
+                      onMove: (direction) => moveNode(node.node.id, direction),
+                    }
+              }
             />
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />

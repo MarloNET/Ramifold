@@ -77,6 +77,9 @@ export const messages = {
   "UI-003.editObjective": "Edit objective",
   "UI-003.addChild": "Add child",
   "UI-003.nodeAdded": "Node added",
+  "UI-003.moveUp": "Move up",
+  "UI-003.moveDown": "Move down",
+  "UI-003.movedToPosition": (position: number) => `Moved to position ${position}`,
   "UI-003.saved": "Saved",
 
   "UI-006.addChildTitle": (number: string | null, title: string) =>

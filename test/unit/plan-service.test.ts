@@ -11,6 +11,7 @@ const unusedTreeEdit = {
   addChild: async () => expect.unreachable(),
   rename: async () => expect.unreachable(),
   changeObjective: async () => expect.unreachable(),
+  moveSibling: async () => expect.unreachable(),
 };
 
 describe("PlanService.listPlans", () => {
@@ -305,6 +306,34 @@ describe("PlanService.updateNode (TechSpec 2.4)", () => {
     const bodies = [{}, { title: 1 }, { objective: null }, { title: "T", objective: "O" }, { title: "T", parentId: "x" }, { objective: "O", parentId: "x" }, null];
     for (const body of bodies) {
       await expect(service.updateNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
+    }
+  });
+});
+
+describe("PlanService.moveNode (TechSpec 2.4)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N5";
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+
+  it("passes the direction to TreeEditService.moveSibling and returns its answer", async () => {
+    const calls: unknown[] = [];
+    const answer = { tree: [], position: 1 };
+    const service = new PlanService({
+      planRegistry: unusedRegistry,
+      treeEditService: { ...unusedTreeEdit, moveSibling: async (...args) => (calls.push(args), answer) },
+    });
+    await expect(service.moveNode(planId, nodeId, { direction: "up" })).resolves.toBe(answer);
+    await service.moveNode(planId, nodeId, { direction: "down" });
+    expect(calls).toEqual([
+      [planId, nodeId, "up"],
+      [planId, nodeId, "down"],
+    ]);
+  });
+
+  it("a body without a valid direction is a schema error (400 bad_request), e.g. a new parent instead", async () => {
+    const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    for (const body of [{}, { direction: "left" }, { direction: "UP" }, null, { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2" }]) {
+      await expect(service.moveNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
   });
 });

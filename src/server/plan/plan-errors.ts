@@ -31,3 +31,10 @@ export class NodeNotFoundError extends DomainError {
     super("node_not_found", { planId, nodeId });
   }
 }
+
+/** `409 move_not_possible`: the root, the first child up or the last child down (TechSpec 2.4); not with a correct UI. */
+export class MoveNotPossibleError extends DomainError {
+  constructor(planId: string, nodeId: string) {
+    super("move_not_possible", { planId, nodeId });
+  }
+}

@@ -2,19 +2,20 @@ import type { TreeNodeDto } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { newId } from "../ids";
-import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
+import type { NodeFile } from "../area/file-schemas";
+import { MoveNotPossibleError, NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
-import { positionKeyBetween } from "./position-keys";
+import { positionKeyBetween, positionKeysBetween } from "./position-keys";
 import { buildTree } from "./tree-model";
 
-// Editing the tree (TechSpec 2.4 "Verhalten"): create and rename a node and change its objective. Moving and deleting
-// follow with their tasks. Each change writes in one job of the plan's WriteQueue and answers with the whole new tree,
-// so the window shows the numbers without a second request (REQ-008, REQ-053).
+// Editing the tree (TechSpec 2.4 "Verhalten"): create and rename a node, change its objective and move it among its
+// siblings. Deleting follows with its task. Each change writes in one job of the plan's WriteQueue and answers with the
+// whole new tree, so the window shows the numbers without a second request (REQ-008, REQ-053).
 
 export class TreeEditService {
   private readonly clock: Clock;
 
-  constructor(private readonly deps: { planRegistry: Pick<PlanRegistry, "writeNode">; clock?: Clock }) {
+  constructor(private readonly deps: { planRegistry: Pick<PlanRegistry, "writeNode" | "writeNodes">; clock?: Clock }) {
     this.clock = deps.clock ?? systemClock;
   }
 
@@ -81,5 +82,44 @@ export class TreeEditService {
       return { ...node, objective: input.objective, updatedAt: now };
     });
     return { tree: buildTree(plan) };
+  }
+
+  /**
+   * Moves a node one place up or down among the children of its parent (REQ-014); the parent never changes
+   * (AC-REQ-014-02). The siblings are read inside the write job: the root, the first child up and the last child down
+   * are `409 move_not_possible`, an unknown node `404 node_not_found`. Normally only the moved node gets a new key
+   * between its new neighbours; if these two have the same key (parallel work, TS-R-06) there is no key between them,
+   * and all siblings get new keys in the new order, written in the same job. Answers with the 1-based new position.
+   */
+  async moveSibling(
+    planId: string,
+    nodeId: string,
+    direction: "up" | "down",
+  ): Promise<{ tree: TreeNodeDto[]; position: number }> {
+    let position = 0;
+    const plan = await this.deps.planRegistry.writeNodes(planId, (loaded) => {
+      const moved = loaded.nodes.find((node) => node.id === nodeId);
+      if (moved === undefined) throw new NodeNotFoundError(planId, nodeId);
+      if (moved.parentId === null) throw new MoveNotPossibleError(planId, nodeId);
+      const byId = new Map(loaded.nodes.map((node) => [node.id, node]));
+      // Siblings in the order of TreeModel, (position, id).
+      const siblings = buildTree(loaded)
+        .filter((node) => node.parentId === moved.parentId)
+        .map((node) => byId.get(node.id) as NodeFile);
+      const index = siblings.indexOf(moved);
+      const target = direction === "up" ? index - 1 : index + 1;
+      if (target < 0 || target >= siblings.length) throw new MoveNotPossibleError(planId, nodeId);
+      position = target + 1;
+      const [before, after] =
+        direction === "up"
+          ? [siblings[index - 2]?.position ?? null, siblings[index - 1]!.position]
+          : [siblings[index + 1]!.position, siblings[index + 2]?.position ?? null];
+      if (before !== after) return [{ ...moved, position: positionKeyBetween(before, after) }];
+      const reordered = siblings.filter((node) => node !== moved);
+      reordered.splice(target, 0, moved);
+      const keys = positionKeysBetween(null, null, reordered.length);
+      return reordered.map((node, i) => ({ ...node, position: keys[i]! }));
+    });
+    return { tree: buildTree(plan), position };
   }
 }

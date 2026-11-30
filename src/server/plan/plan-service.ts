@@ -1,9 +1,11 @@
 import {
   addNodeRequestSchema,
   createPlanRequestSchema,
+  moveNodeRequestSchema,
   updateNodeRequestSchema,
   type AddNodeResponseDto,
   type CreatePlanResponseDto,
+  type MoveNodeResponseDto,
   type NodeDetailDto,
   type PlanListResponseDto,
   type PlanViewDto,
@@ -24,7 +26,7 @@ export class PlanService {
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create">;
-      treeEditService: Pick<TreeEditService, "addChild" | "rename" | "changeObjective">;
+      treeEditService: Pick<TreeEditService, "addChild" | "rename" | "changeObjective" | "moveSibling">;
     },
   ) {}
 
@@ -68,6 +70,14 @@ export class PlanService {
     return "title" in input
       ? this.deps.treeEditService.rename(planId, nodeId, input)
       : this.deps.treeEditService.changeObjective(planId, nodeId, input);
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/move (TechSpec 2.4): checks the body (schema → 400) and moves the node one
+   * place up or down among its siblings.
+   */
+  async moveNode(planId: string, nodeId: string, body: unknown): Promise<MoveNodeResponseDto> {
+    return this.deps.treeEditService.moveSibling(planId, nodeId, moveNodeRequestSchema.parse(body).direction);
   }
 
   /**

@@ -198,11 +198,14 @@ test("AC-REQ-010-02, DER-23-02: a new node shows No result yet., No messages yet
   await expect(chat.getByText("No messages yet.", { exact: true })).toBeVisible();
   await expect(chat.getByRole("log")).toHaveCount(0);
   // Empty states without symbol (DESIGN.md "Bewusst ohne Symbol").
-  // Only the pill and the node actions "Rename" (task #82), "Edit objective" (task #83) and "Add child" (task #81).
-  await expect(main.locator("[data-icon]")).toHaveCount(4);
+  // Only the pill and the node actions "Rename" (task #82), "Edit objective" (task #83), "Add child" (task #81),
+  // "Move up" and "Move down" (task #85).
+  await expect(main.locator("[data-icon]")).toHaveCount(6);
   await expect(main.locator('[data-icon="rename"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="edit-objective"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="add-child"]')).toHaveCount(1);
+  await expect(main.locator('[data-icon="move-up"]')).toHaveCount(1);
+  await expect(main.locator('[data-icon="move-down"]')).toHaveCount(1);
   await expectNoAxeViolations(page);
 });
 
