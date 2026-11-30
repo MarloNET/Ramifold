@@ -335,6 +335,45 @@ textarea {
   margin-top: 18px;
 }
 
+/* UI-009 data notice: list, checkbox with visible label, "Continue" muted while `aria-disabled` (mockup base.css) */
+.data-notice__list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+.data-notice__list li {
+  margin: 3px 0;
+}
+
+.data-notice__check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 4px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.data-notice__check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.data-notice__confirmed {
+  margin-top: 14px;
+  font-weight: 600;
+}
+
+.data-notice__continue[aria-disabled="true"]:not([data-pending]) {
+  border-color: var(--divider);
+  background: var(--hover);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
 /* Buttons: icon only (32 × 32) and pending ("Creating…": aria-disabled, muted, stays focusable) */
 .button--icon {
   width: 32px;

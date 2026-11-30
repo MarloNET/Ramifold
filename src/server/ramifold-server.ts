@@ -16,6 +16,7 @@ import { systemClock } from "./clock";
 import { WindowHub } from "./events/window-hub";
 import { createHttpApp } from "./http/create-http-app";
 import { ErrorReporter } from "./observability/error-reporter";
+import { ConsentService } from "./plan/consent-service";
 import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
 import { PlanRegistry } from "./plan/plan-registry";
@@ -43,9 +44,11 @@ const guard = new InstanceGuard({
   terminal,
   openHttp: (projectFolder) => {
     const windowHub = new WindowHub({ instanceId, simulated: options.simulated, agent: agentGateway });
+    const areaStore = new AreaStore(areaPaths(projectFolder));
+    const errorReporter = createErrorReporter(projectFolder);
     const planRegistry = new PlanRegistry({
-      areaStore: new AreaStore(areaPaths(projectFolder)),
-      errorReporter: createErrorReporter(projectFolder),
+      areaStore,
+      errorReporter,
       writeQueue: new WriteQueue(),
       clock: systemClock,
     });
@@ -56,6 +59,7 @@ const guard = new InstanceGuard({
         planRegistry,
         treeEditService: new TreeEditService({ planRegistry, clock: systemClock }),
         resultService: new ResultService({ planRegistry, clock: systemClock }),
+        consentService: new ConsentService({ areaStore, errorReporter, clock: systemClock }),
       }),
       webRoot,
     });

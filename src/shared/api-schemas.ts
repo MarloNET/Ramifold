@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CAUSE_CODES, ERROR_CODES, UNREADABLE_CAUSES, WRITE_CAUSES } from "./codes";
 import { aiRequestInfoSchema } from "./sse-events";
 
-// Request and response schemas of the HTTP API (TechSpec 2.0 to 2.5, 2.7). One section per feature.
+// Request and response schemas of the HTTP API (TechSpec 2.0 to 2.5, 2.7, 2.11). One section per feature.
 
 const isoTimestampSchema = z.iso.datetime({ precision: 3 });
 const ulidSchema = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -240,3 +240,17 @@ export type SaveResultRequestDto = z.infer<typeof saveResultRequestSchema>;
 /** `201` of the save: the new current result, the backflow note of the node and the whole new tree in tree order. */
 export const saveResultResponseSchema = z.object({ result: resultSchema, backflow: backflowSchema, tree: z.array(treeNodeSchema) });
 export type SaveResultResponseDto = z.infer<typeof saveResultResponseSchema>;
+
+// F-11 (data notice, TechSpec 2.11)
+
+/** `200` of GET /api/consent: whether the data notice is confirmed in this project folder. */
+export const consentSchema = z.object({ confirmed: z.boolean() });
+export type ConsentDto = z.infer<typeof consentSchema>;
+
+/** PUT /api/consent: only `{confirmed: true}`; anything else is `400 bad_request` (a confirmation is never withdrawn). */
+export const confirmConsentRequestSchema = z.strictObject({ confirmed: z.literal(true) });
+export type ConfirmConsentRequestDto = z.infer<typeof confirmConsentRequestSchema>;
+
+/** `200` of PUT /api/consent. */
+export const confirmConsentResponseSchema = z.object({ confirmed: z.literal(true) });
+export type ConfirmConsentResponseDto = z.infer<typeof confirmConsentResponseSchema>;
