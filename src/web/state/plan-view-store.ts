@@ -59,15 +59,45 @@ export function createPlanViewStore() {
      */
     nodeAdded(planId: string, tree: TreeNodeDto[], nodeId: string) {
       if (planId !== state.planId || state.view === null) return;
-      const parentById = new Map(tree.map((node) => [node.id, node.parentId]));
-      const expandedIds = new Set(state.expandedIds);
-      for (let id = parentById.get(nodeId) ?? null; id !== null; id = parentById.get(id) ?? null) expandedIds.add(id);
-      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: nodeId, node: null });
+      set({ view: { ...state.view, nodes: tree }, expandedIds: withAncestors(state.expandedIds, tree, nodeId), selectedNodeId: nodeId, node: null });
+    },
+    /**
+     * A node was moved among its siblings (UI-003 "Move up"/"Move down", TechSpec 2.4): the tree of the answer replaces
+     * the loaded one, all ancestors of the node are expanded so that it stays visible, and the selection stays. The
+     * loaded detail stays as well, with the new number, so that the node header and the focus on the action remain.
+     */
+    nodeMoved(planId: string, tree: TreeNodeDto[], nodeId: string) {
+      if (planId !== state.planId || state.view === null) return;
+      const moved = tree.find((node) => node.id === nodeId);
+      const node =
+        state.node !== null && moved !== undefined && state.node.node.id === nodeId
+          ? { ...state.node, node: { ...state.node.node, number: moved.number } }
+          : state.node;
+      set({ view: { ...state.view, nodes: tree }, expandedIds: withAncestors(state.expandedIds, tree, nodeId), node });
     },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });
     },
   };
+}
+
+/** The expansion state with all ancestors of `nodeId` expanded, so that the node is visible in the tree. */
+function withAncestors(expandedIds: ReadonlySet<string>, tree: readonly TreeNodeDto[], nodeId: string): ReadonlySet<string> {
+  const parentById = new Map(tree.map((node) => [node.id, node.parentId]));
+  const expanded = new Set(expandedIds);
+  for (let id = parentById.get(nodeId) ?? null; id !== null; id = parentById.get(id) ?? null) expanded.add(id);
+  return expanded;
+}
+
+/**
+ * Place of a node among the children of its parent in the tree (pre-order): 1-based position and number of siblings.
+ * null for the root and an unknown node. "Move up" is disabled at position 1, "Move down" at the last (UI-003.disabled).
+ */
+export function siblingPlace(nodes: readonly TreeNodeDto[], nodeId: string): { position: number; count: number } | null {
+  const node = nodes.find((candidate) => candidate.id === nodeId);
+  if (node === undefined || node.parentId === null) return null;
+  const siblings = nodes.filter((candidate) => candidate.parentId === node.parentId);
+  return { position: siblings.indexOf(node) + 1, count: siblings.length };
 }
 
 export const planViewStore = createPlanViewStore();

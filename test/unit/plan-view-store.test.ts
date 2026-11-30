@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PlanViewDto, TreeNodeDto } from "../../src/shared/api-schemas";
-import { createPlanViewStore } from "../../src/web/state/plan-view-store";
+import type { NodeDetailDto } from "../../src/shared/api-schemas";
+import { createPlanViewStore, siblingPlace } from "../../src/web/state/plan-view-store";
 
 const PLAN = "01JPLAN0000000000000000000";
 const ROOT = "01JROOT0000000000000000000";
@@ -68,5 +69,70 @@ describe("plan view store nodeAdded", () => {
     const store = loadedStore([treeNode(ROOT, null, 0, 0)]);
     store.nodeAdded("01JOTHERPLAN00000000000000", [treeNode(ROOT, null, 0, 1), treeNode(NEW, ROOT, 1, 0)], NEW);
     expect(store.getState().selectedNodeId).toBe(ROOT);
+  });
+});
+
+describe("plan view store nodeMoved (UI-003 Move up / Move down)", () => {
+  const SIBLING = "01JS1BL1NG0000000000000000";
+  const detail = (id: string, number: string | null): NodeDetailDto => ({
+    node: { id, parentId: ROOT, depth: 1, number, title: id, objective: "" },
+    result: null,
+    backflow: [],
+    chat: { chatId: null, entries: [] },
+    aiDraft: null,
+    suggestions: null,
+    resultLock: "free",
+    aiRequest: null,
+    readOnly: null,
+  });
+  const numbered = (node: TreeNodeDto, number: string): TreeNodeDto => ({ ...node, number });
+
+  it("replaces the tree, keeps the selection and the loaded detail, with the new number of the moved node", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 2), numbered(treeNode(SIBLING, ROOT, 1, 0), "1"), numbered(treeNode(CHILD, ROOT, 1, 0), "2")]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, "2"));
+    const tree = [treeNode(ROOT, null, 0, 2), numbered(treeNode(CHILD, ROOT, 1, 0), "1"), numbered(treeNode(SIBLING, ROOT, 1, 0), "2")];
+
+    store.nodeMoved(PLAN, tree, CHILD);
+
+    const state = store.getState();
+    expect(state.view?.nodes).toEqual(tree);
+    expect(state.selectedNodeId).toBe(CHILD);
+    expect(state.node?.node).toMatchObject({ id: CHILD, number: "1" });
+    expect(state.node?.chat).toEqual({ chatId: null, entries: [] });
+  });
+
+  it("expands every ancestor of the moved node, so that it stays visible", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(GRANDCHILD, CHILD, 2, 0)]);
+    store.setExpanded(new Set());
+    store.nodeMoved(PLAN, [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(GRANDCHILD, CHILD, 2, 0)], GRANDCHILD);
+    expect([...store.getState().expandedIds].sort()).toEqual([ROOT, CHILD].sort());
+  });
+
+  it("ignores the answer for a plan that is no longer open", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    const before = store.getState().view;
+    store.nodeMoved("01JOTHERPLAN00000000000000", [treeNode(ROOT, null, 0, 0)], CHILD);
+    expect(store.getState().view).toBe(before);
+  });
+});
+
+describe("siblingPlace (UI-003.disabled for Move up / Move down)", () => {
+  const A = "01JA000000000000000000000A";
+  const B = "01JB000000000000000000000B";
+  const C = "01JC000000000000000000000C";
+  // Pre-order: B has a child between B and C.
+  const nodes = [treeNode(ROOT, null, 0, 3), treeNode(A, ROOT, 1, 0), treeNode(B, ROOT, 1, 1), treeNode(GRANDCHILD, B, 2, 0), treeNode(C, ROOT, 1, 0)];
+
+  it("gives the 1-based position among the siblings in tree order and the number of siblings", () => {
+    expect(siblingPlace(nodes, A)).toEqual({ position: 1, count: 3 });
+    expect(siblingPlace(nodes, B)).toEqual({ position: 2, count: 3 });
+    expect(siblingPlace(nodes, C)).toEqual({ position: 3, count: 3 });
+    expect(siblingPlace(nodes, GRANDCHILD)).toEqual({ position: 1, count: 1 });
+  });
+
+  it("is null for the root and for an unknown node", () => {
+    expect(siblingPlace(nodes, ROOT)).toBeNull();
+    expect(siblingPlace(nodes, "01JUNKNOWN0000000000000000")).toBeNull();
   });
 });

@@ -99,15 +99,25 @@ export class PlanRegistry {
    * id; a failed write leaves the loaded plan unchanged. Returns the loaded plan.
    */
   async writeNode(planId: string, build: (plan: LoadedPlan) => NodeFile): Promise<LoadedPlan> {
+    return this.writeNodes(planId, (plan) => [build(plan)]);
+  }
+
+  /**
+   * Like `writeNode` for several node files in one write job (TechSpec 2.0, 2.4: new keys for all siblings when
+   * moving). The files are written one after another; each written node is kept in the loaded plan at once, so after
+   * a failed write the loaded plan matches the files.
+   */
+  async writeNodes(planId: string, build: (plan: LoadedPlan) => NodeFile[]): Promise<LoadedPlan> {
     const runtime = await this.getLoaded(planId);
     const { plan } = runtime;
     return this.writeQueue.write(planId, runtime.stamp, async (touch) => {
-      const node = build(plan);
-      touch(`nodes/${node.id}.json`);
-      await this.deps.areaStore.writeNode(planId, node);
-      const index = plan.nodes.findIndex((existing) => existing.id === node.id);
-      if (index === -1) plan.nodes.push(node);
-      else plan.nodes[index] = node;
+      for (const node of build(plan)) {
+        touch(`nodes/${node.id}.json`);
+        await this.deps.areaStore.writeNode(planId, node);
+        const index = plan.nodes.findIndex((existing) => existing.id === node.id);
+        if (index === -1) plan.nodes.push(node);
+        else plan.nodes[index] = node;
+      }
       return plan;
     });
   }

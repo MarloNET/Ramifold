@@ -289,4 +289,28 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
     ).rejects.toBeInstanceOf(PlanNotFoundError);
     expect(log).toEqual([`job:${A}`, "refresh:"]);
   });
+
+  it("writeNodes writes several node files in one write job and keeps them in the loaded plan (TechSpec 2.4, moving)", async () => {
+    const { registry, log } = setupWrite();
+    const second: NodeFile = { ...child, id: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", title: "Ingestion", position: "a1" };
+    await registry.writeNode(A, () => child);
+    log.length = 0;
+
+    const result = await registry.writeNodes(A, () => [{ ...child, position: "a2" }, second]);
+
+    expect(log).toEqual([
+      `job:${A}`,
+      `write:${A}/${nodeId}:Retrieval`,
+      `write:${A}/${second.id}:Ingestion`,
+      `refresh:nodes/${nodeId}.json,nodes/${second.id}.json`,
+    ]);
+    expect(result.nodes).toEqual([root, { ...child, position: "a2" }, second]);
+  });
+
+  it("writeNodes: a failed write passes the error on, refreshes the touched path and leaves the loaded plan unchanged", async () => {
+    const { registry, log } = setupWrite({ failWrite: true });
+    await expect(registry.writeNodes(A, () => [child])).rejects.toMatchObject({ code: "ENOSPC" });
+    expect(log).toContain(`refresh:nodes/${nodeId}.json`);
+    expect((await registry.getLoaded(A)).plan.nodes).toEqual([root]);
+  });
 });

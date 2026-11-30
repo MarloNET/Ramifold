@@ -7,7 +7,7 @@ import { PlanService } from "../../src/server/plan/plan-service";
 import { buildTree } from "../../src/server/plan/tree-model";
 import { nodeDetailSchema, planViewSchema, type PlanListItemDto } from "../../src/shared/api-schemas";
 
-const unusedTreeEdit = { addChild: async () => expect.unreachable() };
+const unusedTreeEdit = { addChild: async () => expect.unreachable(), moveSibling: async () => expect.unreachable() };
 
 describe("PlanService.listPlans", () => {
   it("returns the listing of PlanRegistry (TechSpec 2.3)", async () => {
@@ -254,7 +254,7 @@ describe("PlanService.addNode (TechSpec 2.4)", () => {
     const answer = { nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N5", tree: [] };
     const service = new PlanService({
       planRegistry: unusedRegistry,
-      treeEditService: { addChild: async (...args) => (calls.push(args), answer) },
+      treeEditService: { ...unusedTreeEdit, addChild: async (...args) => (calls.push(args), answer) },
     });
     const body = { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", title: "Reranking", objective: "" };
     await expect(service.addNode(planId, body)).resolves.toBe(answer);
@@ -265,6 +265,34 @@ describe("PlanService.addNode (TechSpec 2.4)", () => {
     const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const body of [{}, { parentId: "x", title: "T" }, { parentId: "x", objective: "" }, { title: "T", objective: "" }]) {
       await expect(service.addNode(planId, body)).rejects.toBeInstanceOf(ZodError);
+    }
+  });
+});
+
+describe("PlanService.moveNode (TechSpec 2.4)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N5";
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+
+  it("passes the direction to TreeEditService.moveSibling and returns its answer", async () => {
+    const calls: unknown[] = [];
+    const answer = { tree: [], position: 1 };
+    const service = new PlanService({
+      planRegistry: unusedRegistry,
+      treeEditService: { ...unusedTreeEdit, moveSibling: async (...args) => (calls.push(args), answer) },
+    });
+    await expect(service.moveNode(planId, nodeId, { direction: "up" })).resolves.toBe(answer);
+    await service.moveNode(planId, nodeId, { direction: "down" });
+    expect(calls).toEqual([
+      [planId, nodeId, "up"],
+      [planId, nodeId, "down"],
+    ]);
+  });
+
+  it("a body without a valid direction is a schema error (400 bad_request), e.g. a new parent instead", async () => {
+    const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    for (const body of [{}, { direction: "left" }, { direction: "UP" }, null, { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2" }]) {
+      await expect(service.moveNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
   });
 });

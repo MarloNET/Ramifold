@@ -3,10 +3,15 @@ import { messages } from "../../text/messages";
 
 // Node header of UI-003 (TechSpec 2.16, 4.3): "<number> <title>" as the h1 of the page; the title wraps over several
 // lines. The root has no number. Right of it the icon row of the node actions in the order Rename, Edit objective,
-// Add child, Move up, Move down, then "Delete"; "Add child" (also at the root) opens UI-006. The other actions follow
-// with their tasks.
+// Add child, Move up, Move down, then "Delete"; "Add child" (also at the root) opens UI-006. "Move up"/"Move down" are
+// not shown at the root and are disabled (`aria-disabled`, focusable) at the first or last child (UI-003.disabled).
+// The other actions follow with their tasks.
 
-export function NodeHeader({ number, title, onAddChild }: { number: string | null; title: string; onAddChild: () => void }) {
+/** Place of the node among its siblings; null for the root. */
+export type NodeHeaderMove = { canMoveUp: boolean; canMoveDown: boolean; onMove: (direction: "up" | "down") => void };
+
+export function NodeHeader(props: { number: string | null; title: string; onAddChild: () => void; move: NodeHeaderMove | null }) {
+  const { number, title, onAddChild, move } = props;
   return (
     <header className="node-header">
       <h1 className="node-header__title">
@@ -15,6 +20,17 @@ export function NodeHeader({ number, title, onAddChild }: { number: string | nul
       </h1>
       <div className="node-header__actions">
         <IconButton icon="add-child" label={messages["UI-003.addChild"]} onPress={onAddChild} />
+        {move !== null && (
+          <>
+            <IconButton icon="move-up" label={messages["UI-003.moveUp"]} onPress={() => move.onMove("up")} isDisabled={!move.canMoveUp} />
+            <IconButton
+              icon="move-down"
+              label={messages["UI-003.moveDown"]}
+              onPress={() => move.onMove("down")}
+              isDisabled={!move.canMoveDown}
+            />
+          </>
+        )}
       </div>
     </header>
   );
