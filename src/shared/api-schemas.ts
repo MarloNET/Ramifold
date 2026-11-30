@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CAUSE_CODES, ERROR_CODES, UNREADABLE_CAUSES } from "./codes";
+import { CAUSE_CODES, ERROR_CODES, UNREADABLE_CAUSES, WRITE_CAUSES } from "./codes";
 import { aiRequestInfoSchema } from "./sse-events";
 
 // Request and response schemas of the HTTP API (TechSpec 2.0 to 2.5, 2.7). One section per feature.
@@ -133,6 +133,29 @@ export type MoveNodeRequestDto = z.infer<typeof moveNodeRequestSchema>;
 /** `200` of the move: the whole new tree in tree order and the new position, 1-based under the parent. */
 export const moveNodeResponseSchema = z.object({ tree: z.array(treeNodeSchema), position: z.number().int().min(1) });
 export type MoveNodeResponseDto = z.infer<typeof moveNodeResponseSchema>;
+
+/**
+ * `200` of GET /api/plans/:planId/nodes/:nodeId/deletion-impact (TechSpec 2.4 "Löschfolgen"): the node and all its
+ * descendants, their chats with at least one message, and their nodes whose current result is a fixed plan.
+ */
+export const deletionImpactSchema = z.object({
+  nodeCount: z.number().int().min(1),
+  chatCount: z.number().int().min(0),
+  fixedPlanCount: z.number().int().min(0),
+});
+export type DeletionImpactDto = z.infer<typeof deletionImpactSchema>;
+
+/** DELETE /api/plans/:planId/nodes/:nodeId (TechSpec 2.4): body `{}`; other fields are `400 bad_request`. */
+export const deleteNodeRequestSchema = z.strictObject({});
+export type DeleteNodeRequestDto = z.infer<typeof deleteNodeRequestSchema>;
+
+/** `200` of DELETE /api/plans/:planId/nodes/:nodeId: the parent of the deleted node and the whole new tree. */
+export const deleteNodeResponseSchema = z.object({ parentId: ulidSchema, tree: z.array(treeNodeSchema) });
+export type DeleteNodeResponseDto = z.infer<typeof deleteNodeResponseSchema>;
+
+/** `details` of `500 save_failed` (TechSpec 2.0): the cause of the failed write. */
+export const saveFailedDetailsSchema = z.object({ cause: z.enum(WRITE_CAUSES) });
+export type SaveFailedDetailsDto = z.infer<typeof saveFailedDetailsSchema>;
 
 // F-07 (chat projection, TechSpec 2.7)
 

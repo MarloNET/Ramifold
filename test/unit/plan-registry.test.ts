@@ -323,3 +323,97 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
     expect((await registry.getLoaded(A)).plan.nodes).toEqual([root]);
   });
 });
+
+describe("PlanRegistry.deleteNodes (TechSpec 2.4 \"Löschen\", 2.14)", () => {
+  const at = "2026-11-27T09:42:00.000Z";
+  const rootId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N0";
+  const parentId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N1";
+  const leafId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N2";
+  const nodeFile = (id: string, parent: string | null): NodeFile => ({ id, parentId: parent, position: "a0", title: id, objective: "", createdAt: at, updatedAt: at });
+
+  function setupDelete(options: { failOn?: string } = {}) {
+    const log: string[] = [];
+    const plan = {
+      planId: A,
+      title: "RAG",
+      createdAt: at,
+      nodes: [nodeFile(rootId, null), nodeFile(parentId, rootId), nodeFile(leafId, parentId)],
+      results: new Map([[leafId, []], [parentId, []]]),
+      chats: new Map([[leafId, {}], [parentId, {}]]),
+    } as unknown as LoadedPlan;
+    const stamp = { refresh: async (paths: string[]) => void log.push(`refresh:${paths.join(",")}`) } as PlanStamp;
+    const step = (name: string) => {
+      log.push(name);
+      if (options.failOn === name) throw Object.assign(new Error("injected"), { code: "EACCES" });
+    };
+    const areaStore = {
+      listPlanFolders: async () => [A],
+      loadPlan: async () => ({ check: { readable: true, plan } as PlanTreeCheck, stamp }),
+      chatFilesByNode: async () => {
+        log.push("chats?");
+        return new Map([[leafId, ["c1.jsonl", "c2.jsonl"]]]);
+      },
+      deleteChatFile: async (_: string, name: string) => step(`chat:${name}`),
+      resultFiles: async (_: string, nodeId: string) => (nodeId === leafId ? ["v1.json"] : []),
+      deleteResultFolder: async (_: string, nodeId: string) => step(`results:${nodeId}`),
+      deleteNodeFile: async (_: string, nodeId: string) => step(`node:${nodeId}`),
+      syncPlanFolders: async () => step("sync"),
+    } as unknown as AreaStore;
+    const writeQueue = {
+      write: async <T>(planId: string, jobStamp: PlanStamp, job: (touch: (relPath: string) => void) => Promise<T>) => {
+        log.push(`job:${planId}`);
+        const touched: string[] = [];
+        try {
+          return await job((relPath) => touched.push(relPath));
+        } finally {
+          await jobStamp.refresh(touched);
+        }
+      },
+    } as unknown as WriteQueue;
+    const registry = new PlanRegistry({ areaStore, errorReporter: { report: async () => undefined }, writeQueue });
+    return { registry, plan, log };
+  }
+
+  it("per node in the given order: chats, results, node file; then the folder sync and the stamp of every touched path", async () => {
+    const { registry, log } = setupDelete();
+    const result = await registry.deleteNodes(A, () => [leafId, parentId]);
+    expect(log).toEqual([
+      `job:${A}`,
+      "chats?",
+      "chat:c1.jsonl",
+      "chat:c2.jsonl",
+      `results:${leafId}`,
+      `node:${leafId}`,
+      `results:${parentId}`,
+      `node:${parentId}`,
+      "sync",
+      `refresh:chats/c1.jsonl,chats/c2.jsonl,results/${leafId}/v1.json,nodes/${leafId}.json,nodes/${parentId}.json`,
+    ]);
+    expect(result.nodes.map((n) => n.id)).toEqual([rootId]);
+    expect([...result.chats.keys()]).toEqual([]);
+    expect([...result.results.keys()]).toEqual([]);
+  });
+
+  it("an error of select deletes nothing", async () => {
+    const { registry, log, plan } = setupDelete();
+    await expect(
+      registry.deleteNodes(A, () => {
+        throw new PlanNotFoundError(A);
+      }),
+    ).rejects.toBeInstanceOf(PlanNotFoundError);
+    expect(log).toEqual([`job:${A}`, "refresh:"]);
+    expect(plan.nodes).toHaveLength(3);
+  });
+
+  it("a failure midway passes the error on; the loaded plan keeps exactly what is still on disk", async () => {
+    const { registry, log } = setupDelete({ failOn: `node:${parentId}` });
+    await expect(registry.deleteNodes(A, () => [leafId, parentId])).rejects.toMatchObject({ code: "EACCES" });
+    expect(log).not.toContain("sync");
+    expect(log.at(-1)).toBe(`refresh:chats/c1.jsonl,chats/c2.jsonl,results/${leafId}/v1.json,nodes/${leafId}.json,nodes/${parentId}.json`);
+    const { plan } = await registry.getLoaded(A);
+    // The leaf is gone; its parent lost chat and results (deleted before the failing node file) but stays in the tree.
+    expect(plan.nodes.map((n) => n.id)).toEqual([rootId, parentId]);
+    expect([...plan.chats.keys()]).toEqual([]);
+    expect([...plan.results.keys()]).toEqual([]);
+  });
+});

@@ -1,11 +1,14 @@
+import { Button } from "react-aria-components";
+import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { messages } from "../../text/messages";
 
 // Node header of UI-003 (TechSpec 2.16, 4.3): "<number> <title>" as the h1 of the page; the title wraps over several
 // lines. The root has no number. Right of it the icon row of the node actions in the order Rename, Edit objective,
-// Add child, Move up, Move down, then "Delete"; "Rename", "Edit objective" and "Add child" (also at the root) open
-// UI-006 in their mode. "Move up"/"Move down" are not shown at the root and are disabled (`aria-disabled`, focusable)
-// at the first or last child (UI-003.disabled). The other actions follow with their tasks.
+// Add child, Move up, Move down, then, after a separator line, "Delete" as a red text button with symbol `delete`;
+// "Rename", "Edit objective" and "Add child" (also at the root) open UI-006 in their mode. "Move up"/"Move down" are
+// not shown at the root and are disabled (`aria-disabled`, focusable) at the first or last child (UI-003.disabled).
+// "Delete" is not shown at the root (AC-REQ-015-04) and opens UI-007. The other actions follow with their tasks.
 
 /** Place of the node among its siblings; null for the root. */
 export type NodeHeaderMove = { canMoveUp: boolean; canMoveDown: boolean; onMove: (direction: "up" | "down") => void };
@@ -17,8 +20,10 @@ export function NodeHeader(props: {
   onEditObjective: () => void;
   onAddChild: () => void;
   move: NodeHeaderMove | null;
+  /** Opens UI-007; null for the root, which cannot be deleted. */
+  onDelete: (() => void) | null;
 }) {
-  const { number, title, onRename, onEditObjective, onAddChild, move } = props;
+  const { number, title, onRename, onEditObjective, onAddChild, move, onDelete } = props;
   return (
     <header className="node-header">
       <h1 className="node-header__title">
@@ -41,6 +46,14 @@ export function NodeHeader(props: {
           </>
         )}
       </div>
+      {onDelete !== null && (
+        <div className="node-header__delete">
+          <Button className="button button--danger-text" onPress={onDelete}>
+            <Icon name="delete" />
+            {messages["UI-003.delete"]}
+          </Button>
+        </div>
+      )}
     </header>
   );
 }

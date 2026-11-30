@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { AreaPaths } from "./area-paths";
 import { syncFolder, writeAndSync, writeJsonFileAtomic } from "./atomic-write";
-import type { NodeFile, PlanFile, SessionEntry } from "./file-schemas";
+import { chatHeaderLineSchema, type NodeFile, type PlanFile, type SessionEntry } from "./file-schemas";
 import { LocalStateFiles } from "./local-state-files";
 import { loadPlanFromDisk } from "./plan-loader";
 import { PlanStamp } from "./plan-stamp";
@@ -134,6 +134,55 @@ export class AreaStore {
   }
 
   /**
+   * Names of the chat files in `chats/` per `nodeId` of their header line (TechSpec 2.4 "Löschen", 2.14: a node can
+   * have several chats via Git). Only regular files are read, links never; a file without a valid header is skipped.
+   */
+  async chatFilesByNode(planId: string): Promise<Map<string, string[]>> {
+    const chatsDir = path.join(this.paths.planDir(planId), "chats");
+    const byNode = new Map<string, string[]>();
+    for (const entry of await readdirOrEmpty(chatsDir)) {
+      if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+      const text = await fsp.readFile(path.join(chatsDir, entry.name), "utf8");
+      const end = text.indexOf("\n");
+      const header = chatHeaderLineSchema.safeParse(parseJsonOrNull(end === -1 ? text : text.slice(0, end)));
+      if (header.success) byNode.set(header.data.nodeId, [...(byNode.get(header.data.nodeId) ?? []), entry.name]);
+    }
+    return byNode;
+  }
+
+  /** Deletes `chats/<name>`; a missing file is fine (TechSpec 2.4 "Löschen"). */
+  async deleteChatFile(planId: string, name: string): Promise<void> {
+    await unlinkIfPresent(path.join(this.paths.planDir(planId), "chats", name));
+  }
+
+  /** Names of the entries in `results/<nodeId>/`, empty if the folder does not exist. */
+  async resultFiles(planId: string, nodeId: string): Promise<string[]> {
+    return (await readdirOrEmpty(path.join(this.paths.planDir(planId), "results", nodeId))).map((entry) => entry.name);
+  }
+
+  /** Deletes the folder `results/<nodeId>/` with all versions; a link there is removed, never followed. */
+  async deleteResultFolder(planId: string, nodeId: string): Promise<void> {
+    await fsp.rm(path.join(this.paths.planDir(planId), "results", nodeId), { recursive: true, force: true });
+  }
+
+  /** Deletes `nodes/<nodeId>.json`; a missing file is fine (TechSpec 2.4 "Löschen"). */
+  async deleteNodeFile(planId: string, nodeId: string): Promise<void> {
+    await unlinkIfPresent(path.join(this.paths.nodesDir(planId), `${nodeId}.json`));
+  }
+
+  /** Folder fsync after deleting (TechSpec 2.4, 2.14): `nodes/`, and `chats/` and `results/` if they exist. */
+  async syncPlanFolders(planId: string): Promise<void> {
+    const planDir = this.paths.planDir(planId);
+    for (const folder of ["nodes", "chats", "results"]) {
+      try {
+        await syncFolder(fsp, path.join(planDir, folder));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  }
+
+  /**
    * Loads a plan completely and checks it (TechSpec 2.3); the file stamp is recorded before reading, so that a change
    * during loading shows up as a deviation (TechSpec 2.12). null if the folder has no `plan.json` (aborted creation).
    */
@@ -145,3 +194,28 @@ export class AreaStore {
 }
 
 const PLAN_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+async function readdirOrEmpty(dir: string) {
+  try {
+    return await fsp.readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function unlinkIfPresent(file: string): Promise<void> {
+  try {
+    await fsp.unlink(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+function parseJsonOrNull(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}

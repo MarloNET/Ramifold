@@ -138,6 +138,24 @@ textarea {
   color: var(--on-primary);
 }
 
+/* Destructive (DESIGN.md "Buttons"): filled error, only in the delete dialog UI-007 */
+.button--danger {
+  border-color: var(--error);
+  background: var(--error);
+  color: var(--on-primary);
+}
+
+/* "Delete" in the node header: red text button with symbol */
+.button--danger-text {
+  border-color: transparent;
+  background: transparent;
+  color: var(--error);
+}
+
+.button--danger-text[data-hovered] {
+  background: var(--error-bg);
+}
+
 /* Page */
 .page {
   max-width: 1100px;
@@ -607,6 +625,25 @@ code {
 
 .node-header__actions .button--icon {
   color: inherit;
+}
+
+/* "Delete" right of the icon row, after a separator line (UI-003 mockup) */
+.node-header__delete {
+  display: flex;
+  align-items: center;
+  margin-left: -8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--divider);
+}
+
+/* Numbers of the subtree in UI-007 */
+.delete-impact {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.delete-impact li + li {
+  margin-top: 4px;
 }
 
 .node-header__number {

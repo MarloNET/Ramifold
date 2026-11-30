@@ -1,21 +1,35 @@
-import type { TreeNodeDto } from "../../shared/api-schemas";
+import type { DeletionImpactDto, TreeNodeDto } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
 import { isoNow, systemClock, type Clock } from "../clock";
+import { DomainError } from "../domain-error";
 import { newId } from "../ids";
 import type { NodeFile } from "../area/file-schemas";
-import { MoveNotPossibleError, NodeNotFoundError, ValidationFailedError } from "./plan-errors";
+import type { LoadedPlan } from "../area/plan-validator";
+import {
+  MoveNotPossibleError,
+  NodeNotFoundError,
+  RootNotDeletableError,
+  SaveFailedError,
+  ValidationFailedError,
+  writeCauseOf,
+} from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { positionKeyBetween, positionKeysBetween } from "./position-keys";
-import { buildTree } from "./tree-model";
+import { buildTree, latestResultVersion } from "./tree-model";
 
-// Editing the tree (TechSpec 2.4 "Verhalten"): create and rename a node, change its objective and move it among its
-// siblings. Deleting follows with its task. Each change writes in one job of the plan's WriteQueue and answers with the
+// Editing the tree (TechSpec 2.4 "Verhalten"): create and rename a node, change its objective, move it among its
+// siblings and delete it with its subtree. Each change writes in one job of the plan's WriteQueue and answers with the
 // whole new tree, so the window shows the numbers without a second request (REQ-008, REQ-053).
 
 export class TreeEditService {
   private readonly clock: Clock;
 
-  constructor(private readonly deps: { planRegistry: Pick<PlanRegistry, "writeNode" | "writeNodes">; clock?: Clock }) {
+  constructor(
+    private readonly deps: {
+      planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes">;
+      clock?: Clock;
+    },
+  ) {
     this.clock = deps.clock ?? systemClock;
   }
 
@@ -122,4 +136,64 @@ export class TreeEditService {
     });
     return { tree: buildTree(plan), position };
   }
+
+  /**
+   * Consequences of deleting a node (TechSpec 2.4 "Löschfolgen", REQ-015): the node and all its descendants, their
+   * chats with at least one message (question or answer), and their nodes whose current result is `fixed`. Only
+   * reads; an unknown node is `404 node_not_found`.
+   */
+  async deletionImpact(planId: string, nodeId: string): Promise<DeletionImpactDto> {
+    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+    if (!plan.nodes.some((node) => node.id === nodeId)) throw new NodeNotFoundError(planId, nodeId);
+    const subtree = subtreeLeavesFirst(plan, nodeId);
+    return {
+      nodeCount: subtree.length,
+      chatCount: subtree.filter((id) => plan.chats.get(id)?.events.some((e) => e.t === "planner_message" || e.t === "ai_start")).length,
+      fixedPlanCount: subtree.filter((id) => latestResultVersion(plan.results.get(id) ?? [])?.status === "fixed").length,
+    };
+  }
+
+  /**
+   * Deletes a node with its subtree (TechSpec 2.4 "Löschen", 2.14, REQ-015): in the write job the node must exist
+   * (`404 node_not_found`) and must not be the root (`409 root_not_deletable`); then the files go from the leaves,
+   * per node chats, results and node file, and the folders are synced. A failed file operation is `500 save_failed`
+   * with its cause; the nodes deleted before stay deleted, so the tree stays valid. Answers with the parent, which the
+   * window selects, and the whole new tree. Ending a running AI request and dropping the runtime data of the subtree
+   * follow with task #87.
+   */
+  async deleteSubtree(planId: string, nodeId: string): Promise<{ parentId: string; tree: TreeNodeDto[] }> {
+    let parentId = "";
+    try {
+      const plan = await this.deps.planRegistry.deleteNodes(planId, (loaded) => {
+        const node = loaded.nodes.find((existing) => existing.id === nodeId);
+        if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
+        if (node.parentId === null) throw new RootNotDeletableError(planId, nodeId);
+        parentId = node.parentId;
+        return subtreeLeavesFirst(loaded, nodeId);
+      });
+      return { parentId, tree: buildTree(plan) };
+    } catch (error) {
+      const errno = (error as NodeJS.ErrnoException | null)?.code;
+      if (error instanceof DomainError || typeof errno !== "string" || !errno.startsWith("E")) throw error;
+      throw new SaveFailedError(writeCauseOf(errno));
+    }
+  }
+}
+
+/**
+ * The node and all its descendants in post-order, siblings in tree order: every node comes after all of its
+ * descendants (leaves first).
+ */
+function subtreeLeavesFirst(plan: LoadedPlan, nodeId: string): string[] {
+  const children = new Map<string, string[]>();
+  for (const node of buildTree(plan)) {
+    if (node.parentId !== null) children.set(node.parentId, [...(children.get(node.parentId) ?? []), node.id]);
+  }
+  const ordered: string[] = [];
+  const visit = (id: string) => {
+    for (const child of children.get(id) ?? []) visit(child);
+    ordered.push(id);
+  };
+  visit(nodeId);
+  return ordered;
 }

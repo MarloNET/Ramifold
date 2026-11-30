@@ -214,3 +214,34 @@ describe("plan view store objectiveChanged (UI-006 Edit objective, DER-26-02)", 
     expect(store.getState().node).toEqual(detail(CHILD, CHILD));
   });
 });
+
+describe("plan view store nodeDeleted (UI-007 success, DER-28-02)", () => {
+  const OTHER = "01JOTHER000000000000000000";
+
+  it("replaces the tree, selects the parent (its detail loads anew) and drops the deleted nodes from the expansion state", () => {
+    const store = loadedStore([
+      treeNode(ROOT, null, 0, 2),
+      treeNode(CHILD, ROOT, 1, 1),
+      treeNode(GRANDCHILD, CHILD, 2, 0),
+      treeNode(OTHER, ROOT, 1, 0),
+    ]);
+    store.select(CHILD);
+    const tree = [treeNode(ROOT, null, 0, 1), treeNode(OTHER, ROOT, 1, 0)];
+
+    store.nodeDeleted(PLAN, tree, ROOT);
+
+    const state = store.getState();
+    expect(state.view?.nodes).toEqual(tree);
+    expect(state.selectedNodeId).toBe(ROOT);
+    expect(state.node).toBeNull();
+    expect([...state.expandedIds]).toEqual([ROOT]);
+  });
+
+  it("ignores the answer for a plan that is no longer open", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.nodeDeleted("01JOTHERPLAN00000000000000", [treeNode(ROOT, null, 0, 0)], ROOT);
+    expect(store.getState().selectedNodeId).toBe(CHILD);
+    expect(store.getState().view?.nodes).toHaveLength(2);
+  });
+});

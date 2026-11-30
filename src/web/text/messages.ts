@@ -16,6 +16,16 @@ export const messages = {
   "MSG-001.tooOld":
     'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.',
 
+  // MSG-002 with the short text of its cause (uiux-design.md "Ursachen beim Speichern", KL-01; `unknown` KL-04). Every
+  // short text ends with its own full stop, which is the one after "<cause>".
+  "MSG-002": (cause: string) => `Your change was not saved. Cause: ${cause} Your input is still here; you can try again.`,
+  "MSG-002.no_permission": "Ramifold has no permission to write to the project folder.",
+  "MSG-002.read_only_file_system": "The project folder is on a read-only file system.",
+  "MSG-002.disk_full": "The disk is full.",
+  "MSG-002.file_system_error": "A file system error occurred. Details are in the terminal and the error log.",
+  "MSG-002.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
+  "MSG-004": "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
+
   "ModalDialog.close": "Close",
 
   "ToastRegion.close": "Close",
@@ -81,6 +91,8 @@ export const messages = {
   "UI-003.moveDown": "Move down",
   "UI-003.movedToPosition": (position: number) => `Moved to position ${position}`,
   "UI-003.saved": "Saved",
+  "UI-003.delete": "Delete",
+  "UI-003.nodeDeleted": "Node deleted",
 
   "UI-006.addChildTitle": (number: string | null, title: string) =>
     number === null ? `Add child to ${title}` : `Add child to ${number} ${title}`,
@@ -98,7 +110,16 @@ export const messages = {
   "UI-006.titleRequired": "A title is required.",
   "UI-006.titleTooLong": "The title can be at most 200 characters.",
 
-  "UI-011.title": (title: string) => `${title} cannot be opened`,
+  "UI-007.title": (number: string | null, title: string) => (number === null ? `Delete ${title}?` : `Delete ${number} ${title}?`),
+  "UI-007.text": "This permanently deletes the following. There is no undo.",
+  "UI-007.nodeCount": (n: number) => `${n} ${n === 1 ? "node" : "nodes"} (this node and all sub-nodes)`,
+  "UI-007.chatCount": (n: number) => `${n} ${n === 1 ? "chat" : "chats"} with at least one message`,
+  "UI-007.fixedPlanCount": (n: number) => `${n} ${n === 1 ? "fixed plan" : "fixed plans"}`,
+  "UI-007.cancel": "Cancel",
+  "UI-007.deletePermanently": "Delete permanently",
+  "UI-007.deleting": "Deleting…",
+
+  "UI-011.title":(title: string) => `${title} cannot be opened`,
   "UI-011.titleUntitled": "This project cannot be opened",
   "UI-011.text": "Ramifold cannot read the data of this project. Ramifold did not change anything.",
   "UI-011.cause": "Cause",

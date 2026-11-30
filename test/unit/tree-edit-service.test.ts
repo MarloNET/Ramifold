@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { NodeFile } from "../../src/server/area/file-schemas";
-import type { LoadedPlan } from "../../src/server/area/plan-validator";
-import { MoveNotPossibleError, NodeNotFoundError, PlanNotFoundError, ValidationFailedError } from "../../src/server/plan/plan-errors";
+import type { NodeFile, ResultVersionFile } from "../../src/server/area/file-schemas";
+import type { LoadedChat, LoadedPlan } from "../../src/server/area/plan-validator";
+import {
+  MoveNotPossibleError,
+  NodeNotFoundError,
+  PlanNotFoundError,
+  RootNotDeletableError,
+  SaveFailedError,
+  ValidationFailedError,
+} from "../../src/server/plan/plan-errors";
 import type { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { TreeEditService } from "../../src/server/plan/tree-edit-service";
 
@@ -44,7 +51,9 @@ function setup() {
     chats: new Map(),
   } as LoadedPlan;
   const written: NodeFile[] = [];
-  const planRegistry: Pick<PlanRegistry, "writeNode" | "writeNodes"> = {
+  const planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes"> = {
+    getLoaded: async () => expect.unreachable(),
+    deleteNodes: async () => expect.unreachable(),
     writeNode: async (planId, build) => {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
       const built = build(plan);
@@ -227,7 +236,9 @@ function setupMove(childPositions: [string, string, string] = ["a0", "a1", "a2"]
   } as LoadedPlan;
   /** One entry per write job (one call of writeNodes), with the nodes written in it. */
   const jobs: NodeFile[][] = [];
-  const planRegistry: Pick<PlanRegistry, "writeNode" | "writeNodes"> = {
+  const planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes"> = {
+    getLoaded: async () => expect.unreachable(),
+    deleteNodes: async () => expect.unreachable(),
     writeNode: async () => expect.unreachable(),
     writeNodes: async (planId, build) => {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
@@ -384,5 +395,151 @@ describe("TreeEditService.changeObjective", () => {
     expect(error).toBeInstanceOf(NodeNotFoundError);
     expect((error as NodeNotFoundError).details).toEqual({ planId: PLAN_ID, nodeId: unknown });
     expect(written).toEqual([]);
+  });
+});
+
+// TechSpec 2.4 "Löschfolgen" and "Löschen" (REQ-015): counting the subtree, deleting it from the leaves.
+
+const DEL = {
+  root: "01JDQ7Z8M3A6Y2W4X5V7T9R3N0",
+  n1: "01JDQ7Z8M3A6Y2W4X5V7T9R3N1",
+  n2: "01JDQ7Z8M3A6Y2W4X5V7T9R3N2",
+  chunking: "01JDQ7Z8M3A6Y2W4X5V7T9R3N3",
+  embedding: "01JDQ7Z8M3A6Y2W4X5V7T9R3N4",
+  quantization: "01JDQ7Z8M3A6Y2W4X5V7T9R3N5",
+  reranking: "01JDQ7Z8M3A6Y2W4X5V7T9R3N6",
+};
+
+const version = (id: string, nodeId: string, status: "concept" | "fixed", createdAt: string): ResultVersionFile =>
+  ({ id, nodeId, status, content: "x", createdAt }) as ResultVersionFile;
+const chatOf = (nodeId: string, events: LoadedChat["events"]): LoadedChat =>
+  ({ chatId: `C${nodeId.slice(1)}`, header: { t: "chat", id: `C${nodeId.slice(1)}`, nodeId, createdAt: at }, events }) as LoadedChat;
+const question = { t: "planner_message", id: "01JDQ7Z8M3A6Y2W4X5V7T9R3M1", text: "Frage", at } as LoadedChat["events"][number];
+const answerStart = {
+  t: "ai_start",
+  id: "01JDQ7Z8M3A6Y2W4X5V7T9R3M2",
+  replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R3M1",
+  sessionRebuilt: false,
+  at,
+} as LoadedChat["events"][number];
+const otherLine = { t: "future_line", id: "01JDQ7Z8M3A6Y2W4X5V7T9R3M3" } as unknown as LoadedChat["events"][number];
+
+function setupDelete(options: { fail?: { afterNodes: number; errno: string } | Error } = {}) {
+  const plan = {
+    planId: PLAN_ID,
+    title: "Eigenes produktives RAG",
+    createdAt: "2026-11-03T10:00:00.000Z",
+    // Not in tree order on purpose: the position decides the order of the siblings.
+    nodes: [
+      node(DEL.root, null, "a0", "Eigenes produktives RAG"),
+      node(DEL.reranking, DEL.n2, "a2", "Reranking"),
+      node(DEL.quantization, DEL.embedding, "a0", "Quantisierung"),
+      node(DEL.embedding, DEL.n2, "a1", "Embedding-Modell"),
+      node(DEL.n2, DEL.root, "a1", "Retrieval"),
+      node(DEL.chunking, DEL.n2, "a0", "Chunking"),
+      node(DEL.n1, DEL.root, "a0", "Datenquellen und Ingestion"),
+    ],
+    results: new Map([
+      // The current version decides: Embedding-Modell is fixed, Reranking was fixed and is a concept again.
+      [DEL.embedding, [version("01JDQ7Z8M3A6Y2W4X5V7T9R3V1", DEL.embedding, "concept", "2026-11-04T10:00:00.000Z"), version("01JDQ7Z8M3A6Y2W4X5V7T9R3V2", DEL.embedding, "fixed", "2026-11-04T11:00:00.000Z")]],
+      [DEL.reranking, [version("01JDQ7Z8M3A6Y2W4X5V7T9R3V3", DEL.reranking, "fixed", "2026-11-04T10:00:00.000Z"), version("01JDQ7Z8M3A6Y2W4X5V7T9R3V4", DEL.reranking, "concept", "2026-11-04T11:00:00.000Z")]],
+      [DEL.n1, [version("01JDQ7Z8M3A6Y2W4X5V7T9R3V5", DEL.n1, "fixed", "2026-11-04T10:00:00.000Z")]],
+    ]),
+    chats: new Map([
+      [DEL.n2, chatOf(DEL.n2, [question])],
+      [DEL.chunking, chatOf(DEL.chunking, [answerStart])],
+      [DEL.embedding, chatOf(DEL.embedding, [otherLine])],
+      [DEL.n1, chatOf(DEL.n1, [question])],
+    ]),
+  } as LoadedPlan;
+  const deleted: string[] = [];
+  const planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes"> = {
+    getLoaded: async (planId) => {
+      if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
+      return { state: "writable", planId, plan, stamp: {} } as Awaited<ReturnType<PlanRegistry["getLoaded"]>>;
+    },
+    writeNode: async () => expect.unreachable(),
+    writeNodes: async () => expect.unreachable(),
+    deleteNodes: async (planId, select) => {
+      if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
+      const fail = options.fail;
+      if (fail instanceof Error) throw fail;
+      for (const id of select(plan)) {
+        if (fail !== undefined && deleted.length === fail.afterNodes) throw Object.assign(new Error("injected"), { code: fail.errno });
+        deleted.push(id);
+        plan.nodes = plan.nodes.filter((n) => n.id !== id);
+      }
+      return plan;
+    },
+  };
+  return { service: new TreeEditService({ planRegistry, clock: { now: () => new Date(at) } }), deleted, plan };
+}
+
+describe("TreeEditService.deletionImpact", () => {
+  it("AC-REQ-015-01: counts the node and all descendants, chats with a question or an answer, current fixed plans", async () => {
+    const { service, deleted } = setupDelete();
+    await expect(service.deletionImpact(PLAN_ID, DEL.n2)).resolves.toEqual({ nodeCount: 5, chatCount: 2, fixedPlanCount: 1 });
+    expect(deleted).toEqual([]);
+  });
+
+  it("a leaf without chat and result counts only itself; the root counts the whole plan", async () => {
+    const { service } = setupDelete();
+    await expect(service.deletionImpact(PLAN_ID, DEL.quantization)).resolves.toEqual({ nodeCount: 1, chatCount: 0, fixedPlanCount: 0 });
+    await expect(service.deletionImpact(PLAN_ID, DEL.root)).resolves.toEqual({ nodeCount: 7, chatCount: 3, fixedPlanCount: 2 });
+  });
+
+  it("an unknown node is NodeNotFoundError, an unknown plan PlanNotFoundError", async () => {
+    const { service } = setupDelete();
+    await expect(service.deletionImpact(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R3Z9")).rejects.toBeInstanceOf(NodeNotFoundError);
+    await expect(service.deletionImpact("01JDQ7Z8M3A6Y2W4X5V7T9R3P9", DEL.n2)).rejects.toBeInstanceOf(PlanNotFoundError);
+  });
+});
+
+describe("TreeEditService.deleteSubtree", () => {
+  it("DER-28-05: deletes from the leaves, siblings in tree order; answers with the parent and the new tree", async () => {
+    const { service, deleted } = setupDelete();
+    const { parentId, tree } = await service.deleteSubtree(PLAN_ID, DEL.n2);
+    expect(deleted).toEqual([DEL.chunking, DEL.quantization, DEL.embedding, DEL.reranking, DEL.n2]);
+    expect(parentId).toBe(DEL.root);
+    expect(tree.map((n) => `${n.number} ${n.title}`)).toEqual(["null Eigenes produktives RAG", "1 Datenquellen und Ingestion"]);
+  });
+
+  it("AC-REQ-015-04: the root is RootNotDeletableError; nothing is deleted", async () => {
+    const { service, deleted } = setupDelete();
+    const error = await service.deleteSubtree(PLAN_ID, DEL.root).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RootNotDeletableError);
+    expect((error as RootNotDeletableError).details).toEqual({ planId: PLAN_ID, nodeId: DEL.root });
+    expect(deleted).toEqual([]);
+  });
+
+  it("an unknown node is NodeNotFoundError; nothing is deleted", async () => {
+    const { service, deleted } = setupDelete();
+    await expect(service.deleteSubtree(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R3Z9")).rejects.toBeInstanceOf(NodeNotFoundError);
+    expect(deleted).toEqual([]);
+  });
+
+  it.each([
+    ["EACCES", "no_permission"],
+    ["EPERM", "no_permission"],
+    ["EROFS", "read_only_file_system"],
+    ["ENOSPC", "disk_full"],
+    ["EDQUOT", "disk_full"],
+    ["EIO", "file_system_error"],
+    ["ELOOP", "file_system_error"],
+  ])("DER-28-05: a failure midway with %s is SaveFailedError with cause %s; the leaves deleted before stay deleted", async (errno, cause) => {
+    const { service, deleted, plan } = setupDelete({ fail: { afterNodes: 2, errno } });
+    const error = await service.deleteSubtree(PLAN_ID, DEL.n2).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SaveFailedError);
+    expect((error as SaveFailedError).details).toEqual({ cause });
+    expect(deleted).toEqual([DEL.chunking, DEL.quantization]);
+    // Leaves first: every remaining node still has its parent.
+    const ids = new Set(plan.nodes.map((n) => n.id));
+    expect(plan.nodes.filter((n) => n.parentId !== null && !ids.has(n.parentId))).toEqual([]);
+  });
+
+  it("an error without errno code is passed on unchanged (500 internal_error)", async () => {
+    const unexpected = new TypeError("boom");
+    const { service } = setupDelete({ fail: unexpected });
+    await expect(service.deleteSubtree(PLAN_ID, DEL.n2)).rejects.toBe(unexpected);
   });
 });
