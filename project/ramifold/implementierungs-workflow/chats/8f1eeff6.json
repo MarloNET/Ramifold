@@ -557,5 +557,556 @@
       }
     ],
     "at": "2026-11-30T18:13:47.094Z"
+  },
+  {
+    "role": "user",
+    "text": "kurz nochmal zum QA, der QA sollte aber eigentlich nur dann laufen, wenn es um wirklich wichtige tickets geht oder? oder meinst der QA sollte vielleicht sogar nur auf ganze UserStories oder auf Features laufen?",
+    "at": "2026-11-30T18:16:11.211Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ja, so ist es geplant: Die QA läuft **nur bei `risk:high`**, und das setzt der Oberplan auch so fest. Normale Tickets gehen nach `approve` des Reviewers direkt ins `merge-gate`. Ob ein Ticket `risk:high` ist, ergibt sich aus Vorschlag und `risk-rules.yml` (Knoten 1).\n\nDie Idee mit QA auf Story- oder Feature-Ebene ist aber gut, weil sie etwas anderes prüft:\n\n| | QA pro Ticket (`risk:high`) | QA pro Story/Feature (Epic) |\n|---|---|---|\n| **Prüft** | Ob dieses Ticket seine Akzeptanzkriterien erfüllt | Ob die Teile zusammen funktionieren und die Kriterien der Story erfüllt sind |\n| **Zeitpunkt** | Vor dem Merge, kann ihn also blockieren | Erst wenn alle Sub-Issues auf `done` stehen, der Code ist dann schon auf main |\n| **Bei Fehlern** | Zurück an den Entwickler (zählt als Runde) | Neue Fehler-Tickets im Backlog, die Story bleibt offen |\n| **Kosten** | Ein Lauf pro kritischem Ticket | Ein Lauf pro Story, insgesamt eher wenige |\n| **Voraussetzung** | Vorhanden | Akzeptanzkriterien am Epic (Knoten 1) und ein Auslöser, sobald alle Kinder `done` sind (Knoten 2) |\n\nIch empfehle **beide Ebenen**, weil sie sich ergänzen:\n- Die QA pro Ticket bleibt bei `risk:high` als Schutz vor dem Merge. Das ist gesetzt.\n- Die Story-QA kommt zusätzlich als **Abnahme pro Story bzw. Feature**. Ihr Ergebnis ist ein Bericht plus Fehler-Tickets, danach nimmt der Mensch die Story ab. Sie blockiert nichts, sie schließt die Story ab.\n\nFür den Pilot reicht die Ticket-QA. Die Story-QA kann als zweite Ausbaustufe folgen (Knoten 7). Rolle und Format würde ich trotzdem schon hier mitdefinieren, weil sie fast gleich sind wie bei der Ticket-QA: gleiche Werkzeuge und Sandbox, nur der Kontext ist die Story mit allen Sub-Issues und ihren PRs, und `fail` erzeugt Tickets statt einer Runde.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Auf welchen Ebenen soll QA laufen?",
+        "header": "QA-Ebene",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Ticket + Story-Abnahme",
+            "description": "Die QA pro Ticket bei risk:high vor dem Merge bleibt. Zusätzlich gibt es eine QA zur Abnahme, sobald alle Tickets der Story auf done stehen. Fehler werden zu neuen Tickets, danach nimmt der Mensch ab. Die Story-QA kommt erst nach dem Pilot.",
+            "recommended": true
+          },
+          {
+            "label": "Nur Ticket (risk:high)",
+            "description": "Wie bisher geplant. Das ist am einfachsten, Fehler im Zusammenspiel der Tickets findet aber niemand automatisch.",
+            "recommended": false
+          },
+          {
+            "label": "Nur Story/Feature",
+            "description": "Weniger Läufe, aber risk:high-Tickets würden ohne QA gemerged. Das widerspricht dem Oberplan und müsste dort geändert werden.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T18:16:28.954Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Auf welchen Ebenen soll QA laufen? → Nur Ticket (risk:high)",
+    "answers": [
+      {
+        "selected": [
+          "Nur Ticket (risk:high)"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T18:17:07.774Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Festgehalten: Die QA läuft **nur pro Ticket bei `risk:high`**. Eine Story-QA gibt es nicht, Schritt 4 bleibt unverändert.\n\nDamit sind wir zurück bei **Schritt 5: Requirements-Agent**. Der Entwurf von oben gilt weiter. Offen sind noch diese vier Entscheidungen:",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Soll der Requirements-Agent neben der Klärung auch Tickets aus den Anforderungen anlegen?",
+        "header": "Umfang",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Ja, als Entwürfe",
+            "description": "Er legt aus REQ-Abschnitten Tickets auf status:backlog an. Freigegeben wird weiterhin über package:approved am Epic. Das ist im Oberplan schon vorgesehen.",
+            "recommended": true
+          },
+          {
+            "label": "Nur Klärung",
+            "description": "Tickets legt immer der Mensch an. Das ist eine kleinere Rolle, die man später erweitern kann.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Welches Modell beantwortet Klärungsfragen?",
+        "header": "Req-Modell",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Anderes als Fragender",
+            "description": "Ein zweiter Blick auf die Frage. Was einem Modell unklar ist, kann das andere oft aus den Dokumenten beantworten.",
+            "recommended": true
+          },
+          {
+            "label": "Fest ein Modell",
+            "description": "Das ergibt einheitliche Antworten und einen einheitlichen Prompt, die Last auf diesem Abo steigt aber.",
+            "recommended": false
+          },
+          {
+            "label": "Gleiches wie Fragender",
+            "description": "Die Last bleibt auf demselben Abo, aber dasselbe Modell kommt oft zu derselben Unklarheit.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wann darf er antworten, statt zu eskalieren?",
+        "header": "Schwelle",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nur mit Zitat",
+            "description": "Er antwortet nur, wenn die Antwort direkt aus einem zitierten Dokument folgt. Das Skript prüft, ob das Zitat existiert. Das entspricht der Regel 'nicht raten'.",
+            "recommended": true
+          },
+          {
+            "label": "Auch abgeleitet",
+            "description": "Er darf schlussfolgern, die Antwort wird als 'inferred' markiert. Das führt zu weniger Eskalationen, birgt aber ein Risiko für falsche Annahmen.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Was passiert mit gefundenen Lücken in den Anforderungen (doc_gap)?",
+        "header": "Doku-Lücken",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Folge-Ticket anlegen",
+            "description": "Das Skript legt ein Backlog-Ticket 'Anforderung ergänzen' an, damit sich dieselbe Frage nicht wiederholt.",
+            "recommended": true
+          },
+          {
+            "label": "Nur am Ticket vermerken",
+            "description": "Die Lücke steht im Kommentar und wird nicht weiterverfolgt.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T18:17:18.825Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Soll der Requirements-Agent neben der Klärung auch Tickets aus den Anforderungen anlegen? → Ja, als Entwürfe\n2. Welches Modell beantwortet Klärungsfragen? → Anderes als Fragender\n3. Wann darf er antworten, statt zu eskalieren? → Eigene Antwort: Auch abgeleitet möglich, aber versuchen imer zu zitieren. Dennoch auch ableiten möglich, damit es nicht zu viele escalated gibt\n4. Was passiert mit gefundenen Lücken in den Anforderungen (doc_gap)? → Folge-Ticket anlegen",
+    "answers": [
+      {
+        "selected": [
+          "Ja, als Entwürfe"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Anderes als Fragender"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [],
+        "custom": "Auch abgeleitet möglich, aber versuchen imer zu zitieren. Dennoch auch ableiten möglich, damit es nicht zu viele escalated gibt"
+      },
+      {
+        "selected": [
+          "Folge-Ticket anlegen"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T18:24:23.445Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Festgehalten:\n- Der Requirements-Agent legt auch Ticket-Entwürfe an.\n- Klärungsfragen beantwortet das jeweils andere Modell als der Fragende.\n- Eine Lücke in den Anforderungen erzeugt ein Folge-Ticket.\n- Abgeleitete Antworten sind erlaubt, aber nur nachrangig zu Zitaten.\n\n## Schritt 5b: Angepasstes Format für Klärungen\n\n```json\n\"outcome\": \"answered | escalate\",\n\"result\": {\n  \"basis\": \"quoted | inferred\",\n  \"answer\": \"…\",\n  \"sources\": [{\"doc\": \"…\", \"ref\": \"REQ-12\", \"quote\": \"wörtlich\"}],\n  \"reasoning\": \"Pflicht bei inferred: wie aus den Quellen abgeleitet\",\n  \"human_question\": \"nur bei escalate\", \"options\": [\"…\"],\n  \"doc_gap\": \"optional\"\n}\n```\n\n**Regeln im Prompt:**\n1. Immer zuerst nach einer Stelle zum Zitieren suchen.\n2. Ableiten ist nur erlaubt, wenn die Antwort aus mindestens einer zitierten Quelle **folgt** und keine andere Quelle ihr widerspricht.\n3. Gibt es keine Quelle, einen Widerspruch oder mehrere gleich plausible Antworten, wird eskaliert.\n\n**Prüfung durch das Skript:** Auch `inferred` braucht mindestens eine echte Quelle mit Zitat, das im Dokument existiert. Abgeleitete Antworten werden am Ticket sichtbar als „abgeleitet“ markiert und erzeugen immer ein `doc_gap`-Folge-Ticket. So wird die Ableitung später zur festen Anforderung.\n\n**Vorschlag zur Absicherung:** Bei `risk:high` sind abgeleitete Antworten nicht erlaubt. Dort entscheidet der Mensch, er muss ohnehin freigeben.\n\n## Schritt 5c: Modus Ticket-Entwürfe\n\n**Auftrag:** Aus einem Anforderungsabschnitt bzw. Epic kleine, umsetzbare Tickets im Format des Issue Forms schneiden. Jedes Ticket bekommt Akzeptanzkriterien und REQ-Bezug. Der Agent rät nicht: Unklare Stellen werden zu offenen Fragen am Epic statt zu Tickets.\n\n**Kontext:** Epic, betroffene Anforderungsdokumente, bestehende Tickets des Epics (gegen Dubletten), Repo-Struktur nur lesend (für die betroffenen Pfade), `risk-rules.yml`.\n\n**Format:**\n\n```json\n\"outcome\": \"drafted | blocked\",\n\"result\": {\n  \"tickets\": [{\n    \"key\": \"T1\",\n    \"title\": \"…\", \"description\": \"…\",\n    \"acceptance_criteria\": [\"…\"],\n    \"req_ids\": [\"REQ-12\"], \"paths\": [\"src/…\"],\n    \"risk_proposal\": \"low | medium | high\",\n    \"blocked_by\": [\"T0\", \"#123\"]\n  }],\n  \"open_questions\": [\"…\"]\n}\n```\n\nDas Skript legt die Tickets als Sub-Issues des Epics auf `status:backlog` an und löst die `blocked_by`-Beziehungen auf. Danach läuft der normale DoR-Check (Knoten 1). Freigegeben wird nur über `package:approved`.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Sind abgeleitete Antworten bei risk:high erlaubt?",
+        "header": "Inferred",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nein, dort eskalieren",
+            "description": "Bei kritischen Tickets nur zitierte Antworten, sonst entscheidet der Mensch. Das betrifft wenige Tickets und senkt das Risiko deutlich.",
+            "recommended": true
+          },
+          {
+            "label": "Ja, überall",
+            "description": "Weniger Eskalationen. Bei risk:high fängt die menschliche Freigabe Fehler noch ab, allerdings spät.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wer startet das Anlegen von Ticket-Entwürfen?",
+        "header": "Auslöser",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Mensch per Label am Epic",
+            "description": "Zum Beispiel setzt ein Mensch ctl:draft-tickets am Epic, die Steuerung startet einen Lauf und entfernt das Label danach. Das ist kontrolliert und hat klare Kosten.",
+            "recommended": true
+          },
+          {
+            "label": "Automatisch bei neuem Epic",
+            "description": "Jedes neue Epic mit Verweis auf eine Anforderung wird sofort zerlegt. Das spart einen Klick, kostet aber auch Tokens bei Epics, die noch nicht fertig sind.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Darf ein erneuter Lauf bestehende Entwürfe ändern?",
+        "header": "Erneut",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nein, nur ergänzen",
+            "description": "Er legt nur fehlende Tickets an, bestehende bleiben unberührt. Das ist sicher, weil der Mensch sie vielleicht schon bearbeitet hat.",
+            "recommended": true
+          },
+          {
+            "label": "Backlog-Tickets aktualisieren",
+            "description": "Tickets auf status:backlog dürfen überschrieben werden. Das ist praktisch bei geänderten Anforderungen, überschreibt aber manuelle Änderungen.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T18:24:45.127Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Sind abgeleitete Antworten bei risk:high erlaubt? → Nein, dort eskalieren\n2. Wer startet das Anlegen von Ticket-Entwürfen? → Eigene Antwort: das hier verstehe ich nicht ganz\n3. Darf ein erneuter Lauf bestehende Entwürfe ändern? → Nein, nur ergänzen",
+    "answers": [
+      {
+        "selected": [
+          "Nein, dort eskalieren"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [],
+        "custom": "das hier verstehe ich nicht ganz"
+      },
+      {
+        "selected": [
+          "Nein, nur ergänzen"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T18:28:44.649Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Festgehalten:\n- Bei `risk:high` sind nur zitierte Antworten erlaubt, sonst wird eskaliert.\n- Ein erneuter Lauf darf bestehende Ticket-Entwürfe nicht ändern, er legt nur fehlende an.\n\n## Zu Frage 2, einfacher erklärt\n\nDer Requirements-Agent kann aus einer Anforderung automatisch Tickets erzeugen. Beispiel: Ein Epic „Login-Funktion“ verweist auf REQ-10 bis REQ-15, und der Agent macht daraus 6 kleine Tickets. Irgendetwas muss ihm aber sagen: **„Zerlege jetzt dieses Epic.“** Die Frage ist, wer oder was dieses Signal gibt:\n\n- **Variante A, der Mensch gibt den Startschuss:** Du legst das Epic an, schreibst es fertig und setzt dann ein Label, zum Beispiel `ctl:draft-tickets`. Erst dann läuft der Agent und legt die Tickets an. Danach entfernt das Skript das Label wieder.\n  → Du bestimmst den Zeitpunkt, und es wird nichts zerlegt, was noch unfertig ist.\n\n- **Variante B, automatisch:** Sobald ein neues Epic mit Verweis auf eine Anforderung entsteht, läuft der Agent sofort los.\n  → Ein Klick weniger, aber wenn du das Epic noch überarbeiten willst, wurden die Tickets schon aus dem halbfertigen Stand erzeugt. Das kostet Tokens und erzeugt Tickets, die du dann aufräumen musst.\n\nIn beiden Fällen landen die Tickets nur auf `backlog`. Umgesetzt wird erst, wenn du das Paket mit `package:approved` freigibst. Ich empfehle Variante A.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Wer gibt den Startschuss, damit der Agent ein Epic in Tickets zerlegt?",
+        "header": "Auslöser",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Mensch per Label",
+            "description": "Du setzt am fertigen Epic ein Label wie ctl:draft-tickets, dann läuft der Agent. Du bestimmst den Zeitpunkt, und es wird nichts zerlegt, was noch unfertig ist.",
+            "recommended": true
+          },
+          {
+            "label": "Automatisch",
+            "description": "Jedes neue Epic wird sofort zerlegt. Das spart einen Klick, kann aber aus einem halbfertigen Epic Tickets erzeugen.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T18:28:55.357Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Wer gibt den Startschuss, damit der Agent ein Epic in Tickets zerlegt? → Eigene Antwort: ich glaube der requirements agent ist hier falsch verstanden worden bzw wir reden aneinander vorbei. Der reqwuremnts agent soll eigenbtlich nur dafür da sein um requirements fragen zu beantworten, notfalls wenn eine große lücke existiert, diese mit den aktuellen doumenten etc zu füllen und dafür ein ticket anzulegen. Es wird aber nie so sein, dass dieser ein komplettes backlog selbnständig entwürft.",
+    "answers": [
+      {
+        "selected": [],
+        "custom": "ich glaube der requirements agent ist hier falsch verstanden worden bzw wir reden aneinander vorbei. Der reqwuremnts agent soll eigenbtlich nur dafür da sein um requirements fragen zu beantworten, notfalls wenn eine große lücke existiert, diese mit den aktuellen doumenten etc zu füllen und dafür ein ticket anzulegen. Es wird aber nie so sein, dass dieser ein komplettes backlog selbnständig entwürft."
+      }
+    ],
+    "at": "2026-11-30T18:31:09.071Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Stimmt, da habe ich den Requirements-Agent zu weit gefasst. Den **Modus „Ticket-Entwürfe“ (5c) streiche ich komplett**. Der Agent zerlegt nie selbst einen Backlog.\n\n## Schritt 5, korrigiert: Requirements-Agent\n\n**Auftrag (nur dieser):**\n1. **Frage beantworten:** wenn möglich zitiert, sonst abgeleitet (bei `risk:high` nur zitiert).\n2. **Lücke füllen:** Fehlt etwas in den Anforderungen, formuliert er aus den vorhandenen Dokumenten einen Vorschlag, wie die Lücke zu schließen ist. Daraus wird **ein** Ticket.\n3. **Eskalieren:** wenn weder Zitat noch saubere Ableitung möglich ist, oder bei `risk:high`.\n\n**Angepasstes Format:**\n\n```json\n\"outcome\": \"answered | escalate\",\n\"result\": {\n  \"basis\": \"quoted | inferred\",\n  \"answer\": \"…\",\n  \"sources\": [{\"doc\": \"…\", \"ref\": \"REQ-12\", \"quote\": \"wörtlich\"}],\n  \"reasoning\": \"Pflicht bei inferred\",\n  \"human_question\": \"nur bei escalate\", \"options\": [\"…\"],\n  \"gap\": {\n    \"title\": \"…\",\n    \"missing\": \"was in den Anforderungen fehlt\",\n    \"proposal\": \"vorgeschlagener Anforderungstext, aus den Quellen abgeleitet\",\n    \"sources\": [\"…\"]\n  }\n}\n```\n\n**Ablauf bei einer Lücke:**\n- Das aktuelle Ticket läuft mit der abgeleiteten Antwort weiter, damit es nicht blockiert. Ausnahme ist `risk:high`.\n- Das Skript legt aus `gap` ein Ticket auf `status:backlog` an, als Sub-Issue desselben Epics und mit Verweis auf das auslösende Ticket.\n- Wie im Oberplan gilt: Der Agent legt höchstens Tickets an, freigeben tut immer der Mensch.\n\nOffen ist nur noch, was dieses Lücken-Ticket konkret beauftragt:",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Was soll das Ticket für eine Anforderungslücke beauftragen?",
+        "header": "Lücken-Ticket",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Doku ergänzen",
+            "description": "Das Ticket lautet 'Anforderung ergänzen' und enthält den vorgeschlagenen Text. Ein Mensch prüft ihn und übernimmt ihn ins Anforderungsdokument. Der Code des auslösenden Tickets ist schon nach der Ableitung gebaut.",
+            "recommended": true
+          },
+          {
+            "label": "Umsetzung nachziehen",
+            "description": "Das Ticket beauftragt fehlende Funktionalität, die durch die Lücke aufgefallen ist, und geht später an einen Entwickler-Agent.",
+            "recommended": false
+          },
+          {
+            "label": "Je nach Fall",
+            "description": "Der Agent gibt im Feld gap den Typ an, docs oder feature, und das Skript legt das passende Ticket an.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T18:31:26.055Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Was soll das Ticket für eine Anforderungslücke beauftragen? → Eigene Antwort: erklär mir die optionen hier nochmal genauer",
+    "answers": [
+      {
+        "selected": [],
+        "custom": "erklär mir die optionen hier nochmal genauer"
+      }
+    ],
+    "at": "2026-11-30T18:33:02.992Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Gern, an einem Beispiel.\n\n**Ausgangslage:** Ein Entwickler-Agent baut das Ticket „Passwort zurücksetzen“ und fragt: *„Wie lange ist der Reset-Link gültig?“* In den Anforderungen steht dazu nichts Direktes. Im Sicherheitskonzept steht aber: *„Einmal-Tokens gelten höchstens 1 Stunde.“* Der Requirements-Agent leitet daraus ab: **1 Stunde**. Der Entwickler baut weiter. Es bleibt eine Lücke: Die Anforderung zum Reset-Link selbst fehlt im Dokument.\n\n### Option 1: Doku ergänzen\nEs entsteht ein Ticket *„REQ ergänzen: Gültigkeit des Reset-Links“* mit dem fertigen Vorschlag *„Der Reset-Link ist 1 Stunde gültig (abgeleitet aus Sicherheitskonzept, Abschnitt 3)“*.\n- Am Code ändert sich nichts, der ist schon mit 1 Stunde gebaut.\n- Das Ticket sorgt nur dafür, dass die Entscheidung **in den Anforderungen festgehalten** wird. So fragt beim nächsten Ticket niemand erneut, und ein Mensch hat die Ableitung bestätigt.\n- Ist der Mensch anderer Meinung („nein, 24 Stunden“), entsteht daraus eine normale Änderung.\n\n### Option 2: Umsetzung nachziehen\nBei derselben Klärung fällt etwas anderes auf: *„Was passiert, wenn der Account gesperrt ist?“* Dafür gibt es weder eine Anforderung noch Code, und es gehört auch nicht zu diesem Ticket.\n- Es entsteht ein Ticket *„Reset für gesperrte Accounts abweisen“*, also **neue Funktionalität**, die später ein Entwickler-Agent baut.\n- Das ist eigentlich schon der Schritt Richtung „Backlog entwerfen“, den du nicht willst.\n\n### Option 3: Je nach Fall\nDer Agent entscheidet selbst, ob es eine Doku-Lücke (Option 1) oder eine Funktions-Lücke (Option 2) ist.\n\n**Meine Empfehlung: nur Option 1.** Sie passt genau zu deiner Beschreibung: Der Agent füllt die Lücke aus den Dokumenten und hält sie in einem Ticket fest. Fällt ihm dabei fehlende Funktionalität auf, schreibt er das nur als Hinweis in dasselbe Ticket. Ob daraus ein Umsetzungs-Ticket wird, entscheidest du.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Was soll das Ticket für eine Anforderungslücke beauftragen?",
+        "header": "Lücken-Ticket",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Nur Doku ergänzen",
+            "description": "Ein Ticket mit dem vorgeschlagenen Anforderungstext. Fehlende Funktionalität steht darin nur als Hinweis, und du entscheidest, ob daraus ein Umsetzungs-Ticket wird.",
+            "recommended": true
+          },
+          {
+            "label": "Doku + Umsetzung",
+            "description": "Bei fehlender Funktionalität legt der Agent zusätzlich ein Umsetzungs-Ticket auf backlog an. Das ist bequemer, aber der Agent erzeugt damit selbst Arbeit.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T18:33:21.532Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Was soll das Ticket für eine Anforderungslücke beauftragen? → Eigene Antwort: also egentlich sollte beides passieren, doku und umsetzung. Aber was ist mit den anderen Dokumenten wie UI, Architektur und Technischer Spezifikation?\n\noder sollten wir die tickets erstellen und sammeln, aber extra taggen, dass die nicht umgesetzt werden sollen? So sehe ich es glaube viel besser als wenn es nur notizen unter einem ticket sind. was meinst du",
+    "answers": [
+      {
+        "selected": [],
+        "custom": "also egentlich sollte beides passieren, doku und umsetzung. Aber was ist mit den anderen Dokumenten wie UI, Architektur und Technischer Spezifikation?\n\noder sollten wir die tickets erstellen und sammeln, aber extra taggen, dass die nicht umgesetzt werden sollen? So sehe ich es glaube viel besser als wenn es nur notizen unter einem ticket sind. was meinst du"
+      }
+    ],
+    "at": "2026-11-30T18:38:39.493Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Ich finde deine Idee besser als Notizen. Ein echtes Ticket kann man sortieren, suchen, freigeben oder verwerfen, ein Hinweis in einem Kommentar geht unter. Dabei gibt es aber **eine wichtige Falle**:\n\n> Wenn das Lücken-Ticket ein Sub-Issue eines Epics ist, das schon `package:approved` hat, würde es nach dem Oberplan automatisch `ready` werden, sobald der DoR-Check grün ist. Es würde also umgesetzt, ohne dass du es gesehen hast.\n\nDie Markierung „nicht umsetzen“ muss deshalb **für die Steuerung bindend** sein, nicht nur ein Hinweis für Menschen.\n\n## Mein Vorschlag\n\n**1. Ein eigener Zustand `status:proposed` vor `backlog`.** Das passt zum Grundsatz „genau ein `status:*`-Label“. Für die Steuerung gilt dann: Ein Ticket auf `proposed` wird nie `ready`, auch nicht bei `package:approved`. Nur ein Mensch verschiebt es nach `backlog` (angenommen) oder `cancelled` (verworfen). Das muss Knoten 1 ins Statusmodell aufnehmen, ich gebe es als Anforderung dorthin weiter.\n\n**2. Alle Dokumentarten, nicht nur die Anforderungen.** Der Agent liest alle Projektdokumente: Anforderungen, UI, Architektur und technische Spezifikation. Eine Lücke kann in jedem davon liegen. Pro Lücke entstehen:\n- ein **Doku-Ticket** je betroffenem Dokument, mit dem vorgeschlagenen Text\n- bei fehlender Funktionalität zusätzlich ein **Umsetzungs-Ticket**, das vom Doku-Ticket abhängt (`blocked by`). Gebaut wird also erst, wenn die Doku festgezogen ist.\n\nAlle diese Tickets landen auf `status:proposed`, mit dem Label `origin:requirements-agent` und einem Verweis auf das auslösende Ticket.\n\n**3. Angepasstes Format.** Aus `gap` wird `proposals[]`:\n\n```json\n\"proposals\": [{\n  \"key\": \"P1\",\n  \"kind\": \"docs | feature\",\n  \"doc_type\": \"requirements | ui | architecture | techspec\",\n  \"doc\": \"docs/…/datei.md\",\n  \"title\": \"…\",\n  \"missing\": \"was fehlt\",\n  \"proposal\": \"vorgeschlagener Text bzw. gewünschtes Verhalten\",\n  \"sources\": [{\"doc\": \"…\", \"quote\": \"…\"}],\n  \"blocked_by\": [\"P0\"]\n}]\n```\n\nDer Agent kann so trotzdem keinen Backlog entwerfen. Er schlägt nur Tickets vor, und zwar nur aus einer konkreten Klärung heraus. Sinnvoll ist zusätzlich eine Obergrenze pro Klärung, etwa 3 Vorschläge.",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Wie werden vorgeschlagene Tickets markiert, damit sie nicht automatisch umgesetzt werden?",
+        "header": "Markierung",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "status:proposed",
+            "description": "Ein eigener Zustand vor backlog, den die Steuerung nie auf ready setzt. Erst ein Mensch verschiebt das Ticket nach backlog oder cancelled. Das ist sauber im Modell mit genau einem Status-Label.",
+            "recommended": true
+          },
+          {
+            "label": "Zusatz-Label proposal",
+            "description": "Das Ticket steht auf backlog plus Label proposal, und der DoR-Check überspringt es. Das ist einfacher, aber eine zweite Quelle für den Zustand, die man vergessen kann.",
+            "recommended": false
+          },
+          {
+            "label": "Eigenes Sammel-Repo/Project",
+            "description": "Vorschläge landen getrennt vom echten Backlog und werden bei Annahme verschoben. Das ist sehr sauber getrennt, macht aber mehr Aufwand.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Welche Dokumente darf der Agent lesen und für Lücken vorschlagen?",
+        "header": "Dokumente",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Alle Projektdokumente",
+            "description": "Anforderungen, UI, Architektur und technische Spezifikation. Fragen der Entwickler betreffen oft genau diese.",
+            "recommended": true
+          },
+          {
+            "label": "Nur Anforderungen",
+            "description": "Ein kleinerer Kontext, aber Fragen zu UI oder Architektur führen dann fast immer zur Eskalation.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Soll das Umsetzungs-Ticket vom Doku-Ticket abhängen?",
+        "header": "Abhängig",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Ja, blocked by Doku",
+            "description": "Gebaut wird erst, wenn die Doku festgezogen ist. Doku und Code passen dann zusammen, und der Entwickler hat eine klare Grundlage.",
+            "recommended": true
+          },
+          {
+            "label": "Nein, unabhängig",
+            "description": "Beides kann parallel laufen, das ist schneller. Der Code kann aber auf einem Text beruhen, der sich noch ändert.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wie viele Vorschläge darf eine einzelne Klärung höchstens erzeugen?",
+        "header": "Obergrenze",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Max. 3",
+            "description": "Das reicht für Doku-Lücke plus Umsetzung in einer oder zwei Dokumentarten und verhindert, dass der Agent viele Tickets auf einmal erzeugt.",
+            "recommended": true
+          },
+          {
+            "label": "Max. 5",
+            "description": "Mehr Spielraum für Lücken, die mehrere Dokumente betreffen.",
+            "recommended": false
+          },
+          {
+            "label": "Unbegrenzt",
+            "description": "Keine Bremse. Das passt nicht zu 'kein eigenständiger Backlog'.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T18:39:08.058Z"
+  },
+  {
+    "role": "user",
+    "text": "Antworten auf deine Fragen:\n1. Wie werden vorgeschlagene Tickets markiert, damit sie nicht automatisch umgesetzt werden? → status:proposed\n2. Welche Dokumente darf der Agent lesen und für Lücken vorschlagen? → Alle Projektdokumente\n3. Soll das Umsetzungs-Ticket vom Doku-Ticket abhängen? → Ja, blocked by Doku\n4. Wie viele Vorschläge darf eine einzelne Klärung höchstens erzeugen? → Max. 3",
+    "answers": [
+      {
+        "selected": [
+          "status:proposed"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Alle Projektdokumente"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Ja, blocked by Doku"
+        ],
+        "custom": ""
+      },
+      {
+        "selected": [
+          "Max. 3"
+        ],
+        "custom": ""
+      }
+    ],
+    "at": "2026-11-30T18:46:18.856Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Festgehalten:\n- Vorgeschlagene Tickets landen auf `status:proposed`, die Steuerung setzt sie nie selbst auf `ready`.\n- Der Agent liest alle Projektdokumente und darf für jede Dokumentart Lücken vorschlagen.\n- Ein Umsetzungs-Ticket hängt per `blocked by` vom Doku-Ticket ab.\n- Eine Klärung erzeugt höchstens 3 Vorschläge.\n\nFür Knoten 1 ist das eine Anforderung: Der Zustand `proposed` muss ins Statusmodell, und nur ein Mensch darf ihn nach `backlog` oder `cancelled` verschieben.\n\n## Schritt 6: Übergreifende Punkte\n\nDie vier Rollen sind damit definiert. Übrig bleiben die Punkte, die für alle Rollen gelten.\n\n**a) Werkzeuge je CLI (Zusammenfassung):**\n\n| Rolle | Dateien | Ausführen | Netz | GitHub |\n|---|---|---|---|---|\n| Entwickler | Repo lesen und schreiben, lokal committen | Build und Tests aus der Allowlist | nur Paket-Registries | — |\n| Reviewer | nur lesen | — | — | — |\n| QA | lesen, schreiben nur im Scratch-Verzeichnis | Tests und App starten | nur Paket-Registries | — |\n| Requirements | nur lesen (Repo und alle Dokumente) | — | — | — |\n\nUmgesetzt wird das bei Claude Code über eine Werkzeug-Allowlist und den Berechtigungsmodus, bei Codex über den Sandbox-Modus (read-only oder workspace-write) ohne Rückfragen. Die genauen Flags und die Isolation legt Knoten 3 fest. Hier gilt nur die Tabelle als Vorgabe.\n\n**b) Begrenzung des Kontexts (mein Vorschlag, entscheide ich ohne Rückfrage, wenn du nicht widersprichst):**\n- Das Skript gibt **Texte nur gezielt** mit: Ticket, REQ-Abschnitte, Findings, CI-Log höchstens die letzten ca. 200 Zeilen der fehlgeschlagenen Schritte.\n- Große Dinge wie der vollständige Diff ab einer bestimmten Größe oder ganze Dokumente kommen **als Dateiliste**, und der Agent liest sie selbst mit seinen Lesewerkzeugen.\n\n**c) Drei Entscheidungen, die du treffen musst:**",
+    "tools": [],
+    "questions": [
+      {
+        "question": "Gibt es getrennte Prompt-Vorlagen für Claude und Codex?",
+        "header": "Varianten",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Eine Vorlage + Adapter",
+            "description": "Pro Rolle eine Vorlage für beide Modelle. Unterschiede wie Dateinamen (CLAUDE.md oder AGENTS.md) und Aufrufparameter stehen in einem kleinen Adapter. Das bedeutet weniger Pflege, und Ergebnisse lassen sich vergleichen.",
+            "recommended": true
+          },
+          {
+            "label": "Getrennte Vorlagen",
+            "description": "Jedes Modell bekommt einen eigens optimierten Prompt. Das ist eventuell etwas besser, bedeutet aber doppelte Pflege, und die Vorlagen laufen auseinander.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wo liegen Prompt-Vorlagen und JSON-Schemas?",
+        "header": "Ablage",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Im Ziel-Repo",
+            "description": "Unter .github/agents/<rolle>/ (prompt.md, schema.json) neben ramifold.yml. Sie sind versioniert, und Änderungen laufen über PRs.",
+            "recommended": true
+          },
+          {
+            "label": "Zentrales Steuer-Repo",
+            "description": "Ein Repo für alle Projekte, die Steuerung zieht eine feste Version. Gut bei mehreren Ziel-Repos, aber ein zusätzlicher Ort.",
+            "recommended": false
+          }
+        ]
+      },
+      {
+        "question": "Wer setzt angenommene Doku-Tickets um?",
+        "header": "Doku-Tickets",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Entwickler-Agent",
+            "description": "Nach der Annahme läuft das Ticket den normalen Ablauf: PR, Review und Merge. Der Entwickler darf dabei nur unter docs/ schreiben. Der Text ist ohnehin schon vorgeschlagen.",
+            "recommended": true
+          },
+          {
+            "label": "Mensch",
+            "description": "Doku-Änderungen macht immer ein Mensch. Das ist maximale Kontrolle über die Anforderungen, aber Handarbeit.",
+            "recommended": false
+          }
+        ]
+      }
+    ],
+    "at": "2026-11-30T18:46:41.387Z"
+  },
+  {
+    "role": "user",
+    "text": "gib mir, was ich an knoten 1 Melden soll",
+    "at": "2026-11-30T18:47:04.727Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Hier ist die Meldung an Knoten 1 zum Kopieren:\n\n---\n\n**Anforderungen aus Knoten 4 (Agent-Rollen) an das Ticket- und Statusmodell**\n\n**1. Neuer Zustand `status:proposed`**\n- Er liegt vor `backlog`. Hier landen Tickets, die der Requirements-Agent aus einer Klärung vorschlägt.\n- Die Steuerung setzt ein Ticket auf `proposed` **nie** auf `ready`, auch nicht bei `package:approved` am Epic. Der DoR-Check überspringt es.\n- Erlaubte Übergänge macht **nur ein Mensch**: `proposed → backlog` (angenommen) und `proposed → cancelled` (verworfen).\n- Setzt ein Agent oder Bot einen anderen Übergang, wird er zurückgesetzt.\n\n**2. Vorgeschlagene Tickets**\n- Das Skript legt sie als Sub-Issue desselben Epics an, mit Verweis auf das auslösende Ticket.\n- Neues Label `origin:requirements-agent` in `labels.yml`.\n- Es gibt zwei Arten: Doku-Ticket (eines je betroffener Dokumentart: Anforderungen, UI, Architektur, technische Spezifikation) und Umsetzungs-Ticket. Das Umsetzungs-Ticket ist `blocked by` dem Doku-Ticket.\n- Eine Klärung erzeugt höchstens 3 Vorschläge.\n- Optional ist eine Kennzeichnung der Art, etwa `type:docs` oder `type:feature`, falls ihr Typ-Labels führt.\n\n**3. Akzeptanzkriterien einzeln adressierbar**\n- Im Issue Form sollen die Akzeptanzkriterien nummeriert sein (`AC-1`, `AC-2`, …). Die QA meldet ihr Ergebnis pro Kriterium (`pass`, `fail`, `not_verifiable`), und der Reviewer verweist darauf.\n- Die REQ-IDs müssen maschinenlesbar sein, damit das Skript die passenden Abschnitte als Kontext herausziehen kann.\n\n**4. Zusätzliche Felder im Statuskommentar (JSON)**\n- `agent`: Das Entwickler-Modell ist pro Ticket fest und wird nie gewechselt.\n- `findings[]`: `id` (`F-<runde>-<n>`, vom Skript vergeben), `severity` (`blocking`/`nit`), `source` (`review`/`qa`) und `state` (`open`, `resolved`, `upheld`, `withdrawn`, `disputed`).\n- `format_retries`: Zähler für ungültige oder fehlende Agent-Ausgabe, höchstens 2, danach `escalated`. Er zählt nicht als Review- oder CI-Runde.\n- `clarifications[]`: Frage, Fragender (Rolle), Antwort, `basis` (`quoted`/`inferred`) und Verweise auf erzeugte Vorschlags-Tickets.\n- `last_dev_result`: Verweis auf das letzte `result.json` des Entwicklers. Es dient als Übergabenotiz für die Nachbesserung.\n\n**5. Übergänge, die sich aus den Rollen-Ergebnissen ergeben**\n- `blocked` von **Entwickler, Reviewer oder QA** → `needs-clarification`, mit gespeichertem `resume_state`.\n- Reviewer `changes` → `changes-requested`, `review_rounds` + 1.\n- QA `fail` → `changes-requested`. Die Defects werden zu `blocking`-Findings, und **QA-fail zählt auf dieselbe Grenze von 3 Runden**.\n- QA `pass` → `awaiting-approval`. Kriterien mit `not_verifiable` werden dort für den Menschen hervorgehoben.\n- Requirements `answered` → zurück in den `resume_state`. Requirements `escalate` → an den Menschen (Weg in Knoten 6).\n- Bei `risk:high` sind nur zitierte Antworten (`quoted`) zulässig. Eine abgeleitete Antwort führt dort zur Eskalation.\n\n---\n\nEine Sache gehört nicht zu Knoten 1, sondern **an Knoten 2**: Da das Modell eines Tickets nie gewechselt wird, entfällt beim Abo-Limit das Ausweichen auf das andere Modell für laufende Tickets. Sie pausieren, nur neue Tickets dürfen auf das andere Modell gehen.",
+    "tools": [],
+    "at": "2026-11-30T18:47:26.199Z"
+  },
+  {
+    "role": "user",
+    "text": "und was braucht knoten 2? bitte mach es nicht zu lang",
+    "at": "2026-11-30T18:56:42.384Z"
+  },
+  {
+    "role": "assistant",
+    "text": "Hier ist die Meldung an Knoten 2:\n\n---\n\n**Anforderungen aus Knoten 4 (Agent-Rollen) an die Steuerung**\n\n**1. Agent-Lauf und Ergebnis**\n- Das Skript stellt pro Rolle den Kontext zusammen. Texte gibt es gezielt mit, das CI-Log höchstens die letzten ca. 200 Zeilen der fehlgeschlagenen Schritte. Große Diffs und Dokumente übergibt es als Dateiliste.\n- Der Agent schreibt `result.json`. Das Skript prüft die Datei gegen das Schema der Rolle und prüft die Konsistenz:\n  - `approve` nur ohne offenes `blocking`\n  - QA-`pass` nur ohne `fail`\n  - Zitate müssen im Dokument existieren\n- Ist die Ausgabe ungültig oder fehlt sie, gibt es bis zu **2 Wiederholungen** mit Hinweis auf den Fehler, danach `escalated`. Das zählt nicht als Runde.\n\n**2. Zuteilung**\n- Das Entwickler-Modell ist pro Ticket fest und wird nie gewechselt.\n- Reviewer und QA übernimmt immer das andere Modell. Die Klärung übernimmt das Modell, das nicht gefragt hat.\n- Beim Abo-Limit pausieren laufende Tickets. Nur neue Tickets dürfen auf das andere Modell ausweichen.\n\n**3. Runden**\n- Bei einer Nachbesserung startet der Entwickler frisch auf dem Branch. Er bekommt die offenen `blocking`-Findings, die Nits (optional) und das CI-Log, dazu sein letztes `result.json` als Übergabenotiz.\n- QA-`fail` zählt auf dieselbe Grenze von 3 Review-Runden.\n- Die Finding-IDs `F-<runde>-<n>` vergibt das Skript.\n\n**4. GitHub-Aktionen macht das Skript, nie der Agent**\n- Es pusht den Branch und öffnet bzw. aktualisiert den PR.\n- Es postet Findings, QA-Bericht und Klärungsantworten.\n- Es legt Vorschlags-Tickets auf `status:proposed` an, höchstens 3 pro Klärung, mit `blocked by` von Umsetzung auf Doku.\n\n**5. Neue Auslöser**\n- `blocked` von Entwickler, Reviewer oder QA startet den Requirements-Agent.\n- Bei `risk:high` startet nach `approve` des Reviewers die QA.\n\n---",
+    "tools": [],
+    "at": "2026-11-30T18:56:52.853Z"
   }
 ]
