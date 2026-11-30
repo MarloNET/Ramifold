@@ -182,7 +182,7 @@ describe("PATCH /api/plans/:planId/nodes/:nodeId {title}", () => {
     expect(t.errorLines).toEqual([]);
   });
 
-  it("400 bad_request for a body without title or with title and objective (TechSpec 2.4: exactly one)", async () => {
+  it("400 bad_request for an empty body or with title and objective (TechSpec 2.4: exactly one)", async () => {
     t = await startTestApp({ projectFolder });
     const before = await checksums(projectFolder);
     for (const body of [{}, { title: "Embedding-Modell", objective: OBJECTIVE }]) {
@@ -193,7 +193,7 @@ describe("PATCH /api/plans/:planId/nodes/:nodeId {title}", () => {
     expect(await checksums(projectFolder)).toEqual(before);
   });
 
-  it("idempotent: the same request id twice renames once and repeats the answer", async () => {
+  it("idempotent: the same request id twice repeats the answer; a later repetition does not rename again", async () => {
     t = await startTestApp({ projectFolder });
     const headers = headersOf(t);
     const [first, second] = await Promise.all([
@@ -202,5 +202,11 @@ describe("PATCH /api/plans/:planId/nodes/:nodeId {title}", () => {
     ]);
     expect(second.statusCode).toBe(200);
     expect(second.json()).toEqual(first.json());
+
+    // Another rename in between: repeating the first request id answers as before and keeps the newer title.
+    expect((await rename(t, { title: "Embedding-Verfahren" })).statusCode).toBe(200);
+    const repeated = await rename(t, { title: "Embedding-Modell" }, { headers });
+    expect(repeated.json()).toEqual(first.json());
+    expect(await readNodeFile(ID.n22)).toMatchObject({ title: "Embedding-Verfahren" });
   });
 });

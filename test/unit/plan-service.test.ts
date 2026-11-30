@@ -7,7 +7,11 @@ import { PlanService } from "../../src/server/plan/plan-service";
 import { buildTree } from "../../src/server/plan/tree-model";
 import { nodeDetailSchema, planViewSchema, type PlanListItemDto } from "../../src/shared/api-schemas";
 
-const unusedTreeEdit = { addChild: async () => expect.unreachable(), rename: async () => expect.unreachable() };
+const unusedTreeEdit = {
+  addChild: async () => expect.unreachable(),
+  rename: async () => expect.unreachable(),
+  changeObjective: async () => expect.unreachable(),
+};
 
 describe("PlanService.listPlans", () => {
   it("returns the listing of PlanRegistry (TechSpec 2.3)", async () => {
@@ -254,7 +258,7 @@ describe("PlanService.addNode (TechSpec 2.4)", () => {
     const answer = { nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N5", tree: [] };
     const service = new PlanService({
       planRegistry: unusedRegistry,
-      treeEditService: { addChild: async (...args) => (calls.push(args), answer), rename: async () => expect.unreachable() },
+      treeEditService: { ...unusedTreeEdit, addChild: async (...args) => (calls.push(args), answer) },
     });
     const body = { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", title: "Reranking", objective: "" };
     await expect(service.addNode(planId, body)).resolves.toBe(answer);
@@ -279,15 +283,27 @@ describe("PlanService.updateNode (TechSpec 2.4)", () => {
     const answer = { tree: [] };
     const service = new PlanService({
       planRegistry: unusedRegistry,
-      treeEditService: { addChild: async () => expect.unreachable(), rename: async (...args) => (calls.push(args), answer) },
+      treeEditService: { ...unusedTreeEdit, rename: async (...args) => (calls.push(args), answer) },
     });
     await expect(service.updateNode(planId, nodeId, { title: "Embedding-Modell" })).resolves.toBe(answer);
     expect(calls).toEqual([[planId, nodeId, { title: "Embedding-Modell" }]]);
   });
 
-  it("a body without title, with another field or with both title and objective is a schema error (400 bad_request)", async () => {
+  it("passes {objective} to TreeEditService.changeObjective and returns its answer", async () => {
+    const calls: unknown[] = [];
+    const answer = { tree: [] };
+    const service = new PlanService({
+      planRegistry: unusedRegistry,
+      treeEditService: { ...unusedTreeEdit, changeObjective: async (...args) => (calls.push(args), answer) },
+    });
+    await expect(service.updateNode(planId, nodeId, { objective: "" })).resolves.toBe(answer);
+    expect(calls).toEqual([[planId, nodeId, { objective: "" }]]);
+  });
+
+  it("not exactly one of title or objective, or another field, is a schema error (400 bad_request)", async () => {
     const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
-    for (const body of [{}, { title: 1 }, { title: "T", objective: "O" }, { title: "T", parentId: "x" }, null]) {
+    const bodies = [{}, { title: 1 }, { objective: null }, { title: "T", objective: "O" }, { title: "T", parentId: "x" }, { objective: "O", parentId: "x" }, null];
+    for (const body of bodies) {
       await expect(service.updateNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
   });

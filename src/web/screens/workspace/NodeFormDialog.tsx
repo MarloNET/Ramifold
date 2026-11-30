@@ -13,25 +13,38 @@ import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
 
-// UI-006 node form (docs/ux/screens/UI-006-node-form/screen.md, TechSpec 2.4), modes "Add child" and "Rename": states
-// default, validation, loading and success. "Add child": title "Add child to <number> <title>" (root without number),
-// fields "Title (required)" and "Objective" (empty), button "Add node". "Rename": title "Rename <number> <title>",
-// field "Title (required)" with the current title, button "Save title". Focus in the first field. The title is
-// checked on submit with `titleRule`; a server `422` shows the same way, and the node keeps its title (AC-REQ-012-02).
-// Ctrl/Cmd+Enter submits like the primary button. While the request runs, the button shows "Saving…", the fields are
-// locked and closing is ignored. On success the caller closes the dialog and shows the toast. Cancel, "x" and ESC
-// close without change; React Aria returns the focus to the node action. The mode "Edit objective" and the errors in
-// the dialog (MSG-002, -004, -005, read-only, server-down) follow with their tasks.
+// UI-006 node form (docs/ux/screens/UI-006-node-form/screen.md, TechSpec 2.4), modes "Add child", "Rename" and "Edit
+// objective": states default, validation, loading and success. "Add child": title "Add child to <number> <title>" (root
+// without number), fields "Title (required)" and "Objective" (empty), button "Add node". "Rename": title "Rename
+// <number> <title>", field "Title (required)" with the current title, button "Save title". "Edit objective": title
+// "Edit objective of <number> <title>", field "Objective" with the current objective (no length limit, may be empty),
+// button "Save objective". Focus in the first field. The title is checked on submit with `titleRule`; a server `422`
+// shows the same way, and the node keeps its title (AC-REQ-012-02). Ctrl/Cmd+Enter submits like the primary button.
+// While the request runs, the button shows "Saving…", the fields are locked and closing is ignored. On success the
+// caller closes the dialog and shows the toast. Cancel, "x" and ESC close without change; React Aria returns the focus
+// to the node action. The errors in the dialog (MSG-002, -004, -005, read-only, server-down) follow with their tasks.
 
 const TITLE_ERROR = {
   required: messages["UI-006.titleRequired"],
   max_length: messages["UI-006.titleTooLong"],
 } as const satisfies Record<ValidationRuleName, string>;
 
-export type NodeFormNode = { id: string; number: string | null; title: string };
+export type NodeFormNode = { id: string; number: string | null; title: string; objective: string };
 
-/** "Add child" to `node` or "Rename" `node`. */
-export type NodeFormMode = { kind: "add-child" | "rename"; node: NodeFormNode };
+/** "Add child" to `node`, "Rename" `node` or "Edit objective" of `node`. */
+export type NodeFormMode = { kind: "add-child" | "rename" | "edit-objective"; node: NodeFormNode };
+
+const DIALOG_TITLE = {
+  "add-child": messages["UI-006.addChildTitle"],
+  rename: messages["UI-006.renameTitle"],
+  "edit-objective": messages["UI-006.editObjectiveTitle"],
+} as const satisfies Record<NodeFormMode["kind"], (number: string | null, title: string) => string>;
+
+const PRIMARY_BUTTON = {
+  "add-child": messages["UI-006.addNode"],
+  rename: messages["UI-006.saveTitle"],
+  "edit-objective": messages["UI-006.saveObjective"],
+} as const satisfies Record<NodeFormMode["kind"], string>;
 
 export function NodeFormDialog(props: {
   api: ApiClient;
@@ -40,12 +53,14 @@ export function NodeFormDialog(props: {
   onClose: () => void;
   onAdded: (added: AddNodeResponseDto) => void;
   onRenamed: (tree: TreeNodeDto[]) => void;
+  onObjectiveChanged: (tree: TreeNodeDto[], objective: string) => void;
 }) {
-  const { api, planId, mode, onClose, onAdded, onRenamed } = props;
-  const { node } = mode;
-  const renaming = mode.kind === "rename";
-  const [title, setTitle] = useState(renaming ? node.title : "");
-  const [objective, setObjective] = useState("");
+  const { api, planId, mode, onClose, onAdded, onRenamed, onObjectiveChanged } = props;
+  const { node, kind } = mode;
+  const hasTitle = kind !== "edit-objective";
+  const hasObjective = kind !== "rename";
+  const [title, setTitle] = useState(kind === "rename" ? node.title : "");
+  const [objective, setObjective] = useState(kind === "edit-objective" ? node.objective : "");
   const [titleError, setTitleError] = useState<ValidationRuleName | null>(null);
   const [saving, setSaving] = useState(false);
   // Guards against a second submit before the state update renders (double click).
@@ -58,20 +73,26 @@ export function NodeFormDialog(props: {
   };
 
   const save = async () => {
-    if (renaming) {
-      const { tree } = await api.request("PATCH", `/api/plans/${planId}/nodes/${node.id}`, updateNodeResponseSchema, { title });
-      onRenamed(tree);
-    } else {
+    if (kind === "add-child") {
       onAdded(await api.post(`/api/plans/${planId}/nodes`, addNodeResponseSchema, { parentId: node.id, title, objective }));
+      return;
+    }
+    const path = `/api/plans/${planId}/nodes/${node.id}`;
+    if (kind === "rename") {
+      onRenamed((await api.request("PATCH", path, updateNodeResponseSchema, { title })).tree);
+    } else {
+      onObjectiveChanged((await api.request("PATCH", path, updateNodeResponseSchema, { objective })).tree, objective);
     }
   };
 
   const submit = async () => {
     if (savingRef.current) return;
-    const checked = titleRule(title);
-    if (!checked.valid) {
-      showTitleError(checked.rule);
-      return;
+    if (hasTitle) {
+      const checked = titleRule(title);
+      if (!checked.valid) {
+        showTitleError(checked.rule);
+        return;
+      }
     }
     setTitleError(null);
     savingRef.current = true;
@@ -98,7 +119,7 @@ export function NodeFormDialog(props: {
 
   return (
     <ModalDialog
-      title={renaming ? messages["UI-006.renameTitle"](node.number, node.title) : messages["UI-006.addChildTitle"](node.number, node.title)}
+      title={DIALOG_TITLE[kind](node.number, node.title)}
       showClose
       onClose={() => !savingRef.current && onClose()}
       footer={
@@ -115,31 +136,33 @@ export function NodeFormDialog(props: {
             data-pending={saving || undefined}
             onClick={() => void submit()}
           >
-            {saving ? messages["UI-006.saving"] : renaming ? messages["UI-006.saveTitle"] : messages["UI-006.addNode"]}
+            {saving ? messages["UI-006.saving"] : PRIMARY_BUTTON[kind]}
           </button>
         </>
       }
     >
       <div className="form" onKeyDown={onKeyDown}>
-        <TextField
-          className="field"
-          value={title}
-          onChange={setTitle}
-          isReadOnly={saving}
-          isInvalid={titleError !== null}
-          autoFocus
-        >
-          <Label>{messages["UI-006.titleLabel"]}</Label>
-          <Input ref={titleInput} />
-          {titleError !== null && (
-            <Text slot="errorMessage" className="field__error" role="alert">
-              <Icon name="error" size="compact" />
-              {TITLE_ERROR[titleError]}
-            </Text>
-          )}
-        </TextField>
-        {!renaming && (
-          <TextField className="field" value={objective} onChange={setObjective} isReadOnly={saving}>
+        {hasTitle && (
+          <TextField
+            className="field"
+            value={title}
+            onChange={setTitle}
+            isReadOnly={saving}
+            isInvalid={titleError !== null}
+            autoFocus
+          >
+            <Label>{messages["UI-006.titleLabel"]}</Label>
+            <Input ref={titleInput} />
+            {titleError !== null && (
+              <Text slot="errorMessage" className="field__error" role="alert">
+                <Icon name="error" size="compact" />
+                {TITLE_ERROR[titleError]}
+              </Text>
+            )}
+          </TextField>
+        )}
+        {hasObjective && (
+          <TextField className="field" value={objective} onChange={setObjective} isReadOnly={saving} autoFocus={!hasTitle}>
             <Label>{messages["UI-006.objectiveLabel"]}</Label>
             <TextArea rows={6} />
           </TextField>

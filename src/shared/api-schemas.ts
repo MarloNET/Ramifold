@@ -115,10 +115,11 @@ export const addNodeResponseSchema = z.object({ nodeId: ulidSchema, tree: z.arra
 export type AddNodeResponseDto = z.infer<typeof addNodeResponseSchema>;
 
 /**
- * PATCH /api/plans/:planId/nodes/:nodeId (TechSpec 2.4), "Rename": `{title}`, checked with `titleRule`. Other fields
- * (also `objective` together with `title`) are `400 bad_request`; "Edit objective" follows with its task.
+ * PATCH /api/plans/:planId/nodes/:nodeId (TechSpec 2.4): exactly one of `{title}` ("Rename", checked with `titleRule`)
+ * or `{objective}` ("Edit objective", text of any length, may be empty). Both, none or other fields are
+ * `400 bad_request`.
  */
-export const updateNodeRequestSchema = z.strictObject({ title: z.string() });
+export const updateNodeRequestSchema = z.union([z.strictObject({ title: z.string() }), z.strictObject({ objective: z.string() })]);
 export type UpdateNodeRequestDto = z.infer<typeof updateNodeRequestSchema>;
 
 /** `200` of PATCH /api/plans/:planId/nodes/:nodeId: the whole new tree in tree order. */

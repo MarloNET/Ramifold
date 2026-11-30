@@ -77,6 +77,15 @@ export function createPlanViewStore() {
       const node = state.node?.node.id === nodeId ? { ...state.node, node: { ...state.node.node, title: renamed.title } } : state.node;
       set({ view: { ...state.view, title, nodes: tree }, node });
     },
+    /**
+     * The objective of a node was changed (UI-006 "Edit objective", TechSpec 2.4): the tree of the answer replaces the
+     * loaded one; the shown node gets the new objective without reloading, so selection, expansion, result and chat stay.
+     */
+    objectiveChanged(planId: string, tree: TreeNodeDto[], nodeId: string, objective: string) {
+      if (planId !== state.planId || state.view === null) return;
+      const node = state.node?.node.id === nodeId ? { ...state.node, node: { ...state.node.node, objective } } : state.node;
+      set({ view: { ...state.view, nodes: tree }, node });
+    },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });
     },
