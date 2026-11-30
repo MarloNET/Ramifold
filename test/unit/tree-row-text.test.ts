@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STATUS_WORD, treeRowName, treeRowTooltipText } from "../../src/web/screens/workspace/tree-row-text";
+import { STATUS_WORD, hiddenCount, treeRowName, treeRowTooltipText } from "../../src/web/screens/workspace/tree-row-text";
 
 // TechSpec 2.16 "Baumzeile" and "Tooltip der Baumzeile" (Design v0.4.2, X2 (3), DL-02).
 
@@ -53,5 +53,16 @@ describe("treeRowTooltipText", () => {
 
   it("is '<full title> · <status word>' when the title is shortened", () => {
     expect(treeRowTooltipText("Embedding-Modell", "Concept", true)).toBe("Embedding-Modell · Concept");
+  });
+});
+
+describe("hiddenCount", () => {
+  it("is the number of all descendants of a collapsed node (AC-REQ-009-01: three children and a grandchild -> 4)", () => {
+    expect(hiddenCount({ descendantCount: 4 }, false)).toBe(4);
+  });
+
+  it("is 0 for an expanded node and for a node without descendants", () => {
+    expect(hiddenCount({ descendantCount: 4 }, true)).toBe(0);
+    expect(hiddenCount({ descendantCount: 0 }, false)).toBe(0);
   });
 });

@@ -274,7 +274,10 @@ test.describe("UI-003 tree with a German browser language (REQ-068)", () => {
     const arrow = treeRow(page, "2 Retrieval, Concept").getByRole("button");
     await expect(arrow).toHaveAccessibleName("Collapse 2 Retrieval, Concept");
     await arrow.click();
-    await expect(arrow).toHaveAccessibleName("Expand 2 Retrieval, Concept");
+    // Collapsed, the row name ends on "+n" (#77).
+    await expect(treeRow(page, "2 Retrieval, Concept, +1").getByRole("button")).toHaveAccessibleName(
+      "Expand 2 Retrieval, Concept, +1",
+    );
     await expect(tree(page).getByRole("button", { name: /Reduzieren|Erweitern/ })).toHaveCount(0);
   });
 });
@@ -356,7 +359,8 @@ test("UI-003 keyboard (DER-19-05): one tab stop, arrows, Home/End, Enter opens t
   await page.keyboard.press("ArrowLeft");
   await expect(retrieval).toBeFocused();
   await page.keyboard.press("ArrowLeft");
-  await expect(retrieval).toHaveAttribute("aria-expanded", "false");
+  // Collapsed, the row name ends on "+n" (#77).
+  await expect(treeRow(page, "2 Retrieval, Concept, +1")).toHaveAttribute("aria-expanded", "false");
   await expect(chunking).toHaveCount(0);
   await page.keyboard.press("ArrowRight");
   await expect(retrieval).toHaveAttribute("aria-expanded", "true");
