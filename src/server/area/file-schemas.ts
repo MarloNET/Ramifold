@@ -1,6 +1,7 @@
 import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
 import { CAUSE_CODES } from "../../shared/codes";
+import { nonEmptyTextRule } from "../../shared/validation-rules";
 
 // zod schemas of the files in the Ramifold area (TechSpec 3.1).
 
@@ -58,7 +59,7 @@ export const resultVersionFileSchema = z.looseObject({
   id: ulidSchema,
   nodeId: ulidSchema,
   status: z.enum(["concept", "fixed"]),
-  content: z.string().refine((content) => content.trim() !== ""),
+  content: z.string().refine((content) => nonEmptyTextRule(content).valid),
   createdAt: isoTimestampSchema,
 });
 export type ResultVersionFile = z.infer<typeof resultVersionFileSchema>;

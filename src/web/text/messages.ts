@@ -93,6 +93,23 @@ export const messages = {
   "UI-003.saved": "Saved",
   "UI-003.delete": "Delete",
   "UI-003.nodeDeleted": "Node deleted",
+  "UI-003.editResult": "Edit result",
+
+  "UI-004.unsavedChanges": "Unsaved changes",
+  "UI-004.newResult": "New result, not saved yet",
+  "UI-004.resultLabel": "Result (Markdown)",
+  "UI-004.preview": "Preview",
+  "UI-004.nothingToPreview": "Nothing to preview.",
+  "UI-004.resultRequired": "The result cannot be empty.",
+  "UI-004.discardDraft": "Discard draft",
+  "UI-004.unsavedDraft": "Unsaved draft",
+  "UI-004.saveAsConcept": "Save as concept",
+  "UI-004.saveAsFixedPlan": "Save as fixed plan",
+  "UI-004.saving": "Saving…",
+  "UI-004.savedAsConcept": "Saved as concept",
+  "UI-004.discardTitle": "Discard the draft?",
+  "UI-004.discard": "Discard",
+  "UI-004.keepEditing": "Keep editing",
 
   "UI-006.addChildTitle": (number: string | null, title: string) =>
     number === null ? `Add child to ${title}` : `Add child to ${number} ${title}`,

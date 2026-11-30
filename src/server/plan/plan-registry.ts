@@ -2,7 +2,7 @@ import type { CreatePlanResponseDto, PlanListItemDto } from "../../shared/api-sc
 import type { UnreadableCause } from "../../shared/codes";
 import type { AreaStore } from "../area/area-store";
 import type { PlanStamp } from "../area/plan-stamp";
-import type { NodeFile } from "../area/file-schemas";
+import type { NodeFile, ResultVersionFile } from "../area/file-schemas";
 import type { LoadedPlan } from "../area/plan-validator";
 import { WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
@@ -49,6 +49,7 @@ export class PlanRegistry {
         | "deleteResultFolder"
         | "deleteNodeFile"
         | "syncPlanFolders"
+        | "writeResultVersion"
       >;
       errorReporter: Pick<ErrorReporter, "report">;
       /** The write queue shared by all writing services; tests without writes may leave it out. */
@@ -164,6 +165,24 @@ export class PlanRegistry {
         plan.nodes = plan.nodes.filter((node) => node.id !== nodeId);
       }
       await areaStore.syncPlanFolders(planId);
+      return plan;
+    });
+  }
+
+  /**
+   * Write job for a new result version of a loaded plan (TechSpec 2.5, 2.12): `build` gets the loaded plan inside the
+   * job of the plan's WriteQueue and returns the version to write (an error of `build` writes nothing). The version is
+   * written atomically and then added to the versions of its node in the loaded plan; a failed write leaves the loaded
+   * plan unchanged. Returns the loaded plan.
+   */
+  async writeResultVersion(planId: string, build: (plan: LoadedPlan) => ResultVersionFile): Promise<LoadedPlan> {
+    const runtime = await this.getLoaded(planId);
+    const { plan } = runtime;
+    return this.writeQueue.write(planId, runtime.stamp, async (touch) => {
+      const version = build(plan);
+      touch(`results/${version.nodeId}/${version.id}.json`);
+      await this.deps.areaStore.writeResultVersion(planId, version);
+      plan.results.set(version.nodeId, [...(plan.results.get(version.nodeId) ?? []), version]);
       return plan;
     });
   }

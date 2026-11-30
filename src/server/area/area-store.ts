@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { AreaPaths } from "./area-paths";
 import { syncFolder, writeAndSync, writeJsonFileAtomic } from "./atomic-write";
-import { chatHeaderLineSchema, type NodeFile, type PlanFile, type SessionEntry } from "./file-schemas";
+import { chatHeaderLineSchema, type NodeFile, type PlanFile, type ResultVersionFile, type SessionEntry } from "./file-schemas";
 import { LocalStateFiles } from "./local-state-files";
 import { loadPlanFromDisk } from "./plan-loader";
 import { PlanStamp } from "./plan-stamp";
@@ -180,6 +180,21 @@ export class AreaStore {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
     }
+  }
+
+  /**
+   * Writes a new result version `results/<nodeId>/<versionId>.json` of a loaded plan atomically (TechSpec 2.5, 2.14,
+   * 3.1); a missing folder of the node is created first and synced with its parents. Versions are only created, never
+   * changed.
+   */
+  async writeResultVersion(planId: string, version: ResultVersionFile): Promise<void> {
+    const resultsDir = path.join(this.paths.planDir(planId), "results");
+    const nodeDir = path.join(resultsDir, version.nodeId);
+    if ((await fsp.mkdir(nodeDir, { recursive: true })) !== undefined) {
+      await syncFolder(fsp, this.paths.planDir(planId));
+      await syncFolder(fsp, resultsDir);
+    }
+    await writeJsonFileAtomic(path.join(nodeDir, `${version.id}.json`), version);
   }
 
   /**
