@@ -10,6 +10,7 @@ import { nodeDetailSchema, planViewSchema, type PlanListItemDto } from "../../sr
 const unusedTreeEdit = {
   addChild: async () => expect.unreachable(),
   rename: async () => expect.unreachable(),
+  changeObjective: async () => expect.unreachable(),
   moveSibling: async () => expect.unreachable(),
 };
 
@@ -289,9 +290,21 @@ describe("PlanService.updateNode (TechSpec 2.4)", () => {
     expect(calls).toEqual([[planId, nodeId, { title: "Embedding-Modell" }]]);
   });
 
-  it("a body without title, with another field or with both title and objective is a schema error (400 bad_request)", async () => {
+  it("passes {objective} to TreeEditService.changeObjective and returns its answer", async () => {
+    const calls: unknown[] = [];
+    const answer = { tree: [] };
+    const service = new PlanService({
+      planRegistry: unusedRegistry,
+      treeEditService: { ...unusedTreeEdit, changeObjective: async (...args) => (calls.push(args), answer) },
+    });
+    await expect(service.updateNode(planId, nodeId, { objective: "" })).resolves.toBe(answer);
+    expect(calls).toEqual([[planId, nodeId, { objective: "" }]]);
+  });
+
+  it("not exactly one of title or objective, or another field, is a schema error (400 bad_request)", async () => {
     const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
-    for (const body of [{}, { title: 1 }, { title: "T", objective: "O" }, { title: "T", parentId: "x" }, null]) {
+    const bodies = [{}, { title: 1 }, { objective: null }, { title: "T", objective: "O" }, { title: "T", parentId: "x" }, { objective: "O", parentId: "x" }, null];
+    for (const body of bodies) {
       await expect(service.updateNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
   });

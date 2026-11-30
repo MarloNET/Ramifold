@@ -26,7 +26,7 @@ export class PlanService {
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create">;
-      treeEditService: Pick<TreeEditService, "addChild" | "rename" | "moveSibling">;
+      treeEditService: Pick<TreeEditService, "addChild" | "rename" | "changeObjective" | "moveSibling">;
     },
   ) {}
 
@@ -61,9 +61,15 @@ export class PlanService {
     return this.deps.treeEditService.addChild(planId, addNodeRequestSchema.parse(body));
   }
 
-  /** PATCH /api/plans/:planId/nodes/:nodeId (TechSpec 2.4): checks the body (schema → 400) and renames the node. */
+  /**
+   * PATCH /api/plans/:planId/nodes/:nodeId (TechSpec 2.4): checks the body (schema → 400), then renames the
+   * node (`{title}`) or changes its objective (`{objective}`).
+   */
   async updateNode(planId: string, nodeId: string, body: unknown): Promise<UpdateNodeResponseDto> {
-    return this.deps.treeEditService.rename(planId, nodeId, updateNodeRequestSchema.parse(body));
+    const input = updateNodeRequestSchema.parse(body);
+    return "title" in input
+      ? this.deps.treeEditService.rename(planId, nodeId, input)
+      : this.deps.treeEditService.changeObjective(planId, nodeId, input);
   }
 
   /**

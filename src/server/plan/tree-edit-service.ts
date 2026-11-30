@@ -8,9 +8,9 @@ import type { PlanRegistry } from "./plan-registry";
 import { positionKeyBetween, positionKeysBetween } from "./position-keys";
 import { buildTree } from "./tree-model";
 
-// Editing the tree (TechSpec 2.4 "Verhalten"): create, rename and move a node among its siblings. Changing the
-// objective and deleting follow with their tasks. Each change writes in one job of the plan's WriteQueue and answers
-// with the whole new tree, so the window shows the numbers without a second request (REQ-008, REQ-053).
+// Editing the tree (TechSpec 2.4 "Verhalten"): create and rename a node, change its objective and move it among its
+// siblings. Deleting follows with its task. Each change writes in one job of the plan's WriteQueue and answers with the
+// whole new tree, so the window shows the numbers without a second request (REQ-008, REQ-053).
 
 export class TreeEditService {
   private readonly clock: Clock;
@@ -65,6 +65,21 @@ export class TreeEditService {
       const node = loaded.nodes.find((existing) => existing.id === nodeId);
       if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
       return { ...node, title: title.value, updatedAt: now };
+    });
+    return { tree: buildTree(plan) };
+  }
+
+  /**
+   * Changes the objective of a node (REQ-013): in the write job the node must exist (`404 node_not_found`). Only its
+   * node file changes (objective unchanged and without a length limit, may be empty; new `updatedAt`); there is no
+   * result version (AC-REQ-013-02), so number, chat and result are unchanged.
+   */
+  async changeObjective(planId: string, nodeId: string, input: { objective: string }): Promise<{ tree: TreeNodeDto[] }> {
+    const now = isoNow(this.clock);
+    const plan = await this.deps.planRegistry.writeNode(planId, (loaded) => {
+      const node = loaded.nodes.find((existing) => existing.id === nodeId);
+      if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
+      return { ...node, objective: input.objective, updatedAt: now };
     });
     return { tree: buildTree(plan) };
   }

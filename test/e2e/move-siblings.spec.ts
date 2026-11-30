@@ -97,9 +97,10 @@ async function expectNoAxeViolations(page: Page) {
 test("UI-003 action Move up / Move down (DER-27-01): icon buttons with tooltip after Add child; the root has neither", async ({ page }) => {
   await openNode(page, "2.2 Embedding-Modell, No result yet", "2.2 Embedding-Modell");
 
-  await expect(nodeActions(page)).toHaveText(["", "", "", ""]);
+  await expect(nodeActions(page)).toHaveText(["", "", "", "", ""]);
   expect(await nodeActions(page).evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label")))).toEqual([
     "Rename",
+    "Edit objective",
     "Add child",
     "Move up",
     "Move down",
@@ -230,6 +231,7 @@ test("AC-REQ-014-02: moving 1.1 under node 2 is not offered; the tree stays unch
   // the only child. The tree offers no dragging.
   expect(await nodeActions(page).evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label")))).toEqual([
     "Rename",
+    "Edit objective",
     "Add child",
     "Move up",
     "Move down",

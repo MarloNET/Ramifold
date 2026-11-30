@@ -182,3 +182,35 @@ describe("siblingPlace (UI-003.disabled for Move up / Move down)", () => {
     expect(siblingPlace(nodes, "01JUNKNOWN0000000000000000")).toBeNull();
   });
 });
+
+describe("plan view store objectiveChanged (UI-006 Edit objective, DER-26-02)", () => {
+  it("replaces the tree and the objective of the shown node; title, number, result, chat and selection stay", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    const expandedIds = store.getState().expandedIds;
+    const tree = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)];
+
+    store.objectiveChanged(PLAN, tree, CHILD, "New objective");
+
+    const state = store.getState();
+    expect(state.view?.nodes).toBe(tree);
+    expect(state.selectedNodeId).toBe(CHILD);
+    expect(state.expandedIds).toBe(expandedIds);
+    expect(state.node).toEqual({ ...detail(CHILD, CHILD), node: { ...detail(CHILD, CHILD).node, objective: "New objective" } });
+    expect(state.view?.title).toBe("Plan");
+  });
+
+  it("keeps the detail of another selected node and ignores the answer for a plan that is no longer open", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    store.objectiveChanged(PLAN, [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)], ROOT, "Root objective");
+    expect(store.getState().node).toEqual(detail(CHILD, CHILD));
+
+    const view = store.getState().view;
+    store.objectiveChanged("01JOTHERPLAN00000000000000", [], CHILD, "Other");
+    expect(store.getState().view).toBe(view);
+    expect(store.getState().node).toEqual(detail(CHILD, CHILD));
+  });
+});
