@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RouterProvider } from "react-aria-components";
-import { instanceInfoSchema } from "../../shared/api-schemas";
+import { consentSchema, instanceInfoSchema } from "../../shared/api-schemas";
 import { ApiClient } from "../api/api-client";
 import { connectEventStream } from "../api/event-stream-client";
 import { AppHeader } from "../components/AppHeader";
+import { DataNoticeDialog, type DataNoticeMode } from "../components/DataNoticeDialog";
 import { ToastRegion } from "../components/ToastRegion";
 import { ProjectListScreen } from "../screens/project-list/ProjectListScreen";
 import { WorkspaceScreen } from "../screens/workspace/WorkspaceScreen";
@@ -12,6 +13,8 @@ import { useWindowState, windowStore } from "../state/window-store";
 import { navigate, useRoute } from "./router";
 
 // Frame of the window: waits for `connected`, then loads data; router (TechSpec 4.3, 2.2).
+// After `connected` it loads GET /api/consent; "Data notice" in the header of both screens opens UI-009 in mode "view"
+// when the notice is confirmed, else in mode "confirm" without a remembered action (TechSpec 2.11).
 // The server-down banner follows with its task.
 
 export function App() {
@@ -22,6 +25,8 @@ export function App() {
   const instance = useWindowState((s) => s.instance);
   const planTitle = usePlanViewState((s) => (route.name === "plan" && s.planId === route.planId ? (s.view?.title ?? null) : null));
   const folderName = instance?.projectFolder.name ?? null;
+  const consentConfirmed = useWindowState((s) => s.consentConfirmed);
+  const [dataNotice, setDataNotice] = useState<DataNoticeMode | null>(null);
 
   useEffect(() => connectEventStream(windowStore), []);
 
@@ -31,15 +36,35 @@ export function App() {
       (info) => windowStore.setInstance(info),
       () => undefined,
     );
+    api.get("/api/consent", consentSchema).then(
+      (consent) => windowStore.setConsentConfirmed(consent.confirmed),
+      () => undefined,
+    );
   }, [api, connected]);
 
   return (
     <RouterProvider navigate={navigate}>
-      <AppHeader instance={instance} simulated={simulated} workspace={route.name === "plan" ? { planTitle } : undefined} />
+      <AppHeader
+        instance={instance}
+        simulated={simulated}
+        workspace={route.name === "plan" ? { planTitle } : undefined}
+        onDataNotice={() => setDataNotice(consentConfirmed === true ? "view" : "confirm")}
+      />
       {route.name === "projects" && <ProjectListScreen api={api} connected={connected} folderName={folderName} />}
       {route.name === "plan" && (
         // One screen per plan: opening another plan starts with the initial state (plan column open).
         <WorkspaceScreen key={route.planId} api={api} connected={connected} planId={route.planId} folderName={folderName} />
+      )}
+      {dataNotice !== null && (
+        <DataNoticeDialog
+          api={api}
+          mode={dataNotice}
+          onClose={() => setDataNotice(null)}
+          onConfirmed={() => {
+            windowStore.setConsentConfirmed(true);
+            setDataNotice(null);
+          }}
+        />
       )}
       <ToastRegion />
     </RouterProvider>

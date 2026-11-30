@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { AreaPaths } from "./area-paths";
 import { syncFolder, writeAndSync, writeJsonFileAtomic } from "./atomic-write";
-import { chatHeaderLineSchema, type NodeFile, type PlanFile, type ResultVersionFile, type SessionEntry } from "./file-schemas";
+import { chatHeaderLineSchema, type ConsentFile, type NodeFile, type PlanFile, type ResultVersionFile, type SessionEntry } from "./file-schemas";
 import { LocalStateFiles } from "./local-state-files";
 import { loadPlanFromDisk } from "./plan-loader";
 import { PlanStamp } from "./plan-stamp";
@@ -42,6 +42,16 @@ export class AreaStore {
     private readonly paths: AreaPaths,
     private readonly localState: LocalStateFiles = new LocalStateFiles(paths),
   ) {}
+
+  /** Confirmation of the data notice from `local/consent.json` (TechSpec 2.11, 3.2); null if missing or unreadable. */
+  readConsent(): Promise<ConsentFile | null> {
+    return this.localState.readConsent();
+  }
+
+  /** Writes `local/consent.json` atomically; a failed write is passed on (TechSpec 2.11). */
+  writeConsent(consent: ConsentFile): Promise<void> {
+    return this.localState.writeConsent(consent);
+  }
 
   /** Session entry of a chat from `local/sessions.json` (TechSpec 2.8, 3.2); null if missing or invalid. */
   readSessionEntry(chatId: string): Promise<SessionEntry | null> {

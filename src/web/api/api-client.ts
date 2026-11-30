@@ -32,6 +32,11 @@ export class ApiClient {
     return this.request("POST", path, schema, body);
   }
 
+  /** Replacing request with a JSON body, for example PUT /api/consent (TechSpec 2.11); a new request id per call. */
+  put<S extends z.ZodType>(path: string, schema: S, body: unknown): Promise<z.infer<S>> {
+    return this.request("PUT", path, schema, body);
+  }
+
   async request<S extends z.ZodType>(method: Method, path: string, schema: S, body?: unknown): Promise<z.infer<S>> {
     const { connection, connected } = this.store.getState();
     if (connection !== "connected" || connected === null) throw new Error("Not connected");

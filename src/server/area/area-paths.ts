@@ -17,6 +17,7 @@ export function areaPaths(projectFolder: string) {
     local,
     localGitignore: path.join(local, ".gitignore"),
     localTmp: path.join(local, "tmp"),
+    consentJson: path.join(local, "consent.json"),
     sessionsJson: path.join(local, "sessions.json"),
     errorsLog: path.join(local, "errors.log"),
     instanceLock: path.join(local, "instance.lock"),

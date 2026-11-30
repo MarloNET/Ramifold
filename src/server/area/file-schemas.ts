@@ -132,6 +132,16 @@ export type SessionEntry = z.infer<typeof sessionEntrySchema>;
 /** `local/sessions.json`: entries per chat id; each entry is checked on its own when read. */
 export const sessionsFileSchema = z.looseObject({ sessions: z.record(z.string(), z.unknown()) });
 
+/**
+ * `local/consent.json` (TechSpec 3.2, 2.11): the planner confirmed the data notice in this project folder. Unknown fields
+ * are allowed.
+ */
+export const consentFileSchema = z.looseObject({
+  confirmedAt: isoTimestampSchema,
+  noticeVersion: z.number().int().min(1),
+});
+export type ConsentFile = z.infer<typeof consentFileSchema>;
+
 /** `.ramifold/local/instance.lock` (TechSpec 3.2) */
 export const instanceLockFileSchema = z.object({
   pid: z.number().int().positive(),

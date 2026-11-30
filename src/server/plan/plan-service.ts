@@ -1,11 +1,14 @@
 import {
   addNodeRequestSchema,
+  confirmConsentRequestSchema,
   createPlanRequestSchema,
   deleteNodeRequestSchema,
   moveNodeRequestSchema,
   saveResultRequestSchema,
   updateNodeRequestSchema,
   type AddNodeResponseDto,
+  type ConfirmConsentResponseDto,
+  type ConsentDto,
   type CreatePlanResponseDto,
   type DeleteNodeResponseDto,
   type DeletionImpactDto,
@@ -18,6 +21,7 @@ import {
 } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
 import { projectChat } from "./chat-projection";
+import type { ConsentService } from "./consent-service";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import type { ResultService } from "./result-service";
@@ -37,6 +41,7 @@ export class PlanService {
         "addChild" | "rename" | "changeObjective" | "moveSibling" | "deletionImpact" | "deleteSubtree"
       >;
       resultService: Pick<ResultService, "saveResult">;
+      consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
     },
   ) {}
 
@@ -145,5 +150,20 @@ export class PlanService {
       aiRequest: null,
       readOnly: null,
     };
+  }
+
+  /** GET /api/consent (TechSpec 2.11): whether the data notice is confirmed in this project folder. */
+  async getConsent(): Promise<ConsentDto> {
+    return { confirmed: await this.deps.consentService.isConfirmed() };
+  }
+
+  /**
+   * PUT /api/consent (TechSpec 2.11): checks the body (only `{confirmed: true}`, else 400) and stores the confirmation;
+   * a failed write is `500 save_failed`. Independent of the read-only state of a plan.
+   */
+  async confirmConsent(body: unknown): Promise<ConfirmConsentResponseDto> {
+    confirmConsentRequestSchema.parse(body);
+    await this.deps.consentService.confirm();
+    return { confirmed: true };
   }
 }

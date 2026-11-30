@@ -10,6 +10,7 @@ import { systemClock } from "../../src/server/clock";
 import { WindowHub } from "../../src/server/events/window-hub";
 import { createHttpApp } from "../../src/server/http/create-http-app";
 import { ErrorReporter } from "../../src/server/observability/error-reporter";
+import { ConsentService } from "../../src/server/plan/consent-service";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
 import { ResultService } from "../../src/server/plan/result-service";
@@ -49,7 +50,8 @@ export async function startTestApp(options: { projectFolder?: string; simulated?
     clock: systemClock,
     errorLog: new ErrorLog(paths),
   });
-  const planRegistry = new PlanRegistry({ areaStore: new AreaStore(paths), errorReporter });
+  const areaStore = new AreaStore(paths);
+  const planRegistry = new PlanRegistry({ areaStore, errorReporter });
   const app = createHttpApp({
     instance: { instanceId: TEST_INSTANCE_ID, projectFolder, simulated, ramifoldVersion: "0.0.0-dev" },
     windowHub,
@@ -57,6 +59,7 @@ export async function startTestApp(options: { projectFolder?: string; simulated?
       planRegistry,
       treeEditService: new TreeEditService({ planRegistry }),
       resultService: new ResultService({ planRegistry }),
+      consentService: new ConsentService({ areaStore, errorReporter }),
     }),
     webRoot,
   });
