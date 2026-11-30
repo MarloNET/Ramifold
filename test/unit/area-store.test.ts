@@ -207,3 +207,79 @@ describe("AreaStore.writeNode (TechSpec 2.4, 3.1)", () => {
     expect((await fsp.readdir(nodesDir)).sort()).toEqual(["01JDQ7Z8M3A6Y2W4X5V7T9R1N0.json", `${node.id}.json`]);
   });
 });
+
+describe("AreaStore: deleting the files of a node (TechSpec 2.4 \"Löschen\", 2.14)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const nodeA = "01JDQ7Z8M3A6Y2W4X5V7T9R1N1";
+  const nodeB = "01JDQ7Z8M3A6Y2W4X5V7T9R1N2";
+  const planDir = () => path.join(project.dir, ".ramifold", "plans", planId);
+  const header = (id: string, nodeId: string) => `${JSON.stringify({ t: "chat", id, nodeId, createdAt: "2026-11-04T09:00:00.000Z" })}\n`;
+
+  beforeEach(async () => {
+    await writePlanFiles(project.dir, { planId, rootNodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N0", title: "RAG", createdAt: "2026-11-03T10:00:00.000Z" });
+  });
+
+  it("chatFilesByNode groups the chat files by the nodeId of their header; other files, broken headers and links are skipped", async () => {
+    const chats = path.join(planDir(), "chats");
+    await fsp.mkdir(chats);
+    await fsp.writeFile(path.join(chats, "01JDQ7Z8M3A6Y2W4X5V7T9R1C1.jsonl"), `${header("01JDQ7Z8M3A6Y2W4X5V7T9R1C1", nodeA)}{"t":"x"}\n`);
+    await fsp.writeFile(path.join(chats, "01JDQ7Z8M3A6Y2W4X5V7T9R1C2.jsonl"), header("01JDQ7Z8M3A6Y2W4X5V7T9R1C2", nodeA).trimEnd());
+    await fsp.writeFile(path.join(chats, "01JDQ7Z8M3A6Y2W4X5V7T9R1C3.jsonl"), header("01JDQ7Z8M3A6Y2W4X5V7T9R1C3", nodeB));
+    await fsp.writeFile(path.join(chats, "01JDQ7Z8M3A6Y2W4X5V7T9R1C4.jsonl"), "not json\n");
+    await fsp.writeFile(path.join(chats, "notes.txt"), header("01JDQ7Z8M3A6Y2W4X5V7T9R1C5", nodeB));
+    await fsp.symlink(path.join(chats, "01JDQ7Z8M3A6Y2W4X5V7T9R1C3.jsonl"), path.join(chats, "01JDQ7Z8M3A6Y2W4X5V7T9R1C6.jsonl"));
+
+    const byNode = await new AreaStore(areaPaths(project.dir)).chatFilesByNode(planId);
+    expect(Object.fromEntries([...byNode].map(([nodeId, names]) => [nodeId, [...names].sort()]))).toEqual({
+      [nodeA]: ["01JDQ7Z8M3A6Y2W4X5V7T9R1C1.jsonl", "01JDQ7Z8M3A6Y2W4X5V7T9R1C2.jsonl"],
+      [nodeB]: ["01JDQ7Z8M3A6Y2W4X5V7T9R1C3.jsonl"],
+    });
+  });
+
+  it("without chats/ and results/ there is nothing to list, and the folder sync skips them", async () => {
+    const store = new AreaStore(areaPaths(project.dir));
+    expect(await store.chatFilesByNode(planId)).toEqual(new Map());
+    expect(await store.resultFiles(planId, nodeA)).toEqual([]);
+    await expect(store.syncPlanFolders(planId)).resolves.toBeUndefined();
+  });
+
+  it("deletes a chat file, the result folder with its versions and the node file; missing ones are fine", async () => {
+    const store = new AreaStore(areaPaths(project.dir));
+    await fsp.mkdir(path.join(planDir(), "chats"));
+    await fsp.writeFile(path.join(planDir(), "chats", "c.jsonl"), header("01JDQ7Z8M3A6Y2W4X5V7T9R1C1", nodeA));
+    await fsp.mkdir(path.join(planDir(), "results", nodeA), { recursive: true });
+    await fsp.writeFile(path.join(planDir(), "results", nodeA, "v1.json"), "{}");
+    await fsp.writeFile(path.join(planDir(), "results", nodeA, "v2.json"), "{}");
+    await fsp.writeFile(path.join(planDir(), "nodes", `${nodeA}.json`), "{}");
+
+    expect((await store.resultFiles(planId, nodeA)).sort()).toEqual(["v1.json", "v2.json"]);
+    await store.deleteChatFile(planId, "c.jsonl");
+    await store.deleteResultFolder(planId, nodeA);
+    await store.deleteNodeFile(planId, nodeA);
+    await store.syncPlanFolders(planId);
+
+    expect(await fsp.readdir(path.join(planDir(), "chats"))).toEqual([]);
+    expect(await fsp.readdir(path.join(planDir(), "results"))).toEqual([]);
+    expect(await fsp.readdir(path.join(planDir(), "nodes"))).toEqual(["01JDQ7Z8M3A6Y2W4X5V7T9R1N0.json"]);
+    await store.deleteChatFile(planId, "c.jsonl");
+    await store.deleteResultFolder(planId, nodeA);
+    await store.deleteNodeFile(planId, nodeA);
+  });
+
+  it("a result folder that is a link is removed as a link; its target stays", async () => {
+    const outside = path.join(project.dir, "outside");
+    await fsp.mkdir(outside);
+    await fsp.writeFile(path.join(outside, "keep.json"), "{}");
+    await fsp.mkdir(path.join(planDir(), "results"));
+    await fsp.symlink(outside, path.join(planDir(), "results", nodeA));
+    await new AreaStore(areaPaths(project.dir)).deleteResultFolder(planId, nodeA);
+    expect(await fsp.readdir(path.join(planDir(), "results"))).toEqual([]);
+    expect(await fsp.readdir(outside)).toEqual(["keep.json"]);
+  });
+
+  it("an error other than a missing file is passed on", async () => {
+    vi.spyOn(fsp, "unlink").mockRejectedValueOnce(errnoError("EACCES"));
+    await expect(new AreaStore(areaPaths(project.dir)).deleteNodeFile(planId, nodeA)).rejects.toMatchObject({ code: "EACCES" });
+    vi.restoreAllMocks();
+  });
+});

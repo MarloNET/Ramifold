@@ -12,6 +12,8 @@ const unusedTreeEdit = {
   rename: async () => expect.unreachable(),
   changeObjective: async () => expect.unreachable(),
   moveSibling: async () => expect.unreachable(),
+  deletionImpact: async () => expect.unreachable(),
+  deleteSubtree: async () => expect.unreachable(),
 };
 
 describe("PlanService.listPlans", () => {
@@ -334,6 +336,41 @@ describe("PlanService.moveNode (TechSpec 2.4)", () => {
     const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const body of [{}, { direction: "left" }, { direction: "UP" }, null, { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2" }]) {
       await expect(service.moveNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
+    }
+  });
+});
+
+describe("PlanService.getDeletionImpact and deleteNode (TechSpec 2.4)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N5";
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+
+  it("getDeletionImpact passes on to TreeEditService.deletionImpact and returns its answer", async () => {
+    const answer = { nodeCount: 4, chatCount: 3, fixedPlanCount: 1 };
+    const calls: unknown[] = [];
+    const service = new PlanService({
+      planRegistry: unusedRegistry,
+      treeEditService: { ...unusedTreeEdit, deletionImpact: async (...args) => (calls.push(args), answer) },
+    });
+    await expect(service.getDeletionImpact(planId, nodeId)).resolves.toBe(answer);
+    expect(calls).toEqual([[planId, nodeId]]);
+  });
+
+  it("deleteNode checks the body {} and passes on to TreeEditService.deleteSubtree", async () => {
+    const answer = { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N0", tree: [] };
+    const calls: unknown[] = [];
+    const service = new PlanService({
+      planRegistry: unusedRegistry,
+      treeEditService: { ...unusedTreeEdit, deleteSubtree: async (...args) => (calls.push(args), answer) },
+    });
+    await expect(service.deleteNode(planId, nodeId, {})).resolves.toBe(answer);
+    expect(calls).toEqual([[planId, nodeId]]);
+  });
+
+  it("deleteNode: a body other than {} is a schema error (400 bad_request), nothing is deleted", async () => {
+    const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    for (const body of [null, [], { nodeId }, { recursive: false }]) {
+      await expect(service.deleteNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
   });
 });

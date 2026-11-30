@@ -37,7 +37,19 @@ export class PlanRegistry {
 
   constructor(
     private readonly deps: {
-      areaStore: Pick<AreaStore, "listPlanFolders" | "loadPlan" | "createPlan" | "writeNode">;
+      areaStore: Pick<
+        AreaStore,
+        | "listPlanFolders"
+        | "loadPlan"
+        | "createPlan"
+        | "writeNode"
+        | "chatFilesByNode"
+        | "deleteChatFile"
+        | "resultFiles"
+        | "deleteResultFolder"
+        | "deleteNodeFile"
+        | "syncPlanFolders"
+      >;
       errorReporter: Pick<ErrorReporter, "report">;
       /** The write queue shared by all writing services; tests without writes may leave it out. */
       writeQueue?: Pick<WriteQueue, "run" | "write">;
@@ -120,6 +132,38 @@ export class PlanRegistry {
         else plan.nodes[index] = node;
         if (node.parentId === null) plan.title = node.title;
       }
+      return plan;
+    });
+  }
+
+  /**
+   * Deletes nodes in one write job (TechSpec 2.4 "Löschen", 2.14): `select` gets the loaded plan inside the job and
+   * returns the node ids in the order to delete, leaves first (an error of `select` deletes nothing). Per node all chat
+   * files with its `nodeId`, the folder `results/<nodeId>/` and then `nodes/<nodeId>.json` are removed, and each step
+   * is taken over into the loaded plan at once; at the end the folders are synced. A failure midway passes the error
+   * on; the loaded plan then matches the files, and with leaves first it is still a valid tree. Returns the loaded plan.
+   */
+  async deleteNodes(planId: string, select: (plan: LoadedPlan) => string[]): Promise<LoadedPlan> {
+    const runtime = await this.getLoaded(planId);
+    const { plan } = runtime;
+    const { areaStore } = this.deps;
+    return this.writeQueue.write(planId, runtime.stamp, async (touch) => {
+      const nodeIds = select(plan);
+      const chatFiles = await areaStore.chatFilesByNode(planId);
+      for (const nodeId of nodeIds) {
+        for (const name of chatFiles.get(nodeId) ?? []) {
+          touch(`chats/${name}`);
+          await areaStore.deleteChatFile(planId, name);
+        }
+        plan.chats.delete(nodeId);
+        for (const name of await areaStore.resultFiles(planId, nodeId)) touch(`results/${nodeId}/${name}`);
+        await areaStore.deleteResultFolder(planId, nodeId);
+        plan.results.delete(nodeId);
+        touch(`nodes/${nodeId}.json`);
+        await areaStore.deleteNodeFile(planId, nodeId);
+        plan.nodes = plan.nodes.filter((node) => node.id !== nodeId);
+      }
+      await areaStore.syncPlanFolders(planId);
       return plan;
     });
   }

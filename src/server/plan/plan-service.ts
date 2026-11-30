@@ -1,10 +1,13 @@
 import {
   addNodeRequestSchema,
   createPlanRequestSchema,
+  deleteNodeRequestSchema,
   moveNodeRequestSchema,
   updateNodeRequestSchema,
   type AddNodeResponseDto,
   type CreatePlanResponseDto,
+  type DeleteNodeResponseDto,
+  type DeletionImpactDto,
   type MoveNodeResponseDto,
   type NodeDetailDto,
   type PlanListResponseDto,
@@ -26,7 +29,10 @@ export class PlanService {
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create">;
-      treeEditService: Pick<TreeEditService, "addChild" | "rename" | "changeObjective" | "moveSibling">;
+      treeEditService: Pick<
+        TreeEditService,
+        "addChild" | "rename" | "changeObjective" | "moveSibling" | "deletionImpact" | "deleteSubtree"
+      >;
     },
   ) {}
 
@@ -78,6 +84,20 @@ export class PlanService {
    */
   async moveNode(planId: string, nodeId: string, body: unknown): Promise<MoveNodeResponseDto> {
     return this.deps.treeEditService.moveSibling(planId, nodeId, moveNodeRequestSchema.parse(body).direction);
+  }
+
+  /** GET /api/plans/:planId/nodes/:nodeId/deletion-impact (TechSpec 2.4): the numbers of UI-007, nothing deleted. */
+  async getDeletionImpact(planId: string, nodeId: string): Promise<DeletionImpactDto> {
+    return this.deps.treeEditService.deletionImpact(planId, nodeId);
+  }
+
+  /**
+   * DELETE /api/plans/:planId/nodes/:nodeId (TechSpec 2.4): checks the body `{}` (schema → 400) and deletes the node
+   * with its subtree.
+   */
+  async deleteNode(planId: string, nodeId: string, body: unknown): Promise<DeleteNodeResponseDto> {
+    deleteNodeRequestSchema.parse(body);
+    return this.deps.treeEditService.deleteSubtree(planId, nodeId);
   }
 
   /**
