@@ -23,7 +23,9 @@ export async function inspectProjectFolder(absolutePath: string): Promise<Projec
   try {
     stats = await fsp.stat(absolutePath);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { status: "missing" };
+    // ENOTDIR: a part of the path is a file (`notes.txt/plan`), so the folder does not exist either (v0.18, N-16).
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return { status: "missing" };
     throw error;
   }
   if (!stats.isDirectory()) return { status: "not_a_folder" };
