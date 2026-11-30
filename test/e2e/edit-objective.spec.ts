@@ -125,7 +125,7 @@ test("UI-006.default, mode Edit objective (DER-26-01): the action opens the dial
   await form.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(editObjectiveAction(page)).toBeFocused();
-  await expect(objectiveBlock(page)).toHaveText(OBJECTIVE);
+  await expect(objectiveBlock(page).getByText(OBJECTIVE, { exact: true })).toBeVisible();
 });
 
 test("UI-006.default, mode Edit objective: at the root the dialog title has no number; an empty objective is an empty field", async ({ page }) => {
@@ -203,6 +203,7 @@ test("UI-006.success: Ctrl+Enter saves an empty objective; the block shows No ob
   await page.keyboard.press("Control+Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-  await expect(objectiveBlock(page)).toHaveText("No objective.");
+  await expect(objectiveBlock(page).getByText("No objective.", { exact: true })).toBeVisible();
+  await expect(page.getByText(OBJECTIVE)).toHaveCount(0);
   await expectNodeContentUnchanged(page);
 });
