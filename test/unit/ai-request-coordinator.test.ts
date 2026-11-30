@@ -165,13 +165,13 @@ describe("AiRequestCoordinator.start", () => {
   });
 
   it.each([
-    ["not_found", "agent_not_found", "agent_not_found"],
-    ["too_old", "agent_too_old", undefined],
-  ] as const)("5: finding %s is 409 agent_unavailable {cause: %s} and one ai_request_failed report", async (finding, cause, reportedCause) => {
+    ["not_found", "agent_not_found"],
+    ["too_old", "agent_too_old"],
+  ] as const)("5: finding %s is 409 agent_unavailable {cause: %s} and one ai_request_failed report with that cause", async (finding, cause) => {
     const t = setup({ finding });
     await expect(t.coordinator.start(t.order())).rejects.toMatchObject({ code: "agent_unavailable", details: { cause } });
     expect(t.reports).toEqual([
-      { kind: "ai_request_failed", cause: reportedCause, planId: PLAN_ID, nodeId: N1, nodeNumber: "1", requestKind: "chat" },
+      { kind: "ai_request_failed", cause, planId: PLAN_ID, nodeId: N1, nodeNumber: "1", requestKind: "chat" },
     ]);
   });
 

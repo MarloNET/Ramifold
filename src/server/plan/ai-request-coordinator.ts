@@ -64,7 +64,7 @@ type Slot = {
 };
 
 /** Causes that end a request without an entry in the error report (TechSpec 2.6 "Ende jeder Anfrage", 2.14). */
-const UNREPORTED_CAUSES: readonly CauseCode[] = ["aborted_by_planner", "external_change", "node_deleted"];
+const UNREPORTED_CAUSES: readonly CauseCode[] = ["aborted_by_planner", "external_change"];
 
 export class AiRequestCoordinator {
   private slot: Slot | null = null;
@@ -173,8 +173,7 @@ export class AiRequestCoordinator {
     const cause = finding.status === "too_old" ? "agent_too_old" : "agent_not_found";
     await this.deps.errorReporter.report({
       kind: "ai_request_failed",
-      // `agent_too_old` is no cause code of an AI request (CC-12); the entry then has no cause.
-      cause: cause === "agent_not_found" ? cause : undefined,
+      cause,
       planId: info.planId,
       nodeId: info.nodeId,
       nodeNumber: info.nodeNumber,

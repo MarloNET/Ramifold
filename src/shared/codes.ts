@@ -36,6 +36,7 @@ export const CAUSE_CODES = [
   "instance_stopped",
   "timeout",
   "agent_not_found",
+  "agent_too_old",
   "agent_protocol",
   "not_authenticated",
   "usage_limit",
@@ -45,7 +46,6 @@ export const CAUSE_CODES = [
   "agent_exited",
   "unusable_result",
   "external_change",
-  "node_deleted",
 ] as const;
 export type CauseCode = (typeof CAUSE_CODES)[number];
 
