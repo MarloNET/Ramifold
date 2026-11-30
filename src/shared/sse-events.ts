@@ -13,14 +13,18 @@ export const aiRequestInfoSchema = z.object({
 });
 export type AiRequestInfo = z.infer<typeof aiRequestInfoSchema>;
 
+/** Finding about the agent (TechSpec 2.6); `checking` until the first check is done. */
+export const agentFindingSchema = z.object({
+  status: z.enum(["ok", "not_found", "too_old", "checking"]),
+  version: z.string().nullable(),
+});
+export type AgentFindingDto = z.infer<typeof agentFindingSchema>;
+
 export const connectedEventSchema = z.object({
   instanceId: z.uuid(),
   windowId: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/),
   aiRequest: aiRequestInfoSchema.nullable(),
-  agent: z.object({
-    status: z.enum(["ok", "not_found", "too_old", "checking"]),
-    version: z.string().nullable(),
-  }),
+  agent: agentFindingSchema,
   simulated: z.boolean(),
 });
 export type ConnectedEvent = z.infer<typeof connectedEventSchema>;
