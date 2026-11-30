@@ -40,12 +40,17 @@ export function buildTree(plan: TreeSource): TreeNodeDto[] {
 
 /** `open` without a version, else the status of the latest version by (createdAt, id). */
 export function resultStatus(versions: readonly ResultVersionFile[]): TreeNodeDto["resultStatus"] {
+  return latestResultVersion(versions)?.status ?? "open";
+}
+
+/** The current result: the latest version by (createdAt, id); null without a version. */
+export function latestResultVersion(versions: readonly ResultVersionFile[]): ResultVersionFile | null {
   let latest: ResultVersionFile | null = null;
   for (const version of versions) {
     if (latest === null || compareBytes(version.createdAt, latest.createdAt) > 0) latest = version;
     else if (version.createdAt === latest.createdAt && compareBytes(version.id, latest.id) > 0) latest = version;
   }
-  return latest === null ? "open" : latest.status;
+  return latest;
 }
 
 function compareSiblings(a: NodeFile, b: NodeFile): number {

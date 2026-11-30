@@ -7,6 +7,7 @@ import { IdempotencyCache, registerIdempotency } from "./idempotency-cache";
 import { requestGuard } from "./request-guard";
 import { registerEventRoutes } from "./routes/event-routes";
 import { registerInstanceRoutes, type InstanceDeps } from "./routes/instance-routes";
+import { registerNodeRoutes } from "./routes/node-routes";
 import { registerPlanRoutes } from "./routes/plan-routes";
 import { isApiRequest, securityHeaders } from "./security-headers";
 import { staticAssets } from "./static-assets";
@@ -50,6 +51,7 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
   // Route modules: one line per module, alphabetical (TechSpec 4.4).
   registerEventRoutes(app, deps);
   registerInstanceRoutes(app, deps);
+  registerNodeRoutes(app, deps);
   registerPlanRoutes(app, deps);
 
   app.register((instance) => staticAssets(instance, deps.webRoot));

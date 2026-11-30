@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { ERROR_CODES, UNREADABLE_CAUSES } from "./codes";
+import { CAUSE_CODES, ERROR_CODES, UNREADABLE_CAUSES } from "./codes";
+import { aiRequestInfoSchema } from "./sse-events";
 
-// Request and response schemas of the HTTP API (TechSpec 2.0 to 2.3). One section per feature.
+// Request and response schemas of the HTTP API (TechSpec 2.0 to 2.5, 2.7). One section per feature.
 
 const isoTimestampSchema = z.iso.datetime({ precision: 3 });
 const ulidSchema = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -95,3 +96,58 @@ export const planViewSchema = z.object({
   nodes: z.array(treeNodeSchema),
 });
 export type PlanViewDto = z.infer<typeof planViewSchema>;
+
+// F-07 (chat projection, TechSpec 2.7)
+
+export const chatEntrySchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("planner"),
+    id: ulidSchema,
+    text: z.string(),
+    at: isoTimestampSchema,
+    status: z.enum(["sent", "not_sent"]),
+    cause: z.enum(CAUSE_CODES).nullable(),
+    resendable: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("ai"),
+    id: ulidSchema.nullable(),
+    replyTo: ulidSchema,
+    text: z.string(),
+    at: isoTimestampSchema.nullable(),
+    status: z.enum(["running", "complete", "incomplete", "aborted"]),
+    cause: z.enum(CAUSE_CODES).nullable(),
+    sessionRebuilt: z.boolean(),
+    derived: z.boolean(),
+    resendable: z.boolean(),
+  }),
+]);
+export type ChatEntryDto = z.infer<typeof chatEntrySchema>;
+
+export const chatViewSchema = z.object({ chatId: ulidSchema.nullable(), entries: z.array(chatEntrySchema) });
+export type ChatViewDto = z.infer<typeof chatViewSchema>;
+
+// F-04/F-05 (node detail, TechSpec 2.5)
+
+/** GET /api/plans/:planId/nodes/:nodeId */
+export const nodeDetailSchema = z.object({
+  node: z.object({
+    id: ulidSchema,
+    parentId: ulidSchema.nullable(),
+    depth: z.number().int().min(0),
+    number: z.string().nullable(),
+    title: z.string(),
+    objective: z.string(),
+  }),
+  result: z
+    .object({ versionId: ulidSchema, status: z.enum(["concept", "fixed"]), content: z.string(), savedAt: isoTimestampSchema })
+    .nullable(),
+  backflow: z.array(z.object({ nodeId: ulidSchema, number: z.string(), title: z.string() })),
+  chat: chatViewSchema,
+  aiDraft: z.object({ draftId: ulidSchema, content: z.string(), createdAt: isoTimestampSchema }).nullable(),
+  suggestions: z.array(z.object({ suggestionId: ulidSchema, title: z.string(), objective: z.string() })).nullable(),
+  resultLock: z.enum(["free", "mine", "other_window", "summary_running"]),
+  aiRequest: aiRequestInfoSchema.nullable(),
+  readOnly: readOnlyInfoSchema.nullable(),
+});
+export type NodeDetailDto = z.infer<typeof nodeDetailSchema>;

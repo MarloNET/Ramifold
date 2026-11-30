@@ -50,11 +50,10 @@ async function seedPlans(projectFolder: string) {
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
 
-async function expectNoAxeViolations(page: Page, screen: "UI-001" | "UI-003") {
-  // The h1 of UI-003 is the node header "<number> <title>" (NodeHeader), which comes with task #78; remove the
-  // exception there. UI-001 has its h1.
+async function expectNoAxeViolations(page: Page, screen: "UI-001" | "UI-003" | "UI-003.loading") {
+  // The h1 of UI-003 is the node header "<number> <title>" (NodeHeader); only while the plan loads there is none yet.
   const builder = new AxeBuilder({ page });
-  const axe = await (screen === "UI-003" ? builder.disableRules(["page-has-heading-one"]) : builder).analyze();
+  const axe = await (screen === "UI-003.loading" ? builder.disableRules(["page-has-heading-one"]) : builder).analyze();
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
 }
 
@@ -62,6 +61,8 @@ async function openRag(page: Page) {
   await page.goto("/");
   await page.getByRole("link", { name: RAG.title }).click();
   await expect(treeRow(page, `${RAG.title}, No result yet`)).toBeVisible();
+  // The root is opened: its node header is the h1.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(RAG.title);
 }
 
 test.beforeEach(async ({ project }) => {
@@ -173,7 +174,7 @@ test("UI-003.loading (DER-19-02): Loading plan… in the tree, node area empty; 
   await expect(page.locator("[data-icon]").filter({ visible: true })).toHaveCount(1); // only "Simulated AI"
   await expect(page.getByRole("main")).toBeEmpty();
   await expect(tree(page)).toHaveCount(0);
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page, "UI-003.loading");
 
   release();
   await expect(plan.getByText("Loading plan…")).toHaveCount(0);
@@ -184,7 +185,8 @@ test("UI-003.loading (DER-19-02): Loading plan… in the tree, node area empty; 
   await expect(tree(page).getByRole("row")).toHaveCount(5);
   await expect(root).toHaveAttribute("aria-expanded", "true");
   await expect(treeRow(page, "2 Retrieval, Concept")).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("main")).toBeEmpty();
+  // The selected root is opened in the node area (task #78).
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(RAG.title);
 });
 
 test.describe("UI-003.loading left before the answer", () => {

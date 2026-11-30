@@ -1,20 +1,25 @@
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { z } from "zod";
-import { planUnreadableDetailsSchema, planViewSchema } from "../../../shared/api-schemas";
+import { nodeDetailSchema, planUnreadableDetailsSchema, planViewSchema } from "../../../shared/api-schemas";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
 import { Icon } from "../../components/Icon";
 import { planViewStore, usePlanViewState } from "../../state/plan-view-store";
 import { messages } from "../../text/messages";
+import { ChatSection } from "./ChatSection";
+import { NodeHeader } from "./NodeHeader";
+import { ObjectiveSection } from "./ObjectiveSection";
 import { PlanTree } from "./PlanTree";
+import { ResultSection } from "./ResultSection";
 
 // UI-003 workspace, layout (TechSpec 2.3, 2.16, 4.3): plan column with the tree and the node area. Opening loads
 // GET /api/plans/:planId: "Loading plan…" in the tree, node area empty; then the root is selected and all nodes are
 // expanded. `409 plan_unreadable` leads to UI-011 over UI-001 (v0.15, N-10). Below 1024 px the plan column is an
 // expandable area ("Show plan"/"Hide plan", initially open, window-local; only CSS and `data-plan-open`).
-// The node area (node header, objective, result, chat) is filled with task #78.
+// Selecting a node opens it (TechSpec 2.4): "Loading node…" in the node area until GET /api/plans/:planId/nodes/:nodeId,
+// then node header, objective, result and chat. Only the node area scrolls; tree and header stay.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -28,6 +33,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
+  const node = usePlanViewState((s) => s.node);
+  const loaded = view !== null;
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
 
@@ -58,6 +65,15 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     };
   }, [api, connected, planId]);
 
+  useEffect(() => {
+    if (!connected || !loaded || selectedNodeId === null) return;
+    // planViewStore.setNode drops a late answer for a node that is no longer selected.
+    api.get(`/api/plans/${planId}/nodes/${selectedNodeId}`, nodeDetailSchema).then(
+      (detail) => planViewStore.setNode(planId, detail),
+      () => undefined,
+    );
+  }, [api, connected, planId, loaded, selectedNodeId]);
+
   return (
     <div className="workspace" data-plan-open={planColumnOpen}>
       <aside className="workspace__plan" aria-label={messages["UI-003.plan"]}>
@@ -84,8 +100,18 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           )}
         </div>
       </aside>
-      {/* Node area: ObjectiveSection, node header, result and chat with the node detail of task #78 (MAR-1516). */}
-      <main className="workspace__node" />
+      <main className="workspace__node">
+        {selectedNodeId === null ? null : node === null ? (
+          <p className="loading-text">{messages["UI-003.loadingNode"]}</p>
+        ) : (
+          <>
+            <NodeHeader number={node.node.number} title={node.node.title} />
+            <ObjectiveSection objective={node.node.objective} />
+            <ResultSection result={node.result} />
+            <ChatSection nodeId={node.node.id} entries={node.chat.entries} />
+          </>
+        )}
+      </main>
     </div>
   );
 }

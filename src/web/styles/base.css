@@ -574,13 +574,121 @@ code {
   padding: var(--work-pad);
 }
 
+/* Node area (UI-003): node header, objective, sections "Result" and "Chat" one below the other */
+.node-header {
+  margin: 0 0 8px;
+}
+
+.node-header__title {
+  margin: 0;
+  font-size: var(--fs-h1);
+  font-weight: var(--w-h);
+  letter-spacing: var(--h-tracking);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.node-header__number {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 .objective {
-  max-width: 80ch;
-  margin: 0 0 16px;
+  max-width: 84ch;
+  margin: 0 0 24px;
 }
 
 .objective p {
   margin: 0;
+}
+
+.plain-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.empty-text {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.node-section {
+  margin: 0 0 24px;
+}
+
+.node-section__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.node-section__head h2 {
+  margin: 0;
+  font-size: var(--fs-h2);
+  font-weight: var(--w-h);
+}
+
+/* In the text color, unlike the other empty states (empty.png). */
+.result-empty {
+  margin: 0;
+}
+
+.result-content {
+  max-width: 84ch;
+  padding: 16px 20px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-l);
+}
+
+.chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 84ch;
+  border-radius: var(--r-l);
+}
+
+.chat-message {
+  max-width: 85%;
+  padding: 10px 14px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-l);
+  background: var(--bg);
+}
+
+/* The planner on the right on you-bg, the AI on the left on bg (DESIGN.md "Chat"). */
+.chat-message[data-sender="you"] {
+  align-self: flex-end;
+  border-color: var(--you-border);
+  background: var(--you-bg);
+}
+
+.chat-message[data-sender="ai"] {
+  align-self: flex-start;
+}
+
+.chat-message__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.chat-message__sender {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chat-message__sender .icon {
+  color: var(--text-muted);
 }
 
 /* Tree (PlanTree, TechSpec 2.16 "Baumzeile") */
