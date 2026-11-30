@@ -97,6 +97,17 @@ export function createPlanViewStore() {
       const node = state.node?.node.id === nodeId ? { ...state.node, node: { ...state.node.node, objective } } : state.node;
       set({ view: { ...state.view, nodes: tree }, node });
     },
+    /**
+     * A node was deleted with its subtree (UI-007, TechSpec 2.4): the tree of the answer replaces the loaded one, with
+     * the numbers anew; the deleted nodes leave the expansion state, and the parent is selected (its detail loads like
+     * on selection).
+     */
+    nodeDeleted(planId: string, tree: TreeNodeDto[], parentId: string) {
+      if (planId !== state.planId || state.view === null) return;
+      const remaining = new Set(tree.map((node) => node.id));
+      const expandedIds = new Set([...state.expandedIds].filter((id) => remaining.has(id)));
+      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: parentId, node: null });
+    },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });
     },

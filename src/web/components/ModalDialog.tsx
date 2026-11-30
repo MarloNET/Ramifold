@@ -8,8 +8,9 @@ import { IconButton } from "./IconButton";
 // the trigger. React Aria hides the rest of the page but does not set `aria-modal` and does not pass it through, so it
 // is set on the element (UI-002 "Responsive und Barrierefreiheit"). With `headIcon` it is a warning or error dialog (`role="alertdialog"`) with the symbol left of the
 // heading. `showClose` adds the close button "x" (`IconButton` with symbol `close`, name and tooltip "Close") at the
-// top right; it is the last element in the tab order, after the buttons at the foot. The banner slot follows with the
-// tasks of the dialog errors (#86, #151).
+// top right; it is the last element in the tab order, after the buttons at the foot. `banner` is the place of an
+// error banner in the dialog, below the head; the head stays as it is (TechSpec 2.16). `describedBy` names the
+// element that describes the dialog (`aria-describedby`, e.g. text and list of UI-007).
 
 export type ModalDialogHeadIcon = { icon: IconName; tone: "error" | "status-concept" };
 
@@ -19,20 +20,30 @@ export function ModalDialog(props: {
   /** Called on ESC and on the close button; the dialog stays open until the caller removes it. */
   onClose: () => void;
   showClose?: boolean;
+  /** Banner in the dialog (for example MSG-002), shown below the head. */
+  banner?: ReactNode;
+  /** Id of the element that describes the dialog. */
+  describedBy?: string;
   /** Buttons at the foot of the dialog, right-aligned. */
   footer: ReactNode;
   children: ReactNode;
 }) {
-  const { title, headIcon, onClose, showClose = false, footer, children } = props;
+  const { title, headIcon, onClose, showClose = false, banner, describedBy, footer, children } = props;
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);
   return (
     <ModalOverlay className="modal-overlay" isOpen onOpenChange={(open) => !open && onClose()}>
       <Modal className="modal">
-        <Dialog className="modal-dialog" role={headIcon === undefined ? "dialog" : "alertdialog"} ref={setAriaModal}>
+        <Dialog
+          className="modal-dialog"
+          role={headIcon === undefined ? "dialog" : "alertdialog"}
+          aria-describedby={describedBy}
+          ref={setAriaModal}
+        >
           <div className="modal-dialog__head" data-tone={headIcon?.tone}>
             {headIcon !== undefined && <Icon name={headIcon.icon} size="heading" />}
             <Heading slot="title" level={2}>{title}</Heading>
           </div>
+          {banner}
           {children}
           <div className="modal-dialog__foot">{footer}</div>
           {showClose && (

@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { z } from "zod";
-import { moveNodeResponseSchema, nodeDetailSchema, planUnreadableDetailsSchema, planViewSchema } from "../../../shared/api-schemas";
+import {
+  deletionImpactSchema,
+  moveNodeResponseSchema,
+  nodeDetailSchema,
+  planUnreadableDetailsSchema,
+  planViewSchema,
+  type DeletionImpactDto,
+} from "../../../shared/api-schemas";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
@@ -12,6 +19,7 @@ import { planViewStore, siblingPlace, usePlanViewState } from "../../state/plan-
 import { useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ChatSection } from "./ChatSection";
+import { DeleteNodeDialog, type DeleteNodeTarget } from "./DeleteNodeDialog";
 import { NodeFormDialog, type NodeFormMode } from "./NodeFormDialog";
 import { NodeHeader } from "./NodeHeader";
 import { ObjectiveSection } from "./ObjectiveSection";
@@ -31,7 +39,9 @@ import { ResultSection } from "./ResultSection";
 // shows the new objective, number, result and chat stay, and the toast "Saved" shows.
 // "Move up"/"Move down" swap the node with its sibling (TechSpec 2.4): after `200` the tree and the number change, the
 // node stays selected, the focus stays on the action, and the toast (`role="status"`) "Moved to position <n>" shows.
-// Error messages (MSG-002, -004, -005) follow with their tasks.
+// "Delete" (not at the root) loads the numbers of the subtree (`deletion-impact`) and then opens UI-007; after `200` the
+// dialog closes, the tree shows the numbers anew, the parent is selected and the toast "Node deleted" shows.
+// Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -43,6 +53,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const { api, connected, planId, folderName } = props;
   const [planColumnOpen, setPlanColumnOpen] = useState(true);
   const [nodeForm, setNodeForm] = useState<NodeFormMode | null>(null);
+  const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
@@ -99,6 +110,13 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   };
 
+  const openDeleteDialog = (target: DeleteNodeTarget) => {
+    api.get(`/api/plans/${planId}/nodes/${target.id}/deletion-impact`, deletionImpactSchema).then(
+      (impact) => setDeleteDialog({ node: target, impact }),
+      () => undefined,
+    );
+  };
+
   return (
     <div className="workspace" data-plan-open={planColumnOpen}>
       <aside className="workspace__plan" aria-label={messages["UI-003.plan"]}>
@@ -145,6 +163,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                       onMove: (direction) => moveNode(node.node.id, direction),
                     }
               }
+              onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
             />
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
@@ -173,6 +192,20 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             setNodeForm(null);
             planViewStore.objectiveChanged(planId, tree, nodeForm.node.id, objective);
             showToast(messages["UI-003.saved"]);
+          }}
+        />
+      )}
+      {deleteDialog !== null && (
+        <DeleteNodeDialog
+          api={api}
+          planId={planId}
+          node={deleteDialog.node}
+          impact={deleteDialog.impact}
+          onClose={() => setDeleteDialog(null)}
+          onDeleted={(deleted) => {
+            setDeleteDialog(null);
+            planViewStore.nodeDeleted(planId, deleted.tree, deleted.parentId);
+            showToast(messages["UI-003.nodeDeleted"]);
           }}
         />
       )}
