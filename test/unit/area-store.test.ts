@@ -32,6 +32,22 @@ describe("inspectProjectFolder", () => {
       expect(await inspectProjectFolder(project.dir)).toEqual({ status: "not_writable" });
     }
   });
+
+  describe("a path below a file (DER-16-08, TechSpec v0.18 N-16)", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("returns missing for ENOTDIR; the path to the file itself stays not_a_folder", async () => {
+      const file = path.join(project.dir, "notizen.txt");
+      await fsp.writeFile(file, "x");
+      expect(await inspectProjectFolder(path.join(file, "plan"))).toEqual({ status: "missing" });
+      expect(await inspectProjectFolder(file)).toEqual({ status: "not_a_folder" });
+    });
+
+    it.each(["EACCES", "ELOOP"])("passes on any other stat error (%s) instead of returning missing", async (code) => {
+      vi.spyOn(fsp, "stat").mockRejectedValueOnce(errnoError(code));
+      await expect(inspectProjectFolder(project.dir)).rejects.toMatchObject({ code });
+    });
+  });
 });
 
 describe("AreaStore.listPlanFolders", () => {

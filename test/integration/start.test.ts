@@ -165,6 +165,16 @@ describe("start aborts for the project folder (REQ-002)", () => {
     await expectAbort({ folder: file }, `Cannot start: ${file} is not a folder.\n`);
     expect(await fsp.readdir(project.dir)).toEqual(["notes.txt"]);
   });
+
+  it("DER-16-08: a path below a file stops with TERM-002 'does not exist', not TERM-013, and writes no error log", async () => {
+    const file = path.join(project.dir, "notizen.txt");
+    await fsp.writeFile(file, "x");
+    const below = path.join(file, "plan");
+    // expectAbort also checks that the file is byte-identical and that no errors.log appears.
+    expect(await expectAbort({ folder: below }, `Cannot start: ${below} does not exist.\n`)).toEqual([]);
+    expect(await fsp.readdir(project.dir)).toEqual(["notizen.txt"]);
+    await expectAbort({ folder: file }, `Cannot start: ${file} is not a folder.\n`);
+  });
 });
 
 describe("start aborts for Node.js and the port (DER-16-01 to DER-16-03, DER-16-05)", () => {
