@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { MarkdownView, safeUrl } from "../../src/web/components/MarkdownView";
+import { describe, expect, it, vi } from "vitest";
+import { MarkdownView, RawTextFallback, safeUrl } from "../../src/web/components/MarkdownView";
 
 // MarkdownView (task #89, REQ-048, -060, -061; TechSpec 4.3, 5): GFM without HTML, URL filter, images as links.
 
@@ -88,8 +88,69 @@ describe("MarkdownView", () => {
     expect(html).toContain("Arch");
   });
 
-  it("incomplete Markdown of a stream shows the raw text of the line (DER-34-02)", () => {
-    expect(render("Architecture: ![Arch](http")).toBe('<div class="markdown"><p>Architecture: ![Arch](http</p></div>');
+  it("an image with an empty alt text and a forbidden address shows the text Image without a link", () => {
+    expect(render("![](javascript:x)")).toBe('<div class="markdown"><p>Image</p></div>');
+  });
+
+  it.each([
+    "Architecture: ![Arch](http",
+    "Architecture: ![Arch](https://exa",
+    "Architecture: ![Arch](https://example.com/a.p",
+    "Architecture: ![Arch](www.example.com/a.p",
+    "See [x](https://a.com",
+    "See [x]( https://a.com and https://b.com",
+    "See [x](mailto:team@example.com",
+  ])("incomplete Markdown of a stream shows the raw text of the line: %j (DER-34-02)", (line) => {
+    expect(render(line)).toBe(`<div class="markdown"><p>${line}</p></div>`);
+  });
+
+  it("an address outside an open link or image destination still becomes a link", () => {
+    const html = render("[a](https://a.com) and (see https://b.com");
+    expect(html).toContain('<a href="https://a.com" target="_blank" rel="noopener noreferrer">a</a>');
+    expect(html).toContain('<a href="https://b.com" target="_blank" rel="noopener noreferrer">https://b.com</a>');
+  });
+
+  it.each([
+    ["tight", "- [ ] open task\n- [x] done task\n  - nested"],
+    ["loose", "- [ ] open task\n\n- [x] done task\n\n  more"],
+  ])("a checkbox of a %s task list is named by its item text (REQ-062)", (_kind, text) => {
+    const html = render(text);
+    expect(html).toMatch(/<label><input type="checkbox" disabled=""\/> open task<\/label>/);
+    expect(html).toMatch(/<label><input type="checkbox" disabled="" checked=""\/> done task\n?<\/label>/);
+    expect(html).not.toMatch(/<label>(?:(?!<\/label>)[^])*<(ul|p)>/);
+  });
+
+  it("a footnote heading is only for screen readers and has no back reference", () => {
+    const html = render("Claim[^1]\n\n[^1]: note");
+    expect(html).toContain('<h2 class="visually-hidden" id="footnote-label">Footnotes</h2>');
+    expect(html).toMatch(/<p>note\s*<\/p>/);
+    expect(html).not.toContain("↩");
+    expect(html).not.toContain("sr-only");
+  });
+});
+
+describe("RawTextFallback", () => {
+  const fallback = (text: string, failed: boolean) => {
+    const view = new RawTextFallback({ text, children: <MarkdownView text={text} /> });
+    view.state = { failed };
+    return view;
+  };
+
+  it("shows the raw text after a rendering error (DER-34-02)", () => {
+    expect(RawTextFallback.getDerivedStateFromError()).toEqual({ failed: true });
+    expect(renderToStaticMarkup(<>{fallback("**bold", true).render()}</>)).toBe('<div class="plain-text">**bold</div>');
+  });
+
+  it("shows the Markdown again when the text changes after an error", () => {
+    const view = fallback("**bold**", true);
+    const setState = vi.spyOn(view, "setState").mockImplementation(() => undefined);
+    view.componentDidUpdate({ text: "**bold" });
+    expect(setState).toHaveBeenCalledWith({ failed: false });
+    setState.mockClear();
+    view.componentDidUpdate({ text: "**bold**" });
+    expect(setState).not.toHaveBeenCalled();
+    view.state = { failed: false };
+    expect(renderToStaticMarkup(<>{view.render()}</>)).toBe('<div class="markdown"><p><strong>bold</strong></p></div>');
   });
 });
 

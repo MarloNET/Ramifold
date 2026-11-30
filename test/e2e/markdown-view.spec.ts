@@ -37,7 +37,9 @@ const ALL_ELEMENTS = [
 ].join("\n");
 
 const IMAGES = `Sketch: ![Architektur](${IMAGE_URL}) and ![](${BLANK_IMAGE_URL})`;
-const INCOMPLETE = "Architecture: ![Arch](http";
+/** Lines of a stream whose image or link destination is not closed yet (DER-34-02). */
+const INCOMPLETE = ["Architecture: ![Arch](http", "Architecture: ![Arch](https://example.com/a.p", "See [x](https://a.com"];
+const TASKS = ["- [ ] Compare licenses", "- [x] Benchmark bge-m3", "  - on MTEB"].join("\n");
 const WIDE = [`| Column | Value |`, `|---|---|`, `| long | ${LONG_CELL} |`, "", "```", LONG_CODE, "```"].join("\n");
 
 async function seedPlan(projectFolder: string, { result, objective, answers }: { result: string; objective: string; answers: string[] }) {
@@ -171,19 +173,41 @@ test.describe("images", () => {
   });
 });
 
-test.describe("incomplete Markdown", () => {
+for (const line of INCOMPLETE) {
+  test.describe(`incomplete Markdown ${line}`, () => {
+    test.beforeEach(async ({ project }) => {
+      await seedPlan(project.dir, { result: line, objective: line, answers: [line] });
+    });
+
+    test(`DER-34-02: an incomplete image or link line shows its raw text without error: ${line}`, async ({ page }) => {
+      // The fixture fails the test on any console error.
+      await openNode(page);
+      for (const area of [objective(page), result(page), aiMessages(page).first()]) {
+        await expect(area.locator(".markdown")).toHaveText(line);
+        await expect(area.getByRole("link")).toHaveCount(0);
+      }
+      if (line === INCOMPLETE[1]) await attachScreenshot(page, "UI-003.default-markdown-incomplete");
+      await expectNoAxeViolations(page);
+    });
+  });
+}
+
+test.describe("task lists", () => {
   test.beforeEach(async ({ project }) => {
-    await seedPlan(project.dir, { result: INCOMPLETE, objective: INCOMPLETE, answers: [INCOMPLETE] });
+    await seedPlan(project.dir, { result: TASKS, objective: TASKS, answers: [TASKS] });
   });
 
-  test("DER-34-02: an incomplete image line shows its raw text without error", async ({ page }) => {
-    // The fixture fails the test on any console error.
+  test("REQ-062: the checkboxes of a task list are named by their item text and not editable", async ({ page }) => {
     await openNode(page);
     for (const area of [objective(page), result(page), aiMessages(page).first()]) {
-      await expect(area.locator(".markdown")).toHaveText(INCOMPLETE);
-      await expect(area.getByRole("link")).toHaveCount(0);
+      const open = area.getByRole("checkbox", { name: "Compare licenses", exact: true });
+      const done = area.getByRole("checkbox", { name: "Benchmark bge-m3", exact: true });
+      await expect(open).not.toBeChecked();
+      await expect(done).toBeChecked();
+      for (const box of [open, done]) await expect(box).toBeDisabled();
+      await expect(area.locator(".markdown li li")).toHaveText("on MTEB");
     }
-    await attachScreenshot(page, "UI-003.default-markdown-incomplete");
+    await attachScreenshot(page, "UI-003.default-markdown-task-list");
     await expectNoAxeViolations(page);
   });
 });
