@@ -77,6 +77,11 @@ const objective = (page: Page) => page.getByRole("main").getByRole("region", { n
 const result = (page: Page) => page.getByRole("main").getByRole("region", { name: "Result" }).locator(".result-content");
 const aiMessages = (page: Page) => page.getByRole("log").locator('.chat-message[data-sender="ai"]');
 
+/** Screenshot of the state for the review, attached to the Playwright report (skill UI verification). */
+async function attachScreenshot(page: Page, name: string) {
+  await test.info().attach(`${name}@1280.png`, { body: await page.screenshot(), contentType: "image/png" });
+}
+
 async function expectNoAxeViolations(page: Page) {
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
@@ -109,6 +114,8 @@ test.describe("formatted elements", () => {
     await openNode(page);
     await expect(aiMessages(page)).toHaveCount(1);
     await expectAllElementsFormatted(aiMessages(page).first());
+    await aiMessages(page).first().scrollIntoViewIfNeeded();
+    await attachScreenshot(page, "UI-003.default-markdown-chat");
     await expectNoAxeViolations(page);
   });
 
@@ -116,6 +123,8 @@ test.describe("formatted elements", () => {
     await openNode(page);
     await expectAllElementsFormatted(result(page));
     await expectAllElementsFormatted(objective(page));
+    await page.getByRole("main").evaluate((e) => e.scrollTo({ top: 0 }));
+    await attachScreenshot(page, "UI-003.default-markdown-objective-result");
     await expectNoAxeViolations(page);
   });
 });
@@ -146,6 +155,7 @@ test.describe("images", () => {
     const area = result(page);
     await area.getByRole("link", { name: "Architektur", exact: true }).hover();
     await expect(page.getByRole("tooltip")).toHaveText("Images are not loaded. Opens in a new tab.");
+    await attachScreenshot(page, "UI-003.default-markdown-image");
     await expectNoAxeViolations(page);
     await page.mouse.move(0, 0);
     await expect(page.getByRole("tooltip")).toHaveCount(0);
@@ -168,6 +178,7 @@ test.describe("incomplete Markdown", () => {
       await expect(area.locator(".markdown")).toHaveText(INCOMPLETE);
       await expect(area.getByRole("link")).toHaveCount(0);
     }
+    await attachScreenshot(page, "UI-003.default-markdown-incomplete");
     await expectNoAxeViolations(page);
   });
 });
@@ -204,6 +215,8 @@ test.describe("links, wide tables and code blocks", () => {
     // Neither the node area nor the window scroll sideways.
     expect(await main.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await page.getByRole("main").evaluate((e) => e.scrollTo({ top: 0 }));
+    await attachScreenshot(page, "UI-003.default-markdown-scroll");
     await expectNoAxeViolations(page);
   });
 });
