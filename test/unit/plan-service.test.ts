@@ -7,6 +7,8 @@ import { PlanService } from "../../src/server/plan/plan-service";
 import { buildTree } from "../../src/server/plan/tree-model";
 import { nodeDetailSchema, planViewSchema, type PlanListItemDto } from "../../src/shared/api-schemas";
 
+const unusedTreeEdit = { addChild: async () => expect.unreachable() };
+
 describe("PlanService.listPlans", () => {
   it("returns the listing of PlanRegistry (TechSpec 2.3)", async () => {
     const plans: PlanListItemDto[] = [
@@ -19,7 +21,7 @@ describe("PlanService.listPlans", () => {
         unreadable: { cause: "damaged", location: ".ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1P1/plan.json" },
       },
     ];
-    const service = new PlanService({ planRegistry: { list: async () => plans, getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() } });
+    const service = new PlanService({ treeEditService: unusedTreeEdit, planRegistry: { list: async () => plans, getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() } });
     await expect(service.listPlans()).resolves.toEqual({ plans });
   });
 });
@@ -52,7 +54,7 @@ describe("PlanService.openPlan", () => {
       expect(id).toBe(planId);
       return { state: "writable" as const, planId, plan, stamp: {} as PlanStamp };
     };
-    const service = new PlanService({ planRegistry: { list: async () => [], getLoaded, create: async () => expect.unreachable() } });
+    const service = new PlanService({ treeEditService: unusedTreeEdit, planRegistry: { list: async () => [], getLoaded, create: async () => expect.unreachable() } });
 
     const view = await service.openPlan(planId);
 
@@ -72,6 +74,7 @@ describe("PlanService.openPlan", () => {
   it("passes on the errors of getLoaded (404 plan_not_found, 409 plan_unreadable)", async () => {
     const error = new PlanUnreadableError({ title: "X", cause: "git_conflict", location: "l" });
     const service = new PlanService({
+      treeEditService: unusedTreeEdit,
       planRegistry: { list: async () => [], getLoaded: async () => Promise.reject(error), create: async () => expect.unreachable() },
     });
     await expect(service.openPlan(planId)).rejects.toBe(error);
@@ -84,6 +87,7 @@ describe("PlanService.createPlan (TechSpec 2.3)", () => {
   function service() {
     const created: { title: string; objective: string }[] = [];
     const planService = new PlanService({
+      treeEditService: unusedTreeEdit,
       planRegistry: {
         list: async () => expect.unreachable(),
         getLoaded: async () => expect.unreachable(),
@@ -181,6 +185,7 @@ describe("PlanService.openNode", () => {
     ]),
   } as LoadedPlan;
   const service = new PlanService({
+      treeEditService: unusedTreeEdit,
     planRegistry: {
       list: async () => [],
       create: async () => expect.unreachable(),
@@ -233,8 +238,33 @@ describe("PlanService.openNode", () => {
   it("passes on the errors of getLoaded (404 plan_not_found, 409 plan_unreadable)", async () => {
     const error = new PlanUnreadableError({ title: "X", cause: "git_conflict", location: "l" });
     const failing = new PlanService({
+      treeEditService: unusedTreeEdit,
       planRegistry: { list: async () => [], getLoaded: async () => Promise.reject(error), create: async () => expect.unreachable() },
     });
     await expect(failing.openNode(planId, rootId)).rejects.toBe(error);
+  });
+});
+
+describe("PlanService.addNode (TechSpec 2.4)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+
+  it("passes the checked body to TreeEditService.addChild and returns its answer", async () => {
+    const calls: unknown[] = [];
+    const answer = { nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N5", tree: [] };
+    const service = new PlanService({
+      planRegistry: unusedRegistry,
+      treeEditService: { addChild: async (...args) => (calls.push(args), answer) },
+    });
+    const body = { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", title: "Reranking", objective: "" };
+    await expect(service.addNode(planId, body)).resolves.toBe(answer);
+    expect(calls).toEqual([[planId, body]]);
+  });
+
+  it("a body without title, objective or parentId is a schema error (400 bad_request)", async () => {
+    const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    for (const body of [{}, { parentId: "x", title: "T" }, { parentId: "x", objective: "" }, { title: "T", objective: "" }]) {
+      await expect(service.addNode(planId, body)).rejects.toBeInstanceOf(ZodError);
+    }
   });
 });

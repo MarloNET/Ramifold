@@ -12,6 +12,7 @@ import { createHttpApp } from "../../src/server/http/create-http-app";
 import { ErrorReporter } from "../../src/server/observability/error-reporter";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
+import { TreeEditService } from "../../src/server/plan/tree-edit-service";
 
 export const TEST_INSTANCE_ID = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
 
@@ -45,10 +46,11 @@ export async function startTestApp(options: { projectFolder?: string; simulated?
     clock: systemClock,
     errorLog: new ErrorLog(paths),
   });
+  const planRegistry = new PlanRegistry({ areaStore: new AreaStore(paths), errorReporter });
   const app = createHttpApp({
     instance: { instanceId: TEST_INSTANCE_ID, projectFolder, simulated, ramifoldVersion: "0.0.0-dev" },
     windowHub,
-    planService: new PlanService({ planRegistry: new PlanRegistry({ areaStore: new AreaStore(paths), errorReporter }) }),
+    planService: new PlanService({ planRegistry, treeEditService: new TreeEditService({ planRegistry }) }),
     webRoot,
   });
   await app.listen({ host: "127.0.0.1", port: 0 });
