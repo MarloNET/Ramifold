@@ -10,9 +10,18 @@ export const messages = {
   "AppHeader.breadcrumb": "Breadcrumb",
   "AppHeader.projects": "Projects",
 
+  // MSG-001, variants after the start (finding of `connected`); the variants on request follow with task #98.
+  "MSG-001.startNotFound":
+    "Claude Code was not found. Install Claude Code, then send your message again. If Ramifold still cannot find it, start Ramifold again from a new terminal. Planning without AI still works.",
+  "MSG-001.tooOld":
+    'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.',
+
   "ModalDialog.close": "Close",
 
   "ToastRegion.close": "Close",
+
+  "MarkdownView.image": "Image",
+  "MarkdownView.imageTooltip": "Images are not loaded. Opens in a new tab.",
 
   "StatusBadge.open": "No result yet",
   "StatusBadge.concept": "Concept",

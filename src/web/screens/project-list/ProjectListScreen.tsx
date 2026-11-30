@@ -4,9 +4,10 @@ import { planListResponseSchema, type PlanListItemDto } from "../../../shared/ap
 import type { ApiClient } from "../../api/api-client";
 import { usePageTitle } from "../../app/page-title";
 import { navigate, takeNavigationState } from "../../app/router";
-import { Banner } from "../../components/Banner";
+import { AgentFindingBanner, Banner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
+import { useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { unreadablePlanNavigationStateSchema } from "../workspace/WorkspaceScreen";
 import { CreateProjectDialog } from "./CreateProjectDialog";
@@ -16,7 +17,8 @@ import { UnreadableProjectDialog, type UnreadableProjectInfo } from "./Unreadabl
 // "Details" -> UI-011, TechSpec 2.3). After `409 plan_unreadable` when opening, the workspace navigates here with the
 // unreadable plan as navigation state: the list loads and UI-011 opens; "Close" puts the focus on "Details" of that
 // row (v0.15, N-10). "New project" opens UI-002; after creating, the toast "Project created" appears and UI-003 of the
-// new plan opens with the root selected (TechSpec 2.3, UI-002 success).
+// new plan opens with the root selected (TechSpec 2.3, UI-002 success). A negative finding about Claude Code from
+// `connected` shows the banner MSG-001 (TechSpec 2.3, REQ-004).
 
 const createdFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -29,6 +31,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
   const [failedOpen] = useState(() => unreadablePlanNavigationStateSchema.safeParse(takeNavigationState()).data?.unreadablePlan ?? null);
   const failedOpenShown = useRef(false);
   const detailsButtons = useRef(new Map<string, HTMLButtonElement>());
+  const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
 
   usePageTitle(folderName === null ? null : messages["UI-001.pageTitle"](folderName));
 
@@ -69,6 +72,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
         <h1>{messages["UI-001.heading"]}</h1>
         {plans !== null && plans.length > 0 && newProjectButton}
       </div>
+      <AgentFindingBanner status={agentStatus} />
       {loadFailed && <Banner variant="error">{messages["UI-001.error"]}</Banner>}
       {plans === null && !loadFailed && <p className="loading-text">{messages["UI-001.loading"]}</p>}
       {plans !== null && plans.length === 0 && (

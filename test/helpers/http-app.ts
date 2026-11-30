@@ -38,7 +38,9 @@ export async function startTestApp(options: { projectFolder?: string; simulated?
   await fsp.mkdir(projectFolder, { recursive: true });
 
   const simulated = options.simulated ?? false;
-  const windowHub = new WindowHub({ instanceId: TEST_INSTANCE_ID, simulated });
+  // The check of Claude Code is done and positive: `connected` follows at once.
+  const agent = { finding: { status: "ok", version: "2.1.300" } as const, whenChecked: () => Promise.resolve() };
+  const windowHub = new WindowHub({ instanceId: TEST_INSTANCE_ID, simulated, agent });
   const paths = areaPaths(projectFolder);
   const errorLines: string[] = [];
   const errorReporter = new ErrorReporter({

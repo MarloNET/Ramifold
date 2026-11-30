@@ -24,7 +24,8 @@ const RESULT = ["Embedding-Modell", "", ...Array.from({ length: 30 }, (_, i) => 
 const LONG_TITLE = "Betrieb, Monitoring und Kostenkontrolle der Retrieval-Pipeline über alle Umgebungen und Mandanten hinweg";
 const MESSAGES = [
   { sender: "You", time: "Nov 24, 10:42", text: "Welche Embedding-Modelle kommen in Frage?" },
-  { sender: "AI", time: "Nov 24, 10:42", text: "1. BAAI/bge-m3\n2. intfloat/multilingual-e5-large" },
+  // Shown as a Markdown list (task #89): the numbers are list markers, not text.
+  { sender: "AI", time: "Nov 24, 10:42", text: "1. BAAI/bge-m3\n2. intfloat/multilingual-e5-large", shown: "BAAI/bge-m3\nintfloat/multilingual-e5-large" },
   { sender: "You", time: "Nov 24, 10:44", text: "Nur Open Source, bitte." },
   { sender: "AI", time: "Nov 24, 10:44", text: "Alle drei Modelle stehen unter MIT oder Apache 2.0." },
 ];
@@ -118,7 +119,9 @@ test("AC-REQ-010-01, DER-23-04: 2.2 shows number, title, objective, result with 
   await expect(result.getByRole("heading", { level: 2 })).toHaveText("Result");
   await expect(result.locator(".status-badge")).toHaveText("Concept");
   await expect(result.locator('.status-badge [data-icon="status-concept"]')).toHaveCount(1);
-  await expect(result.locator(".result-content")).toHaveText(RESULT, { useInnerText: true });
+  // The content as Markdown (task #89): a paragraph and the 30 list items.
+  await expect(result.locator(".result-content p")).toHaveText("Embedding-Modell");
+  await expect(result.locator(".result-content li")).toHaveText(Array.from({ length: 30 }, (_, i) => `Kandidat ${i + 1}: BAAI/bge-m3`));
   await expect(result.getByText("Alte Fassung")).toHaveCount(0);
 
   // Chat: 4 messages in chat order with sender, local time and text.
@@ -130,7 +133,7 @@ test("AC-REQ-010-01, DER-23-04: 2.2 shows number, title, objective, result with 
     const message = messages.nth(index);
     await expect(message.locator(".chat-message__sender")).toHaveText(expected.sender);
     await expect(message.locator("time")).toHaveText(expected.time);
-    await expect(message.locator(".plain-text")).toHaveText(expected.text, { useInnerText: true });
+    await expect(message.locator(".markdown")).toHaveText(expected.shown ?? expected.text, { useInnerText: true });
   }
   // "AI" with the bot symbol, "You" without symbol; the planner on the right, the AI on the left.
   await expect(messages.nth(1).locator('[data-icon="ai-sender"]')).toHaveCount(1);

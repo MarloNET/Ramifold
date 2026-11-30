@@ -5,9 +5,11 @@ import { moveNodeResponseSchema, nodeDetailSchema, planUnreadableDetailsSchema, 
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
+import { AgentFindingBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { planViewStore, siblingPlace, usePlanViewState } from "../../state/plan-view-store";
+import { useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ChatSection } from "./ChatSection";
 import { NodeFormDialog, type NodeFormParent } from "./NodeFormDialog";
@@ -21,7 +23,8 @@ import { ResultSection } from "./ResultSection";
 // expanded. `409 plan_unreadable` leads to UI-011 over UI-001 (v0.15, N-10). Below 1024 px the plan column is an
 // expandable area ("Show plan"/"Hide plan", initially open, window-local; only CSS and `data-plan-open`).
 // Selecting a node opens it (TechSpec 2.4): "Loading node…" in the node area until GET /api/plans/:planId/nodes/:nodeId,
-// then node header, objective, result and chat. Only the node area scrolls; tree and header stay.
+// then node header, objective, result and chat. Only the node area scrolls; tree and header stay. The banner area
+// below the objective shows MSG-001 for a negative finding about Claude Code from `connected` (TechSpec 2.6, REQ-004).
 // "Add child" in the node header opens UI-006; after `201` the new node is selected and the toast "Node added" shows.
 // "Move up"/"Move down" swap the node with its sibling (TechSpec 2.4): after `200` the tree and the number change, the
 // node stays selected, the focus stays on the action, and the toast (`role="status"`) "Moved to position <n>" shows.
@@ -41,6 +44,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
   const node = usePlanViewState((s) => s.node);
+  const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
 
@@ -138,6 +142,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               }
             />
             <ObjectiveSection objective={node.node.objective} />
+            <AgentFindingBanner status={agentStatus} />
             <ResultSection result={node.result} />
             <ChatSection nodeId={node.node.id} entries={node.chat.entries} />
           </>

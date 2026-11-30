@@ -13,6 +13,8 @@ export type AgentWarnings = {
 export class AgentGateway {
   private current: AgentFinding = { status: "checking", version: null };
   private checking: Promise<AgentFinding> | null = null;
+  private firstCheckDone!: () => void;
+  private readonly firstCheck = new Promise<void>((resolve) => (this.firstCheckDone = resolve));
 
   constructor(
     private readonly agent: AgentPort,
@@ -21,6 +23,11 @@ export class AgentGateway {
 
   get finding(): AgentFinding {
     return this.current;
+  }
+
+  /** Resolves once the first check is done; until then the finding is `checking` (WindowHub waits for it, TechSpec 2.2). */
+  whenChecked(): Promise<void> {
+    return this.firstCheck;
   }
 
   get kind(): AgentPort["kind"] {
@@ -73,6 +80,7 @@ export class AgentGateway {
     this.checking ??= this.agent.checkAvailability().then((finding) => {
       this.current = finding;
       this.checking = null;
+      this.firstCheckDone();
       return finding;
     });
     return this.checking;

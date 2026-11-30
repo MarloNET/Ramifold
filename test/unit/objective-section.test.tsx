@@ -12,6 +12,13 @@ describe("ObjectiveSection", () => {
     expect(html).not.toContain("No objective.");
   });
 
+  it("shows the objective as Markdown (REQ-048)", () => {
+    const html = renderToStaticMarkup(<ObjectiveSection objective={"Kriterien:\n\n- **Qualität**\n- `Lizenz`"} />);
+    expect(html).toContain('<div class="markdown">');
+    expect(html).toContain("<li><strong>Qualität</strong></li>");
+    expect(html).toContain("<li><code>Lizenz</code></li>");
+  });
+
   it("an empty objective appears as No objective.", () => {
     expect(renderToStaticMarkup(<ObjectiveSection objective="" />)).toContain("No objective.");
   });

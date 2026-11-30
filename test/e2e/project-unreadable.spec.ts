@@ -224,7 +224,7 @@ test("UI-001.default (AC-REQ-072-03): after resolving the conflict and a restart
     await expect(result.locator(".result-content")).toHaveText("Hybride Suche");
     const firstMessage = main.getByRole("log").locator(".chat-message").first();
     await expect(firstMessage.locator(".chat-message__sender")).toHaveText("You");
-    await expect(firstMessage.locator(".plain-text")).toHaveText("Welche Suche passt?");
+    await expect(firstMessage.locator(".markdown")).toHaveText("Welche Suche passt?");
     await expectNoAxeViolations(page);
   } finally {
     // The orderly shutdown ends the event stream mid-response; leave the page first, as above.

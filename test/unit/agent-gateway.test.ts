@@ -109,6 +109,24 @@ describe("AgentGateway", () => {
     expect(port.checkAvailability).toHaveBeenCalledTimes(3);
   });
 
+  it("starts with checking and resolves whenChecked once the first check is done", async () => {
+    let finish!: (finding: AgentFinding) => void;
+    const { port } = fakePort([]);
+    port.checkAvailability = () => new Promise((resolve) => (finish = resolve));
+    const gateway = new AgentGateway(port, warnings());
+    let checked = false;
+    void gateway.whenChecked().then(() => (checked = true));
+    const startup = gateway.checkAtStartup();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(gateway.finding).toEqual({ status: "checking", version: null });
+    expect(checked).toBe(false);
+    finish({ status: "not_found", version: null });
+    await startup;
+    await gateway.whenChecked();
+    expect(checked).toBe(true);
+    expect(gateway.finding).toEqual({ status: "not_found", version: null });
+  });
+
   it("does not check again once the finding is ok", async () => {
     const { port } = fakePort([{ status: "ok", version: "2.1.300" }]);
     const gateway = new AgentGateway(port, warnings());

@@ -72,6 +72,17 @@ describe("ResultSection", () => {
   });
 });
 
+describe("ResultSection with Markdown", () => {
+  it("shows the content as Markdown (AC-REQ-048-02)", () => {
+    const html = renderToStaticMarkup(
+      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} />,
+    );
+    expect(html).toContain('<div class="result-content"><div class="markdown"><h2>Wahl</h2>');
+    expect(html).toContain("<td>1</td>");
+    expect(html).not.toContain("|---|");
+  });
+});
+
 describe("ChatMessageView", () => {
   it("formats the time in local time like Nov 24, 10:42", () => {
     expect(formatChatTime(new Date(2026, 10, 24, 10, 42).toISOString())).toBe("Nov 24, 10:42");
@@ -87,6 +98,15 @@ describe("ChatMessageView", () => {
     expect(html).not.toContain("data-icon");
     expect(html).toContain(`<time dateTime="${at}">Nov 24, 10:42</time>`);
     expect(html).toContain("Welche?");
+  });
+
+  it("shows the text as Markdown (AC-REQ-048-01)", () => {
+    const html = renderToStaticMarkup(
+      <ChatMessageView
+        entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "**Hybrid** search", at: null, status: "complete", cause: null, sessionRebuilt: false, derived: false, resendable: false }}
+      />,
+    );
+    expect(html).toContain('<div class="markdown"><p><strong>Hybrid</strong> search</p></div>');
   });
 
   it("an AI message: bot symbol with AI; a derived answer without time and text", () => {
@@ -109,6 +129,6 @@ describe("ChatMessageView", () => {
     expect(html).toContain('data-icon="ai-sender"');
     expect(html).toContain("AI");
     expect(html).not.toContain("<time");
-    expect(html).not.toContain("plain-text");
+    expect(html).not.toContain('class="markdown"');
   });
 });
