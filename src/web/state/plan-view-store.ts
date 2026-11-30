@@ -64,6 +64,19 @@ export function createPlanViewStore() {
       for (let id = parentById.get(nodeId) ?? null; id !== null; id = parentById.get(id) ?? null) expandedIds.add(id);
       set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: nodeId, node: null });
     },
+    /**
+     * A node was renamed (UI-006 "Rename", TechSpec 2.4): the tree of the answer replaces the loaded one; the shown node
+     * gets the new title without reloading, so selection, expansion, result and chat stay. The root title is the plan
+     * title.
+     */
+    nodeRenamed(planId: string, tree: TreeNodeDto[], nodeId: string) {
+      if (planId !== state.planId || state.view === null) return;
+      const renamed = tree.find((node) => node.id === nodeId);
+      if (renamed === undefined) return;
+      const title = renamed.parentId === null ? renamed.title : state.view.title;
+      const node = state.node?.node.id === nodeId ? { ...state.node, node: { ...state.node.node, title: renamed.title } } : state.node;
+      set({ view: { ...state.view, title, nodes: tree }, node });
+    },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });
     },

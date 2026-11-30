@@ -10,19 +10,26 @@ describe("NodeHeader", () => {
   const noAction = () => undefined;
 
   it("is the h1 with number and title", () => {
-    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="Embedding-Modell" onAddChild={noAction} />);
+    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="Embedding-Modell" onRename={noAction} onAddChild={noAction} />);
     expect(html).toMatch(/^<header[^>]*><h1[^>]*><span class="node-header__number">2\.2 <\/span>Embedding-Modell<\/h1>/);
   });
 
   it("the root has no number", () => {
-    const html = renderToStaticMarkup(<NodeHeader number={null} title="Eigenes produktives RAG" onAddChild={noAction} />);
+    const html = renderToStaticMarkup(<NodeHeader number={null} title="Eigenes produktives RAG" onRename={noAction} onAddChild={noAction} />);
     expect(html).not.toContain("node-header__number");
   });
 
   it("has the icon button Add child (symbol add-child, name Add child), also at the root (TechSpec 2.16)", () => {
     for (const number of ["2.2", null]) {
-      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onAddChild={noAction} />);
+      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onRename={noAction} onAddChild={noAction} />);
       expect(html).toMatch(/<button[^>]*aria-label="Add child"[^>]*><svg[^>]*data-icon="add-child"/);
+    }
+  });
+
+  it("has the icon button Rename (symbol rename, name Rename) before Add child, also at the root (TechSpec 2.16)", () => {
+    for (const number of ["2.2", null]) {
+      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onRename={noAction} onAddChild={noAction} />);
+      expect(html).toMatch(/<button[^>]*aria-label="Rename"[^>]*><svg[^>]*data-icon="rename"[\s\S]*aria-label="Add child"/);
     }
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PlanViewDto, TreeNodeDto } from "../../src/shared/api-schemas";
+import type { NodeDetailDto, PlanViewDto, TreeNodeDto } from "../../src/shared/api-schemas";
 import { createPlanViewStore } from "../../src/web/state/plan-view-store";
 
 const PLAN = "01JPLAN0000000000000000000";
@@ -68,5 +68,59 @@ describe("plan view store nodeAdded", () => {
     const store = loadedStore([treeNode(ROOT, null, 0, 0)]);
     store.nodeAdded("01JOTHERPLAN00000000000000", [treeNode(ROOT, null, 0, 1), treeNode(NEW, ROOT, 1, 0)], NEW);
     expect(store.getState().selectedNodeId).toBe(ROOT);
+  });
+});
+
+function detail(id: string, title: string): NodeDetailDto {
+  return {
+    node: { id, parentId: ROOT, depth: 1, number: "1", title, objective: "Objective" },
+    result: { versionId: "01JRESULT00000000000000000", status: "concept", content: "Result", savedAt: "2026-11-30T10:00:00.000Z" },
+    backflow: [],
+    chat: { chatId: null, entries: [] },
+    aiDraft: null,
+    suggestions: null,
+    resultLock: "free",
+    aiRequest: null,
+    readOnly: null,
+  };
+}
+
+describe("plan view store nodeRenamed (UI-006 Rename, DER-25-02)", () => {
+  const renamedTree = () => {
+    const child = { ...treeNode(CHILD, ROOT, 1, 0), title: "Renamed" };
+    return [treeNode(ROOT, null, 0, 1), child];
+  };
+
+  it("replaces the tree and the title of the shown node; selection, expansion and the rest of the detail stay", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    const expandedIds = store.getState().expandedIds;
+
+    store.nodeRenamed(PLAN, renamedTree(), CHILD);
+
+    const state = store.getState();
+    expect(state.view?.nodes.map((n) => n.title)).toEqual([ROOT, "Renamed"]);
+    expect(state.selectedNodeId).toBe(CHILD);
+    expect(state.expandedIds).toBe(expandedIds);
+    expect(state.node).toEqual({ ...detail(CHILD, "Renamed") });
+    expect(state.view?.title).toBe("Plan");
+  });
+
+  it("renaming the root renames the plan (page title and breadcrumb)", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 0)]);
+    store.nodeRenamed(PLAN, [{ ...treeNode(ROOT, null, 0, 0), title: "New plan title" }], ROOT);
+    expect(store.getState().view?.title).toBe("New plan title");
+  });
+
+  it("keeps the detail of another selected node and ignores the answer for a plan that is no longer open", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    store.nodeRenamed(PLAN, [{ ...treeNode(ROOT, null, 0, 1), title: "Root" }, treeNode(CHILD, ROOT, 1, 0)], ROOT);
+    expect(store.getState().node).toEqual(detail(CHILD, CHILD));
+
+    store.nodeRenamed("01JOTHERPLAN00000000000000", renamedTree(), CHILD);
+    expect(store.getState().view?.nodes.map((n) => n.title)).toEqual(["Root", CHILD]);
   });
 });

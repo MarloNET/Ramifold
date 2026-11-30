@@ -1,11 +1,13 @@
 import {
   addNodeRequestSchema,
   createPlanRequestSchema,
+  updateNodeRequestSchema,
   type AddNodeResponseDto,
   type CreatePlanResponseDto,
   type NodeDetailDto,
   type PlanListResponseDto,
   type PlanViewDto,
+  type UpdateNodeResponseDto,
 } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
 import { projectChat } from "./chat-projection";
@@ -22,7 +24,7 @@ export class PlanService {
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create">;
-      treeEditService: Pick<TreeEditService, "addChild">;
+      treeEditService: Pick<TreeEditService, "addChild" | "rename">;
     },
   ) {}
 
@@ -55,6 +57,11 @@ export class PlanService {
   /** POST /api/plans/:planId/nodes (TechSpec 2.4): checks the body (schema → 400) and creates the node as last child. */
   async addNode(planId: string, body: unknown): Promise<AddNodeResponseDto> {
     return this.deps.treeEditService.addChild(planId, addNodeRequestSchema.parse(body));
+  }
+
+  /** PATCH /api/plans/:planId/nodes/:nodeId (TechSpec 2.4): checks the body (schema → 400) and renames the node. */
+  async updateNode(planId: string, nodeId: string, body: unknown): Promise<UpdateNodeResponseDto> {
+    return this.deps.treeEditService.rename(planId, nodeId, updateNodeRequestSchema.parse(body));
   }
 
   /**
