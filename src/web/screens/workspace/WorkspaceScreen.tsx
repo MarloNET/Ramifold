@@ -27,7 +27,8 @@ import { ResultSection } from "./ResultSection";
 // below the objective shows MSG-001 for a negative finding about Claude Code from `connected` (TechSpec 2.6, REQ-004).
 // "Add child" in the node header opens UI-006; after `201` the new node is selected and the toast "Node added" shows.
 // "Rename" opens UI-006 in mode "Rename"; after `200` the tree and the header show the new title, the selection stays
-// and the toast "Saved" shows.
+// and the toast "Saved" shows. "Edit objective" opens UI-006 in mode "Edit objective"; after `200` the block "Objective"
+// shows the new objective, number, result and chat stay, and the toast "Saved" shows.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -119,6 +120,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               number={node.node.number}
               title={node.node.title}
               onRename={() => setNodeForm({ kind: "rename", node: node.node })}
+              onEditObjective={() => setNodeForm({ kind: "edit-objective", node: node.node })}
               onAddChild={() => setNodeForm({ kind: "add-child", node: node.node })}
             />
             <ObjectiveSection objective={node.node.objective} />
@@ -142,6 +144,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           onRenamed={(tree) => {
             setNodeForm(null);
             planViewStore.nodeRenamed(planId, tree, nodeForm.node.id);
+            showToast(messages["UI-003.saved"]);
+          }}
+          onObjectiveChanged={(tree, objective) => {
+            setNodeForm(null);
+            planViewStore.objectiveChanged(planId, tree, nodeForm.node.id, objective);
             showToast(messages["UI-003.saved"]);
           }}
         />

@@ -195,3 +195,48 @@ describe("TreeEditService.rename", () => {
     expect(written).toEqual([]);
   });
 });
+
+describe("TreeEditService.changeObjective", () => {
+  function objectiveSetup() {
+    const ctx = setup();
+    const target = ctx.plan.nodes.find((n) => n.id === ID.n22)!;
+    Object.assign(target, { objective: "Modell für Embeddings wählen", futureField: { keep: true } });
+    return ctx;
+  }
+
+  it("AC-REQ-013-02: only objective and updatedAt of the node file change; number and the other fields stay", async () => {
+    const { service, written } = objectiveSetup();
+    const { tree } = await service.changeObjective(PLAN_ID, ID.n22, { objective: "Open-Source-Modell für deutsche Fachtexte wählen" });
+
+    expect(written).toEqual([
+      {
+        id: ID.n22,
+        parentId: ID.n2,
+        position: "a1",
+        title: "Embedding-Modell",
+        objective: "Open-Source-Modell für deutsche Fachtexte wählen",
+        createdAt: "2026-11-03T10:00:00.000Z",
+        updatedAt: at,
+        futureField: { keep: true },
+      },
+    ]);
+    expect(tree.find((n) => n.id === ID.n22)).toMatchObject({ number: "2.2", title: "Embedding-Modell" });
+  });
+
+  it("the objective is saved unchanged, without a length limit, and may be empty", async () => {
+    const { service, written } = objectiveSetup();
+    const long = `  # Ziel\n\n${"x".repeat(100_000)}\n`;
+    await service.changeObjective(PLAN_ID, ID.n22, { objective: long });
+    await service.changeObjective(PLAN_ID, ID.n22, { objective: "" });
+    expect(written.map((n) => n.objective)).toEqual([long, ""]);
+  });
+
+  it("an unknown node: NodeNotFoundError with planId and nodeId, nothing written", async () => {
+    const { service, written } = objectiveSetup();
+    const unknown = "01JDQ7Z8M3A6Y2W4X5V7T9R1Z9";
+    const error = await service.changeObjective(PLAN_ID, unknown, { objective: "Reranking" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NodeNotFoundError);
+    expect((error as NodeNotFoundError).details).toEqual({ planId: PLAN_ID, nodeId: unknown });
+    expect(written).toEqual([]);
+  });
+});
