@@ -79,11 +79,11 @@ async function attachScreenshot(page: Page, state: string) {
   await test.info().attach(`${state}@${width}.png`, { body: await page.screenshot(), contentType: "image/png" });
 }
 
-/** Records `defaultPrevented` of the next Ctrl/Cmd+S on the document (after React's handlers). */
+/** Records `defaultPrevented` of the next Ctrl/Cmd+S on the window (after the handlers on `document` and React's). */
 async function watchSaveShortcut(page: Page) {
   await page.evaluate(() => {
     (window as unknown as { saveShortcutPrevented: boolean | null }).saveShortcutPrevented = null;
-    document.addEventListener("keydown", (event) => {
+    window.addEventListener("keydown", (event) => {
       if (event.key.toLowerCase() === "s" && (event.ctrlKey || event.metaKey)) {
         (window as unknown as { saveShortcutPrevented: boolean | null }).saveShortcutPrevented = event.defaultPrevented;
       }
@@ -302,6 +302,29 @@ test("UI-004 keyboard (DER-30-05): Ctrl/Cmd+S saves as concept without the brows
   expect(await saveShortcutPrevented(page)).toBe(true);
   await expect(resultSection(page).getByText("BAAI/bge-m3 und e5")).toBeVisible();
   expect(await fsp.readdir(resultsDir(project.dir, ID.n11))).toHaveLength(3);
+
+  // The shortcut does not depend on the focus while the editor is open: focus on the body, then on a tree row.
+  await editResult(page).click();
+  await resultField(page).fill("## Gewählt\nFokus auf body");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(page.locator("body")).toBeFocused();
+  await page.keyboard.press("Control+s");
+  expect(await saveShortcutPrevented(page)).toBe(true);
+  await expect(resultSection(page).getByText("Fokus auf body")).toBeVisible();
+  expect(await fsp.readdir(resultsDir(project.dir, ID.n11))).toHaveLength(4);
+
+  await editResult(page).click();
+  await resultField(page).fill("## Gewählt\nFokus im Baum");
+  await treeRow(page, "1.1 Embedding-Modell, Concept").focus();
+  await page.keyboard.press("Control+s");
+  expect(await saveShortcutPrevented(page)).toBe(true);
+  await expect(resultSection(page).getByText("Fokus im Baum")).toBeVisible();
+  expect(await fsp.readdir(resultsDir(project.dir, ID.n11))).toHaveLength(5);
+
+  // After the editor closed, Ctrl+S belongs to the browser again.
+  await editResult(page).focus();
+  await page.keyboard.press("Control+s");
+  expect(await saveShortcutPrevented(page)).toBe(false);
 });
 
 test("UI-004 discard (DER-30-06): unchanged closes at once; changed asks Discard the draft?; focus returns to Edit result", async ({ page, project }) => {

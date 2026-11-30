@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button, Label, Text, TextArea, TextField } from "react-aria-components";
 import {
   saveResultResponseSchema,
@@ -21,8 +21,8 @@ import { messages } from "../../text/messages";
 // yet", preview "Nothing to preview."), validation (`nonEmptyTextRule` on save, like the server's `422`: error below
 // the field, focus in the field, nothing saved), loading (all buttons disabled, primary button "Saving…") and success
 // (the caller closes the editor and shows the toast). The preview renders with MarkdownView 250 ms after the last
-// input and is not announced (`aria-live="off"`). Ctrl/Cmd+S inside the editor saves as concept instead of the save
-// dialog of the browser. "Discard draft" asks "Discard the draft?" only if the text differs from the saved one.
+// input and is not announced (`aria-live="off"`). Ctrl/Cmd+S saves as concept instead of the save dialog of the
+// browser while the editor is open, wherever the focus is (listener on `document`). "Discard draft" asks "Discard the draft?" only if the text differs from the saved one.
 // "Save as fixed plan" is wired with its task (#91); result lock, window-local drafts (`inputStore`), AI drafts and
 // the error banners (MSG-002, -004, -005, -013) follow with their tasks.
 
@@ -89,15 +89,22 @@ export function ResultEditor(props: {
     else setConfirmDiscard(true);
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key.toLowerCase() === "s" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
-      event.preventDefault();
-      void saveAsConcept();
-    }
-  };
+  // The document listener is registered once and always calls the save of the latest render.
+  const saveRef = useRef(saveAsConcept);
+  saveRef.current = saveAsConcept;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === "s" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        void saveRef.current();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   return (
-    <section className="result-editor" aria-labelledby="result-editor-heading" onKeyDown={onKeyDown}>
+    <section className="result-editor" aria-labelledby="result-editor-heading">
       <header className="node-header">
         <h1 id="result-editor-heading" className="node-header__title">
           {node.number !== null && <span className="node-header__number">{node.number} </span>}
