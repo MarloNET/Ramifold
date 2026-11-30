@@ -36,7 +36,9 @@ export class AreaInitializer {
    * Start step 5 (TechSpec 2.1, CC-04), read-only: an existing area is damaged if area.json is missing although
    * plans/ exists, or if area.json cannot be read, has conflict markers (not parsable) or violates the schema; a
    * format above 1 comes from a newer Ramifold version. No area at all is fine; step 7 creates it. Before that, a
-   * symbolic link in the area damages it, named with its own path (N-06).
+   * symbolic link in the area damages it, named with its own path (N-06). A file system error of the check itself
+   * other than ENOENT/ENOTDIR is passed on, because nothing damaged was found (v0.17, N-13); only an area.json that
+   * exists but cannot be read stays damaged.
    */
   async checkArea(): Promise<AreaCheck> {
     const p = this.paths;
@@ -44,8 +46,10 @@ export class AreaInitializer {
     let link: string | null;
     try {
       link = await findAreaSymlink(p.root);
-    } catch {
-      return damaged;
+    } catch (error) {
+      // ENOTDIR: a file in place of .ramifold/, damaged as before.
+      if (errorCode(error) === "ENOTDIR") return damaged;
+      throw error;
     }
     if (link !== null) return { status: "damaged", path: link };
     if (!(await this.exists(p.root))) return { status: "ok" };

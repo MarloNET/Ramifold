@@ -4,6 +4,9 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AreaInitializer } from "../../src/server/area/area-initializer";
+import { areaPaths } from "../../src/server/area/area-paths";
+import { systemClock } from "../../src/server/clock";
 import { runRamifoldToExit, startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { checksums } from "../helpers/checksums";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
@@ -272,5 +275,53 @@ describe("orderly shutdown (TechSpec 2.1 \"Beenden\")", () => {
     expect(await exists(lockFile())).toBe(false);
     const next = await start({ folder: project.dir });
     expect(next.stderr()).toBe("");
+  });
+});
+
+describe.skipIf(process.getuid?.() === 0)("start step 5 with a file system error in the area (DER-70-06, TechSpec v0.17 N-13)", () => {
+  const notWritable = () => `Cannot start: ${path.join(project.dir, ".ramifold")} is not writable.\n`;
+  const local = () => path.join(project.dir, ".ramifold", "local");
+  const areaJson = () => path.join(project.dir, ".ramifold", "area.json");
+  beforeEach(() => new AreaInitializer(areaPaths(project.dir), systemClock).ensureArea());
+  afterEach(async () => {
+    await fsp.chmod(local(), 0o755).catch(() => undefined);
+    await fsp.chmod(areaJson(), 0o644).catch(() => undefined);
+  });
+
+  it("local/ with mode 000: TERM-002 with the path of .ramifold, exit code 1, all files byte-equal", async () => {
+    const before = await checksums(project.dir);
+    await fsp.chmod(local(), 0o000);
+
+    const result = await runRamifoldToExit({ folder: project.dir });
+
+    await fsp.chmod(local(), 0o755);
+    expect(result).toEqual({ code: 1, stdout: "", stderr: notWritable() });
+    expect(await checksums(project.dir)).toEqual(before);
+  });
+
+  it("local/ with mode 0300 (readdir fails, errors.log can be written): exactly one entry folder_not_writable", async () => {
+    const before = await checksums(project.dir);
+    await fsp.chmod(local(), 0o300);
+
+    const result = await runRamifoldToExit({ folder: project.dir });
+
+    await fsp.chmod(local(), 0o755);
+    expect(result).toEqual({ code: 1, stdout: "", stderr: notWritable() });
+    const { [errorsLog]: log, ...after } = await checksums(project.dir);
+    expect(log).toBeDefined();
+    expect(after).toEqual(before);
+    expect(await readErrorLog()).toEqual([
+      { at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/), kind: "startup_failed", cause: "folder_not_writable" },
+    ]);
+  });
+
+  it("counter-check: area.json with mode 000 still gives TERM-010 with the path of area.json", async () => {
+    await fsp.chmod(areaJson(), 0o000);
+    const result = await runRamifoldToExit({ folder: project.dir });
+    expect(result).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: `Cannot start: the Ramifold data is damaged: ${areaJson()}. Ramifold changed nothing. Restore the file (for example with Git), then start Ramifold again.\n`,
+    });
   });
 });

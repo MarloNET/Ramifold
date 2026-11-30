@@ -72,7 +72,7 @@ export class InstanceGuard {
       const lock = this.deps.createInstanceLock(projectFolder);
       const area = this.deps.createAreaInitializer(projectFolder);
       let orphan = await this.checkRunningInstance(lock);
-      await this.checkArea(area);
+      await this.checkArea(area, projectFolder);
       // Steps 6 and 7; EEXIST on the lock means a concurrent start won: free the port and repeat step 4 once.
       for (let attempt = 1; ; attempt += 1) {
         http = this.deps.openHttp(projectFolder);
@@ -145,9 +145,12 @@ export class InstanceGuard {
     throw new StartAborted("instance_hanging");
   }
 
-  /** Step 5, read-only: damaged area (TERM-010) or area of a newer version (TERM-011). */
-  private async checkArea(area: { checkArea(): Promise<AreaCheck> }): Promise<void> {
-    const result = await area.checkArea();
+  /**
+   * Step 5, read-only: damaged area (TERM-010) or area of a newer version (TERM-011). A file system error of the
+   * check means ".ramifold is not writable", as in step 7 (v0.17, N-13).
+   */
+  private async checkArea(area: { checkArea(): Promise<AreaCheck> }, projectFolder: string): Promise<void> {
+    const result = await this.asNotWritable(projectFolder, () => area.checkArea());
     if (result.status === "ok") return;
     if (result.status === "damaged") {
       this.deps.terminal.areaDamaged(result.path);

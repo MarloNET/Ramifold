@@ -1,8 +1,9 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { AreaStore, inspectProjectFolder } from "../../src/server/area/area-store";
+import { errnoError } from "../helpers/fault-fs";
 import { writePlanFiles } from "../helpers/plan-files";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 
@@ -125,5 +126,48 @@ describe("AreaStore.createPlan (TechSpec 2.3, 2.14, 3.1)", () => {
     await fsp.symlink(outside, paths.plans);
     await expect(new AreaStore(paths).createPlan(plan, root)).rejects.toMatchObject({ code: "ELOOP" });
     expect(await fsp.readdir(outside)).toEqual([]);
+  });
+});
+
+describe("AreaStore.readInstanceLock – no reading through a symbolic link (DER-70-05, TechSpec v0.17 N-12)", () => {
+  const LOCK_TEXT = '{"pid":4242}\n';
+  let outside: TempProject;
+  beforeEach(async () => {
+    outside = await createTempProject();
+    await fsp.mkdir(areaPaths(project.dir).local, { recursive: true });
+    await fsp.mkdir(path.join(outside.dir, "area", "local"), { recursive: true });
+    await fsp.writeFile(path.join(outside.dir, "area", "local", "instance.lock"), LOCK_TEXT);
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await outside.cleanup();
+  });
+  const read = () => new AreaStore(areaPaths(project.dir)).readInstanceLock();
+
+  it("reads a regular lock and returns null for a missing one", async () => {
+    await expect(read()).resolves.toBeNull();
+    await fsp.writeFile(areaPaths(project.dir).instanceLock, LOCK_TEXT);
+    await expect(read()).resolves.toBe(LOCK_TEXT);
+  });
+
+  it.each([
+    [".ramifold/", () => areaPaths(project.dir).root, "area"],
+    ["local/", () => areaPaths(project.dir).local, "area/local"],
+    ["instance.lock", () => areaPaths(project.dir).instanceLock, "area/local/instance.lock"],
+  ])("returns null like no lock when %s is a link to a lock outside", async (_name, at, target) => {
+    await fsp.rm(areaPaths(project.dir).root, { recursive: true });
+    await fsp.mkdir(areaPaths(project.dir).local, { recursive: true });
+    await fsp.rm(at(), { recursive: true, force: true });
+    await fsp.symlink(path.join(outside.dir, target), at());
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it("passes on an error of the link check itself (step 4 then counts the lock as unreadable)", async () => {
+    const lstat = fsp.lstat;
+    vi.spyOn(fsp, "lstat").mockImplementation(async (file, ...rest) => {
+      if (String(file) === areaPaths(project.dir).local) throw errnoError("EACCES");
+      return lstat(file, ...rest);
+    });
+    await expect(read()).rejects.toMatchObject({ code: "EACCES" });
   });
 });
