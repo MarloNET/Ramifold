@@ -1,4 +1,4 @@
-// Fixed rules of the context text (TechSpec 2.8, REQ-027) and the task texts (TechSpec 2.9): English and not
+// Fixed rules of the context text (TechSpec 2.8, REQ-027) and the task texts (TechSpec 2.9, 2.10): English and not
 // localized. The restriction to reading only describes the fixed policy `READ_ONLY_PLANNING` (TechSpec 2.15).
 
 /** Content of the element `<rules>`. */
@@ -21,4 +21,15 @@ export function suggestSubItemsTask(node: string): string {
     '{"suggestions":[{"title":"...","objective":"..."}]}',
     "Suggest at least one sub-item. Each title has at most 200 characters.",
   ].join("\n");
+}
+
+/**
+ * Task of a summary request (TechSpec 2.10 "Auftrag über stdin"): only on stdin, never in the context file, so the
+ * system text of a fork stays the same as the chat's. `node` is "<number> <title>", the title alone for the root.
+ */
+export function summarizeTask(node: string): string {
+  return (
+    `Write the result of the current node ${node} as Markdown. Base it on the context, especially the fixed plans of ` +
+    "the direct children, and on the previous conversation. Reply only with the result text, without an introduction."
+  );
 }

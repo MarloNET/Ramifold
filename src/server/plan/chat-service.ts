@@ -303,7 +303,7 @@ function outcomeOf(run: ChatRun, result: AgentRunResult): { outcome: Exclude<Cha
   }
 }
 
-/** The nodes of the plan in tree order with number and current result, for buildContext (TechSpec 2.8); also used by SuggestionService. */
+/** The nodes of the plan in tree order with number and current result, for buildContext (TechSpec 2.8); also used by SuggestionService and SummaryService. */
 export function contextNodes(plan: LoadedPlan): ContextNode[] {
   const files = new Map(plan.nodes.map((node) => [node.id, node]));
   return buildTree(plan).map((node) => {

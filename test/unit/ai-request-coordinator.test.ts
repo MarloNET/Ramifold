@@ -449,6 +449,26 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork (TechSp
     expect(t.reports).toEqual([]);
   });
 
+  it("a summary request gets the same one fallback run; its result is the end (task #129)", async () => {
+    const t = setup();
+    const finish = vi.fn(async (result: AgentRunResult) => ({
+      outcome: result.outcome === "complete" ? ("complete" as const) : ("failed" as const),
+      cause: null,
+      saved: result.outcome === "complete",
+      reason: null,
+    }));
+    const { requestId } = await t.coordinator.start(forkOrder(t, { kind: "summarize", finish }));
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.runs).toHaveLength(2);
+    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "task", session: { mode: "new" } });
+    t.end({ outcome: "complete", sessionId: "new-session", resultText: "draft" });
+    await settle();
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ outcome: "complete", sessionId: "new-session", resultText: "draft" });
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, kind: "summarize", outcome: "complete" })]);
+    expect(t.coordinator.running).toBeNull();
+  });
+
   it("a failing fallback run ends with its own cause and is never followed by a third run", async () => {
     const t = setup();
     const finish = vi.fn(async (result: AgentRunResult) => ({
