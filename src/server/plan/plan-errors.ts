@@ -40,10 +40,20 @@ export class RootNotDeletableError extends DomainError {
   }
 }
 
-/** `500 save_failed` with the cause of the failed write (TechSpec 2.0); no message text of the system. */
+/**
+ * `500 save_failed` with the cause of the failed write (TechSpec 2.0); no message text of the system. Creating several
+ * nodes adds `createdCount`, the number of nodes created before the failure (TechSpec 2.9).
+ */
 export class SaveFailedError extends DomainError {
-  constructor(cause: WriteCause) {
-    super("save_failed", { cause });
+  constructor(cause: WriteCause, extra: { createdCount?: number } = {}) {
+    super("save_failed", { cause, ...extra });
+  }
+}
+
+/** `404 suggestion_not_found`: the suggestion was accepted or discarded already, e.g. in another window (TechSpec 2.9). */
+export class SuggestionNotFoundError extends DomainError {
+  constructor(planId: string, nodeId: string) {
+    super("suggestion_not_found", { planId, nodeId });
   }
 }
 

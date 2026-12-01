@@ -381,3 +381,121 @@ describe("Requesting sub-item suggestions (TechSpec 2.9)", () => {
     expect(await records()).toEqual([]);
   });
 });
+
+// Accepting a suggestion as a node (TechSpec 2.9 "Übernehmen", task #126): AC-REQ-038-01, AC-REQ-038-02, the error
+// answers of the endpoint and `save_failed` with `createdCount`.
+
+/** A scenario of fake-claude whose suggestion answer is `suggestions`, written as scenario file of the instance. */
+async function useSuggestions(suggestions: { title: string; objective: string }[]): Promise<void> {
+  const file = path.join(projectFolder, "scenario.json");
+  const text = JSON.stringify({ suggestions });
+  await fsp.writeFile(file, JSON.stringify({ requests: [], default: { actions: [{ type: "init" }, { type: "reply", parts: 1, partMs: 10, text }] } }));
+  vi.stubEnv("RAMIFOLD_FAKE_SCENARIO_FILE", file);
+}
+
+const acceptSuggestions = (w: Window, items: unknown[], nodeId = ID.n22) =>
+  request(w.windowId, "POST", `/api/plans/${PLAN_ID}/nodes/${nodeId}/suggestions/accept`, { items });
+
+/** The node files of the plan by file name. */
+async function nodeFiles(): Promise<Record<string, string>> {
+  const dir = paths.nodesDir(PLAN_ID);
+  const names = (await fsp.readdir(dir)).sort();
+  return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await fsp.readFile(path.join(dir, name), "utf8")] as const)));
+}
+
+type Open = { suggestionId: string; title: string; objective: string };
+
+/** Requests the suggestions of node 2.2 and returns them as the window sees them. */
+async function openSuggestionsOf22(w: Window): Promise<Open[]> {
+  expect((await suggestRound(w)).finished).toMatchObject({ outcome: "complete" });
+  return (await openNode(w)).body.suggestions as Open[];
+}
+
+describe("Accepting a suggestion (TechSpec 2.9)", () => {
+  beforeEach(() =>
+    useSuggestions([
+      { title: "Chunking", objective: "Texte in Abschnitte teilen." },
+      { title: "Kandidaten vergleichen", objective: "Drei Modelle gegenüberstellen." },
+    ]),
+  );
+
+  it("AC-REQ-038-01: the changed title and objective become the last child 2.2.1 with status open and empty chat; the rest stays open", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const [chunking, other] = await openSuggestionsOf22(w);
+
+    const accepted = await acceptSuggestions(w, [
+      { suggestionId: chunking!.suggestionId, title: "Chunking-Strategie", objective: "Chunk-Größe und Überlappung festlegen." },
+    ]);
+
+    expect(accepted.status).toBe(201);
+    const [created] = accepted.body.created as { nodeId: string; number: string; title: string }[];
+    expect(created).toMatchObject({ number: "2.2.1", title: "Chunking-Strategie" });
+    expect(accepted.body.remaining).toEqual([other]);
+    const tree = accepted.body.tree as { id: string; number: string; title: string; resultStatus: string }[];
+    expect(tree.find((node) => node.id === created!.nodeId)).toMatchObject({ number: "2.2.1", title: "Chunking-Strategie", resultStatus: "open" });
+    // The node file on disk, and the new node opens with no result and an empty chat.
+    const file = JSON.parse((await nodeFiles())[`${created!.nodeId}.json`]!) as Record<string, unknown>;
+    expect(file).toMatchObject({ parentId: ID.n22, title: "Chunking-Strategie", objective: "Chunk-Größe und Überlappung festlegen." });
+    const opened = (await openNode(w, created!.nodeId)).body;
+    expect(opened).toMatchObject({ result: null, chat: { entries: [] }, suggestions: null });
+    // Every window sees the rest of the suggestions (REQ-071).
+    expect((await openNode(w)).body.suggestions).toEqual([other]);
+    expect((await openPlan(w)).body.nodes).toEqual(tree);
+  });
+
+  it("AC-REQ-038-02: an empty title is 422 items[0].title required; a title over 200 characters max_length; nothing created", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const open = await openSuggestionsOf22(w);
+    const before = await nodeFiles();
+
+    const empty = await acceptSuggestions(w, [{ suggestionId: open[0]!.suggestionId, title: "  ", objective: "Texte in Abschnitte teilen." }]);
+    expect(empty).toEqual({ status: 422, body: { error: { code: "validation_failed", details: { fields: [{ field: "items[0].title", rule: "required" }] } } } });
+    const tooLong = await acceptSuggestions(w, [{ suggestionId: open[0]!.suggestionId, title: "x".repeat(201), objective: "" }]);
+    expect(tooLong.body).toMatchObject({ error: { details: { fields: [{ field: "items[0].title", rule: "max_length" }] } } });
+
+    expect(await nodeFiles()).toEqual(before);
+    expect((await openNode(w)).body.suggestions).toEqual(open);
+  });
+
+  it("a suggestion accepted already (e.g. in another window): 404 suggestion_not_found; unknown node 404 node_not_found; no entry 400", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const [chunking] = await openSuggestionsOf22(w);
+    const item = { suggestionId: chunking!.suggestionId, title: "Chunking", objective: "" };
+    expect((await acceptSuggestions(w, [item])).status).toBe(201);
+    const before = await nodeFiles();
+
+    expect(await acceptSuggestions(w, [item])).toMatchObject({ status: 404, body: { error: { code: "suggestion_not_found" } } });
+    expect(await acceptSuggestions(w, [item], "01JDQ7Z8M3A6Y2W4X5V7T9RAA9")).toMatchObject({
+      status: 404,
+      body: { error: { code: "node_not_found" } },
+    });
+    expect(await acceptSuggestions(w, [])).toMatchObject({ status: 400, body: { error: { code: "bad_request" } } });
+    expect(await nodeFiles()).toEqual(before);
+  });
+
+  it("DER-54-04: a failed write is 500 save_failed with its cause and createdCount 0; the suggestion stays open and can be accepted afterwards", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const open = await openSuggestionsOf22(w);
+    const before = await nodeFiles();
+    const item = { suggestionId: open[0]!.suggestionId, title: "Chunking-Strategie", objective: "" };
+
+    await fsp.chmod(paths.nodesDir(PLAN_ID), 0o555);
+    try {
+      const failed = await acceptSuggestions(w, [item]);
+      expect(failed).toEqual({ status: 500, body: { error: { code: "save_failed", details: { cause: "no_permission", createdCount: 0 } } } });
+    } finally {
+      await fsp.chmod(paths.nodesDir(PLAN_ID), 0o755);
+    }
+    expect(await nodeFiles()).toEqual(before);
+    expect((await openNode(w)).body.suggestions).toEqual(open);
+    expect((await acceptSuggestions(w, [item])).status).toBe(201);
+  });
+});

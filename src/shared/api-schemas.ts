@@ -153,8 +153,11 @@ export type DeleteNodeRequestDto = z.infer<typeof deleteNodeRequestSchema>;
 export const deleteNodeResponseSchema = z.object({ parentId: ulidSchema, tree: z.array(treeNodeSchema) });
 export type DeleteNodeResponseDto = z.infer<typeof deleteNodeResponseSchema>;
 
-/** `details` of `500 save_failed` (TechSpec 2.0): the cause of the failed write. */
-export const saveFailedDetailsSchema = z.object({ cause: z.enum(WRITE_CAUSES) });
+/**
+ * `details` of `500 save_failed` (TechSpec 2.0): the cause of the failed write; when several nodes are created
+ * (TechSpec 2.9) also the number of nodes created before the failure.
+ */
+export const saveFailedDetailsSchema = z.object({ cause: z.enum(WRITE_CAUSES), createdCount: z.number().int().nonnegative().optional() });
 export type SaveFailedDetailsDto = z.infer<typeof saveFailedDetailsSchema>;
 
 // F-06 (AI requests, TechSpec 2.6)
@@ -216,6 +219,23 @@ export type RequestSuggestionsRequestDto = z.infer<typeof requestSuggestionsRequ
 /** `202` of POST …/suggestions/request: the started AI request. */
 export const requestSuggestionsResponseSchema = z.object({ requestId: ulidSchema });
 export type RequestSuggestionsResponseDto = z.infer<typeof requestSuggestionsResponseSchema>;
+
+/**
+ * POST /api/plans/:planId/nodes/:nodeId/suggestions/accept: at least one entry, each with the title and objective of
+ * the card as shown in the window; the titles are checked with `titleRule` (`422` with `items[<i>].title`).
+ */
+export const acceptSuggestionsRequestSchema = z.object({
+  items: z.array(z.object({ suggestionId: z.string(), title: z.string(), objective: z.string() })).min(1),
+});
+export type AcceptSuggestionsRequestDto = z.infer<typeof acceptSuggestionsRequestSchema>;
+
+/** `201` of POST …/suggestions/accept: the new nodes in the order of the entries, the whole new tree, the open rest. */
+export const acceptSuggestionsResponseSchema = z.object({
+  created: z.array(z.object({ nodeId: ulidSchema, number: z.string().nullable(), title: z.string() })),
+  tree: z.array(treeNodeSchema),
+  remaining: z.array(suggestionSchema),
+});
+export type AcceptSuggestionsResponseDto = z.infer<typeof acceptSuggestionsResponseSchema>;
 
 // F-08 (show context, TechSpec 2.8)
 

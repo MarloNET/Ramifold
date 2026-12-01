@@ -24,6 +24,13 @@ export class SuggestionStore {
       suggestions.map(({ title, objective }) => ({ suggestionId: newId(), title, objective })),
     );
   }
+
+  /** Removes the given suggestions of the node (accepted or discarded); the rest keeps its order. */
+  remove(planId: string, nodeId: string, suggestionIds: readonly string[]): void {
+    const rest = this.list(planId, nodeId).filter((suggestion) => !suggestionIds.includes(suggestion.suggestionId));
+    if (rest.length === 0) this.byNode.delete(key(planId, nodeId));
+    else this.byNode.set(key(planId, nodeId), rest);
+  }
 }
 
 function key(planId: string, nodeId: string): string {

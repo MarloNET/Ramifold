@@ -1,5 +1,6 @@
 import {
   abortAiRequestRequestSchema,
+  acceptSuggestionsRequestSchema,
   addNodeRequestSchema,
   confirmConsentRequestSchema,
   createPlanRequestSchema,
@@ -10,6 +11,7 @@ import {
   sendChatMessageRequestSchema,
   updateNodeRequestSchema,
   type AbortAiRequestResponseDto,
+  type AcceptSuggestionsResponseDto,
   type AddNodeResponseDto,
   type ConfirmConsentResponseDto,
   type ConsentDto,
@@ -55,7 +57,7 @@ export class PlanService {
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort">;
       chatService: Pick<ChatService, "sendMessage" | "runningChat" | "previewContext">;
-      suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions">;
+      suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions" | "accept">;
     },
   ) {}
 
@@ -183,6 +185,14 @@ export class PlanService {
   async requestSuggestions(planId: string, nodeId: string, windowId: string, body: unknown): Promise<RequestSuggestionsResponseDto> {
     requestSuggestionsRequestSchema.parse(body);
     return this.deps.suggestionService.requestSuggestions(planId, nodeId, windowId);
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/suggestions/accept (TechSpec 2.9): checks the body (schema → 400, at least one
+   * entry) and creates one node per entry as last child of the node; `201` with the new nodes, the tree and the rest.
+   */
+  async acceptSuggestions(planId: string, nodeId: string, body: unknown): Promise<AcceptSuggestionsResponseDto> {
+    return this.deps.suggestionService.accept(planId, nodeId, acceptSuggestionsRequestSchema.parse(body).items);
   }
 
   /**
