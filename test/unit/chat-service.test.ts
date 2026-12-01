@@ -325,8 +325,9 @@ describe("ChatService: session rebuilt from the saved chat (TechSpec 2.7, 2.8, R
   it("DER-48-02: an entry that does not know the chat (stale or without the field) → new session with all messages, without MSG-008 and ai_session_rebuilt; then an entry with the new answer", async () => {
     for (const knownThroughMessageId of ["01JDQ7Z8M3A6Y2W4X5V7T9R8ZZ", undefined]) {
       const t = await fourMessages();
-      const { knownThroughMessageId: _known, ...entry } = t.sessions.at(-1)!.entry;
-      const t2 = setup({ sessionEntry: knownThroughMessageId === undefined ? entry : { ...entry, knownThroughMessageId } });
+      const entry: SessionEntry = { ...t.sessions.at(-1)!.entry, knownThroughMessageId };
+      if (knownThroughMessageId === undefined) delete entry.knownThroughMessageId;
+      const t2 = setup({ sessionEntry: entry });
       t2.plan.chats = t.plan.chats;
       t2.files.set(t.sessions[0]!.chatId, [...t.files.values()][0]!);
       await t2.send("F3");
