@@ -4,7 +4,7 @@ import type { PlanStamp } from "../../src/server/area/plan-stamp";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { NodeNotFoundError, PlanUnreadableError, ValidationFailedError } from "../../src/server/plan/plan-errors";
 import { PlanService } from "../../src/server/plan/plan-service";
-import { buildTree } from "../../src/server/plan/tree-model";
+import { buildTreeDto } from "../../src/server/plan/tree-model";
 import { nodeDetailSchema, planViewSchema, type PlanListItemDto } from "../../src/shared/api-schemas";
 
 const unusedTreeEdit = {
@@ -27,7 +27,7 @@ const unusedChat = { sendMessage: async () => expect.unreachable(), runningChat:
 /** Summary, AI draft and result lock of a node without a summary: no draft, lock `free`. */
 const noSummary = {
   summaryService: { requestSummary: async () => expect.unreachable() },
-  aiDraftStore: { get: () => null },
+  aiDraftStore: { get: () => null, nodeIdsWithDraft: () => new Set<string>() },
   editLockRegistry: { view: () => "free" as const },
 };
 const noSuggestions = { requestSuggestions: async () => expect.unreachable(), openSuggestions: () => null };
@@ -86,12 +86,28 @@ describe("PlanService.openPlan", () => {
       title: "Eigenes produktives RAG",
       createdAt: at,
       readOnly: null,
-      nodes: buildTree(plan),
+      nodes: buildTreeDto(plan, new Set()),
     });
     expect(view.nodes.map((n) => [n.number, n.title])).toEqual([
       [null, "Eigenes produktives RAG"],
       ["1", "Datenquellen"],
     ]);
+  });
+
+  it("includes the instance AI draft in the tree returned on opening a plan", async () => {
+    const plan = {
+      planId, title: "Plan", createdAt: at,
+      nodes: [node(rootId, null, "Plan"), node(childId, rootId, "Child")],
+      results: new Map(), chats: new Map(),
+    } as LoadedPlan;
+    const service = new PlanService({
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator,
+      chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      aiDraftStore: { get: () => null, nodeIdsWithDraft: () => new Set([childId]) },
+      treeEditService: unusedTreeEdit,
+      planRegistry: { list: async () => [], getLoaded: async () => ({ state: "writable" as const, planId, plan, stamp: {} as PlanStamp }), create: async () => expect.unreachable() },
+    });
+    expect((await service.openPlan(planId)).nodes.map((item) => item.hasAiDraft)).toEqual([false, true]);
   });
 
   it("passes on the errors of getLoaded (404 plan_not_found, 409 plan_unreadable)", async () => {

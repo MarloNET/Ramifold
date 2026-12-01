@@ -44,7 +44,7 @@ import type { ResultService } from "./result-service";
 import type { SuggestionService } from "./suggestion-service";
 import type { SummaryService } from "./summary-service";
 import type { TreeEditService } from "./tree-edit-service";
-import { buildTree, latestResultVersion } from "./tree-model";
+import { buildTree, buildTreeDto, latestResultVersion } from "./tree-model";
 
 /**
  * The only plan interface for all callers (TechSpec 2.15, ADR-004), one method per endpoint; delegates to the services
@@ -64,7 +64,7 @@ export class PlanService {
       chatService: Pick<ChatService, "sendMessage" | "runningChat" | "previewContext">;
       suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions">;
       summaryService: Pick<SummaryService, "requestSummary">;
-      aiDraftStore: Pick<AiDraftStore, "get">;
+      aiDraftStore: Pick<AiDraftStore, "get" | "nodeIdsWithDraft">;
       editLockRegistry: Pick<EditLockRegistry, "view">;
     },
   ) {}
@@ -81,7 +81,7 @@ export class PlanService {
    */
   async openPlan(planId: string): Promise<PlanViewDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
-    return { planId, title: plan.title, createdAt: plan.createdAt, readOnly: null, nodes: buildTree(plan) };
+    return { planId, title: plan.title, createdAt: plan.createdAt, readOnly: null, nodes: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
   }
 
   /**
@@ -179,7 +179,7 @@ export class PlanService {
         version === null
           ? null
           : { versionId: version.id, status: version.status, content: version.content, savedAt: version.createdAt },
-      backflow: computeBackflow(tree, plan.results, nodeId),
+      backflow: computeBackflow(buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)), plan.results, nodeId),
       chat: projectChat(plan.chats.get(nodeId) ?? null, this.deps.chatService.runningChat(planId, nodeId)),
       aiDraft: this.deps.aiDraftStore.get(planId, nodeId),
       suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),

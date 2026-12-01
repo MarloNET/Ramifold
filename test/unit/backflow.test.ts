@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NodeFile, ResultVersionFile } from "../../src/server/area/file-schemas";
 import { computeBackflow } from "../../src/server/plan/backflow";
-import { buildTree } from "../../src/server/plan/tree-model";
+import { buildTreeDto } from "../../src/server/plan/tree-model";
 
 // Backflow note (TechSpec 2.5, REQ-046, story #33, task #94): for node N with latest version v, all direct children in
 // tree order with a version of status `fixed` created after v; empty without a version of N.
@@ -39,7 +39,7 @@ const NODES = [
 function backflowOf(nodeId: string, versions: ResultVersionFile[]) {
   const results = new Map<string, ResultVersionFile[]>();
   for (const v of versions) results.set(v.nodeId, [...(results.get(v.nodeId) ?? []), v]);
-  return computeBackflow(buildTree({ nodes: NODES, results }), results, nodeId);
+  return computeBackflow(buildTreeDto({ nodes: NODES, results }, new Set()), results, nodeId);
 }
 
 describe("computeBackflow", () => {

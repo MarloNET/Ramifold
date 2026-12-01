@@ -51,7 +51,16 @@ export function createPlanViewStore() {
     /** The loaded detail; a late answer for a node that is no longer selected is dropped. */
     setNode(planId: string, node: NodeDetailDto) {
       if (planId !== state.planId || node.node.id !== state.selectedNodeId) return;
-      set({ node });
+      const view = state.view === null ? null : {
+        ...state.view,
+        nodes: state.view.nodes.map((item) => item.id === node.node.id ? { ...item, hasAiDraft: node.aiDraft !== null } : item),
+      };
+      set({ node, view });
+    },
+    /** A summary of this window completed, possibly after the planner selected another node. */
+    aiDraftChanged(planId: string, nodeId: string, hasAiDraft: boolean) {
+      if (planId !== state.planId || state.view === null || !state.view.nodes.some((item) => item.id === nodeId)) return;
+      set({ view: { ...state.view, nodes: state.view.nodes.map((item) => item.id === nodeId ? { ...item, hasAiDraft } : item) } });
     },
     /**
      * A node was added (UI-006 "Add child", TechSpec 2.4): the tree of the answer replaces the loaded one, all ancestors

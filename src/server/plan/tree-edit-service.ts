@@ -14,8 +14,9 @@ import {
   writeCauseOf,
 } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
+import type { AiDraftStore } from "./ai-draft-store";
 import { positionKeyBetween, positionKeysBetween } from "./position-keys";
-import { buildTree, latestResultVersion } from "./tree-model";
+import { buildTree, buildTreeDto, latestResultVersion } from "./tree-model";
 
 // Editing the tree (TechSpec 2.4 "Verhalten"): create and rename a node, change its objective, move it among its
 // siblings and delete it with its subtree. Each change writes in one job of the plan's WriteQueue and answers with the
@@ -27,6 +28,7 @@ export class TreeEditService {
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes">;
+      aiDraftStore: Pick<AiDraftStore, "nodeIdsWithDraft">;
       clock?: Clock;
     },
   ) {
@@ -63,7 +65,7 @@ export class TreeEditService {
         updatedAt: now,
       };
     });
-    return { nodeId, tree: buildTree(plan) };
+    return { nodeId, tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
   }
 
   /**
@@ -80,7 +82,7 @@ export class TreeEditService {
       if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
       return { ...node, title: title.value, updatedAt: now };
     });
-    return { tree: buildTree(plan) };
+    return { tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
   }
 
   /**
@@ -95,7 +97,7 @@ export class TreeEditService {
       if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
       return { ...node, objective: input.objective, updatedAt: now };
     });
-    return { tree: buildTree(plan) };
+    return { tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
   }
 
   /**
@@ -134,7 +136,7 @@ export class TreeEditService {
       const keys = positionKeysBetween(null, null, reordered.length);
       return reordered.map((node, i) => ({ ...node, position: keys[i]! }));
     });
-    return { tree: buildTree(plan), position };
+    return { tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)), position };
   }
 
   /**
@@ -171,7 +173,7 @@ export class TreeEditService {
         parentId = node.parentId;
         return subtreeLeavesFirst(loaded, nodeId);
       });
-      return { parentId, tree: buildTree(plan) };
+      return { parentId, tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
     } catch (error) {
       const errno = (error as NodeJS.ErrnoException | null)?.code;
       if (error instanceof DomainError || typeof errno !== "string" || !errno.startsWith("E")) throw error;

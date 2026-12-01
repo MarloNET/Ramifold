@@ -101,7 +101,7 @@ export async function startTestApp(
     windowHub,
     planService: new PlanService({
       planRegistry,
-      treeEditService: new TreeEditService({ planRegistry }),
+      treeEditService: new TreeEditService({ planRegistry, aiDraftStore }),
       resultService: new ResultService({ planRegistry, aiDraftStore, editLockRegistry }),
       consentService,
       aiRequestCoordinator,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatInputKey, createInputStore, suggestionCardKey, suggestionCardsPrefix } from "../../src/web/state/input-store";
+import { chatInputKey, createInputStore, resultEditKey, suggestionCardKey, suggestionCardsPrefix } from "../../src/web/state/input-store";
 
 // inputStore (TechSpec 2.0 "Fenster-lokale Eingaben", A-UX-04; DER-42-06): inputs per key, `beforeunload` question
 // only while an input is not empty.
@@ -16,6 +16,15 @@ function setup() {
 }
 
 describe("inputStore", () => {
+  it("keeps a result edit for its node and asks before unloading even when its text is empty", () => {
+    const { store, unload } = setup();
+    const key = resultEditKey("P", "A");
+    store.set(key, JSON.stringify({ text: "", basis: "empty", aiDraftId: null, originalText: "" }));
+    expect(store.get(key)).toContain('"basis":"empty"');
+    expect(unload()).toBe(true);
+    store.set(key, "");
+    expect(unload()).toBe(false);
+  });
   it("keeps inputs per node; an empty input is removed", () => {
     const { store } = setup();
     store.set(chatInputKey("P", "A"), "Entwurf A");

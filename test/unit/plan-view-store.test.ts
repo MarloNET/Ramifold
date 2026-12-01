@@ -85,6 +85,27 @@ function detail(id: string, title: string): NodeDetailDto {
   };
 }
 
+describe("plan view store AI draft state (DER-58-01)", () => {
+  it("sets the row mark from loaded node detail without changing selection or expansion", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    const expanded = store.getState().expandedIds;
+    store.setNode(PLAN, { ...detail(CHILD, CHILD), aiDraft: { draftId: "draft", content: "Hybrid search", createdAt: "2026-11-30T10:00:00.000Z" } });
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.hasAiDraft).toBe(true);
+    expect(store.getState().expandedIds).toBe(expanded);
+    expect(store.getState().selectedNodeId).toBe(CHILD);
+  });
+
+  it("marks a nonselected node after its own summary without replacing the selected detail", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.setNode(PLAN, detail(ROOT, ROOT));
+    const shown = store.getState().node;
+    store.aiDraftChanged(PLAN, CHILD, true);
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.hasAiDraft).toBe(true);
+    expect(store.getState().node).toBe(shown);
+  });
+});
+
 describe("plan view store nodeRenamed (UI-006 Rename, DER-25-02)", () => {
   const renamedTree = () => {
     const child = { ...treeNode(CHILD, ROOT, 1, 0), title: "Renamed" };

@@ -102,7 +102,7 @@ const guard = new InstanceGuard({
       windowHub,
       planService: new PlanService({
         planRegistry,
-        treeEditService: new TreeEditService({ planRegistry, clock: systemClock }),
+        treeEditService: new TreeEditService({ planRegistry, aiDraftStore, clock: systemClock }),
         resultService: new ResultService({ planRegistry, aiDraftStore, editLockRegistry, clock: systemClock }),
         consentService,
         aiRequestCoordinator,

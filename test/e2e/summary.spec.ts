@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
+import { startRamifold } from "../helpers/ramifold-process";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
 
@@ -23,6 +24,7 @@ const RAG = {
   n2: "01JDQ7Z8M3A6Y2W4X5V7T9RBA2",
   n21: "01JDQ7Z8M3A6Y2W4X5V7T9RBA3",
   n22: "01JDQ7Z8M3A6Y2W4X5V7T9RBA4",
+  n3: "01JDQ7Z8M3A6Y2W4X5V7T9RBA5",
 };
 const FIXED_PLAN_22 = "Wir nutzen bge-m3 als Embedding-Modell.";
 const CONCEPT_2 = "Hybrid-Suche mit BM25 (Konzept)";
@@ -42,6 +44,7 @@ async function seed(projectFolder: string, options: { consent?: boolean } = {}) 
       { id: RAG.n2, parentId: RAG.root, title: "Retrieval", position: "a1", objective: "Retrieval planen" },
       { id: RAG.n21, parentId: RAG.n2, title: "Chunking", position: "a0" },
       { id: RAG.n22, parentId: RAG.n2, title: "Embedding-Modell", position: "a1" },
+      { id: RAG.n3, parentId: RAG.root, title: "Auswertung", position: "a2" },
     ],
     results: [
       { id: "01JDQ7Z8M3A6Y2W4X5V7T9RBR1", nodeId: RAG.n2, status: "concept", content: CONCEPT_2, createdAt: "2026-11-20T10:00:00.000Z" },
@@ -80,6 +83,11 @@ const dataNotice = (page: Page) => page.getByRole("dialog", { name: "Your conten
 async function expectNoAxeViolations(page: Page) {
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
+}
+
+async function attachScreenshot(page: Page, state: string) {
+  const { width } = page.viewportSize()!;
+  await test.info().attach(`${state}@${width}.png`, { body: await page.screenshot(), contentType: "image/png" });
 }
 
 /** Opens the plan and node 2 Retrieval and waits until the consent of the window is loaded. */
@@ -163,9 +171,11 @@ test("AC-REQ-041-01, AC-REQ-041-02, DER-57-01: the agent gets the fixed plan of 
   expect(run!.stdin).toMatch(/^Write the result of the current node 2 Retrieval as Markdown\./);
 
   // AC-REQ-041-02: the result status of 2 is unchanged and its chat has no new message.
-  await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true })).toBeVisible();
+  await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true })).toBeVisible();
   await tree(page).getByRole("row", { name: "2.1 Chunking, No result yet", exact: true }).click();
-  await tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true }).click();
+  await tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true }).click();
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
+  await page.getByRole("button", { name: "Discard draft" }).click();
   await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
   await expect(page.locator(".chat-message")).toHaveCount(2);
 });
@@ -284,4 +294,80 @@ test("DER-57-04: without confirmed data notice Summarize with AI opens UI-009; C
   await expect(dataNotice(page)).toBeHidden();
   await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible({ timeout: 10_000 });
   expect(requests).toEqual([JSON.stringify({ replaceConfirmed: false })]);
+});
+
+test.describe("draft preservation while a summary finishes", () => {
+  test.use({ ramifoldEnv: async ({ project }, use) => use({ RAMIFOLD_FAKE_SCENARIO: "slow_10s", RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") }) });
+
+  test("UI-003.default (AC-REQ-073-01, DER-58-01, DER-58-02): the draft survives node changes and Review AI draft opens UI-004", async ({ page, project }) => {
+    await seed(project.dir);
+    await openRetrieval(page);
+    await summarize(page).click();
+    await expect(runningIndicator(page)).toBeVisible();
+    await tree(page).getByRole("row", { name: "3 Auswertung, No result yet", exact: true }).click();
+    await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true })).toBeVisible({ timeout: 20_000 });
+    await tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true }).click();
+    const notice = page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
+    await expect(notice).toBeVisible();
+    await expect(notice.locator('[data-icon="info"]')).toHaveCount(1);
+    await expect(notice.getByRole("button", { name: "Review AI draft" })).toBeVisible();
+    await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.default-draft");
+    await notice.getByRole("button", { name: "Review AI draft" }).click();
+    await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
+    await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-004.default-ai-draft");
+  });
+});
+
+test("UI-004.default (AC-REQ-073-02, DER-58-01, DER-58-03): a window keeps its edited result through node and list navigation", async ({ page, project }) => {
+  await seed(project.dir);
+  await page.goto(`/plans/${RAG.planId}`);
+  await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Fixed plan", exact: true }).click();
+  await editResult(page).click();
+  const changed = `${FIXED_PLAN_22}\nBM25 als Fallback`;
+  await resultField(page).fill(changed);
+  await tree(page).getByRole("row", { name: "3 Auswertung, No result yet", exact: true }).click();
+  await expect(tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Fixed plan, Draft", exact: true })).toBeVisible();
+  await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Fixed plan, Draft", exact: true }).click();
+  await expect(resultField(page)).toHaveValue(changed);
+  await expect(page.getByRole("status").filter({ hasText: "Unsaved changes" })).toBeVisible();
+  await page.getByRole("link", { name: "Projects" }).click();
+  await page.getByRole("link", { name: "Eigenes produktives RAG" }).click();
+  await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Fixed plan, Draft", exact: true }).click();
+  await expect(resultField(page)).toHaveValue(changed);
+  await expectNoAxeViolations(page);
+  await attachScreenshot(page, "UI-004.default-unsaved-changes");
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => { dialogs.push(dialog.type()); void dialog.accept(); });
+  await page.reload();
+  expect(dialogs).toContain("beforeunload");
+  await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Fixed plan", exact: true }).click();
+  await expect(resultField(page)).toHaveCount(0);
+  await expect(page.locator(".result-content")).toContainText(FIXED_PLAN_22);
+});
+
+test("UI-003.default (AC-REQ-073-05): restarting drops the AI draft and preserves saved concept A", async ({ page, project, ramifold }) => {
+  await seed(project.dir);
+  await openRetrieval(page);
+  await summarize(page).click();
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto("about:blank");
+  await ramifold.stop();
+  const restarted = await startRamifold({ folder: project.dir });
+  try {
+    await page.goto(`${restarted.url}/plans/${RAG.planId}`);
+    await tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true }).click();
+    await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
+    await expect(resultField(page)).toHaveCount(0);
+    await expect(page.getByText("There is an unsaved AI draft for this node.")).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.default-after-restart");
+  } finally {
+    await page.goto("about:blank");
+    await restarted.stop();
+  }
 });

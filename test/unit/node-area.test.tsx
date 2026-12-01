@@ -84,7 +84,7 @@ const noEdit = () => undefined;
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
 const NODE = { id: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", number: "2", title: "Retrieval" };
 /** Props for "Summarize with AI"; rendering never sends a request. */
-const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, onSummaryRequested: noEdit };
+const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, aiDraft: null, resultLock: "free" as const, onReviewAiDraft: noEdit, onSummaryRequested: noEdit };
 
 describe("ResultSection", () => {
   it("has the action Edit result with the symbol pencil in the head of the section, with and without a result", () => {

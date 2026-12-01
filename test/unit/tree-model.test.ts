@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NodeFile, ResultVersionFile } from "../../src/server/area/file-schemas";
-import { buildTree } from "../../src/server/plan/tree-model";
+import { buildTree, buildTreeDto } from "../../src/server/plan/tree-model";
 
 // TechSpec 2.4 "Baumregeln" and 6: order of the children by (position, id), numbers from the position (REQ-008),
 // depth, childCount, descendantCount (REQ-009), resultStatus from the latest version by (createdAt, id) (REQ-007).
@@ -110,7 +110,9 @@ describe("buildTree", () => {
     ]);
   });
 
-  it("has no AI draft without a draft store (hasAiDraft false)", () => {
-    expect(buildTree(plan([node("C00", null, "a0")]))[0]!.hasAiDraft).toBe(false);
+  it("marks only nodes present in the instance draft set in a response tree", () => {
+    const source = plan([node("C00", null, "a0"), node("C10", "C00", "a0")]);
+    expect(buildTreeDto(source, new Set([id("C10")])).map((item) => item.hasAiDraft)).toEqual([false, true]);
+    expect(buildTree(source)[1]).not.toHaveProperty("hasAiDraft");
   });
 });

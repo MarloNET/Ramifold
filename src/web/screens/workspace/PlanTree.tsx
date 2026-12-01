@@ -1,7 +1,8 @@
-import { useMemo, useRef, type KeyboardEvent } from "react";
+import { useMemo, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Button, Tree, TreeItem, TreeItemContent, type Key, type TreeItemContentRenderProps } from "react-aria-components";
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon, type IconName } from "../../components/Icon";
+import { inputStore, resultEditKey } from "../../state/input-store";
 import { messages } from "../../text/messages";
 import { STATUS_WORD, hiddenCount, treeRowName } from "./tree-row-text";
 import { TreeRowTooltip } from "./TreeRowTooltip";
@@ -19,34 +20,39 @@ const STATUS_ICON: Record<TreeNodeDto["resultStatus"], IconName> = {
 };
 
 export function PlanTree(props: {
+  planId: string;
   nodes: readonly TreeNodeDto[];
   selectedNodeId: string | null;
   expandedIds: ReadonlySet<string>;
   onSelect: (nodeId: string) => void;
   onExpandedChange: (expandedIds: ReadonlySet<string>) => void;
 }) {
-  const { nodes, selectedNodeId, expandedIds, onSelect, onExpandedChange } = props;
+  const { planId, nodes, selectedNodeId, expandedIds, onSelect, onExpandedChange } = props;
+  useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
   const childrenOf = useMemo(() => {
     const map = new Map<string | null, TreeNodeDto[]>();
     for (const node of nodes) map.set(node.parentId, [...(map.get(node.parentId) ?? []), node]);
     return map;
   }, [nodes]);
 
-  const renderItem = (node: TreeNodeDto) => (
+  const renderItem = (node: TreeNodeDto) => {
+    const draft = node.hasAiDraft || inputStore.get(resultEditKey(planId, node.id)) !== "";
+    return (
     <TreeItem
       key={node.id}
       id={node.id}
-      textValue={treeRowName({ ...node, hiddenCount: hiddenCount(node, expandedIds.has(node.id)) })}
+      textValue={treeRowName({ ...node, draft, hiddenCount: hiddenCount(node, expandedIds.has(node.id)) })}
       className="tree-row"
       data-root={node.parentId === null || undefined}
       style={{ paddingInlineStart: `${8 + node.depth * 16}px` }}
     >
       <TreeItemContent>
-        {(state) => <PlanTreeRow node={node} state={state} hidden={hiddenCount(node, expandedIds.has(node.id))} />}
+        {(state) => <PlanTreeRow node={node} state={state} draft={draft} hidden={hiddenCount(node, expandedIds.has(node.id))} />}
       </TreeItemContent>
       {(childrenOf.get(node.id) ?? []).map(renderItem)}
     </TreeItem>
   );
+  };
 
   return (
     // Only for the key → on an expanded row (see `focusFirstChild`); all other keys are React Aria's.
@@ -87,7 +93,7 @@ function focusFirstChild(event: KeyboardEvent<HTMLDivElement>) {
   next.focus();
 }
 
-function PlanTreeRow({ node, state, hidden }: { node: TreeNodeDto; state: TreeItemContentRenderProps; hidden: number }) {
+function PlanTreeRow({ node, state, draft, hidden }: { node: TreeNodeDto; state: TreeItemContentRenderProps; draft: boolean; hidden: number }) {
   const titleRef = useRef<HTMLSpanElement>(null);
   return (
     <>
@@ -116,6 +122,7 @@ function PlanTreeRow({ node, state, hidden }: { node: TreeNodeDto; state: TreeIt
       <span className="tree-row__status" data-status={node.resultStatus}>
         <Icon name={STATUS_ICON[node.resultStatus]} size="compact" />
       </span>
+      {draft && <span className="tree-row__draft" aria-hidden="true"><Icon name="draft" size="compact" />{messages["UI-003.draft"]}</span>}
       <TreeRowTooltip
         isHovered={state.isHovered}
         isFocusVisible={state.isFocusVisible}
