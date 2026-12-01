@@ -255,12 +255,19 @@ function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error }
     { title: "Caching", objective: "" },
   ]);
   const calls: Array<{ parentId: string; children: readonly { title: string; objective: string }[] }> = [];
+  let fail = options.fail;
+  // One write job after the other, like the WriteQueue: the caller goes on only after the queue moved to the next job.
+  let queue: Promise<unknown> = Promise.resolve();
   const treeEditService: Pick<TreeEditService, "addChildren"> = {
     addChildren: async (planId, parentId, children, check = () => undefined) => {
-      if (parentId !== NODE) throw new NodeNotFoundError(planId, parentId);
-      check(plan);
-      calls.push({ parentId, children });
-      if (options.fail !== undefined) throw options.fail;
+      const job = queue.then(() => {
+        if (parentId !== NODE) throw new NodeNotFoundError(planId, parentId);
+        check(plan);
+        calls.push({ parentId, children });
+        if (fail !== undefined) throw fail;
+      });
+      queue = job.catch(() => undefined);
+      await job;
       return {
         created: children.map((child, i) => ({ nodeId: `01JDQ7Z8M3A6Y2W4X5V7T9R9N${i}`, number: `1.${i + 1}`, title: child.title })),
         tree: [],
@@ -276,7 +283,10 @@ function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error }
     agent: { kind: "claude-code", capabilities: { canForkSession: true } },
   });
   const [chunking, reranking, caching] = store.list(PLAN_ID, NODE);
-  return { service, store, calls, chunking: chunking!, reranking: reranking!, caching: caching! };
+  const succeed = () => {
+    fail = undefined;
+  };
+  return { service, store, calls, succeed, chunking: chunking!, reranking: reranking!, caching: caching! };
 }
 
 describe("SuggestionService.accept", () => {
@@ -322,6 +332,34 @@ describe("SuggestionService.accept", () => {
     expect(error).toBeInstanceOf(SuggestionNotFoundError);
     expect(calls).toHaveLength(1);
     expect(store.list(PLAN_ID, NODE).map((s) => s.title)).toEqual(["Reranking", "Caching"]);
+  });
+
+  it("CR-225-01: two parallel accepts of the same suggestion create one node; the one checked second gets 404", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept();
+    const item = { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" };
+    const results = await Promise.allSettled([service.accept(PLAN_ID, NODE, [item]), service.accept(PLAN_ID, NODE, [item])]);
+    expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected"]);
+    expect((results[1] as PromiseRejectedResult).reason).toBeInstanceOf(SuggestionNotFoundError);
+    expect(calls).toHaveLength(1);
+    expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
+  });
+
+  it("CR-225-02: the same suggestion twice in one request: 404 suggestion_not_found before writing, the store unchanged", async () => {
+    const { service, store, calls, chunking } = setupAccept();
+    const before = store.list(PLAN_ID, NODE);
+    const item = { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" };
+    const error = await service.accept(PLAN_ID, NODE, [item, { ...item, title: "Chunking 2" }]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SuggestionNotFoundError);
+    expect(calls).toEqual([]);
+    expect(store.list(PLAN_ID, NODE)).toEqual(before);
+  });
+
+  it("a failed write releases the claim: the suggestion can be accepted afterwards", async () => {
+    const t = setupAccept({ fail: new SaveFailedError("disk_full", { createdCount: 0 }) });
+    const item = { suggestionId: t.chunking.suggestionId, title: "Chunking", objective: "" };
+    await expect(t.service.accept(PLAN_ID, NODE, [item])).rejects.toBeInstanceOf(SaveFailedError);
+    t.succeed();
+    await expect(t.service.accept(PLAN_ID, NODE, [item])).resolves.toMatchObject({ remaining: [t.reranking, t.caching] });
   });
 
   it("an unknown node: 404 node_not_found; a read-only plan: 409 plan_read_only; nothing created, the store unchanged", async () => {

@@ -479,6 +479,39 @@ describe("Accepting a suggestion (TechSpec 2.9)", () => {
     expect(await nodeFiles()).toEqual(before);
   });
 
+  it("DER-54-01 (CR-225-01): the same suggestion accepted at the same time in two windows creates one node; the other gets 404", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const other = await openWindow(t.port);
+    const [chunking, rest] = await openSuggestionsOf22(w);
+    const before = Object.keys(await nodeFiles()).length;
+    const item = { suggestionId: chunking!.suggestionId, title: "Chunking", objective: "" };
+
+    const answers = await Promise.all([acceptSuggestions(w, [item]), acceptSuggestions(other, [item])]);
+
+    expect(answers.map((answer) => answer.status).sort()).toEqual([201, 404]);
+    expect(answers.find((answer) => answer.status === 404)?.body).toMatchObject({ error: { code: "suggestion_not_found" } });
+    expect(Object.keys(await nodeFiles())).toHaveLength(before + 1);
+    expect((await openNode(other)).body.suggestions).toEqual([rest]);
+  });
+
+  it("CR-225-02: the same suggestion twice in one request is 404 suggestion_not_found; nothing created, the suggestion stays open", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const open = await openSuggestionsOf22(w);
+    const before = await nodeFiles();
+    const item = { suggestionId: open[0]!.suggestionId, title: "Chunking", objective: "" };
+
+    expect(await acceptSuggestions(w, [item, { ...item, title: "Chunking 2" }])).toMatchObject({
+      status: 404,
+      body: { error: { code: "suggestion_not_found" } },
+    });
+    expect(await nodeFiles()).toEqual(before);
+    expect((await openNode(w)).body.suggestions).toEqual(open);
+  });
+
   it("DER-54-04: a failed write is 500 save_failed with its cause and createdCount 0; the suggestion stays open and can be accepted afterwards", async () => {
     await seed();
     t = await startTestApp({ projectFolder });
