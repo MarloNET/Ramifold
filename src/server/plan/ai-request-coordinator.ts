@@ -61,13 +61,20 @@ type Slot = {
   handle: AgentRunHandle | null;
   /** Resolves once the end is handled completely (slot free, files deleted, event sent, error reported). */
   ended: Promise<void> | null;
+  /** Resolves once the start attempt of steps 4 to 7 has ended, however (TechSpec 2.6, v0.20, N-18). */
+  attempt: Promise<void>;
 };
+
+/** The answer to a request caught by the orderly shutdown: neither fulfilled nor rejected (TechSpec 2.6, N-18). */
+const NO_ANSWER = new Promise<never>(() => undefined);
 
 /** Causes that end a request without an entry in the error report (TechSpec 2.6 "Ende jeder Anfrage", 2.14). */
 const UNREPORTED_CAUSES: readonly CauseCode[] = ["aborted_by_planner", "external_change"];
 
 export class AiRequestCoordinator {
   private slot: Slot | null = null;
+  /** Set synchronously by `stopForShutdown()` and never reset (TechSpec 2.6, v0.20, N-18). */
+  private stopping = false;
   private readonly clock: Clock;
 
   constructor(
@@ -93,7 +100,9 @@ export class AiRequestCoordinator {
 
   /**
    * Preconditions 1 to 7 of TechSpec 2.6 in this order; the slot is taken synchronously in step 3 and freed again by
-   * every later rejection. Returns once the run files are saved and the process is started, before `202`.
+   * every later rejection. Returns once the run files are saved and the process is started, before `202`. Once the
+   * orderly shutdown has begun, the returned promise never settles: in step 3 before any slot is taken, or at the check
+   * point right before `AgentGateway.run` (TechSpec 2.6, v0.20, N-18).
    */
   async start(order: AiRequestOrder): Promise<{ requestId: string }> {
     // 1. Plan readable and not read-only, node exists.
@@ -103,7 +112,9 @@ export class AiRequestCoordinator {
     if (node === undefined) throw new NodeNotFoundError(order.planId, order.nodeId);
     // 2. Kind-specific check.
     await order.check?.();
-    // 3. Slot free, else 409 with the running request; taken here without an await in between.
+    // 3. No new request after the shutdown has begun; slot free, else 409 with the running request; taken here
+    // without an await in between.
+    if (this.stopping) return NO_ANSWER;
     if (this.slot !== null) throw new AiRequestRunningError(this.slot.info);
     const requestId = newId();
     const info: AiRequestInfo = {
@@ -114,7 +125,9 @@ export class AiRequestCoordinator {
       nodeTitle: node.title,
       kind: order.kind,
     };
-    const slot: Slot = { info, windowId: order.windowId, startedAt: isoNow(this.clock), handle: null, ended: null };
+    let attemptEnded!: () => void;
+    const attempt = new Promise<void>((resolve) => (attemptEnded = resolve));
+    const slot: Slot = { info, windowId: order.windowId, startedAt: isoNow(this.clock), handle: null, ended: null, attempt };
     this.slot = slot;
     try {
       // 4. Data notice confirmed.
@@ -135,10 +148,19 @@ export class AiRequestCoordinator {
       slot.handle = await this.startRun(info, spec);
     } catch (error) {
       if (this.slot === slot) this.slot = null;
+      attemptEnded();
       throw error;
     }
-    slot.ended = slot.handle.done.then((result) => this.end(slot, order, result));
+    if (slot.handle === null) {
+      // Stopped at the check point: no process, no event, no hook of the kind and no answer.
+      if (this.slot === slot) this.slot = null;
+      attemptEnded();
+      return NO_ANSWER;
+    }
+    const { handle } = slot;
+    slot.ended = handle.done.then((result) => this.end(slot, order, result));
     this.deps.windowHub.aiRequestStarted(info);
+    attemptEnded();
     return { requestId };
   }
 
@@ -156,12 +178,18 @@ export class AiRequestCoordinator {
   }
 
   /**
-   * Hook of the orderly shutdown (TechSpec 2.1, REQ-028): a running request ends with `instance_stopped`, its kind
-   * service saves as usual, the slot is freed and the run files are deleted. Resolves at once without a request.
+   * Hook of the orderly shutdown (TechSpec 2.1, 2.6 "Beenden während einer KI-Anfrage", REQ-028): sets `stopping`
+   * before any await, waits for a start attempt of steps 4 to 7 (it ends at the check point or with its own outcome),
+   * then a running request ends with `instance_stopped`, its kind service saves as usual, the slot is freed and the run
+   * files are deleted. Resolves at once without a held slot.
    */
   async stopForShutdown(): Promise<void> {
+    this.stopping = true;
     const slot = this.slot;
-    if (slot?.handle == null || slot.ended === null) return;
+    if (slot === null) return;
+    // A started run has `ended` set before its attempt ends; only a start attempt still running is waited for.
+    if (slot.ended === null) await slot.attempt;
+    if (slot.handle === null || slot.ended === null) return;
     slot.handle.abort("instance_stopped");
     await slot.ended;
   }
@@ -185,9 +213,11 @@ export class AiRequestCoordinator {
   /**
    * Step 7 "Dateien eines Laufs" (TechSpec 2.6 N-07, N-08): files from the adapter, written by LocalStateFiles, then
    * the start. A failed write → `500 save_failed` without a process; a contract violation of the adapter →
-   * `500 internal_error`. In both cases the files written so far are deleted.
+   * `500 internal_error`. In both cases the files written so far are deleted. null: the orderly shutdown had begun at
+   * the check point right before the start (v0.20, N-18); no process, the files are deleted and `instance_stopped` is
+   * reported without `detail`.
    */
-  private async startRun(info: AiRequestInfo, spec: AgentRunSpec): Promise<AgentRunHandle> {
+  private async startRun(info: AiRequestInfo, spec: AgentRunSpec): Promise<AgentRunHandle | null> {
     let files: AgentRunFile[];
     try {
       files = this.deps.agentGateway.runFiles(spec);
@@ -210,6 +240,20 @@ export class AiRequestCoordinator {
         detail: errno,
       });
       throw new SaveFailedError(cause);
+    }
+    // Check point "Beenden": synchronously right before the start, without an await in between.
+    if (this.stopping) {
+      await this.deleteRunFiles(spec.requestId);
+      if (this.slot?.info === info) this.slot = null;
+      await this.deps.errorReporter.report({
+        kind: "ai_request_failed",
+        cause: "instance_stopped",
+        planId: info.planId,
+        nodeId: info.nodeId,
+        nodeNumber: info.nodeNumber,
+        requestKind: info.kind,
+      });
+      return null;
     }
     try {
       return this.deps.agentGateway.run(spec);
