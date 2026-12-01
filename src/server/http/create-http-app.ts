@@ -8,6 +8,7 @@ import { requestGuard } from "./request-guard";
 import { registerAiRequestRoutes } from "./routes/ai-request-routes";
 import { registerChatRoutes } from "./routes/chat-routes";
 import { registerConsentRoutes } from "./routes/consent-routes";
+import { registerContextRoutes } from "./routes/context-routes";
 import { registerEventRoutes } from "./routes/event-routes";
 import { registerInstanceRoutes, type InstanceDeps } from "./routes/instance-routes";
 import { registerNodeRoutes } from "./routes/node-routes";
@@ -58,6 +59,7 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
   registerAiRequestRoutes(app, deps);
   registerChatRoutes(app, deps);
   registerConsentRoutes(app, deps);
+  registerContextRoutes(app, deps);
   registerEventRoutes(app, deps);
   registerInstanceRoutes(app, deps);
   registerNodeRoutes(app, deps);

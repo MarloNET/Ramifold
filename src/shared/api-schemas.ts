@@ -217,6 +217,12 @@ export type RequestSuggestionsRequestDto = z.infer<typeof requestSuggestionsRequ
 export const requestSuggestionsResponseSchema = z.object({ requestId: ulidSchema });
 export type RequestSuggestionsResponseDto = z.infer<typeof requestSuggestionsResponseSchema>;
 
+// F-08 (show context, TechSpec 2.8)
+
+/** GET /api/plans/:planId/nodes/:nodeId/context: the context file of the next chat message of the node (REQ-036). */
+export const contextPreviewSchema = z.object({ text: z.string(), sessionMode: z.enum(["resume", "new"]), includesHistory: z.boolean() });
+export type ContextPreviewDto = z.infer<typeof contextPreviewSchema>;
+
 // F-04/F-05 (node detail, TechSpec 2.5)
 
 /** The current result of a node: its latest version (TechSpec 2.5, 3.1). */

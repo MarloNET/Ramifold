@@ -371,6 +371,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                 api={api}
                 planId={planId}
                 nodeId={node.node.id}
+                nodeNumber={node.node.number}
+                nodeTitle={node.node.title}
                 onSent={(sent) => chatMessageSent(node.node.id, sent.requestId)}
                 onSuggested={(requestId) => suggestionsRequested(node.node.id, requestId)}
               />

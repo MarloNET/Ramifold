@@ -12,6 +12,8 @@ import { IconButton } from "./IconButton";
 // error banner in the dialog, below the head; the head stays as it is (TechSpec 2.16). `describedBy` names the
 // element that describes the dialog (`aria-describedby`, e.g. text and list of UI-007). `focusTitle` puts the initial
 // focus on the heading (UI-009 "Initialfokus auf Titel"); it runs before React Aria focuses the dialog itself.
+// `variant="panel"` shows the same modal dialog as a side panel at the right edge in full height (UI-008: 640 px, full
+// width below 1024 px); its content fills the space between head and foot.
 
 export type ModalDialogHeadIcon = { icon: IconName; tone: "error" | "status-concept" };
 
@@ -27,20 +29,23 @@ export function ModalDialog(props: {
   describedBy?: string;
   /** Initial focus on the heading instead of the dialog or an `autoFocus` element. */
   focusTitle?: boolean;
+  /** "panel": side panel at the right edge (UI-008) instead of a centered dialog. */
+  variant?: "dialog" | "panel";
   /** Buttons at the foot of the dialog, right-aligned. */
   footer: ReactNode;
   /** Content between head and foot; a confirmation like "Discard the draft?" has none. */
   children?: ReactNode;
 }) {
-  const { title, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, footer, children } = props;
+  const { title, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, variant = "dialog", footer, children } = props;
+  const panel = variant === "panel";
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusTitle) heading.current?.focus();
   }, [focusTitle]);
   return (
-    <ModalOverlay className="modal-overlay" isOpen onOpenChange={(open) => !open && onClose()}>
-      <Modal className="modal">
+    <ModalOverlay className={panel ? "modal-overlay modal-overlay--panel" : "modal-overlay"} isOpen onOpenChange={(open) => !open && onClose()}>
+      <Modal className={panel ? "modal modal--panel" : "modal"}>
         <Dialog
           className="modal-dialog"
           role={headIcon === undefined ? "dialog" : "alertdialog"}
