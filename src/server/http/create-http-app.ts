@@ -6,6 +6,7 @@ import { BODY_LIMIT_BYTES, errorBody, toHttpError } from "./http-error-mapper";
 import { IdempotencyCache, registerIdempotency } from "./idempotency-cache";
 import { requestGuard } from "./request-guard";
 import { registerAiRequestRoutes } from "./routes/ai-request-routes";
+import { registerChatRoutes } from "./routes/chat-routes";
 import { registerConsentRoutes } from "./routes/consent-routes";
 import { registerEventRoutes } from "./routes/event-routes";
 import { registerInstanceRoutes, type InstanceDeps } from "./routes/instance-routes";
@@ -53,6 +54,7 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
 
   // Route modules: one line per module, alphabetical (TechSpec 4.4).
   registerAiRequestRoutes(app, deps);
+  registerChatRoutes(app, deps);
   registerConsentRoutes(app, deps);
   registerEventRoutes(app, deps);
   registerInstanceRoutes(app, deps);

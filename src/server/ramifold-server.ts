@@ -17,6 +17,7 @@ import { WindowHub } from "./events/window-hub";
 import { createHttpApp } from "./http/create-http-app";
 import { ErrorReporter } from "./observability/error-reporter";
 import { AiRequestCoordinator } from "./plan/ai-request-coordinator";
+import { ChatService } from "./plan/chat-service";
 import { ConsentService } from "./plan/consent-service";
 import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
@@ -50,12 +51,8 @@ const guard = new InstanceGuard({
     const windowHub = new WindowHub({ instanceId, simulated: options.simulated, agent: agentGateway });
     const areaStore = new AreaStore(areaPaths(projectFolder));
     const errorReporter = createErrorReporter(projectFolder);
-    const planRegistry = new PlanRegistry({
-      areaStore,
-      errorReporter,
-      writeQueue: new WriteQueue(),
-      clock: systemClock,
-    });
+    const writeQueue = new WriteQueue();
+    const planRegistry = new PlanRegistry({ areaStore, errorReporter, writeQueue, clock: systemClock });
     const consentService = new ConsentService({ areaStore, errorReporter, clock: systemClock });
     const aiRequestCoordinator = new AiRequestCoordinator({
       projectFolder,
@@ -64,6 +61,15 @@ const guard = new InstanceGuard({
       agentGateway,
       areaStore,
       windowHub,
+      errorReporter,
+      clock: systemClock,
+    });
+    const chatService = new ChatService({
+      planRegistry,
+      writeQueue,
+      areaStore,
+      aiRequestCoordinator,
+      agent: agentGateway,
       errorReporter,
       clock: systemClock,
     });
@@ -77,6 +83,7 @@ const guard = new InstanceGuard({
         resultService: new ResultService({ planRegistry, clock: systemClock }),
         consentService,
         aiRequestCoordinator,
+        chatService,
       }),
       webRoot,
     });

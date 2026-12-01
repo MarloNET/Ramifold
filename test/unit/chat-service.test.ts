@@ -1,0 +1,233 @@
+import { describe, expect, it } from "vitest";
+import type { AgentRunResult, AgentRunSpec } from "../../src/server/agent/agent-port";
+import type { ChatEventLine, ChatHeaderLine, NodeFile, SessionEntry } from "../../src/server/area/file-schemas";
+import type { LoadedPlan } from "../../src/server/area/plan-validator";
+import type { ErrorReport } from "../../src/server/observability/error-reporter";
+import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
+import { ChatService } from "../../src/server/plan/chat-service";
+import type { AiRequestFinishedEvent } from "../../src/shared/sse-events";
+import { errnoError } from "../helpers/fault-fs";
+
+// ChatService with test doubles (TechSpec 2.7, 2.8, FIND-039): sending appends the question before the run, plans
+// the session, and at the end saves the answer and the session entry by the table "Ende des Laufs (Chat)" before the
+// slot is freed. The outcome of the run is injected; against fake-claude: integration test chat.test.ts.
+
+const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R8P1";
+const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R8A0";
+const NODE = "01JDQ7Z8M3A6Y2W4X5V7T9R8A1";
+const WINDOW = "01JDQ7Z8M3A6Y2W4X5V7T9R8W1";
+const NOW = new Date("2026-11-24T09:42:00.000Z");
+const SESSION = "4b1c7a8e-0f5d-4b8e-9a51-2a3c9d3e7f10";
+
+const node = (id: string, parentId: string | null, title: string): NodeFile => ({
+  id,
+  parentId,
+  position: "a0",
+  title,
+  objective: `objective of ${title}`,
+  createdAt: NOW.toISOString(),
+  updatedAt: NOW.toISOString(),
+});
+
+function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } = {}) {
+  const plan: LoadedPlan = {
+    planId: PLAN_ID,
+    createdAt: NOW.toISOString(),
+    title: "RAG",
+    nodes: [node(ROOT, null, "RAG"), node(NODE, ROOT, "Retrieval")],
+    results: new Map(),
+    chats: new Map(),
+  };
+  const files = new Map<string, { header: ChatHeaderLine; lines: ChatEventLine[] }>();
+  const sessions: Array<{ chatId: string; entry: SessionEntry; slotHeld: boolean }> = [];
+  const reports: ErrorReport[] = [];
+  const finished: AiRequestFinishedEvent[] = [];
+  const specs: AgentRunSpec[] = [];
+  let endRun!: (result: AgentRunResult) => void;
+  const planRegistry = { getLoaded: async () => ({ state: "writable" as const, planId: PLAN_ID, plan, stamp: null as never }) };
+  const errorReporter = { report: async (report: ErrorReport) => void reports.push(report) };
+  const coordinator = new AiRequestCoordinator({
+    projectFolder: "/work/project",
+    planRegistry,
+    consentService: { assertConfirmed: async () => undefined },
+    agentGateway: {
+      ensureAvailable: async () => ({ status: "ok", version: null }),
+      runFiles: () => [],
+      run: (spec) => {
+        specs.push(spec);
+        return { done: new Promise<AgentRunResult>((resolve) => (endRun = resolve)), abort: () => undefined };
+      },
+    },
+    areaStore: { writeRunFiles: async () => undefined, deleteRunFiles: async () => undefined },
+    windowHub: { aiRequestStarted: () => undefined, aiRequestFinished: (event) => void finished.push(event) },
+    errorReporter,
+  });
+  const service = new ChatService({
+    planRegistry,
+    writeQueue: { write: async (_planId, _stamp, job) => job(() => undefined) },
+    areaStore: {
+      createChat: async (_planId, header, lines) => void files.set(header.id, { header, lines: [...lines] }),
+      appendChat: async (_planId, chatId, lines) => {
+        if (options.appendError !== undefined) throw options.appendError;
+        files.get(chatId)!.lines.push(...lines);
+      },
+      readSessionEntry: async () => options.sessionEntry ?? null,
+      writeSessionEntry: async (chatId, entry) => void sessions.push({ chatId, entry, slotHeld: coordinator.running !== null }),
+    },
+    aiRequestCoordinator: coordinator,
+    agent: { kind: "claude-code", capabilities: { canForkSession: true } },
+    errorReporter,
+    clock: { now: () => NOW },
+  });
+  const send = (text = "Welche Embedding-Modelle kommen in Frage?") => service.sendMessage(PLAN_ID, NODE, WINDOW, { text });
+  /** Lets the run report a session id and text parts, ends it and waits for the end of the request. */
+  const finishRun = async (result: AgentRunResult, parts: string[] = [], sessionId: string | null = null) => {
+    const spec = specs.at(-1)!;
+    if (sessionId !== null) spec.onSessionId?.(sessionId);
+    for (const part of parts) spec.onText(part);
+    endRun(result);
+    while (coordinator.running !== null) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const chatLines = () => [...files.values()][0]?.lines ?? [];
+  return { service, coordinator, plan, files, sessions, reports, finished, specs, send, finishRun, chatLines };
+}
+
+const failed = (cause: Extract<AgentRunResult, { outcome: "failed" }>["cause"]): AgentRunResult => ({
+  outcome: "failed",
+  cause,
+  sessionId: null,
+  exitCode: 1,
+  signal: null,
+});
+
+describe("ChatService.sendMessage", () => {
+  it("AC-REQ-017-02: an empty message or one of spaces only is 422 {field: text, rule: required}; nothing is saved", async () => {
+    for (const text of ["", "   \n\t "]) {
+      const t = setup();
+      await expect(t.send(text)).rejects.toMatchObject({ code: "validation_failed", details: { fields: [{ field: "text", rule: "required" }] } });
+      expect(t.files.size).toBe(0);
+      expect(t.specs).toEqual([]);
+    }
+  });
+
+  it("the first question creates the chat with header and question before the run; stdin is the text, the context the node's", async () => {
+    const t = setup();
+    const { requestId, messageId } = await t.send();
+    expect(requestId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    const [chat] = [...t.files.values()];
+    expect(chat!.header).toMatchObject({ t: "chat", nodeId: NODE, createdAt: NOW.toISOString() });
+    expect(chat!.lines).toEqual([{ t: "planner_message", id: messageId, text: "Welche Embedding-Modelle kommen in Frage?", at: NOW.toISOString() }]);
+    expect(t.specs[0]).toMatchObject({ message: "Welche Embedding-Modelle kommen in Frage?", session: { mode: "new" } });
+    expect(t.specs[0]!.context).toContain('<current-node number="1" title="Retrieval">');
+    expect(t.specs[0]!.context).not.toContain("<previous-conversation>");
+    // While running, the node shows the derived running entry after the question.
+    expect(t.service.runningChat(PLAN_ID, NODE)).toEqual({ replyTo: messageId, aiMessageId: expect.any(String) });
+  });
+
+  it("a second question with a known session resumes it with the history the session started with", async () => {
+    const t = setup();
+    await t.send("F1");
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A1" }, ["A1"], SESSION);
+    const entry = t.sessions[0]!.entry;
+    const t2 = setup({ sessionEntry: entry });
+    t2.plan.chats = t.plan.chats;
+    t2.files.set(t.sessions[0]!.chatId, [...t.files.values()][0]!);
+    await t2.send("F2");
+    expect(t2.specs[0]).toMatchObject({ message: "F2", session: { mode: "resume", sessionId: SESSION } });
+  });
+
+  it("a failed write of the question is 500 save_failed with its cause and one save_failed report; no run", async () => {
+    const t = setup({ appendError: errnoError("ENOSPC") });
+    await t.send("F1");
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" });
+    await expect(t.send("F2")).rejects.toMatchObject({ code: "save_failed", details: { cause: "disk_full" } });
+    expect(t.reports.at(-1)).toEqual({ kind: "save_failed", cause: "disk_full", planId: PLAN_ID, nodeId: NODE, nodeNumber: "1", detail: "ENOSPC" });
+    expect(t.specs).toHaveLength(1);
+    expect(t.coordinator.running).toBeNull();
+  });
+});
+
+describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)', session entry rule FIND-039)", () => {
+  type Row = {
+    label: string;
+    result: AgentRunResult;
+    parts: string[];
+    lines: (q: string) => Array<Record<string, unknown>>;
+    outcome: AiRequestFinishedEvent["outcome"];
+    cause: AiRequestFinishedEvent["cause"];
+    storesEntry: boolean;
+  };
+  const answer = (status: string, cause?: string, text = "Teil 1 Teil 2") => (q: string) => [
+    { t: "ai_start", replyTo: q, sessionRebuilt: false },
+    ...(text === "" ? [] : [{ t: "ai_text", text }]),
+    cause === undefined ? { t: "ai_end", status } : { t: "ai_end", status, cause },
+  ];
+  const rows: Row[] = [
+    { label: "complete", result: { outcome: "complete", sessionId: null, resultText: "" }, parts: ["Teil 1 ", "Teil 2"], lines: answer("complete"), outcome: "complete", cause: null, storesEntry: true },
+    { label: "not_authenticated without text part", result: failed("not_authenticated"), parts: [], lines: (q) => [{ t: "planner_status", id: q, status: "not_sent", cause: "not_authenticated" }], outcome: "not_sent", cause: "not_authenticated", storesEntry: false },
+    { label: "agent_not_found without text part", result: failed("agent_not_found"), parts: [], lines: (q) => [{ t: "planner_status", id: q, status: "not_sent", cause: "agent_not_found" }], outcome: "not_sent", cause: "agent_not_found", storesEntry: false },
+    { label: "abort by the planner", result: { outcome: "aborted", cause: "aborted_by_planner", sessionId: null }, parts: ["Teil 1 ", "Teil 2"], lines: answer("aborted", "aborted_by_planner"), outcome: "aborted", cause: "aborted_by_planner", storesEntry: true },
+    { label: "other cause after text parts", result: failed("network"), parts: ["Teil 1 ", "Teil 2"], lines: answer("incomplete", "network"), outcome: "incomplete", cause: "network", storesEntry: true },
+    { label: "other cause before the first part", result: failed("usage_limit"), parts: [], lines: answer("incomplete", "usage_limit", ""), outcome: "incomplete", cause: "usage_limit", storesEntry: true },
+    { label: "not_authenticated after a text part", result: failed("not_authenticated"), parts: ["Teil 1 ", "Teil 2"], lines: answer("incomplete", "not_authenticated"), outcome: "incomplete", cause: "not_authenticated", storesEntry: true },
+    { label: "Ramifold stopped in order (instance_stopped)", result: failed("instance_stopped"), parts: ["Teil 1 ", "Teil 2"], lines: answer("incomplete", "instance_stopped"), outcome: "incomplete", cause: "instance_stopped", storesEntry: true },
+  ];
+
+  describe.each([
+    ["with", SESSION],
+    ["without", null],
+  ])("%s known session id", (_label, sessionId) => {
+    it.each(rows)("$label", async (row) => {
+      const t = setup();
+      const { messageId } = await t.send();
+      const chatBefore = t.chatLines().length;
+      await t.finishRun(row.result, row.parts, sessionId);
+      const written = t.chatLines().slice(chatBefore).map(({ id: _id, at: _at, ...rest }) => rest);
+      expect(written).toEqual(row.lines(messageId).map(({ id: _id, ...rest }) => rest));
+      expect(t.finished).toEqual([expect.objectContaining({ outcome: row.outcome, cause: row.cause, saved: true, reason: null })]);
+      if (row.storesEntry && sessionId !== null) {
+        const answerId = t.chatLines().find((line) => line.t === "ai_start")!.id;
+        expect(t.sessions).toEqual([
+          {
+            chatId: [...t.files.keys()][0],
+            slotHeld: true,
+            entry: {
+              agent: "claude-code",
+              sessionId,
+              contextFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+              historyThroughMessageId: null,
+              knownThroughMessageId: answerId,
+              updatedAt: NOW.toISOString(),
+            },
+          },
+        ]);
+      } else {
+        expect(t.sessions).toEqual([]);
+      }
+    });
+
+    it("node deleted during the run: nothing written, no session entry, failed with reason node_deleted", async () => {
+      const t = setup();
+      await t.send();
+      const chatBefore = t.chatLines().length;
+      t.plan.nodes = t.plan.nodes.filter((candidate) => candidate.id !== NODE);
+      await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, ["Teil"], sessionId);
+      expect(t.chatLines()).toHaveLength(chatBefore);
+      expect(t.sessions).toEqual([]);
+      expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", reason: "node_deleted", saved: false })]);
+    });
+  });
+
+  it("saving the answer fails: no session entry, saved: false, one save_failed report", async () => {
+    const t = setup();
+    await t.send();
+    const error = errnoError("EIO");
+    t.service["deps"].areaStore.appendChat = async () => {
+      throw error;
+    };
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, ["Teil"], SESSION);
+    expect(t.sessions).toEqual([]);
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "complete", saved: false })]);
+    expect(t.reports).toEqual([expect.objectContaining({ kind: "save_failed", cause: "file_system_error", detail: "EIO" })]);
+  });
+});
