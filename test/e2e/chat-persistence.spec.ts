@@ -134,10 +134,15 @@ async function agentRuns(projectFolder: string): Promise<number> {
   return names.filter((name) => /^\d+\.json$/.test(name)).length;
 }
 
-/** Ends the running instance (the window leaves it first) and starts a new one on the same project folder. */
-async function restart(page: Page, running: RunningRamifold, projectFolder: string, env: Record<string, string>) {
+/** Ends an instance; the window leaves it first, so that its event stream does not break off (console error). */
+async function stop(page: Page, running: RunningRamifold) {
   await page.goto("about:blank");
   await running.stop();
+}
+
+/** Ends the running instance and starts a new one on the same project folder. */
+async function restart(page: Page, running: RunningRamifold, projectFolder: string, env: Record<string, string>) {
+  await stop(page, running);
   return startRamifold({ folder: projectFolder, env });
 }
 
@@ -157,7 +162,7 @@ test("AC-REQ-018-01: after a restart of Ramifold, 2.2 shows its 4 messages with 
     await openNode(page, restarted.url, "2.2 Embedding-Modell, No result yet", "2.2 Embedding-Modell");
     await expectChat(page, CHAT_22);
   } finally {
-    await restarted.stop();
+    await stop(page, restarted);
   }
   expect(await agentRuns(project.dir)).toBe(0);
 });
@@ -185,7 +190,7 @@ test("AC-REQ-018-02: after all session data of Claude Code is deleted, 2.2 shows
     await openNode(page, restarted.url, "2.2 Embedding-Modell, No result yet", "2.2 Embedding-Modell");
     await expectChat(page, CHAT_22);
   } finally {
-    await restarted.stop();
+    await stop(page, restarted);
   }
   expect(await agentRuns(project.dir)).toBe(0);
 });
