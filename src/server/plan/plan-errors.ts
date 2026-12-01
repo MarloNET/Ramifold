@@ -124,3 +124,17 @@ export class AiRequestNotFoundError extends DomainError {
     super("ai_request_not_found");
   }
 }
+
+/** `409 result_locked`: the result is held by another window or a summary runs for the node (TechSpec 2.0, 2.5). */
+export class ResultLockedError extends DomainError {
+  constructor(reason: "other_window" | "summary_running") {
+    super("result_locked", { reason });
+  }
+}
+
+/** `409 replace_confirmation_required`: a summary would replace an AI draft without confirmation (TechSpec 2.10). */
+export class ReplaceConfirmationRequiredError extends DomainError {
+  constructor() {
+    super("replace_confirmation_required");
+  }
+}

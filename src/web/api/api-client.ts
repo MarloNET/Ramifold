@@ -37,6 +37,11 @@ export class ApiClient {
     return this.request("PUT", path, schema, body);
   }
 
+  /** Deleting request with a JSON body, for example DELETE …/result-lock (TechSpec 2.5); a new request id per call. */
+  delete<S extends z.ZodType>(path: string, schema: S, body: unknown): Promise<z.infer<S>> {
+    return this.request("DELETE", path, schema, body);
+  }
+
   async request<S extends z.ZodType>(method: Method, path: string, schema: S, body?: unknown): Promise<z.infer<S>> {
     const { connection, connected } = this.store.getState();
     if (connection !== "connected" || connected === null) throw new Error("Not connected");

@@ -13,14 +13,17 @@ import { WindowHub } from "../../src/server/events/window-hub";
 import { createHttpApp } from "../../src/server/http/create-http-app";
 import { ErrorReporter } from "../../src/server/observability/error-reporter";
 import { WriteQueue } from "../../src/server/area/write-queue";
+import { AiDraftStore } from "../../src/server/plan/ai-draft-store";
 import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
 import { ChatService } from "../../src/server/plan/chat-service";
 import { ConsentService } from "../../src/server/plan/consent-service";
+import { EditLockRegistry } from "../../src/server/plan/edit-lock-registry";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
 import { ResultService } from "../../src/server/plan/result-service";
 import { SuggestionService } from "../../src/server/plan/suggestion-service";
 import { SuggestionStore } from "../../src/server/plan/suggestion-store";
+import { SummaryService } from "../../src/server/plan/summary-service";
 import { TreeEditService } from "../../src/server/plan/tree-edit-service";
 
 export const TEST_INSTANCE_ID = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
@@ -92,17 +95,23 @@ export async function startTestApp(
     treeEditService,
     agent: agentGateway,
   });
+  const aiDraftStore = new AiDraftStore();
+  const editLockRegistry = new EditLockRegistry();
+  const summaryService = new SummaryService({ planRegistry, areaStore, aiRequestCoordinator, agent: agentGateway, aiDraftStore, editLockRegistry });
   const app = createHttpApp({
     instance: { instanceId: TEST_INSTANCE_ID, projectFolder, simulated, ramifoldVersion: "0.0.0-dev" },
     windowHub,
     planService: new PlanService({
       planRegistry,
       treeEditService,
-      resultService: new ResultService({ planRegistry }),
+      resultService: new ResultService({ planRegistry, aiDraftStore, editLockRegistry }),
       consentService,
       aiRequestCoordinator,
       chatService,
       suggestionService,
+      summaryService,
+      aiDraftStore,
+      editLockRegistry,
     }),
     webRoot,
   });
