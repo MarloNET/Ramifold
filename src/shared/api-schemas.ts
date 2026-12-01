@@ -160,6 +160,10 @@ export type DeleteNodeResponseDto = z.infer<typeof deleteNodeResponseSchema>;
 export const saveFailedDetailsSchema = z.object({ cause: z.enum(WRITE_CAUSES), createdCount: z.number().int().nonnegative().optional() });
 export type SaveFailedDetailsDto = z.infer<typeof saveFailedDetailsSchema>;
 
+/** `details` of `409 plan_read_only` (TechSpec 2.0, 2.12): the plan and its title for MSG-005. */
+export const planReadOnlyDetailsSchema = z.object({ planId: z.string(), planTitle: z.string() });
+export type PlanReadOnlyDetailsDto = z.infer<typeof planReadOnlyDetailsSchema>;
+
 // F-06 (AI requests, TechSpec 2.6)
 
 export const abortAiRequestRequestSchema = z.strictObject({});

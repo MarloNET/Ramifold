@@ -58,7 +58,8 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
 // `complete` loads the node and shows the panel above the node content, `failed` shows MSG-009 or MSG-015 below the
-// objective, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat.
+// objective, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Accept" on a card
+// (task #126) takes the tree and the open rest of the suggestions from the `201`; the node stays selected.
 // Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
@@ -306,11 +307,15 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
             />
             <SuggestionsPanel
+              key={node.node.id}
+              api={api}
               planId={planId}
               nodeId={node.node.id}
               suggestions={node.suggestions}
               running={aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null}
               onStop={aiRequest !== null && aiRequest.requestId === ownSuggestRequest ? () => stopAiRequest(aiRequest.requestId) : null}
+              onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
+              onSuggestionGone={() => reloadNode(node.node.id)}
             />
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
