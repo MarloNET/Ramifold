@@ -61,8 +61,14 @@ describe("appendChatLines", () => {
     expect(await parsedLines()).toEqual([HEADER, Q1, Q2]);
   });
 
-  it("DER-42-04 (3): a file without any newline appends nothing and stays byte for byte", async () => {
+  it("DER-42-04 (3): a file with only the valid header without newline gets its newline before appending (N-20)", async () => {
     await prepare(line(HEADER));
+    await appendChatLines(file, [Q2]);
+    expect(await parsedLines()).toEqual([HEADER, Q2]);
+  });
+
+  it("DER-42-04 (4): unparsable content without any newline appends nothing and stays byte for byte (N-20)", async () => {
+    await prepare('{"t":"cha');
     const before = await checksums(dir);
     await expect(appendChatLines(file, [Q2])).rejects.toBeInstanceOf(ChatFileWithoutNewlineError);
     expect(await checksums(dir)).toEqual(before);

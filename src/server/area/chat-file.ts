@@ -11,7 +11,10 @@ import { APPEND_NO_FOLLOW } from "./symlink-guard";
 
 export type ChatFileFs = Pick<typeof fsp, "open" | "rename" | "unlink" | "mkdir">;
 
-/** Thrown when the chat file has no `\n` at all; only possible from outside, nothing is appended (TechSpec 2.14). */
+/**
+ * Thrown when the chat file has no `\n` at all and its content is not parsable; only possible from outside, nothing is
+ * cut or appended (TechSpec 2.14, N-20).
+ */
 export class ChatFileWithoutNewlineError extends Error {
   constructor(file: string) {
     super(`The chat file has no complete line: '${file}'`);
@@ -44,7 +47,8 @@ export async function createChatFile(
  * link rejects with `ELOOP` and its target stays unchanged. Before appending, in the same call, a torn end is cleaned
  * up: last byte `\n` (or empty file) → append; else the piece after the last `\n` is checked like the read rule: a
  * parsable line gets its `\n`, an unparsable fragment is cut off with `ftruncate`; then `fsync`. A file without any
- * `\n` rejects with `ChatFileWithoutNewlineError` and nothing is written. The check runs on every append.
+ * `\n` is checked from byte 0 (N-20): a parsable header gets its `\n` like any valid line; unparsable content rejects
+ * with `ChatFileWithoutNewlineError` and nothing is cut or written. The check runs on every append.
  */
 export async function appendChatLines(file: string, lines: readonly ChatEventLine[], fs: ChatFileFs = fsp): Promise<void> {
   const writer = await fs.open(file, APPEND_NO_FOLLOW);
@@ -64,9 +68,10 @@ async function cleanTornEnd(file: string, writer: FileHandle, fs: ChatFileFs): P
   try {
     if ((await readBytes(reader, size - 1, 1)).toString("latin1") === "\n") return;
     const lastNewline = await findLastNewline(reader, size);
-    if (lastNewline === -1) throw new ChatFileWithoutNewlineError(file);
+    // Without any `\n` the piece is the whole file from byte 0 (N-20).
     const tail = (await readBytes(reader, lastNewline + 1, size - lastNewline - 1)).toString("utf8");
     if (isParsable(tail)) await writer.write("\n");
+    else if (lastNewline === -1) throw new ChatFileWithoutNewlineError(file);
     else await writer.truncate(lastNewline + 1);
     await writer.sync();
   } finally {
