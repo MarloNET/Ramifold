@@ -335,6 +335,59 @@ textarea {
   margin-top: 18px;
 }
 
+/* Side panel (ModalDialog `variant="panel"`, UI-008): right edge, full height, 640 px; full width below 1024 px. */
+.modal-overlay--panel {
+  justify-content: flex-end;
+  align-items: stretch;
+}
+
+.modal--panel {
+  width: min(640px, 100vw);
+  height: 100%;
+}
+
+.modal--panel .modal-dialog {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+
+/* UI-008 context: hint, then the read-only text area that fills the panel and scrolls (mockup default.png). */
+.context-panel__hint {
+  color: var(--text-muted);
+}
+
+.context-panel__text {
+  flex: 1;
+  min-height: 0;
+  margin: 4px 0 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-s);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.context-panel__text[data-state="loading"] {
+  font-family: var(--font-sans);
+  color: var(--text-muted);
+}
+
+/* UI-008.error: text and symbol in `error` on the area, no banner (AL-07). */
+.context-panel__error {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-family: var(--font-sans);
+  color: var(--error);
+}
+
 /* UI-009 data notice: list, checkbox with visible label, "Continue" muted while `aria-disabled` (mockup base.css) */
 .data-notice__list {
   margin: 0 0 12px;
@@ -1066,6 +1119,10 @@ code {
 @media (max-width: 1023.98px) {
   .modal {
     width: calc(100vw - 16px);
+  }
+
+  .modal--panel {
+    width: 100vw;
   }
 
   /* Plan column as an expandable area above the single-column node area (AL-05). */

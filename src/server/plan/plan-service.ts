@@ -13,6 +13,7 @@ import {
   type AddNodeResponseDto,
   type ConfirmConsentResponseDto,
   type ConsentDto,
+  type ContextPreviewDto,
   type CreatePlanResponseDto,
   type DeleteNodeResponseDto,
   type DeletionImpactDto,
@@ -53,7 +54,7 @@ export class PlanService {
       resultService: Pick<ResultService, "saveResult">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort">;
-      chatService: Pick<ChatService, "sendMessage" | "runningChat">;
+      chatService: Pick<ChatService, "sendMessage" | "runningChat" | "previewContext">;
       suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions">;
     },
   ) {}
@@ -182,6 +183,14 @@ export class PlanService {
   async requestSuggestions(planId: string, nodeId: string, windowId: string, body: unknown): Promise<RequestSuggestionsResponseDto> {
     requestSuggestionsRequestSchema.parse(body);
     return this.deps.suggestionService.requestSuggestions(planId, nodeId, windowId);
+  }
+
+  /**
+   * GET /api/plans/:planId/nodes/:nodeId/context (TechSpec 2.8): the text the next chat message of the node would get,
+   * built anew on every call; `NodeNotFoundError` (404) for an unknown node.
+   */
+  async previewContext(planId: string, nodeId: string): Promise<ContextPreviewDto> {
+    return this.deps.chatService.previewContext(planId, nodeId);
   }
 
   /** GET /api/consent (TechSpec 2.11): whether the data notice is confirmed in this project folder. */

@@ -6,6 +6,7 @@ import { Icon } from "../../components/Icon";
 import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
 import { useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { ContextPanel } from "./ContextPanel";
 
 // Chat input of UI-003 (TechSpec 2.7, 2.11, screen.md "Eingaben (Message)", "Send"): multi-line field without
 // placeholder, below it "Suggest sub-items", "Show context" and "Send" (tab order). Enter is a line break,
@@ -14,7 +15,8 @@ import { messages } from "../../text/messages";
 // UI-009 opens and the message is sent after "Continue" (also after `409 consent_required`); on `202` the field is
 // emptied. On every error the text stays in the field. "Suggest sub-items" (TechSpec 2.9, 2.11) needs no text: the
 // same data notice first, then POST …/suggestions/request; on `202` the card inputs of the node are deleted without a
-// question (KL-05). "Show context" has no function until task #121; error banners and MSG-003 follow with their tasks.
+// question (KL-05). "Show context" opens the side panel UI-008 (ContextPanel); it loads the context anew on every
+// opening. Error banners and MSG-003 follow with their tasks.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
 type PendingAction = "send" | "suggest";
@@ -23,16 +25,20 @@ export function ChatComposer(props: {
   api: ApiClient;
   planId: string;
   nodeId: string;
+  /** Number and title of the node for the title of UI-008. */
+  nodeNumber: string | null;
+  nodeTitle: string;
   /** After `202`: the request runs, the question is saved. */
   onSent: (sent: SendChatMessageResponseDto) => void;
   /** After `202` of "Suggest sub-items": the request runs, the earlier suggestions of the node are gone. */
   onSuggested: (requestId: string) => void;
 }) {
-  const { api, planId, nodeId, onSent, onSuggested } = props;
+  const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested } = props;
   const key = chatInputKey(planId, nodeId);
   // Derived from the store, so the field follows changes by an earlier instance of this node (CR-214-05).
   const text = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
   const [dataNotice, setDataNotice] = useState<PendingAction | null>(null);
+  const [contextOpen, setContextOpen] = useState(false);
   // Guards against a second request before the answer to the first (double click, Ctrl+Enter twice).
   const sendingRef = useRef(false);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
@@ -104,7 +110,7 @@ export function ChatComposer(props: {
           <Icon name="suggest" />
           {messages["UI-003.suggestSubItems"]}
         </button>
-        <button type="button" className="button">
+        <button type="button" className="button" onClick={() => setContextOpen(true)}>
           <Icon name="show-context" />
           {messages["UI-003.showContext"]}
         </button>
@@ -119,6 +125,14 @@ export function ChatComposer(props: {
           {messages["UI-003.send"]}
         </button>
       </div>
+      {contextOpen && (
+        <ContextPanel
+          api={api}
+          planId={planId}
+          node={{ id: nodeId, number: nodeNumber, title: nodeTitle }}
+          onClose={() => setContextOpen(false)}
+        />
+      )}
       {dataNotice !== null && (
         <DataNoticeDialog
           api={api}
