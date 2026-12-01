@@ -3,7 +3,8 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { AreaPaths } from "./area-paths";
 import { syncFolder, writeAndSync, writeJsonFileAtomic } from "./atomic-write";
-import { chatHeaderLineSchema, type ConsentFile, type NodeFile, type PlanFile, type ResultVersionFile, type SessionEntry } from "./file-schemas";
+import { appendChatLines, createChatFile } from "./chat-file";
+import { chatHeaderLineSchema, type ChatEventLine, type ChatHeaderLine, type ConsentFile, type NodeFile, type PlanFile, type ResultVersionFile, type SessionEntry } from "./file-schemas";
 import { LocalStateFiles, type RunFile } from "./local-state-files";
 import { loadPlanFromDisk } from "./plan-loader";
 import { PlanStamp } from "./plan-stamp";
@@ -175,6 +176,22 @@ export class AreaStore {
     return byNode;
   }
 
+  /**
+   * Creates the chat file `chats/<chatId>.jsonl` of a loaded plan with header and first lines in one atomic write
+   * (TechSpec 2.7); the folder `chats/` is created if it is missing.
+   */
+  async createChat(planId: string, header: ChatHeaderLine, lines: readonly ChatEventLine[]): Promise<void> {
+    await createChatFile(this.chatFile(planId, header.id), header, lines);
+  }
+
+  /**
+   * Appends whole lines to `chats/<chatId>.jsonl` after cleaning up a torn end (TechSpec 2.14, ChatFile); a link
+   * rejects with `ELOOP` (N-06).
+   */
+  async appendChat(planId: string, chatId: string, lines: readonly ChatEventLine[]): Promise<void> {
+    await appendChatLines(this.chatFile(planId, chatId), lines);
+  }
+
   /** Deletes `chats/<name>`; a missing file is fine (TechSpec 2.4 "Löschen"). */
   async deleteChatFile(planId: string, name: string): Promise<void> {
     await unlinkIfPresent(path.join(this.paths.planDir(planId), "chats", name));
@@ -230,6 +247,10 @@ export class AreaStore {
     const stamp = await PlanStamp.capture(this.paths, planId);
     const check = await loadPlanFromDisk(this.paths, planId);
     return check === null ? null : { check, stamp };
+  }
+
+  private chatFile(planId: string, chatId: string): string {
+    return path.join(this.paths.planDir(planId), "chats", `${chatId}.jsonl`);
   }
 }
 
