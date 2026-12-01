@@ -20,6 +20,13 @@ export function createInputStore(target: UnloadTarget | null) {
       else inputs.set(key, value);
       for (const listener of listeners) listener();
     },
+    /** Removes every input whose key starts with `prefix` (for example the cards of a node, KL-05); notifies once. */
+    deletePrefix(prefix: string): void {
+      const keys = [...inputs.keys()].filter((key) => key.startsWith(prefix));
+      if (keys.length === 0) return;
+      for (const key of keys) inputs.delete(key);
+      for (const listener of listeners) listener();
+    },
     /** For `useSyncExternalStore`: calls `listener` after every change; returns the unsubscribe function. */
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
@@ -42,6 +49,19 @@ export function createInputStore(target: UnloadTarget | null) {
 /** Key of the chat input of a node (UI-003 "Message"). */
 export function chatInputKey(planId: string, nodeId: string): string {
   return `chat/${planId}/${nodeId}`;
+}
+
+/**
+ * Key of the changed fields of a suggestion card (UI-005): JSON `{title, objective}`, kept only while it differs from
+ * the suggestion (TechSpec 2.9 "Änderungen an Karten bleiben … Eingaben des Fensters").
+ */
+export function suggestionCardKey(planId: string, nodeId: string, suggestionId: string): string {
+  return `${suggestionCardsPrefix(planId, nodeId)}${suggestionId}`;
+}
+
+/** Prefix of the keys of all suggestion cards of a node. */
+export function suggestionCardsPrefix(planId: string, nodeId: string): string {
+  return `suggestion/${planId}/${nodeId}/`;
 }
 
 export const inputStore = createInputStore(typeof window === "undefined" ? null : window);

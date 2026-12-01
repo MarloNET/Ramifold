@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AgentFindingBanner, Banner, BANNER_ICON } from "../../src/web/components/Banner";
+import { AgentFindingBanner, Banner, BANNER_ICON, SuggestionsFailedBanner } from "../../src/web/components/Banner";
 import { messages } from "../../src/web/text/messages";
 
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
@@ -53,5 +53,36 @@ describe("AgentFindingBanner", () => {
     expect(messages["MSG-001.tooOld"]).toBe(
       'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.',
     );
+  });
+});
+
+// MSG-009 and MSG-015 after a failed suggestion request (TechSpec 2.9 UI-005.error; DER-53-02).
+describe("SuggestionsFailedBanner", () => {
+  const unescape = (html: string) => html.replaceAll("&quot;", '"');
+
+  it("unusable_result: warning banner with triangle-alert and MSG-009", () => {
+    const html = renderToStaticMarkup(<SuggestionsFailedBanner cause="unusable_result" />);
+    expect(html).toContain('data-variant="warn"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="warning"']);
+    expect(html).toContain("The AI returned no usable suggestions. The plan is unchanged. Try again.");
+  });
+
+  it("another cause: error banner with circle-x and MSG-015 with the short text of the cause", () => {
+    const html = renderToStaticMarkup(<SuggestionsFailedBanner cause="usage_limit" />);
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain("The AI request failed. Cause: The usage limit of the AI provider was reached. The plan is unchanged. Try again.");
+    expect(html).not.toContain("Send again");
+  });
+
+  it("not_authenticated: MSG-015 with the step to sign in instead of Try again (AC-REQ-004-03)", () => {
+    const html = unescape(renderToStaticMarkup(<SuggestionsFailedBanner cause="not_authenticated" />));
+    expect(html).toContain(
+      'The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.',
+    );
+  });
+
+  it("Stop (aborted_by_planner) shows no banner", () => {
+    expect(renderToStaticMarkup(<SuggestionsFailedBanner cause="aborted_by_planner" />)).toBe("");
   });
 });
