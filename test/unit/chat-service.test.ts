@@ -243,3 +243,53 @@ describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)'
     expect(t.reports).toEqual([{ kind: "internal_error", detail: "TypeError" }]);
   });
 });
+
+describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
+  it("without messages: the context of a new session without history, byte-equal to the context of the next message", async () => {
+    const t = setup();
+    const preview = await t.service.previewContext(PLAN_ID, NODE);
+    expect(preview).toMatchObject({ sessionMode: "new", includesHistory: false });
+    await t.send();
+    expect(t.specs[0]!.context).toBe(preview.text);
+  });
+
+  it("after a run with a known session: resume with the history the session started with, as the next message gets it", async () => {
+    const t = setup();
+    await t.send("F1");
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A1" }, ["A1"], SESSION);
+    const t2 = setup({ sessionEntry: t.sessions[0]!.entry });
+    t2.plan.chats = t.plan.chats;
+    t2.files.set(t.sessions[0]!.chatId, [...t.files.values()][0]!);
+    const preview = await t2.service.previewContext(PLAN_ID, NODE);
+    expect(preview).toMatchObject({ sessionMode: "resume", includesHistory: false });
+    await t2.send("F2");
+    expect(t2.specs[0]).toMatchObject({ session: { mode: "resume", sessionId: SESSION } });
+    expect(t2.specs[0]!.context).toBe(preview.text);
+  });
+
+  it("without a session entry but with earlier messages: a new session with the whole chat as history, as the next message gets it", async () => {
+    const t = setup();
+    await t.send("F1");
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A1" }, ["A1"], SESSION);
+    const t2 = setup();
+    t2.plan.chats = t.plan.chats;
+    t2.files.set(t.sessions[0]!.chatId, [...t.files.values()][0]!);
+    const preview = await t2.service.previewContext(PLAN_ID, NODE);
+    expect(preview).toMatchObject({ sessionMode: "new", includesHistory: true });
+    expect(preview.text).toContain("<previous-conversation>");
+    await t2.send("F2");
+    expect(t2.specs[0]!.context).toBe(preview.text);
+  });
+
+  it("is built anew from the saved plan on every call: a changed objective shows at once (AC-REQ-036-02)", async () => {
+    const t = setup();
+    expect((await t.service.previewContext(PLAN_ID, NODE)).text).toContain("<objective>objective of Retrieval</objective>");
+    t.plan.nodes[1] = { ...t.plan.nodes[1]!, objective: "Changed objective" };
+    expect((await t.service.previewContext(PLAN_ID, NODE)).text).toContain("<objective>Changed objective</objective>");
+  });
+
+  it("an unknown node is NodeNotFoundError (404 node_not_found)", async () => {
+    const t = setup();
+    await expect(t.service.previewContext(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R8ZZ")).rejects.toMatchObject({ code: "node_not_found" });
+  });
+});

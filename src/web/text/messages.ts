@@ -177,6 +177,13 @@ export const messages = {
   "UI-007.deletePermanently": "Delete permanently",
   "UI-007.deleting": "Deleting…",
 
+  "UI-008.title": (number: string | null, title: string) => (number === null ? `Context for ${title}` : `Context for ${number} ${title}`),
+  "UI-008.hint":
+    "This is the text Ramifold sends with the next AI request of this node. Claude Code may add its own instructions, which are not shown here.",
+  "UI-008.loading": "Loading context…",
+  "UI-008.error": "The context could not be loaded. Close this panel and try again.",
+  "UI-008.close": "Close",
+
   "UI-009.title": "Your content is sent to the AI provider",
   "UI-009.intro": "To answer, Ramifold passes your content to Claude Code, which sends it to its AI provider (Anthropic). This includes:",
   "UI-009.objectives": "Objectives",

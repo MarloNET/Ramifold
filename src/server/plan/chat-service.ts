@@ -1,4 +1,4 @@
-import type { SendChatMessageRequestDto, SendChatMessageResponseDto } from "../../shared/api-schemas";
+import type { ContextPreviewDto, SendChatMessageRequestDto, SendChatMessageResponseDto } from "../../shared/api-schemas";
 import type { CauseCode } from "../../shared/codes";
 import { nonEmptyTextRule } from "../../shared/validation-rules";
 import type { AgentRunResult, AgentSession } from "../agent/agent-port";
@@ -9,6 +9,7 @@ import type { LoadedPlan } from "../area/plan-validator";
 import type { WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, contextFingerprint, contextWithHistory, type ContextNode } from "../context/context-builder";
+import type { ChatEntry } from "../context/history-messages";
 import { renderHistory } from "../context/history-renderer";
 import { planSession, sessionEntryAfterChatRun, type ChatRunOutcome } from "../context/session-planner";
 import { newId } from "../ids";
@@ -133,25 +134,49 @@ export class ChatService {
   }
 
   /**
-   * Step 7 (TechSpec 2.8): base text and fingerprint from the saved plan, chat before this request (without the
-   * question just appended) and the session entry; planSession decides between resume and a new session with history.
+   * GET …/context (TechSpec 2.8, REQ-036): the context file the next chat message of the node would get, built anew from
+   * the saved plan with the same session planning as the run (`nextContext`); no stamp check. `NodeNotFoundError` (404)
+   * for an unknown node.
+   */
+  async previewContext(planId: string, nodeId: string): Promise<ContextPreviewDto> {
+    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+    const chat = plan.chats.get(nodeId) ?? null;
+    const next = await this.nextContext(planId, nodeId, projectChat(chat).entries);
+    return { text: next.context, sessionMode: next.session.mode === "resume" ? "resume" : "new", includesHistory: next.session.history.length > 0 };
+  }
+
+  /**
+   * Step 7 (TechSpec 2.8): the chat before this request is the chat without the question just appended; the context
+   * and session come from `nextContext` like for GET …/context.
    */
   private async prepare(run: ChatRun): Promise<AiRequestRun> {
     const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
-    const baseText = buildContext({ title: plan.title, nodes: contextNodes(plan) }, run.nodeId);
-    if (baseText === null) throw new NodeNotFoundError(run.planId, run.nodeId);
-    const chat = plan.chats.get(run.nodeId) ?? null;
-    const entries = projectChat(chat).entries.filter((entry) =>
+    const entries = projectChat(plan.chats.get(run.nodeId) ?? null).entries.filter((entry) =>
       entry.kind === "planner" ? entry.id !== run.questionId : entry.replyTo !== run.questionId,
     );
-    const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
-    run.fingerprint = contextFingerprint(baseText);
-    const session = planSession({ kind: "chat", fingerprint: run.fingerprint, entries, sessionEntry, agent: this.deps.agent });
+    const { fingerprint, session, context } = await this.nextContext(run.planId, run.nodeId, entries);
+    run.fingerprint = fingerprint;
     run.historyThroughMessageId = session.historyThroughMessageId;
     run.sessionRebuilt = session.sessionRebuilt;
     const agentSession: AgentSession =
       session.mode === "resume" && session.sessionId !== null ? { mode: "resume", sessionId: session.sessionId } : { mode: "new" };
-    return { context: contextWithHistory(baseText, renderHistory(session.history)), message: run.text, session: agentSession };
+    return { context, message: run.text, session: agentSession };
+  }
+
+  /**
+   * The context of the next chat message of a node (TechSpec 2.8): base text and fingerprint from the saved plan, the
+   * session entry of the chat, and planSession deciding between resume and a new session with history. The only place
+   * that builds it, so the run and GET …/context never differ (AC-REQ-036-01).
+   */
+  private async nextContext(planId: string, nodeId: string, entries: readonly ChatEntry[]) {
+    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+    const baseText = buildContext({ title: plan.title, nodes: contextNodes(plan) }, nodeId);
+    if (baseText === null) throw new NodeNotFoundError(planId, nodeId);
+    const chat = plan.chats.get(nodeId) ?? null;
+    const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
+    const fingerprint = contextFingerprint(baseText);
+    const session = planSession({ kind: "chat", fingerprint, entries, sessionEntry, agent: this.deps.agent });
+    return { fingerprint, session, context: contextWithHistory(baseText, renderHistory(session.history)) };
   }
 
   /**

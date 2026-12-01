@@ -23,7 +23,7 @@ const unusedConsent = {
   confirm: async () => expect.unreachable(),
 };
 const unusedCoordinator = { abort: async () => expect.unreachable() };
-const unusedChat = { sendMessage: async () => expect.unreachable(), runningChat: () => null };
+const unusedChat = { sendMessage: async () => expect.unreachable(), runningChat: () => null, previewContext: async () => expect.unreachable() };
 const noSuggestions = { requestSuggestions: async () => expect.unreachable(), openSuggestions: () => null };
 
 describe("PlanService.listPlans", () => {
@@ -534,5 +534,23 @@ describe("PlanService.requestSuggestions (TechSpec 2.9)", () => {
     for (const body of [{ force: true }, null, "x"]) {
       await expect(service.requestSuggestions(planId, nodeId, windowId, body)).rejects.toBeInstanceOf(ZodError);
     }
+  });
+});
+
+describe("PlanService previewContext (TechSpec 2.8)", () => {
+  it("passes the context of the next chat message from ChatService through", async () => {
+    const preview = { text: "<ramifold-context version=\"1\">…</ramifold-context>", sessionMode: "new" as const, includesHistory: false };
+    const calls: string[][] = [];
+    const service = new PlanService({
+      planRegistry: { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() },
+      treeEditService: unusedTreeEdit,
+      resultService: unusedResults,
+      consentService: unusedConsent,
+      aiRequestCoordinator: unusedCoordinator,
+      chatService: { ...unusedChat, previewContext: async (planId: string, nodeId: string) => (calls.push([planId, nodeId]), preview) },
+      suggestionService: noSuggestions,
+    });
+    await expect(service.previewContext("01JDQ7Z8M3A6Y2W4X5V7T9R9P1", "01JDQ7Z8M3A6Y2W4X5V7T9R9A4")).resolves.toEqual(preview);
+    expect(calls).toEqual([["01JDQ7Z8M3A6Y2W4X5V7T9R9P1", "01JDQ7Z8M3A6Y2W4X5V7T9R9A4"]]);
   });
 });

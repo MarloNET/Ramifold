@@ -49,6 +49,16 @@ describe("buildClaudeArgs", () => {
     );
   });
 
+  it.each(MODES)("AC-REQ-022-02: offers and allows web search and web fetch without asking in mode $mode", (session) => {
+    const { args, settings } = run(session);
+    for (const option of ["--tools", "--allowedTools"]) {
+      expect(args[args.indexOf(option) + 1]!.split(",")).toEqual(expect.arrayContaining(["WebSearch", "WebFetch"]));
+    }
+    expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
+    expect(settings.permissions.allow).toEqual(expect.arrayContaining(["WebSearch", "WebFetch"]));
+    expect(settings.permissions.deny.filter((rule) => /^Web(Search|Fetch)/.test(rule))).toEqual([]);
+  });
+
   it("enables no MCP server, no skills and no write or execute tool", () => {
     const { args } = run({ mode: "new" });
     expect(args).toContain("--strict-mcp-config");
