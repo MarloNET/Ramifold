@@ -1,4 +1,5 @@
 import type { ChatEntryDto } from "../../../shared/api-schemas";
+import type { AiRequestInfo } from "../../../shared/sse-events";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { messages } from "../../text/messages";
@@ -6,6 +7,8 @@ import { messages } from "../../text/messages";
 // One chat message of UI-003 (TechSpec 2.7, 2.16): sender ("You", or the bot symbol with "AI"), time in local time
 // ("Nov 24, 10:42") and text as Markdown (MarkdownView, REQ-048). Display only; marks, causes and "Send again" follow
 // with tasks #109, #116, #98. A derived answer without time shows no time (TechSpec 2.7, MAR-1553).
+// The running answer shows its delivered text and below it the running indicator "AI request running in <Nr> <Titel>"
+// with the symbol `ai-running` (`role="status"`, TechSpec 2.7 "Laufanzeige", DER-44-01); "Stop" follows with #114.
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -20,7 +23,7 @@ export function formatChatTime(at: string): string {
   return timeFormat.format(new Date(at));
 }
 
-export function ChatMessageView({ entry }: { entry: ChatEntryDto }) {
+export function ChatMessageView({ entry, running = null }: { entry: ChatEntryDto; running?: AiRequestInfo | null }) {
   const sender = entry.kind === "planner" ? "you" : "ai";
   return (
     <div className="chat-message" data-sender={sender}>
@@ -32,6 +35,12 @@ export function ChatMessageView({ entry }: { entry: ChatEntryDto }) {
         {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
       </div>
       {entry.text !== "" && <MarkdownView text={entry.text} />}
+      {running !== null && entry.kind === "ai" && entry.status === "running" && (
+        <p className="chat-message__running" role="status">
+          <Icon name="ai-running" />
+          {messages["UI-003.aiRequestRunning"](running.nodeNumber, running.nodeTitle)}
+        </p>
+      )}
     </div>
   );
 }

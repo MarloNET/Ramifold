@@ -1,0 +1,242 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { expect, ramifoldTest } from "./fixtures";
+
+// Running indicator and mark "AI running" (task #112, story #44): AC-REQ-019-01/-02, DER-44-01 to DER-44-03.
+// TechSpec 2.7 "Zustandsabbildung" (UI-003 Laufanzeige, auslösendes und andere Fenster), 2.16 "Baumzeile";
+// fake-claude `slow_10s` (10 parts of 1 s each).
+
+/** The shipped scenarios of fake-claude as data, written into the scenario file the instance reads per run. */
+const { fakeScenarios } = (await import(path.resolve("tools/fake-claude/scenarios.mjs"))) as { fakeScenarios: Record<string, unknown> };
+
+const scenarioFile = (projectDir: string) => path.join(projectDir, "scenario.json");
+/** Switches the scenario of the simulated Claude Code; it applies from the next run on. */
+const useScenario = (projectDir: string, scenario: unknown) => fsp.writeFile(scenarioFile(projectDir), JSON.stringify(scenario));
+
+const test = ramifoldTest.extend({
+  ramifoldEnv: async ({ project }, use) => {
+    await useScenario(project.dir, fakeScenarios.slow_10s);
+    await use({ RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record"), RAMIFOLD_FAKE_SCENARIO_FILE: scenarioFile(project.dir) });
+  },
+});
+
+const RAG = {
+  planId: "01JDQ7Z8M3A6Y2W4X5V7T9RWP1",
+  root: "01JDQ7Z8M3A6Y2W4X5V7T9RWA0",
+  n1: "01JDQ7Z8M3A6Y2W4X5V7T9RWA1",
+  n2: "01JDQ7Z8M3A6Y2W4X5V7T9RWA2",
+  n21: "01JDQ7Z8M3A6Y2W4X5V7T9RWA3",
+  n22: "01JDQ7Z8M3A6Y2W4X5V7T9RWA4",
+  n3: "01JDQ7Z8M3A6Y2W4X5V7T9RWA5",
+};
+const QUESTION = "Welche Embedding-Modelle kommen in Frage?";
+/** A line of the chat answer of fake-claude (tools/fake-claude/scenarios.mjs, `demoAnswers.chat`). */
+const DEMO_LINE = "This answer comes from the simulated Claude Code, not from Claude.";
+const RUNNING_TEXT = "AI request running in 2.2 Embedding-Modell";
+const ROW_22 = "2.2 Embedding-Modell, No result yet";
+const ROW_22_RUNNING = "2.2 Embedding-Modell, No result yet, AI running";
+const ROW_3 = "3 Evaluation, No result yet";
+
+async function seed(projectFolder: string) {
+  await writeSeedArea(projectFolder);
+  await writeSeedPlan(projectFolder, {
+    planId: RAG.planId,
+    createdAt: "2026-11-03T10:00:00.000Z",
+    nodes: [
+      { id: RAG.root, parentId: null, title: "Eigenes produktives RAG", position: "a0" },
+      { id: RAG.n1, parentId: RAG.root, title: "Datenquellen und Ingestion", position: "a0" },
+      { id: RAG.n2, parentId: RAG.root, title: "Retrieval", position: "a1" },
+      { id: RAG.n21, parentId: RAG.n2, title: "Chunking", position: "a0" },
+      { id: RAG.n22, parentId: RAG.n2, title: "Embedding-Modell", position: "a1", objective: "Welches Embedding-Modell nutzen wir?" },
+      { id: RAG.n3, parentId: RAG.root, title: "Evaluation", position: "a2" },
+    ],
+  });
+  // Data notice confirmed (TechSpec 2.11), so that Send sends at once.
+  await fsp.mkdir(path.join(projectFolder, ".ramifold", "local"), { recursive: true });
+  await fsp.writeFile(
+    path.join(projectFolder, ".ramifold", "local", "consent.json"),
+    JSON.stringify({ confirmedAt: "2026-11-24T09:00:00.000Z", noticeVersion: 1 }),
+  );
+}
+
+const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
+const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
+/** The visible mark "AI running" in a tree row. */
+const runningMark = (page: Page) => tree(page).locator(".tree-row__ai-running");
+const heading = (page: Page) => page.getByRole("heading", { level: 1 });
+const message = (page: Page) => page.getByRole("textbox", { name: "Message" });
+const sendButton = (page: Page) => page.getByRole("button", { name: "Send", exact: true });
+const chatLog = (page: Page) => page.getByRole("log");
+const chatMessages = (page: Page) => chatLog(page).locator(".chat-message");
+/** The running indicator in the chat (`role="status"`). */
+const runningIndicator = (page: Page) => chatLog(page).getByRole("status").filter({ hasText: RUNNING_TEXT });
+
+async function expectNoAxeViolations(page: Page) {
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
+}
+
+/** Opens the plan and waits until its consent is loaded. */
+async function openPlan(page: Page) {
+  const consent = page.waitForResponse((response) => response.url().endsWith("/api/consent"));
+  await page.goto(`/plans/${RAG.planId}`);
+  await consent;
+}
+
+async function selectNode(page: Page, row: string, title: string) {
+  // Away from the tree first: the tooltip of a hovered row covers the row below it.
+  await page.mouse.move(900, 600);
+  await treeRow(page, row).click();
+  await expect(heading(page)).toHaveText(title);
+}
+
+/** Waits until `ms` have passed since `since`; fake-claude `slow_10s` has delivered parts from 1 s on. */
+async function waitUntil(page: Page, since: number, ms: number) {
+  await page.waitForTimeout(Math.max(0, since + ms - Date.now()));
+}
+
+/** Sends the question in the opened node and returns the time of the click. */
+async function send(page: Page): Promise<number> {
+  const accepted = page.waitForResponse((response) => response.url().endsWith("/chat/messages"));
+  await message(page).fill(QUESTION);
+  const sentAt = Date.now();
+  await sendButton(page).click();
+  expect((await accepted).status()).toBe(202);
+  return sentAt;
+}
+
+test("AC-REQ-019-01, DER-44-01 (UI-003 Laufanzeige): during the 10 s the chat of 2.2 shows the running indicator, afterwards no more", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  await openPlan(page);
+  await selectNode(page, ROW_22, "2.2 Embedding-Modell");
+
+  const sentAt = await send(page);
+  // Shown at the latest 1 s after sending (TechSpec 2.6, REQ-054; the proof of the time budget is enabler E_054).
+  await expect(runningIndicator(page)).toBeVisible({ timeout: 1_000 });
+  // In the running AI message: after the question, sender AI, the symbol loader-circle and the text.
+  await expect(chatMessages(page)).toHaveCount(2);
+  await expect(chatMessages(page).first()).toContainText(QUESTION);
+  const answer = chatMessages(page).nth(1);
+  await expect(answer).toHaveAttribute("data-sender", "ai");
+  await expect(answer.getByRole("status")).toHaveText(RUNNING_TEXT);
+  await expect(answer.getByRole("status").locator('svg[data-icon="ai-running"]')).toHaveClass(/lucide-loader-circle/);
+  await expect(treeRow(page, ROW_22_RUNNING)).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // Still running 3 s after sending.
+  await waitUntil(page, sentAt, 3_000);
+  await expect(runningIndicator(page)).toBeVisible();
+
+  // After the answer: no indicator, no mark, the answer shows.
+  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE, { timeout: 20_000 });
+  await expect(runningIndicator(page)).toHaveCount(0);
+  await expect(page.getByText(RUNNING_TEXT)).toHaveCount(0);
+  await expect(treeRow(page, ROW_22)).toBeVisible();
+  await expect(runningMark(page)).toHaveCount(0);
+});
+
+test("AC-REQ-019-02, DER-44-02 (UI-003 Markierung „AI running“): with 3 open, the tree row of 2.2 still shows AI running until the end", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  await openPlan(page);
+  await selectNode(page, ROW_22, "2.2 Embedding-Modell");
+  await send(page);
+  await expect(runningIndicator(page)).toBeVisible();
+
+  await selectNode(page, ROW_3, "3 Evaluation");
+  // The mark stands next to the status mark of 2.2 (symbol loader-circle and text) and is named last in the row name.
+  const row = treeRow(page, ROW_22_RUNNING);
+  await expect(row).toBeVisible();
+  await expect(runningMark(page)).toHaveCount(1);
+  await expect(row.locator(".tree-row__ai-running")).toHaveText("AI running");
+  await expect(row.locator('.tree-row__ai-running svg[data-icon="ai-running"]')).toBeVisible();
+  await expect(row.locator(".tree-row__ai-running + .tree-row__status")).toHaveCount(1);
+  // Node 3 has no running indicator and no mark.
+  await expect(treeRow(page, ROW_3)).toBeVisible();
+  await expect(page.getByText(RUNNING_TEXT)).toHaveCount(0);
+  await expectNoAxeViolations(page);
+
+  // It disappears with the end of the request.
+  await expect(treeRow(page, ROW_22)).toBeVisible({ timeout: 20_000 });
+  await expect(runningMark(page)).toHaveCount(0);
+});
+
+test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window shows only the indicator, and the answer only after reopening", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  await openPlan(page);
+  await selectNode(page, ROW_22, "2.2 Embedding-Modell");
+  const other = await page.context().newPage();
+  await openPlan(other);
+  await selectNode(other, ROW_22, "2.2 Embedding-Modell");
+  await expect(other.getByText("No messages yet.")).toBeVisible();
+
+  const sentAt = await send(page);
+
+  // The other window: mark in the tree; instead of the answer only the indicator, without part text and without Stop.
+  await expect(treeRow(other, ROW_22_RUNNING)).toBeVisible();
+  await expect(runningIndicator(other)).toBeVisible();
+  await expect(chatMessages(other)).toHaveCount(1);
+  await expect(chatMessages(other).first()).toHaveAttribute("data-sender", "ai");
+  // Parts are delivered by now, but the other window shows none of them.
+  await waitUntil(other, sentAt, 3_000);
+  await expect(chatMessages(other).first().locator(".markdown")).toHaveCount(0);
+  await expect(other.getByRole("button", { name: "Stop" })).toHaveCount(0);
+
+  // Opened again while the request runs: the question, and instead of the answer only the indicator.
+  await selectNode(other, ROW_3, "3 Evaluation");
+  await selectNode(other, ROW_22_RUNNING, "2.2 Embedding-Modell");
+  await expect(chatMessages(other)).toHaveCount(2);
+  await expect(chatMessages(other).first()).toContainText(QUESTION);
+  await expect(chatMessages(other).nth(1).getByRole("status")).toHaveText(RUNNING_TEXT);
+  await expect(chatMessages(other).nth(1).locator(".markdown")).toHaveCount(0);
+  await expectNoAxeViolations(other);
+
+  // After the end: the indicator and the mark disappear, the answer does not show by itself.
+  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE, { timeout: 20_000 });
+  await expect(treeRow(other, ROW_22)).toBeVisible();
+  await expect(runningIndicator(other)).toHaveCount(0);
+  await expect(chatMessages(other)).toHaveCount(1);
+  await expect(chatMessages(other).first()).toContainText(QUESTION);
+  await expect(other.getByText(DEMO_LINE)).toHaveCount(0);
+
+  // It shows once the node is opened again.
+  await selectNode(other, ROW_3, "3 Evaluation");
+  await selectNode(other, ROW_22, "2.2 Embedding-Modell");
+  await expect(chatMessages(other)).toHaveCount(2);
+  await expect(chatMessages(other).nth(1)).toContainText(DEMO_LINE);
+  await other.close();
+});
+
+test("the indicator and the mark also disappear when the request ends with an error", async ({ page, project }) => {
+  await seed(project.dir);
+  await useScenario(project.dir, {
+    requests: [],
+    default: {
+      actions: [
+        { type: "init" },
+        { type: "reply", parts: 3, partMs: 1000, stopAfter: 3 },
+        { type: "error", message: "Connection error: fetch failed" },
+      ],
+    },
+  });
+  await openPlan(page);
+  await selectNode(page, ROW_22, "2.2 Embedding-Modell");
+  await send(page);
+  await expect(runningIndicator(page)).toBeVisible();
+  await expect(treeRow(page, ROW_22_RUNNING)).toBeVisible();
+
+  await expect(treeRow(page, ROW_22)).toBeVisible({ timeout: 20_000 });
+  await expect(runningIndicator(page)).toHaveCount(0);
+  await expect(runningMark(page)).toHaveCount(0);
+});

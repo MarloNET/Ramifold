@@ -1,12 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { ChatEntryDto } from "../../src/shared/api-schemas";
+import type { AiRequestInfo } from "../../src/shared/sse-events";
 import { ChatMessageView, formatChatTime } from "../../src/web/screens/workspace/ChatMessageView";
+import { shownChatEntries } from "../../src/web/screens/workspace/ChatSection";
 import { NodeHeader } from "../../src/web/screens/workspace/NodeHeader";
 import type { ApiClient } from "../../src/web/api/api-client";
 import { ResultSection } from "../../src/web/screens/workspace/ResultSection";
 import { windowStore } from "../../src/web/state/window-store";
 
-// Display units of the node area of UI-003 (task #78): NodeHeader, ResultSection, ChatMessageView.
+// Display units of the node area of UI-003 (task #78): NodeHeader, ResultSection, ChatMessageView; the running
+// indicator in the chat (task #112).
 
 describe("NodeHeader", () => {
   const noAction = () => undefined;
@@ -198,6 +202,75 @@ describe("ChatMessageView", () => {
     expect(html).toContain("AI");
     expect(html).not.toContain("<time");
     expect(html).not.toContain('class="markdown"');
+  });
+});
+
+const QUESTION_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1M1";
+const running: AiRequestInfo = {
+  requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ01",
+  planId: "01JDQ7Z8M3A6Y2W4X5V7T9RWP1",
+  nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9RWA4",
+  nodeNumber: "2.2",
+  nodeTitle: "Embedding-Modell",
+  kind: "chat",
+};
+const question: ChatEntryDto = { kind: "planner", id: QUESTION_ID, text: "Welche?", at: "2026-11-24T09:42:00.000Z", status: "sent", cause: null, resendable: false };
+const runningAnswer = (text = ""): ChatEntryDto => ({
+  kind: "ai",
+  id: null,
+  replyTo: QUESTION_ID,
+  text,
+  at: null,
+  status: "running",
+  cause: null,
+  sessionRebuilt: false,
+  derived: true,
+  resendable: false,
+});
+
+describe("ChatMessageView running (DER-44-01)", () => {
+  it("the running AI message holds the symbol loader-circle and AI request running in <Nr> <Titel> as status", () => {
+    const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer()} running={running} />);
+    expect(html).toContain('data-sender="ai"');
+    expect(html).toMatch(/<p class="chat-message__running" role="status"><svg[^>]*data-icon="ai-running"[^>]*>.*<\/svg>AI request running in 2\.2 Embedding-Modell<\/p>/);
+    expect(html).not.toContain('class="markdown"');
+  });
+
+  it("the root has no number in the text", () => {
+    const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer()} running={{ ...running, nodeNumber: null, nodeTitle: "Eigenes produktives RAG" }} />);
+    expect(html).toContain("AI request running in Eigenes produktives RAG<");
+  });
+
+  it("delivered text stands above the running indicator", () => {
+    const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer("Erster Teil")} running={running} />);
+    expect(html).toMatch(/<div class="markdown"><p>Erster Teil<\/p><\/div><p class="chat-message__running"/);
+  });
+
+  it("no indicator without a running request", () => {
+    const html = renderToStaticMarkup(<ChatMessageView entry={question} />);
+    expect(html).not.toContain("chat-message__running");
+  });
+});
+
+describe("shownChatEntries", () => {
+  it("while the request runs in the node, the running answer of the chat stays at its place (requesting window)", () => {
+    const entries = [question, runningAnswer()];
+    expect(shownChatEntries(entries, running)).toEqual(entries);
+  });
+
+  it("DER-44-03: a chat loaded before the start gets the running answer at the end, without text (other window)", () => {
+    const shown = shownChatEntries([question], running);
+    expect(shown).toHaveLength(2);
+    expect(shown[1]).toMatchObject({ kind: "ai", status: "running", text: "" });
+  });
+
+  it("DER-44-03: after the end the running answer is gone and the chat keeps its old state", () => {
+    expect(shownChatEntries([question, runningAnswer()], null)).toEqual([question]);
+    expect(shownChatEntries([], null)).toEqual([]);
+  });
+
+  it("a suggestion or summary request shows no running answer in the chat", () => {
+    expect(shownChatEntries([question], { ...running, kind: "suggest" })).toEqual([question]);
   });
 });
 
