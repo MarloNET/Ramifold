@@ -409,3 +409,99 @@ describe("AiRequestCoordinator.stopForShutdown before the process start (DER-42-
     expect(t.finished).toEqual([expect.objectContaining({ outcome: "incomplete", cause: "instance_stopped" })]);
   });
 });
+
+describe("AiRequestCoordinator fallback after session_unknown of a fork (TechSpec 2.8, F-FORK-04/-05; task #129)", () => {
+  const fork = { mode: "fork", sessionId: "S" } as const;
+  const forkOrder = (t: ReturnType<typeof setup>, finishes: AgentRunResult[], fallbacks: string[]) =>
+    t.order({
+      kind: "summarize",
+      saveBefore: undefined,
+      prepare: async () => ({ context: "ctx-fork", message: "task", session: fork }),
+      prepareFallback: async (requestId) => {
+        fallbacks.push(requestId);
+        return { context: "ctx-all", message: "task", session: { mode: "new" } };
+      },
+      finish: async (result) => {
+        finishes.push(result);
+        return { outcome: result.outcome === "complete" ? "complete" : "failed", cause: null, saved: false, reason: null };
+      },
+    });
+
+  it("starts exactly one fallback run under the same request id while the slot stays held; its result is the end", async () => {
+    const t = setup();
+    const finishes: AgentRunResult[] = [];
+    const fallbacks: string[] = [];
+    const { requestId } = await t.coordinator.start(forkOrder(t, finishes, fallbacks));
+    t.log.length = 0;
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(fallbacks).toEqual([requestId]);
+    expect(t.log).toEqual(["runFiles", "writeRunFiles", "run"]);
+    expect(t.coordinator.running?.requestId).toBe(requestId);
+    expect(t.finished).toEqual([]);
+    t.end({ outcome: "complete", sessionId: "N", resultText: "draft" });
+    await settle();
+    expect(finishes).toEqual([{ outcome: "complete", sessionId: "N", resultText: "draft" }]);
+    expect(t.started).toHaveLength(1);
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "complete" })]);
+    expect(t.coordinator.running).toBeNull();
+    expect(t.reports).toEqual([]);
+  });
+
+  it("a fallback run that ends with session_unknown again gets no third run", async () => {
+    const t = setup();
+    const finishes: AgentRunResult[] = [];
+    const fallbacks: string[] = [];
+    await t.coordinator.start(forkOrder(t, finishes, fallbacks));
+    t.end(failed("session_unknown"));
+    await settle();
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(fallbacks).toHaveLength(1);
+    expect(t.log.filter((entry) => entry === "run")).toHaveLength(2);
+    expect(finishes).toEqual([failed("session_unknown")]);
+    expect(t.coordinator.running).toBeNull();
+  });
+
+  it("no fallback for another cause of the fork, nor for session_unknown of a new session", async () => {
+    for (const [session, cause] of [
+      [fork, "usage_limit"],
+      [{ mode: "new" }, "session_unknown"],
+    ] as const) {
+      const t = setup();
+      const finishes: AgentRunResult[] = [];
+      const fallbacks: string[] = [];
+      await t.coordinator.start({ ...forkOrder(t, finishes, fallbacks), prepare: async () => ({ context: "c", message: "m", session }) });
+      t.end(failed(cause));
+      await settle();
+      expect(fallbacks).toEqual([]);
+      expect(finishes).toEqual([failed(cause)]);
+    }
+  });
+
+  it("aborted by the planner before the fallback starts: no second run, the end is aborted_by_planner", async () => {
+    const t = setup();
+    const finishes: AgentRunResult[] = [];
+    const fallbacks: string[] = [];
+    const { requestId } = await t.coordinator.start(forkOrder(t, finishes, fallbacks));
+    const aborted = t.coordinator.abort(requestId);
+    t.end(failed("session_unknown"));
+    await aborted;
+    expect(t.log.filter((entry) => entry === "run")).toHaveLength(1);
+    expect(finishes).toEqual([{ outcome: "aborted", cause: "aborted_by_planner", sessionId: null }]);
+    expect(t.coordinator.running).toBeNull();
+  });
+
+  it("the orderly shutdown before the fallback starts: no second run, the end is instance_stopped", async () => {
+    const t = setup();
+    const finishes: AgentRunResult[] = [];
+    const fallbacks: string[] = [];
+    await t.coordinator.start(forkOrder(t, finishes, fallbacks));
+    const stopped = t.coordinator.stopForShutdown();
+    t.end(failed("session_unknown"));
+    await stopped;
+    expect(t.aborts).toEqual(["instance_stopped"]);
+    expect(t.log.filter((entry) => entry === "run")).toHaveLength(1);
+    expect(finishes).toEqual([failed("instance_stopped", null, null)]);
+  });
+});

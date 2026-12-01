@@ -258,6 +258,26 @@ export type SaveResultRequestDto = z.infer<typeof saveResultRequestSchema>;
 export const saveResultResponseSchema = z.object({ result: resultSchema, backflow: backflowSchema, tree: z.array(treeNodeSchema) });
 export type SaveResultResponseDto = z.infer<typeof saveResultResponseSchema>;
 
+/**
+ * DELETE /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): ends an edit; `discardAiDraftId` names the AI
+ * draft the discarded edit started from, which is then removed.
+ */
+export const releaseResultLockRequestSchema = z.object({ discardAiDraftId: z.string().nullable() });
+export type ReleaseResultLockRequestDto = z.infer<typeof releaseResultLockRequestSchema>;
+
+export const releaseResultLockResponseSchema = z.object({});
+export type ReleaseResultLockResponseDto = Record<string, never>;
+
+// F-10 (summary, TechSpec 2.10)
+
+/** POST /api/plans/:planId/nodes/:nodeId/summary/request: `replaceConfirmed` allows replacing an existing AI draft. */
+export const requestSummaryRequestSchema = z.object({ replaceConfirmed: z.boolean() });
+export type RequestSummaryRequestDto = z.infer<typeof requestSummaryRequestSchema>;
+
+/** `202` of POST …/summary/request: the started AI request. */
+export const requestSummaryResponseSchema = z.object({ requestId: ulidSchema });
+export type RequestSummaryResponseDto = z.infer<typeof requestSummaryResponseSchema>;
+
 // F-11 (data notice, TechSpec 2.11)
 
 /** `200` of GET /api/consent: whether the data notice is confirmed in this project folder. */

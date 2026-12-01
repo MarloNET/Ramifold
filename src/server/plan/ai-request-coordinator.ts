@@ -1,7 +1,7 @@
 import { CAUSE_CODES, type CauseCode } from "../../shared/codes";
 import type { AiRequestFinishedEvent, AiRequestInfo } from "../../shared/sse-events";
 import type { AgentGateway } from "../agent/agent-gateway";
-import type { AgentRunFile, AgentRunHandle, AgentRunResult, AgentRunSpec, AgentSession } from "../agent/agent-port";
+import type { AbortReason, AgentRunFile, AgentRunHandle, AgentRunResult, AgentRunSpec, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { isoNow, systemClock, type Clock } from "../clock";
 import type { WindowHub } from "../events/window-hub";
@@ -21,8 +21,9 @@ import type { PlanRegistry } from "./plan-registry";
 import { buildTree } from "./tree-model";
 
 // One AI request per instance (TechSpec 2.6, REQ-069): preconditions 1 to 7, the run files, the only start of the
-// agent, abort, end and the orderly shutdown (TechSpec 2.1). Knows neither chat nor suggestions: the kind services
-// hand over checks, context, message and their saving as an AiRequestOrder.
+// agent, abort, end and the orderly shutdown (TechSpec 2.1), and the one fallback run after `session_unknown` of a fork
+// (TechSpec 2.8). Knows neither chat nor suggestions: the kind services hand over checks, context, message and their
+// saving as an AiRequestOrder.
 
 export type AiRequestKind = AiRequestInfo["kind"];
 
@@ -45,6 +46,12 @@ export type AiRequestOrder = {
   saveBefore?(): Promise<void>;
   /** Step 7: reads chat and session entry, builds the context and plans the session. */
   prepare(requestId: string): Promise<AiRequestRun>;
+  /**
+   * Fallback after a `fork` run ended with `session_unknown` (TechSpec 2.8, suggestions and summary only): the run with
+   * a new one-time session, started exactly once under the same request id while the slot stays held. Without it, or
+   * if it throws, the `session_unknown` of the fork is the end.
+   */
+  prepareFallback?(requestId: string): Promise<AiRequestRun>;
   onText?(text: string): void;
   onSessionId?(sessionId: string): void;
   /**
@@ -59,6 +66,8 @@ type Slot = {
   windowId: string;
   startedAt: string;
   handle: AgentRunHandle | null;
+  /** Set by `abort()` and `stopForShutdown()`; a fallback run is then no longer started. */
+  abortedBy: AbortReason | null;
   /** Resolves once the end is handled completely (slot free, files deleted, event sent, error reported). */
   ended: Promise<void> | null;
   /** Resolves once the start attempt of steps 4 to 7 has ended, however (TechSpec 2.6, v0.20, N-18). */
@@ -127,7 +136,16 @@ export class AiRequestCoordinator {
     };
     let attemptEnded!: () => void;
     const attempt = new Promise<void>((resolve) => (attemptEnded = resolve));
-    const slot: Slot = { info, windowId: order.windowId, startedAt: isoNow(this.clock), handle: null, ended: null, attempt };
+    let spec!: AgentRunSpec;
+    const slot: Slot = {
+      info,
+      windowId: order.windowId,
+      startedAt: isoNow(this.clock),
+      handle: null,
+      abortedBy: null,
+      ended: null,
+      attempt,
+    };
     this.slot = slot;
     try {
       // 4. Data notice confirmed.
@@ -138,7 +156,7 @@ export class AiRequestCoordinator {
       await order.saveBefore?.();
       // 7. Context and session, run files, start.
       const run = await order.prepare(requestId);
-      const spec: AgentRunSpec = {
+      spec = {
         requestId,
         projectFolder: this.deps.projectFolder,
         ...run,
@@ -157,8 +175,7 @@ export class AiRequestCoordinator {
       attemptEnded();
       return NO_ANSWER;
     }
-    const { handle } = slot;
-    slot.ended = handle.done.then((result) => this.end(slot, order, result));
+    slot.ended = this.settle(slot, order, spec);
     this.deps.windowHub.aiRequestStarted(info);
     attemptEnded();
     return { requestId };
@@ -173,6 +190,7 @@ export class AiRequestCoordinator {
     if (slot?.info.requestId !== requestId || slot.handle === null || slot.ended === null) {
       throw new AiRequestNotFoundError();
     }
+    slot.abortedBy = "planner";
     slot.handle.abort("planner");
     await slot.ended;
   }
@@ -190,6 +208,7 @@ export class AiRequestCoordinator {
     // A started run has `ended` set before its attempt ends; only a start attempt still running is waited for.
     if (slot.ended === null) await slot.attempt;
     if (slot.handle === null || slot.ended === null) return;
+    slot.abortedBy ??= "instance_stopped";
     slot.handle.abort("instance_stopped");
     await slot.ended;
   }
@@ -261,6 +280,45 @@ export class AiRequestCoordinator {
       await this.deleteRunFiles(spec.requestId);
       throw await this.internalError(error);
     }
+  }
+
+  /** Waits for the run, starts the fallback run if due, then handles the end. */
+  private async settle(slot: Slot, order: AiRequestOrder, spec: AgentRunSpec): Promise<void> {
+    let result = await slot.handle!.done;
+    const forkUnknown = spec.session.mode === "fork" && result.outcome === "failed" && result.cause === "session_unknown";
+    if (forkUnknown && order.prepareFallback !== undefined) result = await this.fallback(slot, order.prepareFallback, spec, result);
+    await this.end(slot, order, result);
+  }
+
+  /**
+   * The fallback run after `session_unknown` of a fork (TechSpec 2.8 "Ablauf bei Vorschlägen und Zusammenfassung"):
+   * exactly once, same request id, run files written anew under the same names (context with the whole chat, settings
+   * unchanged), the same message on stdin; the idle limit applies anew. Never a second fallback. Stopped by the planner
+   * or the orderly shutdown before its start, it ends like that abort without a process; if preparing or writing
+   * fails, the `session_unknown` of the fork is the end.
+   */
+  private async fallback(
+    slot: Slot,
+    prepareFallback: (requestId: string) => Promise<AiRequestRun>,
+    spec: AgentRunSpec,
+    unknown: AgentRunResult,
+  ): Promise<AgentRunResult> {
+    try {
+      const next: AgentRunSpec = { ...spec, ...(await prepareFallback(spec.requestId)) };
+      if (slot.abortedBy === null && !this.stopping) {
+        await this.deps.areaStore.writeRunFiles(spec.requestId, this.deps.agentGateway.runFiles(next));
+      }
+      // Check point synchronously right before the start, like for the first run (TechSpec 2.6, N-18).
+      if (this.stopping) slot.abortedBy ??= "instance_stopped";
+      if (slot.abortedBy === "planner") return { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
+      if (slot.abortedBy === "instance_stopped") {
+        return { outcome: "failed", cause: "instance_stopped", sessionId: null, exitCode: null, signal: null };
+      }
+      slot.handle = this.deps.agentGateway.run(next);
+    } catch {
+      return unknown;
+    }
+    return slot.handle.done;
   }
 
   /**

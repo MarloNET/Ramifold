@@ -5,6 +5,8 @@ import {
   createPlanRequestSchema,
   deleteNodeRequestSchema,
   moveNodeRequestSchema,
+  releaseResultLockRequestSchema,
+  requestSummaryRequestSchema,
   saveResultRequestSchema,
   sendChatMessageRequestSchema,
   updateNodeRequestSchema,
@@ -19,19 +21,24 @@ import {
   type NodeDetailDto,
   type PlanListResponseDto,
   type PlanViewDto,
+  type ReleaseResultLockResponseDto,
+  type RequestSummaryResponseDto,
   type SaveResultResponseDto,
   type SendChatMessageResponseDto,
   type UpdateNodeResponseDto,
 } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
+import type { AiDraftStore } from "./ai-draft-store";
 import type { AiRequestCoordinator } from "./ai-request-coordinator";
 import { computeBackflow } from "./backflow";
 import { projectChat } from "./chat-projection";
 import type { ChatService } from "./chat-service";
 import type { ConsentService } from "./consent-service";
+import type { EditLockRegistry } from "./edit-lock-registry";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import type { ResultService } from "./result-service";
+import type { SummaryService } from "./summary-service";
 import type { TreeEditService } from "./tree-edit-service";
 import { buildTree, latestResultVersion } from "./tree-model";
 
@@ -47,10 +54,13 @@ export class PlanService {
         TreeEditService,
         "addChild" | "rename" | "changeObjective" | "moveSibling" | "deletionImpact" | "deleteSubtree"
       >;
-      resultService: Pick<ResultService, "saveResult">;
+      resultService: Pick<ResultService, "saveResult" | "releaseResultLock">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
-      aiRequestCoordinator: Pick<AiRequestCoordinator, "abort">;
+      aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
       chatService: Pick<ChatService, "sendMessage" | "runningChat">;
+      summaryService: Pick<SummaryService, "requestSummary">;
+      aiDraftStore: Pick<AiDraftStore, "get">;
+      editLockRegistry: Pick<EditLockRegistry, "view">;
     },
   ) {}
 
@@ -127,10 +137,21 @@ export class PlanService {
   }
 
   /**
+   * DELETE /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): checks the body (schema → 400) and ends the
+   * edit; with `discardAiDraftId` the AI draft it started from is removed.
+   */
+  async releaseResultLock(planId: string, nodeId: string, body: unknown): Promise<ReleaseResultLockResponseDto> {
+    await this.deps.resultService.releaseResultLock(planId, nodeId, releaseResultLockRequestSchema.parse(body));
+    return {};
+  }
+
+  /**
    * GET /api/plans/:planId/nodes/:nodeId (TechSpec 2.4, 2.5): node with number, objective, current result and chat as
-   * saved in the files, with the running chat request of the node (`running`, TechSpec 2.7), and the backflow note
-   * computed on every load (`computeBackflow`, REQ-046); `NodeNotFoundError` (404) for an unknown node. AI draft, suggestions, result lock, the running AI request and the stamp check when
-   * opening (`readOnly`) follow with their tasks; until then they have their empty values.
+   * saved in the files, with the running chat request of the node (`running`, TechSpec 2.7), the backflow note
+   * computed on every load (`computeBackflow`, REQ-046), the AI draft of the instance, `resultLock` (so far only
+   * `summary_running` or `free`) and the running AI request if it concerns the node; `NodeNotFoundError` (404) for an
+   * unknown node. Suggestions and the stamp check when opening (`readOnly`) follow with their tasks; until then they
+   * have their empty values.
    */
   async openNode(planId: string, nodeId: string): Promise<NodeDetailDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
@@ -139,6 +160,7 @@ export class PlanService {
     const file = plan.nodes.find((node) => node.id === nodeId);
     if (treeNode === undefined || file === undefined) throw new NodeNotFoundError(planId, nodeId);
     const version = latestResultVersion(plan.results.get(nodeId) ?? []);
+    const running = this.deps.aiRequestCoordinator.running;
     return {
       node: {
         id: treeNode.id,
@@ -154,10 +176,10 @@ export class PlanService {
           : { versionId: version.id, status: version.status, content: version.content, savedAt: version.createdAt },
       backflow: computeBackflow(tree, plan.results, nodeId),
       chat: projectChat(plan.chats.get(nodeId) ?? null, this.deps.chatService.runningChat(planId, nodeId)),
-      aiDraft: null,
+      aiDraft: this.deps.aiDraftStore.get(planId, nodeId),
       suggestions: null,
-      resultLock: "free",
-      aiRequest: null,
+      resultLock: this.deps.editLockRegistry.view(planId, nodeId),
+      aiRequest: running?.planId === planId && running.nodeId === nodeId ? running : null,
       readOnly: null,
     };
   }
@@ -168,6 +190,14 @@ export class PlanService {
    */
   async sendChatMessage(planId: string, nodeId: string, windowId: string, body: unknown): Promise<SendChatMessageResponseDto> {
     return this.deps.chatService.sendMessage(planId, nodeId, windowId, sendChatMessageRequestSchema.parse(body));
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/summary/request (TechSpec 2.10): checks the body (schema → 400) and requests
+   * the summary of the node for window `windowId` as an AI request; `202` once the run has started.
+   */
+  async requestSummary(planId: string, nodeId: string, windowId: string, body: unknown): Promise<RequestSummaryResponseDto> {
+    return this.deps.summaryService.requestSummary(planId, nodeId, windowId, requestSummaryRequestSchema.parse(body));
   }
 
   /** GET /api/consent (TechSpec 2.11): whether the data notice is confirmed in this project folder. */
