@@ -1,0 +1,295 @@
+import type { SendChatMessageRequestDto, SendChatMessageResponseDto } from "../../shared/api-schemas";
+import type { CauseCode } from "../../shared/codes";
+import { nonEmptyTextRule } from "../../shared/validation-rules";
+import type { AgentRunResult, AgentSession } from "../agent/agent-port";
+import type { AreaStore } from "../area/area-store";
+import { ChatFileWithoutNewlineError } from "../area/chat-file";
+import type { ChatEventLine } from "../area/file-schemas";
+import type { LoadedPlan } from "../area/plan-validator";
+import type { WriteQueue } from "../area/write-queue";
+import { isoNow, systemClock, type Clock } from "../clock";
+import { buildContext, contextFingerprint, contextWithHistory, type ContextNode } from "../context/context-builder";
+import { renderHistory } from "../context/history-renderer";
+import { planSession, sessionEntryAfterChatRun, type ChatRunOutcome } from "../context/session-planner";
+import { newId } from "../ids";
+import type { ErrorReporter } from "../observability/error-reporter";
+import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
+import { projectChat, type RunningChat } from "./chat-projection";
+import { NodeNotFoundError, SaveFailedError, ValidationFailedError, writeCauseOf } from "./plan-errors";
+import type { PlanRegistry } from "./plan-registry";
+import { buildTree, latestResultVersion } from "./tree-model";
+
+// Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
+// (the only access to the agent). Step 6 appends the question, step 7 builds the context and plans the session
+// (TechSpec 2.8); at the end the answer and the session entry are saved before the slot is freed (FIND-039). Every
+// write is one job of the plan's WriteQueue. Live parts (`ai_chunk`), resend and the rebuild after `session_unknown`
+// follow with tasks #113, #116 and #118: the answer is written as a whole at the end of the run.
+
+/** A chat request from the appended question to its end. */
+type ChatRun = {
+  planId: string;
+  nodeId: string;
+  questionId: string;
+  answerId: string;
+  text: string;
+  chatId: string | null;
+  fingerprint: string;
+  historyThroughMessageId: string | null;
+  sessionRebuilt: boolean;
+  sessionId: string | null;
+  /** Text parts of the answer so far. */
+  answer: string;
+  /** Time of the first text part (`at` of `ai_start`). */
+  firstTextAt: string | null;
+};
+
+/** Causes that mean "not sent" when no text part came (TechSpec 2.7 "Ende des Laufs (Chat)"). */
+const NOT_SENT_CAUSES: readonly CauseCode[] = ["not_authenticated", "agent_not_found"];
+
+export class ChatService {
+  private current: ChatRun | null = null;
+  private readonly clock: Clock;
+
+  constructor(
+    private readonly deps: {
+      planRegistry: Pick<PlanRegistry, "getLoaded">;
+      /** The write queue shared with PlanRegistry, so chat writes and other writes of a plan run one after another. */
+      writeQueue: Pick<WriteQueue, "write">;
+      areaStore: Pick<AreaStore, "createChat" | "appendChat" | "readSessionEntry" | "writeSessionEntry">;
+      aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
+      agent: { kind: string; capabilities: { canForkSession: boolean } };
+      errorReporter: Pick<ErrorReporter, "report">;
+      clock?: Clock;
+    },
+  ) {
+    this.clock = deps.clock ?? systemClock;
+  }
+
+  /** The running chat request of the node (question and answer id) for `projectChat`; null if there is none. */
+  runningChat(planId: string, nodeId: string): RunningChat | null {
+    const run = this.current;
+    if (run === null || run.planId !== planId || run.nodeId !== nodeId) return null;
+    return { replyTo: run.questionId, aiMessageId: run.answerId };
+  }
+
+  /**
+   * POST …/chat/messages (TechSpec 2.6, 2.7): preconditions of the coordinator, then the question is appended (step 6),
+   * the session planned and the run started; answers once the process runs (`202`). An empty text or one of spaces
+   * only is `422 {field: "text", rule: "required"}` and nothing is saved (AC-REQ-017-02).
+   */
+  async sendMessage(planId: string, nodeId: string, windowId: string, input: SendChatMessageRequestDto): Promise<SendChatMessageResponseDto> {
+    const run: ChatRun = {
+      planId,
+      nodeId,
+      questionId: newId(),
+      answerId: newId(),
+      text: input.text,
+      chatId: null,
+      fingerprint: "",
+      historyThroughMessageId: null,
+      sessionRebuilt: false,
+      sessionId: null,
+      answer: "",
+      firstTextAt: null,
+    };
+    try {
+      const { requestId } = await this.deps.aiRequestCoordinator.start({
+        kind: "chat",
+        planId,
+        nodeId,
+        windowId,
+        check: () => {
+          const text = nonEmptyTextRule(input.text);
+          if (!text.valid) throw new ValidationFailedError([{ field: "text", rule: text.rule }]);
+        },
+        saveBefore: () => this.appendQuestion(run),
+        prepare: () => this.prepare(run),
+        onText: (text) => {
+          run.firstTextAt ??= isoNow(this.clock);
+          run.answer += text;
+        },
+        onSessionId: (sessionId) => (run.sessionId = sessionId),
+        finish: (result) => this.finish(run, result),
+      });
+      return { requestId, messageId: run.questionId };
+    } catch (error) {
+      if (this.current === run) this.current = null;
+      throw error;
+    }
+  }
+
+  /** Step 6: `planner_message`; the first question of a node creates the chat file with its header. */
+  private async appendQuestion(run: ChatRun): Promise<void> {
+    const line: ChatEventLine = { t: "planner_message", id: run.questionId, text: run.text, at: isoNow(this.clock) };
+    this.current = run;
+    let written: string | null;
+    try {
+      written = await this.writeChat(run, () => [line]);
+    } catch (error) {
+      throw await this.reportSaveFailed(run, error);
+    }
+    if (written === null) throw new NodeNotFoundError(run.planId, run.nodeId);
+    run.chatId = written;
+  }
+
+  /**
+   * Step 7 (TechSpec 2.8): base text and fingerprint from the saved plan, chat before this request (without the
+   * question just appended) and the session entry; planSession decides between resume and a new session with history.
+   */
+  private async prepare(run: ChatRun): Promise<AiRequestRun> {
+    const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
+    const baseText = buildContext({ title: plan.title, nodes: contextNodes(plan) }, run.nodeId);
+    if (baseText === null) throw new NodeNotFoundError(run.planId, run.nodeId);
+    const chat = plan.chats.get(run.nodeId) ?? null;
+    const entries = projectChat(chat).entries.filter((entry) =>
+      entry.kind === "planner" ? entry.id !== run.questionId : entry.replyTo !== run.questionId,
+    );
+    const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
+    run.fingerprint = contextFingerprint(baseText);
+    const session = planSession({ kind: "chat", fingerprint: run.fingerprint, entries, sessionEntry, agent: this.deps.agent });
+    run.historyThroughMessageId = session.historyThroughMessageId;
+    run.sessionRebuilt = session.sessionRebuilt;
+    const agentSession: AgentSession =
+      session.mode === "resume" && session.sessionId !== null ? { mode: "resume", sessionId: session.sessionId } : { mode: "new" };
+    return { context: contextWithHistory(baseText, renderHistory(session.history)), message: run.text, session: agentSession };
+  }
+
+  /**
+   * End of the run (TechSpec 2.7 "Ende des Laufs (Chat)"), before the slot is freed: the answer with `ai_start`, its
+   * text and `ai_end`, or `planner_status not_sent` for `not_authenticated`/`agent_not_found` without a text part;
+   * nothing if the node was deleted. Then the session entry by the rule of FIND-039.
+   */
+  private async finish(run: ChatRun, result: AgentRunResult): Promise<AiRequestEnd> {
+    try {
+      const { outcome, cause } = outcomeOf(run, result);
+      const now = isoNow(this.clock);
+      const lines: ChatEventLine[] =
+        outcome === "not_sent"
+          ? [{ t: "planner_status", id: run.questionId, status: "not_sent", cause: cause!, at: now }]
+          : this.answerLines(run, outcome, cause, now);
+      let saved = false;
+      try {
+        if ((await this.writeChat(run, () => lines)) === null) {
+          return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
+        }
+        saved = true;
+      } catch (error) {
+        // An error without errno is unexpected: `internal_error` with the error class (TechSpec 2.14, CR-214-04).
+        const reported = await this.reportSaveFailed(run, error).catch(() => undefined);
+        if (reported === error) {
+          const detail = error instanceof Error ? error.constructor.name : "Error";
+          await this.deps.errorReporter.report({ kind: "internal_error", detail }).catch(() => undefined);
+        }
+      }
+      await this.saveSessionEntry(run, outcome, saved, result);
+      return { outcome, cause, saved, reason: null };
+    } finally {
+      if (this.current === run) this.current = null;
+    }
+  }
+
+  private answerLines(run: ChatRun, outcome: "complete" | "incomplete" | "aborted", cause: CauseCode | null, now: string): ChatEventLine[] {
+    const id = run.answerId;
+    const lines: ChatEventLine[] = [
+      { t: "ai_start", id, replyTo: run.questionId, sessionRebuilt: run.sessionRebuilt, at: run.firstTextAt ?? now },
+    ];
+    if (run.answer !== "") lines.push({ t: "ai_text", id, text: run.answer });
+    lines.push(cause === null ? { t: "ai_end", id, status: outcome, at: now } : { t: "ai_end", id, status: outcome, cause, at: now });
+    return lines;
+  }
+
+  /** Writing `sessions.json` may fail; then the previous entry stays and the outcome of the run is unchanged. */
+  private async saveSessionEntry(run: ChatRun, outcome: ChatRunOutcome, answerSaved: boolean, result: AgentRunResult): Promise<void> {
+    const entry = sessionEntryAfterChatRun({
+      outcome,
+      sessionId: run.sessionId ?? result.sessionId,
+      answerId: outcome === "not_sent" ? null : run.answerId,
+      answerSaved,
+      agentKind: this.deps.agent.kind,
+      contextFingerprint: run.fingerprint,
+      historyThroughMessageId: run.historyThroughMessageId,
+      now: this.clock.now(),
+    });
+    if (entry === null || run.chatId === null) return;
+    await this.deps.areaStore.writeSessionEntry(run.chatId, entry).catch(() => undefined);
+  }
+
+  /**
+   * One write job of the plan's WriteQueue: the node must still exist (else null, nothing written); the first lines of a
+   * node create its chat file, later ones are appended to the chat of the node (TechSpec 2.14: earliest `createdAt`,
+   * then smallest `chatId`). The loaded plan takes the lines over after the write. Returns the chat id.
+   */
+  private async writeChat(run: ChatRun, build: () => ChatEventLine[]): Promise<string | null> {
+    const runtime = await this.deps.planRegistry.getLoaded(run.planId);
+    const { plan } = runtime;
+    return this.deps.writeQueue.write(run.planId, runtime.stamp, async (touch) => {
+      if (!plan.nodes.some((node) => node.id === run.nodeId)) return null;
+      const lines = build();
+      const chat = plan.chats.get(run.nodeId);
+      if (chat === undefined) {
+        const header = { t: "chat" as const, id: newId(), nodeId: run.nodeId, createdAt: isoNow(this.clock) };
+        touch(`chats/${header.id}.jsonl`);
+        await this.deps.areaStore.createChat(run.planId, header, lines);
+        plan.chats.set(run.nodeId, { chatId: header.id, header, events: [...lines] });
+        return header.id;
+      }
+      touch(`chats/${chat.chatId}.jsonl`);
+      await this.deps.areaStore.appendChat(run.planId, chat.chatId, lines);
+      chat.events.push(...lines);
+      return chat.chatId;
+    });
+  }
+
+  /**
+   * Reports a failed chat write as `save_failed` (TechSpec 2.14) and returns `SaveFailedError` with its cause; a file
+   * without any `\n` (only from outside) counts as `file_system_error`. Other errors are passed on.
+   */
+  private async reportSaveFailed(run: ChatRun, error: unknown): Promise<unknown> {
+    const errno = (error as NodeJS.ErrnoException | null)?.code;
+    const isErrno = typeof errno === "string" && errno.startsWith("E");
+    if (!isErrno && !(error instanceof ChatFileWithoutNewlineError)) return error;
+    const cause = isErrno ? writeCauseOf(errno) : "file_system_error";
+    const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
+    await this.deps.errorReporter.report({
+      kind: "save_failed",
+      cause,
+      planId: run.planId,
+      nodeId: run.nodeId,
+      nodeNumber: buildTree(plan).find((node) => node.id === run.nodeId)?.number ?? null,
+      ...(isErrno ? { detail: errno } : {}),
+    });
+    return new SaveFailedError(cause);
+  }
+}
+
+/** Outcome and cause of a chat run by the table "Ende des Laufs (Chat)" (TechSpec 2.7). */
+function outcomeOf(run: ChatRun, result: AgentRunResult): { outcome: Exclude<ChatRunOutcome, "external_change" | "node_deleted">; cause: CauseCode | null } {
+  switch (result.outcome) {
+    case "complete":
+      return { outcome: "complete", cause: null };
+    case "aborted":
+      return { outcome: "aborted", cause: result.cause };
+    case "failed": {
+      // `session_unknown` is internal; the rebuild follows with task #118, until then it counts as `unknown`.
+      const cause: CauseCode = result.cause === "session_unknown" ? "unknown" : result.cause;
+      if (NOT_SENT_CAUSES.includes(cause) && run.answer === "") return { outcome: "not_sent", cause };
+      return { outcome: "incomplete", cause };
+    }
+  }
+}
+
+/** The nodes of the plan in tree order with number and current result, for buildContext (TechSpec 2.8). */
+function contextNodes(plan: LoadedPlan): ContextNode[] {
+  const files = new Map(plan.nodes.map((node) => [node.id, node]));
+  return buildTree(plan).map((node) => {
+    const version = latestResultVersion(plan.results.get(node.id) ?? []);
+    return {
+      id: node.id,
+      parentId: node.parentId,
+      number: node.number,
+      title: node.title,
+      objective: files.get(node.id)?.objective ?? "",
+      result: version === null ? null : { status: version.status, content: version.content },
+    };
+  });
+}

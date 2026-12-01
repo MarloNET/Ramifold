@@ -2,15 +2,19 @@ import type { ChatEntryDto, ChatViewDto } from "../../shared/api-schemas";
 import type { LoadedChat } from "../area/plan-validator";
 
 // Projection of the chat lines (TechSpec 2.7, "Projektion"), pure. Entries in the order of the first line of each
-// message. Without a running AI request (MAR-1553): an answer without `ai_end` is `incomplete` with
-// `instance_stopped`, and a sent question without any answer gets the derived entry (b). The running request
-// (status `running`, derived entry (a)) follows with task #109.
+// message. An answer without `ai_end` is `running` if it belongs to the running request, else `incomplete` with
+// `instance_stopped` (Ramifold stopped hard, AC-REQ-028-03). Derived entries directly after the question: (a) the
+// running request without `ai_start` → answer `running` without text; (b) a sent question without any answer and not
+// running → `incomplete` with `instance_stopped`.
 
 type PlannerEntry = Extract<ChatEntryDto, { kind: "planner" }>;
 type AiEntry = Extract<ChatEntryDto, { kind: "ai" }>;
 
+/** The running chat request of this chat: the question it answers and the id of its answer (TechSpec 3.3). */
+export type RunningChat = { replyTo: string; aiMessageId: string };
+
 /** The chat of a node as `ChatViewDto`; without a chat file `{chatId: null, entries: []}`. */
-export function projectChat(chat: LoadedChat | null): ChatViewDto {
+export function projectChat(chat: LoadedChat | null, running: RunningChat | null = null): ChatViewDto {
   if (chat === null) return { chatId: null, entries: [] };
 
   const questions = new Map<string, PlannerEntry>();
@@ -45,15 +49,16 @@ export function projectChat(chat: LoadedChat | null): ChatViewDto {
       }
       case "ai_start": {
         if (answers.has(line.id)) break;
-        // Until its ai_end: no running request in this task, so Ramifold was stopped hard (AC-REQ-028-03).
+        // Until its ai_end: running if it belongs to the running request, else Ramifold was stopped hard.
+        const isRunning = running?.aiMessageId === line.id;
         const entry: AiEntry = {
           kind: "ai",
           id: line.id,
           replyTo: line.replyTo,
           text: "",
           at: line.at,
-          status: "incomplete",
-          cause: "instance_stopped",
+          status: isRunning ? "running" : "incomplete",
+          cause: isRunning ? null : "instance_stopped",
           sessionRebuilt: line.sessionRebuilt,
           derived: false,
           resendable: false,
@@ -79,14 +84,14 @@ export function projectChat(chat: LoadedChat | null): ChatViewDto {
   }
 
   const answered = new Set([...answers.values()].map((answer) => answer.replyTo));
+  // (a) only while the running answer has no `ai_start` line yet, for a question of this chat.
+  const runningWithoutStart = running !== null && !answers.has(running.aiMessageId) && questions.has(running.replyTo);
   const entries: ChatEntryDto[] = [];
   for (const item of order) {
-    if (item.kind === "planner") {
-      entries.push(item);
-      if (item.status === "sent" && !answered.has(item.id)) entries.push(derivedIncomplete(item.id));
-    } else {
-      entries.push(item);
-    }
+    entries.push(item);
+    if (item.kind !== "planner") continue;
+    if (runningWithoutStart && item.id === running.replyTo) entries.push(derivedRunning(item.id));
+    else if (item.status === "sent" && !answered.has(item.id) && item.id !== running?.replyTo) entries.push(derivedIncomplete(item.id));
   }
 
   const last = entries.at(-1);
@@ -94,6 +99,11 @@ export function projectChat(chat: LoadedChat | null): ChatViewDto {
     last.resendable = last.kind === "planner" ? last.status === "not_sent" : last.status === "incomplete";
   }
   return { chatId: chat.chatId, entries };
+}
+
+/** Derived entry (a): the running request has no `ai_start` line yet. */
+function derivedRunning(replyTo: string): AiEntry {
+  return { ...derivedIncomplete(replyTo), status: "running", cause: null };
 }
 
 /** Derived entry (b): a sent question without any answer and without a running request (Ramifold stopped hard). */

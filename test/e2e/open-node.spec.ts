@@ -199,8 +199,9 @@ test("AC-REQ-010-02, DER-23-02: a new node shows No result yet., No messages yet
   await expect(chat.getByRole("log")).toHaveCount(0);
   // Empty states without symbol (DESIGN.md "Bewusst ohne Symbol").
   // Only the pill and the node actions "Rename" (task #82), "Edit objective" (task #83), "Add child" (task #81),
-  // "Move up" and "Move down" (task #85), "Delete" (task #86) and "Edit result" (task #90).
-  await expect(main.locator("[data-icon]")).toHaveCount(8);
+  // "Move up" and "Move down" (task #85), "Delete" (task #86), "Edit result" (task #90) and the chat input
+  // "Suggest sub-items", "Show context" and "Send" (task #109).
+  await expect(main.locator("[data-icon]")).toHaveCount(11);
   await expect(main.locator('[data-icon="rename"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="edit-objective"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="add-child"]')).toHaveCount(1);
@@ -208,6 +209,7 @@ test("AC-REQ-010-02, DER-23-02: a new node shows No result yet., No messages yet
   await expect(main.locator('[data-icon="move-down"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="delete"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="edit-result"]')).toHaveCount(1);
+  for (const name of ["suggest", "show-context", "send"]) await expect(main.locator(`[data-icon="${name}"]`)).toHaveCount(1);
   await expectNoAxeViolations(page);
 });
 

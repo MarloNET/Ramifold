@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentFinding, AgentRunFile, AgentRunResult, AgentRunSpec, AbortReason } from "../../src/server/agent/agent-port";
 import type { NodeFile } from "../../src/server/area/file-schemas";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
@@ -32,6 +32,9 @@ type Options = {
   finding?: AgentFinding["status"];
   writeError?: unknown;
   runThrows?: boolean;
+  /** Open promise as hook: step 4 or 5 waits for it (TechSpec 2.6, N-18). */
+  consentGate?: Promise<void>;
+  agentGate?: Promise<void>;
 };
 
 function setup(options: Options = {}) {
@@ -40,6 +43,7 @@ function setup(options: Options = {}) {
   const started: AiRequestInfo[] = [];
   const finished: AiRequestFinishedEvent[] = [];
   const aborts: AbortReason[] = [];
+  const deleted: string[] = [];
   let endRun!: (result: AgentRunResult) => void;
   const plan = {
     planId: PLAN_ID,
@@ -60,12 +64,14 @@ function setup(options: Options = {}) {
     consentService: {
       assertConfirmed: async () => {
         log.push("consent");
+        await options.consentGate;
         if (options.consent === false) throw new ConsentRequiredError();
       },
     },
     agentGateway: {
       ensureAvailable: async () => {
         log.push("agent");
+        await options.agentGate;
         return { status: options.finding ?? "ok", version: null };
       },
       runFiles: (spec: AgentRunSpec): AgentRunFile[] => {
@@ -86,7 +92,10 @@ function setup(options: Options = {}) {
         log.push("writeRunFiles");
         if (options.writeError !== undefined) throw options.writeError;
       },
-      deleteRunFiles: async () => void log.push("deleteRunFiles"),
+      deleteRunFiles: async (requestId: string) => {
+        log.push("deleteRunFiles");
+        deleted.push(requestId);
+      },
     },
     windowHub: {
       aiRequestStarted: (info) => void started.push(info),
@@ -108,7 +117,7 @@ function setup(options: Options = {}) {
     ...overrides,
   });
   const end = (result: AgentRunResult) => endRun(result);
-  return { coordinator, order, log, reports, started, finished, aborts, end };
+  return { coordinator, order, log, reports, started, finished, aborts, deleted, end };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -303,5 +312,100 @@ describe("AiRequestCoordinator.abort", () => {
     await aborted;
     expect(t.coordinator.running).toBeNull();
     await expect(t.coordinator.abort(requestId)).rejects.toMatchObject({ code: "ai_request_not_found" });
+  });
+});
+
+/** An open promise as hook and its resolve function. */
+function gate(): { promise: Promise<void>; open(): void } {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => (open = resolve));
+  return { promise, open };
+}
+
+/** Whether the promise has settled after one more macrotask. */
+async function settled(promise: Promise<unknown>): Promise<boolean> {
+  let done = false;
+  promise.then(
+    () => (done = true),
+    () => (done = true),
+  );
+  await settle();
+  return done;
+}
+
+describe("AiRequestCoordinator.stopForShutdown before the process start (DER-42-08, TechSpec 2.6 v0.20, N-18)", () => {
+  it.each([
+    ["(1) without saveBefore", false],
+    ["(2) with saveBefore: the question is saved", true],
+  ])("%s: shutdown during step 5 waits for the attempt; no process, files deleted, slot free, one instance_stopped report, no answer", async (_label, withSaveBefore) => {
+    const agentGate = gate();
+    const t = setup({ agentGate: agentGate.promise });
+    const finish = vi.fn(async () => ({ outcome: "complete" as const, cause: null, saved: true, reason: null }));
+    const start = t.coordinator.start(t.order({ finish, ...(withSaveBefore ? {} : { saveBefore: undefined }) }));
+    await settle();
+    const requestId = t.coordinator.running!.requestId;
+    let stopDone = false;
+    const stopped = t.coordinator.stopForShutdown().then(() => (stopDone = true));
+    await settle();
+    expect(stopDone).toBe(false);
+    agentGate.open();
+    await stopped;
+    expect(t.log).not.toContain("run");
+    expect(t.log.includes("saveBefore")).toBe(withSaveBefore);
+    expect(t.deleted).toEqual([requestId]);
+    expect(t.coordinator.running).toBeNull();
+    expect(t.reports).toEqual([
+      { kind: "ai_request_failed", cause: "instance_stopped", planId: PLAN_ID, nodeId: N1, nodeNumber: "1", requestKind: "chat" },
+    ]);
+    expect(t.started).toEqual([]);
+    expect(t.finished).toEqual([]);
+    expect(finish).not.toHaveBeenCalled();
+    expect(await settled(start)).toBe(false);
+  });
+
+  it.each([
+    ["without", false],
+    ["with", true],
+  ])("(3) start() after stopForShutdown() %s a running request: no slot, no 409, no hook, no report, no answer", async (_label, running) => {
+    const t = setup();
+    if (running) await t.coordinator.start(t.order({ finish: undefined }));
+    const runningBefore = t.coordinator.running;
+    const stopped = t.coordinator.stopForShutdown();
+    t.log.length = 0;
+    const start = t.coordinator.start(t.order({ nodeId: N2 }));
+    expect(await settled(start)).toBe(false);
+    expect(t.log).toEqual(["plan", "check"]);
+    expect(t.coordinator.running).toBe(runningBefore);
+    if (running) t.end(failed("instance_stopped", null, "SIGTERM"));
+    await stopped;
+    expect(t.reports.filter((report) => report.kind !== "ai_request_failed" || report.nodeId === N2)).toEqual([]);
+    expect(await settled(start)).toBe(false);
+  });
+
+  it("(4) consent_required after the shutdown has begun: start() rejects as before, the slot is free, stopForShutdown() resolves", async () => {
+    const consentGate = gate();
+    const t = setup({ consent: false, consentGate: consentGate.promise });
+    const start = t.coordinator.start(t.order());
+    await settle();
+    const stopped = t.coordinator.stopForShutdown();
+    consentGate.open();
+    await expect(start).rejects.toBeInstanceOf(ConsentRequiredError);
+    await stopped;
+    expect(t.coordinator.running).toBeNull();
+    expect(t.log).not.toContain("run");
+    expect(t.reports).toEqual([]);
+  });
+
+  it("(5) a running request: unchanged abort(instance_stopped) and waiting for its end", async () => {
+    const t = setup();
+    await t.coordinator.start(t.order({ finish: undefined }));
+    let stopDone = false;
+    const stopped = t.coordinator.stopForShutdown().then(() => (stopDone = true));
+    expect(t.aborts).toEqual(["instance_stopped"]);
+    await settle();
+    expect(stopDone).toBe(false);
+    t.end(failed("instance_stopped", null, "SIGTERM"));
+    await stopped;
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "incomplete", cause: "instance_stopped" })]);
   });
 });

@@ -193,6 +193,16 @@ export type ChatEntryDto = z.infer<typeof chatEntrySchema>;
 export const chatViewSchema = z.object({ chatId: ulidSchema.nullable(), entries: z.array(chatEntrySchema) });
 export type ChatViewDto = z.infer<typeof chatViewSchema>;
 
+// F-07 (send a chat message, TechSpec 2.7)
+
+/** POST /api/plans/:planId/nodes/:nodeId/chat/messages: the text is checked with `nonEmptyTextRule` and saved unchanged. */
+export const sendChatMessageRequestSchema = z.object({ text: z.string() });
+export type SendChatMessageRequestDto = z.infer<typeof sendChatMessageRequestSchema>;
+
+/** `202` of POST …/chat/messages: the started AI request and the id of the saved question. */
+export const sendChatMessageResponseSchema = z.object({ requestId: ulidSchema, messageId: ulidSchema });
+export type SendChatMessageResponseDto = z.infer<typeof sendChatMessageResponseSchema>;
+
 // F-04/F-05 (node detail, TechSpec 2.5)
 
 /** The current result of a node: its latest version (TechSpec 2.5, 3.1). */

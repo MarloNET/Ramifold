@@ -4,7 +4,7 @@ import { validatePlanTree, type LoadedChat } from "../../src/server/area/plan-va
 import { projectChat } from "../../src/server/plan/chat-projection";
 import { chatViewSchema } from "../../src/shared/api-schemas";
 
-// projectChat (TechSpec 2.7 "Projektion") without a running AI request (MAR-1553, task #78).
+// projectChat (TechSpec 2.7 "Projektion") without a running AI request (MAR-1553, task #78) and with one (task #109).
 
 const CHAT = "01JDQ7Z8M3A6Y2W4X5V7T9R5C0";
 const NODE = "01JDQ7Z8M3A6Y2W4X5V7T9R5N0";
@@ -148,5 +148,41 @@ describe("projectChat", () => {
       [A2, true],
     ]);
     expect(view.entries[2]).toMatchObject({ sessionRebuilt: true });
+  });
+});
+
+describe("projectChat with a running request (task #109)", () => {
+  const running = (events: ChatEventLine[], replyTo: string, aiMessageId: string) =>
+    chatViewSchema.parse(projectChat(chat(...events), { replyTo, aiMessageId }));
+
+  it("running request without ai_start → derived entry (a) directly after the question: running, no text, not resendable", () => {
+    const view = running([question(Q1, 1), start(A1, Q1, 2), end(A1, "complete", 3), question(Q2, 4)], Q2, A2);
+    expect(view.entries.at(-1)).toEqual({
+      kind: "ai",
+      id: null,
+      replyTo: Q2,
+      text: "",
+      at: null,
+      status: "running",
+      cause: null,
+      sessionRebuilt: false,
+      derived: true,
+      resendable: false,
+    });
+    expect(view.entries.map((e) => e.id)).toEqual([Q1, A1, Q2, null]);
+    expect(view.entries.some((e) => e.kind === "ai" && e.status === "incomplete")).toBe(false);
+  });
+
+  it("ai_start and ai_text without ai_end of the running request → running with its text, never resendable", () => {
+    const view = running([question(Q1, 1), start(A1, Q1, 2), text(A1, "BGE-M3")], Q1, A1);
+    expect(view.entries).toHaveLength(2);
+    expect(view.entries[1]).toMatchObject({ id: A1, status: "running", cause: null, text: "BGE-M3", derived: false, resendable: false });
+  });
+
+  it("an answer without ai_end of another request stays incomplete with instance_stopped; resendable only the newest entry, never running", () => {
+    const view = running([question(Q1, 1), start(A1, Q1, 2), question(Q2, 3)], Q2, A2);
+    expect(view.entries[1]).toMatchObject({ id: A1, status: "incomplete", cause: "instance_stopped", resendable: false });
+    expect(view.entries.at(-1)).toMatchObject({ status: "running", resendable: false });
+    expect(view.entries.filter((e) => e.resendable)).toEqual([]);
   });
 });

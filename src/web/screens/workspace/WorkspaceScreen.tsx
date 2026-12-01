@@ -16,8 +16,9 @@ import { AgentFindingBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { planViewStore, siblingPlace, usePlanViewState } from "../../state/plan-view-store";
-import { useWindowState } from "../../state/window-store";
+import { useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { ChatComposer } from "./ChatComposer";
 import { ChatSection } from "./ChatSection";
 import { DeleteNodeDialog, type DeleteNodeTarget } from "./DeleteNodeDialog";
 import { NodeFormDialog, type NodeFormMode } from "./NodeFormDialog";
@@ -47,6 +48,9 @@ import { ResultSection } from "./ResultSection";
 // editor closes, the section "Result" and the tree row show the text and the status from the answer (no reload), and
 // the toast "Saved as concept" or "Saved as fixed plan" shows; after saving
 // or discarding the focus returns to "Edit result".
+// "Send" in the chat (TechSpec 2.7): after `202` the node is loaded anew, so the question shows at once; once
+// `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
+// arrive before the `202` (two connections), so ends of requests are remembered until their `202`.
 // Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
@@ -118,6 +122,42 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     returnFocusToEditResult.current = false;
     editResultRef.current?.focus();
   }, [editingResult]);
+
+  const reloadNode = (nodeId: string) => {
+    if (planViewStore.getState().selectedNodeId !== nodeId) return;
+    api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
+      (detail) => planViewStore.setNode(planId, detail),
+      () => undefined,
+    );
+  };
+  const reloadNodeRef = useRef(reloadNode);
+  reloadNodeRef.current = reloadNode;
+  /** Chat requests of this window waiting for their end, and ended requests whose `202` has not arrived yet. */
+  const chatRequests = useRef({ waiting: new Map<string, string>(), ended: new Set<string>() });
+
+  useEffect(() => {
+    let previous = windowStore.getState().aiRequest;
+    const unsubscribe = windowStore.subscribe(() => {
+      const current = windowStore.getState().aiRequest;
+      if (previous !== null && previous.requestId !== current?.requestId) {
+        const { waiting, ended } = chatRequests.current;
+        const nodeId = waiting.get(previous.requestId);
+        if (nodeId === undefined) ended.add(previous.requestId);
+        else {
+          waiting.delete(previous.requestId);
+          reloadNodeRef.current(nodeId);
+        }
+      }
+      previous = current;
+    });
+    return () => void unsubscribe();
+  }, []);
+
+  const chatMessageSent = (nodeId: string, requestId: string) => {
+    reloadNode(nodeId);
+    const { waiting, ended } = chatRequests.current;
+    if (!ended.delete(requestId)) waiting.set(requestId, nodeId);
+  };
 
   const closeResultEditor = () => {
     returnFocusToEditResult.current = true;
@@ -211,7 +251,15 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               editResultRef={editResultRef}
               onEditResult={() => setEditingResultOf(node.node.id)}
             />
-            <ChatSection nodeId={node.node.id} entries={node.chat.entries} />
+            <ChatSection nodeId={node.node.id} entries={node.chat.entries}>
+              <ChatComposer
+                key={node.node.id}
+                api={api}
+                planId={planId}
+                nodeId={node.node.id}
+                onSent={(sent) => chatMessageSent(node.node.id, sent.requestId)}
+              />
+            </ChatSection>
           </>
         )}
       </main>

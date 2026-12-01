@@ -1,17 +1,20 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { ChatEntryDto } from "../../../shared/api-schemas";
 import { messages } from "../../text/messages";
 import { ChatMessageView } from "./ChatMessageView";
 
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
 // (`role="log"`, `aria-live="polite"`); empty: "No messages yet.". Opening a node scrolls the node area to the end;
-// new messages keep the end in view unless the planner has scrolled up. Display only; the composer and the running
-// indicator follow with task #109.
+// new messages keep the end in view unless the planner has scrolled up (DER-23-03): the sent question at once, the
+// answer after the end of the run. Below the history the chat input (ChatComposer). The running answer is not shown
+// until the running indicator of task #112.
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;
 
-export function ChatSection({ nodeId, entries }: { nodeId: string; entries: readonly ChatEntryDto[] }) {
+export function ChatSection(props: { nodeId: string; entries: readonly ChatEntryDto[]; children?: ReactNode }) {
+  const { nodeId, children } = props;
+  const entries = useMemo(() => props.entries.filter((entry) => entry.kind !== "ai" || entry.status !== "running"), [props.entries]);
   const sectionRef = useRef<HTMLElement>(null);
   const shown = useRef<{ nodeId: string; count: number; atEnd: boolean } | null>(null);
 
@@ -45,6 +48,7 @@ export function ChatSection({ nodeId, entries }: { nodeId: string; entries: read
           ))}
         </div>
       )}
+      {children}
     </section>
   );
 }

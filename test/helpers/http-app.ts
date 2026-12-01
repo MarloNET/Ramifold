@@ -12,7 +12,9 @@ import { systemClock } from "../../src/server/clock";
 import { WindowHub } from "../../src/server/events/window-hub";
 import { createHttpApp } from "../../src/server/http/create-http-app";
 import { ErrorReporter } from "../../src/server/observability/error-reporter";
+import { WriteQueue } from "../../src/server/area/write-queue";
 import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
+import { ChatService } from "../../src/server/plan/chat-service";
 import { ConsentService } from "../../src/server/plan/consent-service";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
@@ -62,7 +64,8 @@ export async function startTestApp(
     errorLog: new ErrorLog(paths),
   });
   const areaStore = options.areaStore ?? new AreaStore(paths);
-  const planRegistry = new PlanRegistry({ areaStore, errorReporter });
+  const writeQueue = new WriteQueue();
+  const planRegistry = new PlanRegistry({ areaStore, errorReporter, writeQueue });
   const consentService = new ConsentService({ areaStore, errorReporter });
   const agentGateway = new AgentGateway(new ClaudeCodeAdapter({ command: FAKE_CLAUDE_COMMAND, ...options.agent }), {
     agentNotFound: () => undefined,
@@ -77,6 +80,7 @@ export async function startTestApp(
     windowHub,
     errorReporter,
   });
+  const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, agent: agentGateway, errorReporter });
   const app = createHttpApp({
     instance: { instanceId: TEST_INSTANCE_ID, projectFolder, simulated, ramifoldVersion: "0.0.0-dev" },
     windowHub,
@@ -86,6 +90,7 @@ export async function startTestApp(
       resultService: new ResultService({ planRegistry }),
       consentService,
       aiRequestCoordinator,
+      chatService,
     }),
     webRoot,
   });

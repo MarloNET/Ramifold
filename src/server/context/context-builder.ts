@@ -55,6 +55,16 @@ export function buildContext(plan: ContextPlan, nodeId: string): string | null {
   ].join("\n");
 }
 
+/**
+ * The context text of a run (TechSpec 2.8): the base text with the element `<previous-conversation>` (renderHistory)
+ * as last element before `</ramifold-context>`; without history (empty string) the base text unchanged.
+ */
+export function contextWithHistory(baseText: string, history: string): string {
+  if (history === "") return baseText;
+  const closing = "\n</ramifold-context>";
+  return `${baseText.slice(0, baseText.length - closing.length)}\n${history}${closing}`;
+}
+
 /** Fingerprint of the base text (context without `<previous-conversation>`): SHA-256 in hex (TechSpec 2.8). */
 export function contextFingerprint(baseText: string): string {
   return createHash("sha256").update(baseText, "utf8").digest("hex");
