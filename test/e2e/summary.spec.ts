@@ -217,6 +217,46 @@ test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft 
   expect((await again).status()).toBe(202);
 });
 
+test("DER-57-02: Discard draft without a change removes the draft without the question; Save as concept from the AI draft saves with basis ai_draft and its id", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  await openRetrieval(page);
+
+  // Discard draft unchanged: no question, the draft is removed in the instance and the editor closes.
+  await summarize(page).click();
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  const discarded = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
+  await expect(page.getByRole("dialog", { name: "Discard the draft?" })).toHaveCount(0);
+  await expect(resultField(page)).toHaveCount(0);
+  await expect(editResult(page)).toBeFocused();
+  await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
+
+  // The draft is gone: a new summary needs no confirmation to replace (202, not 409 replace_confirmation_required).
+  const requested = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
+  await summarize(page).click();
+  expect((await requested).status()).toBe(202);
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+
+  // Save as concept: basis ai_draft with the id, the editor closes as in UI-004.
+  const saved = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/results"));
+  await page.getByRole("button", { name: "Save as concept" }).click();
+  const body = JSON.parse((await saved).postData()!) as Record<string, unknown>;
+  expect(body).toMatchObject({ status: "concept", basis: "ai_draft", aiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
+  expect(String(body.content).startsWith(DRAFT_START)).toBe(true);
+  await expect(page.locator(".toast").filter({ hasText: "Saved as concept" })).toBeVisible();
+  await expect(resultField(page)).toHaveCount(0);
+  await expect(page.locator(".result-content")).toContainText("Simulated draft of the result.");
+  await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true })).toBeVisible();
+  await expectNoAxeViolations(page);
+  const again = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
+  await summarize(page).click();
+  expect((await again).status()).toBe(202);
+});
+
 test("DER-57-04: without confirmed data notice Summarize with AI opens UI-009; Cancel and ESC send nothing; after Continue the request runs", async ({
   page,
   project,
