@@ -230,4 +230,16 @@ describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)'
     expect(t.finished).toEqual([expect.objectContaining({ outcome: "complete", saved: false })]);
     expect(t.reports).toEqual([expect.objectContaining({ kind: "save_failed", cause: "file_system_error", detail: "EIO" })]);
   });
+
+  it("saving the answer fails without errno: no session entry, saved: false, one internal_error report with the class", async () => {
+    const t = setup();
+    await t.send();
+    t.service["deps"].areaStore.appendChat = async () => {
+      throw new TypeError("unexpected");
+    };
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, ["Teil"], SESSION);
+    expect(t.sessions).toEqual([]);
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "complete", saved: false })]);
+    expect(t.reports).toEqual([{ kind: "internal_error", detail: "TypeError" }]);
+  });
 });

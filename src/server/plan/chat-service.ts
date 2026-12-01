@@ -174,7 +174,12 @@ export class ChatService {
         }
         saved = true;
       } catch (error) {
-        await this.reportSaveFailed(run, error).catch(() => undefined);
+        // An error without errno is unexpected: `internal_error` with the error class (TechSpec 2.14, CR-214-04).
+        const reported = await this.reportSaveFailed(run, error).catch(() => undefined);
+        if (reported === error) {
+          const detail = error instanceof Error ? error.constructor.name : "Error";
+          await this.deps.errorReporter.report({ kind: "internal_error", detail }).catch(() => undefined);
+        }
       }
       await this.saveSessionEntry(run, outcome, saved, result);
       return { outcome, cause, saved, reason: null };
