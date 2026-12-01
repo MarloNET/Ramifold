@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { loadPlanFromDisk } from "../../src/server/area/plan-loader";
-import { buildContext, contextFingerprint, type ContextPlan } from "../../src/server/context/context-builder";
+import { buildContext, contextFingerprint, contextWithHistory, type ContextPlan } from "../../src/server/context/context-builder";
 import { CONTEXT_RULES } from "../../src/server/context/context-rules";
 import { buildTree, latestResultVersion } from "../../src/server/plan/tree-model";
 import { writeSeedArea, writeSeedPlan, type SeedChat, type SeedResult } from "../../tools/seed/seed-scenarios";
@@ -264,5 +264,20 @@ describe("contextFingerprint", () => {
     const plan = contextPlan(await loadRagPlan());
     const nodes = plan.nodes.map((node) => (node.id === N2 ? { ...node, objective: "Changed" } : node));
     expect(contextFingerprint(buildContext({ ...plan, nodes }, N22)!)).not.toBe(contextFingerprint(buildContext(plan, N22)!));
+  });
+});
+
+describe("contextWithHistory", () => {
+  const base = ['<ramifold-context version="1">', "<rules>", "r", "</rules>", '<plan title="P">', "</plan>", "</ramifold-context>"].join("\n");
+
+  it("puts <previous-conversation> as the last element before </ramifold-context>; the base text and its fingerprint stay", () => {
+    const history = ["<previous-conversation>", '<message from="planner">F1</message>', "</previous-conversation>"].join("\n");
+    expect(contextWithHistory(base, history)).toBe(
+      ['<ramifold-context version="1">', "<rules>", "r", "</rules>", '<plan title="P">', "</plan>", history, "</ramifold-context>"].join("\n"),
+    );
+  });
+
+  it("without history the text is the base text", () => {
+    expect(contextWithHistory(base, "")).toBe(base);
   });
 });
