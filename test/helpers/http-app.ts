@@ -19,6 +19,8 @@ import { ConsentService } from "../../src/server/plan/consent-service";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
 import { ResultService } from "../../src/server/plan/result-service";
+import { SuggestionService } from "../../src/server/plan/suggestion-service";
+import { SuggestionStore } from "../../src/server/plan/suggestion-store";
 import { TreeEditService } from "../../src/server/plan/tree-edit-service";
 
 export const TEST_INSTANCE_ID = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
@@ -81,6 +83,13 @@ export async function startTestApp(
     errorReporter,
   });
   const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, agent: agentGateway, errorReporter });
+  const suggestionService = new SuggestionService({
+    planRegistry,
+    areaStore,
+    aiRequestCoordinator,
+    suggestionStore: new SuggestionStore(),
+    agent: agentGateway,
+  });
   const app = createHttpApp({
     instance: { instanceId: TEST_INSTANCE_ID, projectFolder, simulated, ramifoldVersion: "0.0.0-dev" },
     windowHub,
@@ -91,6 +100,7 @@ export async function startTestApp(
       consentService,
       aiRequestCoordinator,
       chatService,
+      suggestionService,
     }),
     webRoot,
   });

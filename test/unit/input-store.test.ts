@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatInputKey, createInputStore } from "../../src/web/state/input-store";
+import { chatInputKey, createInputStore, suggestionCardKey, suggestionCardsPrefix } from "../../src/web/state/input-store";
 
 // inputStore (TechSpec 2.0 "Fenster-lokale Eingaben", A-UX-04; DER-42-06): inputs per key, `beforeunload` question
 // only while an input is not empty.
@@ -43,6 +43,25 @@ describe("inputStore", () => {
     store.set("chat/P/A", "x");
     expect(unload()).toBe(true);
     store.set("chat/P/A", "");
+    expect(unload()).toBe(false);
+  });
+
+  it("KL-05: deleting the card inputs of a node removes only them and notifies once", () => {
+    const { store, unload } = setup();
+    store.set(suggestionCardKey("P", "A", "S1"), "{}");
+    store.set(suggestionCardKey("P", "A", "S2"), "{}");
+    store.set(suggestionCardKey("P", "B", "S3"), "{}");
+    store.set(chatInputKey("P", "A"), "Entwurf");
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.deletePrefix(suggestionCardsPrefix("P", "A"));
+    expect(calls).toBe(1);
+    expect(store.get(suggestionCardKey("P", "A", "S1"))).toBe("");
+    expect(store.get(suggestionCardKey("P", "A", "S2"))).toBe("");
+    expect(store.get(suggestionCardKey("P", "B", "S3"))).toBe("{}");
+    expect(store.get(chatInputKey("P", "A"))).toBe("Entwurf");
+    store.deletePrefix(suggestionCardsPrefix("P", "B"));
+    store.set(chatInputKey("P", "A"), "");
     expect(unload()).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  type AiRequestFinishedEvent,
   aiRequestFinishedEventSchema,
   aiRequestInfoSchema,
   connectedEventSchema,
@@ -9,7 +10,16 @@ import {
 import type { WindowStore } from "../state/window-store";
 
 // One EventSource per window (TechSpec 2.2). No reconnect: an error closes the stream and the window is server-down.
-// `connected`, `ai_request_started` and `ai_request_finished` go to the window store (TechSpec 2.6).
+// `connected`, `ai_request_started` and `ai_request_finished` go to the window store (TechSpec 2.6); the end of a
+// request also goes to the listeners of `onAiRequestFinished` with its outcome (suggestions: TechSpec 2.9).
+
+const finishedListeners = new Set<(event: AiRequestFinishedEvent) => void>();
+
+/** Calls `listener` with every `ai_request_finished` after the window store has ended the request; returns unsubscribe. */
+export function onAiRequestFinished(listener: (event: AiRequestFinishedEvent) => void): () => void {
+  finishedListeners.add(listener);
+  return () => void finishedListeners.delete(listener);
+}
 
 type EventSourceLike = Pick<EventSource, "addEventListener" | "close">;
 
@@ -28,7 +38,9 @@ export function connectEventStream(
   });
   source.addEventListener(SSE_EVENT_AI_REQUEST_FINISHED, (event) => {
     const parsed = aiRequestFinishedEventSchema.safeParse(dataOf(event));
-    if (parsed.success) store.aiRequestFinished(parsed.data);
+    if (!parsed.success) return;
+    store.aiRequestFinished(parsed.data);
+    for (const listener of finishedListeners) listener(parsed.data);
   });
   source.addEventListener("error", () => {
     source.close();

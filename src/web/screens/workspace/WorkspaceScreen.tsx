@@ -9,10 +9,13 @@ import {
   planViewSchema,
   type DeletionImpactDto,
 } from "../../../shared/api-schemas";
+import type { CauseCode } from "../../../shared/codes";
+import type { AiRequestFinishedEvent } from "../../../shared/sse-events";
 import { ApiError, type ApiClient } from "../../api/api-client";
+import { onAiRequestFinished } from "../../api/event-stream-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
-import { AgentFindingBanner } from "../../components/Banner";
+import { AgentFindingBanner, SuggestionsFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { planViewStore, siblingPlace, usePlanViewState } from "../../state/plan-view-store";
@@ -27,6 +30,7 @@ import { ObjectiveSection } from "./ObjectiveSection";
 import { PlanTree } from "./PlanTree";
 import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
+import { SuggestionsPanel } from "./SuggestionsPanel";
 
 // UI-003 workspace, layout (TechSpec 2.3, 2.16, 4.3): plan column with the tree and the node area. Opening loads
 // GET /api/plans/:planId: "Loading plan…" in the tree, node area empty; then the root is selected and all nodes are
@@ -51,6 +55,10 @@ import { ResultSection } from "./ResultSection";
 // "Send" in the chat (TechSpec 2.7): after `202` the node is loaded anew, so the question shows at once; once
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
 // arrive before the `202` (two connections), so ends of requests are remembered until their `202`.
+// "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
+// while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
+// `complete` loads the node and shows the panel above the node content, `failed` shows MSG-009 or MSG-015 below the
+// objective, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat.
 // Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
@@ -65,6 +73,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [nodeForm, setNodeForm] = useState<NodeFormMode | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
   const [editingResultOf, setEditingResultOf] = useState<string | null>(null);
+  /** The running suggestion request of this window, for "Stop". */
+  const [ownSuggestRequest, setOwnSuggestRequest] = useState<string | null>(null);
+  /** The failed end of this window's last suggestion request (MSG-009, MSG-015). */
+  const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
   const returnFocusToEditResult = useRef(false);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
@@ -72,6 +84,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const expandedIds = usePlanViewState((s) => s.expandedIds);
   const node = usePlanViewState((s) => s.node);
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
+  const aiRequest = useWindowState((s) => s.aiRequest);
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
   const editingResult = node !== null && node.node.id === editingResultOf;
@@ -114,8 +127,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
 
-  // Another node closes the editor of the previous one.
-  useEffect(() => setEditingResultOf(null), [selectedNodeId]);
+  // Another node closes the editor of the previous one and hides the banner of a failed suggestion request.
+  useEffect(() => {
+    setEditingResultOf(null);
+    setSuggestFailure(null);
+  }, [selectedNodeId]);
 
   useEffect(() => {
     if (editingResult || !returnFocusToEditResult.current) return;
@@ -152,6 +168,52 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     });
     return () => void unsubscribe();
   }, []);
+
+  /** Suggestion requests of this window waiting for their end, and ends whose `202` has not arrived yet. */
+  const suggestRequests = useRef({ waiting: new Map<string, string>(), ended: new Map<string, AiRequestFinishedEvent>() });
+  const suggestionsEnded = (nodeId: string, event: AiRequestFinishedEvent) => {
+    setOwnSuggestRequest((current) => (current === event.requestId ? null : current));
+    if (event.outcome === "complete") reloadNodeRef.current(nodeId);
+    else if (event.outcome === "failed" && event.reason === null && event.cause !== null) setSuggestFailure({ nodeId, cause: event.cause });
+  };
+  const suggestionsEndedRef = useRef(suggestionsEnded);
+  suggestionsEndedRef.current = suggestionsEnded;
+
+  useEffect(
+    () =>
+      onAiRequestFinished((event) => {
+        if (event.kind !== "suggest") return;
+        const { waiting, ended } = suggestRequests.current;
+        const nodeId = waiting.get(event.requestId);
+        if (nodeId === undefined) ended.set(event.requestId, event);
+        else {
+          waiting.delete(event.requestId);
+          suggestionsEndedRef.current(nodeId, event);
+        }
+      }),
+    [],
+  );
+
+  const suggestionsRequested = (nodeId: string, requestId: string) => {
+    setSuggestFailure(null);
+    reloadNode(nodeId);
+    const { waiting, ended } = suggestRequests.current;
+    const event = ended.get(requestId);
+    if (event === undefined) {
+      waiting.set(requestId, nodeId);
+      setOwnSuggestRequest(requestId);
+    } else {
+      ended.delete(requestId);
+      suggestionsEnded(nodeId, event);
+    }
+  };
+
+  const stopAiRequest = (requestId: string) => {
+    api.post(`/api/ai-requests/${requestId}/abort`, z.object({}), {}).then(
+      () => undefined,
+      () => undefined,
+    );
+  };
 
   const chatMessageSent = (nodeId: string, requestId: string) => {
     reloadNode(nodeId);
@@ -243,8 +305,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               }
               onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
             />
+            <SuggestionsPanel
+              planId={planId}
+              nodeId={node.node.id}
+              suggestions={node.suggestions}
+              running={aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null}
+              onStop={aiRequest !== null && aiRequest.requestId === ownSuggestRequest ? () => stopAiRequest(aiRequest.requestId) : null}
+            />
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
+            {suggestFailure?.nodeId === node.node.id && <SuggestionsFailedBanner cause={suggestFailure.cause} />}
             <ResultSection
               result={node.result}
               backflow={node.backflow}
@@ -258,6 +328,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                 planId={planId}
                 nodeId={node.node.id}
                 onSent={(sent) => chatMessageSent(node.node.id, sent.requestId)}
+                onSuggested={(requestId) => suggestionsRequested(node.node.id, requestId)}
               />
             </ChatSection>
           </>

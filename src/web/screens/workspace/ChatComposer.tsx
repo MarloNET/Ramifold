@@ -1,9 +1,9 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
-import { sendChatMessageResponseSchema, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
+import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
-import { chatInputKey, inputStore } from "../../state/input-store";
+import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
 import { useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
@@ -12,8 +12,12 @@ import { messages } from "../../text/messages";
 // Ctrl/Cmd+Enter sends. "Send" stays focusable with `aria-disabled` while the text is empty after trimming, without a
 // message. The text lives in the inputStore of the window per node. Sending: if the data notice is not confirmed,
 // UI-009 opens and the message is sent after "Continue" (also after `409 consent_required`); on `202` the field is
-// emptied. On every error the text stays in the field. "Suggest sub-items" and "Show context" have no function until
-// tasks #124 and #121; error banners and MSG-003 follow with their tasks.
+// emptied. On every error the text stays in the field. "Suggest sub-items" (TechSpec 2.9, 2.11) needs no text: the
+// same data notice first, then POST …/suggestions/request; on `202` the card inputs of the node are deleted without a
+// question (KL-05). "Show context" has no function until task #121; error banners and MSG-003 follow with their tasks.
+
+/** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
+type PendingAction = "send" | "suggest";
 
 export function ChatComposer(props: {
   api: ApiClient;
@@ -21,12 +25,14 @@ export function ChatComposer(props: {
   nodeId: string;
   /** After `202`: the request runs, the question is saved. */
   onSent: (sent: SendChatMessageResponseDto) => void;
+  /** After `202` of "Suggest sub-items": the request runs, the earlier suggestions of the node are gone. */
+  onSuggested: (requestId: string) => void;
 }) {
-  const { api, planId, nodeId, onSent } = props;
+  const { api, planId, nodeId, onSent, onSuggested } = props;
   const key = chatInputKey(planId, nodeId);
   // Derived from the store, so the field follows changes by an earlier instance of this node (CR-214-05).
   const text = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
-  const [dataNotice, setDataNotice] = useState(false);
+  const [dataNotice, setDataNotice] = useState<PendingAction | null>(null);
   // Guards against a second request before the answer to the first (double click, Ctrl+Enter twice).
   const sendingRef = useRef(false);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
@@ -39,7 +45,7 @@ export function ChatComposer(props: {
     const message = inputStore.get(key);
     if (message.trim() === "" || sendingRef.current) return;
     if (!confirmed) {
-      setDataNotice(true);
+      setDataNotice("send");
       return;
     }
     sendingRef.current = true;
@@ -49,9 +55,30 @@ export function ChatComposer(props: {
       if (inputStore.get(key) === message) update("");
       onSent(sent);
     } catch (error) {
-      if (error instanceof ApiError && error.body?.error.code === "consent_required") {
+      if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
-        setDataNotice(true);
+        setDataNotice("send");
+      }
+    } finally {
+      sendingRef.current = false;
+    }
+  };
+
+  const suggest = async (confirmed = consentConfirmed !== false) => {
+    if (sendingRef.current) return;
+    if (!confirmed) {
+      setDataNotice("suggest");
+      return;
+    }
+    sendingRef.current = true;
+    try {
+      const { requestId } = await api.post(`/api/plans/${planId}/nodes/${nodeId}/suggestions/request`, requestSuggestionsResponseSchema, {});
+      inputStore.deletePrefix(suggestionCardsPrefix(planId, nodeId));
+      onSuggested(requestId);
+    } catch (error) {
+      if (isConsentRequired(error)) {
+        windowStore.setConsentConfirmed(false);
+        setDataNotice("suggest");
       }
     } finally {
       sendingRef.current = false;
@@ -73,7 +100,7 @@ export function ChatComposer(props: {
         }}
       />
       <div className="chat-composer__bar">
-        <button type="button" className="button">
+        <button type="button" className="button" onClick={() => void suggest()}>
           <Icon name="suggest" />
           {messages["UI-003.suggestSubItems"]}
         </button>
@@ -92,18 +119,22 @@ export function ChatComposer(props: {
           {messages["UI-003.send"]}
         </button>
       </div>
-      {dataNotice && (
+      {dataNotice !== null && (
         <DataNoticeDialog
           api={api}
           mode="confirm"
-          onClose={() => setDataNotice(false)}
+          onClose={() => setDataNotice(null)}
           onConfirmed={() => {
             windowStore.setConsentConfirmed(true);
-            setDataNotice(false);
-            void send(true);
+            setDataNotice(null);
+            void (dataNotice === "suggest" ? suggest(true) : send(true));
           }}
         />
       )}
     </div>
   );
+}
+
+function isConsentRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.body?.error.code === "consent_required";
 }

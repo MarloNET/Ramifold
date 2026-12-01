@@ -25,6 +25,27 @@ export const messages = {
   "MSG-002.file_system_error": "A file system error occurred. Details are in the terminal and the error log.",
   "MSG-002.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
   "MSG-004": "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
+  "MSG-009": "The AI returned no usable suggestions. The plan is unchanged. Try again.",
+  // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
+  // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
+  // "Try again." (H-01, AC-REQ-004-03).
+  "MSG-015": (cause: string) => `The AI request failed. Cause: ${cause} The plan is unchanged. Try again.`,
+  "MSG-015.notAuthenticated":
+    'The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.',
+  "MSG-015.agent_not_found": "Claude Code was not found or could not be started.",
+  "MSG-015.agent_too_old": "Claude Code is too old (needs v2.1.248 or newer).",
+  "MSG-015.not_authenticated": "Claude Code is not signed in.",
+  "MSG-015.network": "There is no connection to the AI provider.",
+  "MSG-015.usage_limit": "The usage limit of the AI provider was reached.",
+  "MSG-015.provider_error": "The AI provider reported an error.",
+  "MSG-015.agent_exited": "Claude Code stopped unexpectedly.",
+  "MSG-015.agent_protocol": "Ramifold could not understand the output of Claude Code.",
+  "MSG-015.timeout": "Claude Code did not respond in time and was stopped.",
+  "MSG-015.instance_stopped": "Ramifold was stopped during the request.",
+  "MSG-015.unusable_result": "The AI answer was not in the expected format.",
+  "MSG-015.aborted_by_planner": "You stopped the request.",
+  "MSG-015.external_change": "The project was changed outside Ramifold.",
+  "MSG-015.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
 
   "ModalDialog.close": "Close",
 
@@ -86,6 +107,9 @@ export const messages = {
   "UI-003.message": "Message",
   "UI-003.send": "Send",
   "UI-003.suggestSubItems": "Suggest sub-items",
+  "UI-003.aiRequestRunning": (number: string | null, title: string) =>
+    number === null ? `AI request running in ${title}` : `AI request running in ${number} ${title}`,
+  "UI-003.stop": "Stop",
   "UI-003.showContext": "Show context",
   "UI-003.rename": "Rename",
   "UI-003.editObjective": "Edit objective",
@@ -121,6 +145,12 @@ export const messages = {
   "UI-004.discardTitle": "Discard the draft?",
   "UI-004.discard": "Discard",
   "UI-004.keepEditing": "Keep editing",
+
+  "UI-005.heading": "Suggested sub-items",
+  "UI-005.count": (n: number) => `${n} suggestions from the AI. Nothing is added to the plan until you accept.`,
+  "UI-005.suggestion": (n: number) => `Suggestion ${n}`,
+  "UI-005.titleLabel": "Title (required)",
+  "UI-005.objectiveLabel": "Objective",
 
   "UI-006.addChildTitle": (number: string | null, title: string) =>
     number === null ? `Add child to ${title}` : `Add child to ${number} ${title}`,

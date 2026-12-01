@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connectEventStream } from "../../src/web/api/event-stream-client";
+import { connectEventStream, onAiRequestFinished } from "../../src/web/api/event-stream-client";
 import { createWindowStore } from "../../src/web/state/window-store";
 
 // EventStreamClient and windowStore (TechSpec 2.2, 2.6): `connected`, `ai_request_started` and `ai_request_finished`
@@ -85,5 +85,19 @@ describe("EventStreamClient AI request events", () => {
     source.emit("error");
     expect(source.closed).toBe(true);
     expect(store.getState().connection).toBe("server_down");
+  });
+});
+
+describe("onAiRequestFinished (TechSpec 2.9: the requesting window reacts to the end of its suggestion request)", () => {
+  it("passes every ai_request_finished to the listeners after the store has ended the request; unsubscribing stops it", () => {
+    const { source, store } = connect();
+    source.emit("connected", CONNECTED);
+    source.emit("ai_request_started", INFO);
+    const seen: Array<{ requestId: string; running: unknown }> = [];
+    const unsubscribe = onAiRequestFinished((event) => seen.push({ requestId: event.requestId, running: store.getState().aiRequest }));
+    source.emit("ai_request_finished", finished(INFO.requestId));
+    unsubscribe();
+    source.emit("ai_request_finished", finished("01JDZ000000000000000REQ002"));
+    expect(seen).toEqual([{ requestId: INFO.requestId, running: null }]);
   });
 });

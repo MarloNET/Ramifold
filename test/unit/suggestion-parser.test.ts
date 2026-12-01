@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { parseSuggestions } from "../../src/server/plan/suggestion-parser";
+
+// parseSuggestions (TechSpec 2.9 "Antwort prüfen", REQ-037): code block, empty array, missing title, extra text.
+
+const three = {
+  suggestions: [
+    { title: "Kandidaten vergleichen", objective: "Drei Modelle gegenüberstellen." },
+    { title: "Lizenz und Betriebskosten prüfen", objective: "Lizenzbedingungen klären." },
+    { title: "Referenz-Evaluation festlegen", objective: "Testfragen bestimmen." },
+  ],
+};
+
+describe("parseSuggestions", () => {
+  it("returns the suggestions with title and objective in the order of the AI", () => {
+    expect(parseSuggestions(JSON.stringify(three))).toEqual(three.suggestions);
+  });
+
+  it("removes an enclosing ```json code block", () => {
+    const text = "```json\n" + JSON.stringify(three, null, 2) + "\n```";
+    expect(parseSuggestions(text)).toEqual(three.suggestions);
+  });
+
+  it("parses from the first { to the last } and ignores extra text around it", () => {
+    const text = `Here are my suggestions:\n${JSON.stringify(three)}\nI hope they help.`;
+    expect(parseSuggestions(text)).toEqual(three.suggestions);
+  });
+
+  it("an empty array is not usable", () => {
+    expect(parseSuggestions(JSON.stringify({ suggestions: [] }))).toBeNull();
+  });
+
+  it("one entry without a title makes the whole list unusable", () => {
+    const text = JSON.stringify({ suggestions: [{ title: "A", objective: "" }, { objective: "A suggestion without a title" }] });
+    expect(parseSuggestions(text)).toBeNull();
+  });
+
+  it("a title of spaces only or not a string is not usable", () => {
+    expect(parseSuggestions(JSON.stringify({ suggestions: [{ title: "   " }] }))).toBeNull();
+    expect(parseSuggestions(JSON.stringify({ suggestions: [{ title: 42 }] }))).toBeNull();
+  });
+
+  it("a missing objective becomes an empty string; a title over 200 code points is taken over unchanged", () => {
+    const long = "x".repeat(250);
+    expect(parseSuggestions(JSON.stringify({ suggestions: [{ title: long }] }))).toEqual([{ title: long, objective: "" }]);
+  });
+
+  it("text without suggestions, invalid JSON or no array is not usable", () => {
+    expect(parseSuggestions("I cannot suggest anything here.")).toBeNull();
+    expect(parseSuggestions("{not json}")).toBeNull();
+    expect(parseSuggestions(JSON.stringify({ suggestions: "none" }))).toBeNull();
+    expect(parseSuggestions(JSON.stringify({ items: three.suggestions }))).toBeNull();
+    expect(parseSuggestions("")).toBeNull();
+  });
+});
