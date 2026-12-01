@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 import type { InstanceInfoDto } from "../../shared/api-schemas";
-import type { ConnectedEvent } from "../../shared/sse-events";
+import type { AiRequestFinishedEvent, AiRequestInfo, ConnectedEvent } from "../../shared/sse-events";
 
-// State of this window (TechSpec 2.2): connection, instance, the data of `connected` and the confirmation of the data
-// notice (TechSpec 2.11). AI request, live parts and read-only follow with their features.
+// State of this window (TechSpec 2.2): connection, instance, the data of `connected`, the running AI request of the
+// instance (TechSpec 2.6) and the confirmation of the data notice (TechSpec 2.11). Live parts and read-only follow
+// with their features.
 
 export type Connection = "connecting" | "connected" | "server_down";
 
@@ -11,6 +12,8 @@ export type WindowState = {
   connection: Connection;
   connected: ConnectedEvent | null;
   instance: InstanceInfoDto | null;
+  /** The running AI request of the instance, from `connected` and `ai_request_started`; null after its end. */
+  aiRequest: AiRequestInfo | null;
   /** From GET /api/consent after `connected`; null until it has loaded (TechSpec 2.11). */
   consentConfirmed: boolean | null;
 };
@@ -20,7 +23,7 @@ type Listener = () => void;
 export type WindowStore = ReturnType<typeof createWindowStore>;
 
 export function createWindowStore() {
-  let state: WindowState = { connection: "connecting", connected: null, instance: null, consentConfirmed: null };
+  let state: WindowState = { connection: "connecting", connected: null, instance: null, aiRequest: null, consentConfirmed: null };
   const listeners = new Set<Listener>();
   const set = (next: Partial<WindowState>) => {
     state = { ...state, ...next };
@@ -34,7 +37,13 @@ export function createWindowStore() {
     },
     setConnected(connected: ConnectedEvent) {
       if (state.connection === "server_down") return;
-      set({ connection: "connected", connected });
+      set({ connection: "connected", connected, aiRequest: connected.aiRequest });
+    },
+    aiRequestStarted(aiRequest: AiRequestInfo) {
+      set({ aiRequest });
+    },
+    aiRequestFinished(event: AiRequestFinishedEvent) {
+      if (state.aiRequest?.requestId === event.requestId) set({ aiRequest: null });
     },
     setInstance(instance: InstanceInfoDto) {
       set({ instance });

@@ -1,0 +1,292 @@
+import { CAUSE_CODES, type CauseCode } from "../../shared/codes";
+import type { AiRequestFinishedEvent, AiRequestInfo } from "../../shared/sse-events";
+import type { AgentGateway } from "../agent/agent-gateway";
+import type { AgentRunFile, AgentRunHandle, AgentRunResult, AgentRunSpec, AgentSession } from "../agent/agent-port";
+import type { AreaStore } from "../area/area-store";
+import { isoNow, systemClock, type Clock } from "../clock";
+import type { WindowHub } from "../events/window-hub";
+import { newId } from "../ids";
+import type { ErrorReporter } from "../observability/error-reporter";
+import type { ConsentService } from "./consent-service";
+import {
+  AgentUnavailableError,
+  AiRequestNotFoundError,
+  AiRequestRunningError,
+  NodeNotFoundError,
+  PlanReadOnlyError,
+  SaveFailedError,
+  writeCauseOf,
+} from "./plan-errors";
+import type { PlanRegistry } from "./plan-registry";
+import { buildTree } from "./tree-model";
+
+// One AI request per instance (TechSpec 2.6, REQ-069): preconditions 1 to 7, the run files, the only start of the
+// agent, abort, end and the orderly shutdown (TechSpec 2.1). Knows neither chat nor suggestions: the kind services
+// hand over checks, context, message and their saving as an AiRequestOrder.
+
+export type AiRequestKind = AiRequestInfo["kind"];
+
+/** What `ai_request_finished` reports about the end; set by the kind service (chat: TechSpec 2.7). */
+export type AiRequestEnd = Pick<AiRequestFinishedEvent, "outcome" | "cause" | "saved" | "reason">;
+
+/** Context, message for stdin and session of a run, built in step 7 while the slot is held (TechSpec 2.6, 2.8). */
+export type AiRequestRun = { context: string; message: string; session: AgentSession };
+
+/** An AI request of a kind service (chat, suggestions, summary); every hook is optional except `prepare`. */
+export type AiRequestOrder = {
+  kind: AiRequestKind;
+  planId: string;
+  nodeId: string;
+  /** The window that started the request. */
+  windowId: string;
+  /** Step 2: kind-specific check (for example text not empty); throws to reject. */
+  check?(): void | Promise<void>;
+  /** Step 6: kind-specific saving before the run (only chat: append the question). */
+  saveBefore?(): Promise<void>;
+  /** Step 7: reads chat and session entry, builds the context and plans the session. */
+  prepare(requestId: string): Promise<AiRequestRun>;
+  onText?(text: string): void;
+  onSessionId?(sessionId: string): void;
+  /**
+   * End of the request, before the slot is freed: kind-specific saving (chat: answer and session entry, TechSpec
+   * 2.7). Without it, or if it throws, the end is derived from the result with `saved: false`.
+   */
+  finish?(result: AgentRunResult): Promise<AiRequestEnd>;
+};
+
+type Slot = {
+  info: AiRequestInfo;
+  windowId: string;
+  startedAt: string;
+  handle: AgentRunHandle | null;
+  /** Resolves once the end is handled completely (slot free, files deleted, event sent, error reported). */
+  ended: Promise<void> | null;
+};
+
+/** Causes that end a request without an entry in the error report (TechSpec 2.6 "Ende jeder Anfrage", 2.14). */
+const UNREPORTED_CAUSES: readonly CauseCode[] = ["aborted_by_planner", "external_change"];
+
+export class AiRequestCoordinator {
+  private slot: Slot | null = null;
+  private readonly clock: Clock;
+
+  constructor(
+    private readonly deps: {
+      /** Canonical project folder; working directory of every run. */
+      projectFolder: string;
+      planRegistry: Pick<PlanRegistry, "getLoaded">;
+      consentService: Pick<ConsentService, "assertConfirmed">;
+      agentGateway: Pick<AgentGateway, "ensureAvailable" | "runFiles" | "run">;
+      areaStore: Pick<AreaStore, "writeRunFiles" | "deleteRunFiles">;
+      windowHub: Pick<WindowHub, "aiRequestStarted" | "aiRequestFinished">;
+      errorReporter: Pick<ErrorReporter, "report">;
+      clock?: Clock;
+    },
+  ) {
+    this.clock = deps.clock ?? systemClock;
+  }
+
+  /** The running AI request, or null (TechSpec 3.3). */
+  get running(): AiRequestInfo | null {
+    return this.slot?.info ?? null;
+  }
+
+  /**
+   * Preconditions 1 to 7 of TechSpec 2.6 in this order; the slot is taken synchronously in step 3 and freed again by
+   * every later rejection. Returns once the run files are saved and the process is started, before `202`.
+   */
+  async start(order: AiRequestOrder): Promise<{ requestId: string }> {
+    // 1. Plan readable and not read-only, node exists.
+    const runtime = await this.deps.planRegistry.getLoaded(order.planId);
+    if (runtime.state === "read_only") throw new PlanReadOnlyError(order.planId, runtime.plan.title);
+    const node = buildTree(runtime.plan).find((candidate) => candidate.id === order.nodeId);
+    if (node === undefined) throw new NodeNotFoundError(order.planId, order.nodeId);
+    // 2. Kind-specific check.
+    await order.check?.();
+    // 3. Slot free, else 409 with the running request; taken here without an await in between.
+    if (this.slot !== null) throw new AiRequestRunningError(this.slot.info);
+    const requestId = newId();
+    const info: AiRequestInfo = {
+      requestId,
+      planId: order.planId,
+      nodeId: order.nodeId,
+      nodeNumber: node.number,
+      nodeTitle: node.title,
+      kind: order.kind,
+    };
+    const slot: Slot = { info, windowId: order.windowId, startedAt: isoNow(this.clock), handle: null, ended: null };
+    this.slot = slot;
+    try {
+      // 4. Data notice confirmed.
+      await this.deps.consentService.assertConfirmed();
+      // 5. Claude Code available by the last finding or a new check.
+      await this.ensureAgent(info);
+      // 6. Kind-specific saving before the run.
+      await order.saveBefore?.();
+      // 7. Context and session, run files, start.
+      const run = await order.prepare(requestId);
+      const spec: AgentRunSpec = {
+        requestId,
+        projectFolder: this.deps.projectFolder,
+        ...run,
+        onText: (text) => order.onText?.(text),
+        onSessionId: (sessionId) => order.onSessionId?.(sessionId),
+      };
+      slot.handle = await this.startRun(info, spec);
+    } catch (error) {
+      if (this.slot === slot) this.slot = null;
+      throw error;
+    }
+    slot.ended = slot.handle.done.then((result) => this.end(slot, order, result));
+    this.deps.windowHub.aiRequestStarted(info);
+    return { requestId };
+  }
+
+  /**
+   * POST /api/ai-requests/:requestId/abort (TechSpec 2.6, REQ-021): ends the process (SIGTERM, after 3 s SIGKILL) and
+   * resolves once the request has ended and the slot is free; `404 ai_request_not_found` if it no longer runs.
+   */
+  async abort(requestId: string): Promise<void> {
+    const slot = this.slot;
+    if (slot?.info.requestId !== requestId || slot.handle === null || slot.ended === null) {
+      throw new AiRequestNotFoundError();
+    }
+    slot.handle.abort("planner");
+    await slot.ended;
+  }
+
+  /**
+   * Hook of the orderly shutdown (TechSpec 2.1, REQ-028): a running request ends with `instance_stopped`, its kind
+   * service saves as usual, the slot is freed and the run files are deleted. Resolves at once without a request.
+   */
+  async stopForShutdown(): Promise<void> {
+    const slot = this.slot;
+    if (slot?.handle == null || slot.ended === null) return;
+    slot.handle.abort("instance_stopped");
+    await slot.ended;
+  }
+
+  /** Precondition 5: a negative finding is checked again; still negative → 409, reported as `ai_request_failed`. */
+  private async ensureAgent(info: AiRequestInfo): Promise<void> {
+    const finding = await this.deps.agentGateway.ensureAvailable();
+    if (finding.status === "ok") return;
+    const cause = finding.status === "too_old" ? "agent_too_old" : "agent_not_found";
+    await this.deps.errorReporter.report({
+      kind: "ai_request_failed",
+      cause,
+      planId: info.planId,
+      nodeId: info.nodeId,
+      nodeNumber: info.nodeNumber,
+      requestKind: info.kind,
+    });
+    throw new AgentUnavailableError(cause);
+  }
+
+  /**
+   * Step 7 "Dateien eines Laufs" (TechSpec 2.6 N-07, N-08): files from the adapter, written by LocalStateFiles, then
+   * the start. A failed write → `500 save_failed` without a process; a contract violation of the adapter →
+   * `500 internal_error`. In both cases the files written so far are deleted.
+   */
+  private async startRun(info: AiRequestInfo, spec: AgentRunSpec): Promise<AgentRunHandle> {
+    let files: AgentRunFile[];
+    try {
+      files = this.deps.agentGateway.runFiles(spec);
+    } catch (error) {
+      throw await this.internalError(error);
+    }
+    try {
+      await this.deps.areaStore.writeRunFiles(spec.requestId, files);
+    } catch (error) {
+      await this.deleteRunFiles(spec.requestId);
+      const errno = (error as NodeJS.ErrnoException | null)?.code;
+      if (typeof errno !== "string" || !errno.startsWith("E")) throw await this.internalError(error);
+      const cause = writeCauseOf(errno);
+      await this.deps.errorReporter.report({
+        kind: "save_failed",
+        cause,
+        planId: info.planId,
+        nodeId: info.nodeId,
+        nodeNumber: info.nodeNumber,
+        detail: errno,
+      });
+      throw new SaveFailedError(cause);
+    }
+    try {
+      return this.deps.agentGateway.run(spec);
+    } catch (error) {
+      await this.deleteRunFiles(spec.requestId);
+      throw await this.internalError(error);
+    }
+  }
+
+  /**
+   * End of every request (TechSpec 2.6): kind-specific saving, then free the slot, delete the run files, send
+   * `ai_request_finished` to all windows and report the error (all causes except abort by the planner, change from
+   * outside and node deletion).
+   */
+  private async end(slot: Slot, order: AiRequestOrder, result: AgentRunResult): Promise<void> {
+    let end: AiRequestEnd;
+    try {
+      end = order.finish === undefined ? endOf(result) : await order.finish(result);
+    } catch {
+      end = endOf(result);
+    }
+    if (this.slot === slot) this.slot = null;
+    const { info } = slot;
+    await this.deleteRunFiles(info.requestId);
+    this.deps.windowHub.aiRequestFinished({
+      requestId: info.requestId,
+      planId: info.planId,
+      nodeId: info.nodeId,
+      kind: info.kind,
+      ...end,
+    });
+    if (end.outcome === "complete" || end.cause === null || end.reason !== null) return;
+    if (UNREPORTED_CAUSES.includes(end.cause)) return;
+    await this.deps.errorReporter.report({
+      kind: "ai_request_failed",
+      cause: end.cause,
+      planId: info.planId,
+      nodeId: info.nodeId,
+      nodeNumber: info.nodeNumber,
+      requestKind: info.kind,
+      detail: result.outcome === "failed" ? processDetail(result) : undefined,
+    });
+  }
+
+  /** Deleting is best effort: a failure is ignored, `clearTempDir` removes what stays at the next start. */
+  private async deleteRunFiles(requestId: string): Promise<void> {
+    await this.deps.areaStore.deleteRunFiles(requestId).catch(() => undefined);
+  }
+
+  /** Reports `internal_error` with the error class (never the message) and returns the error for `500 internal_error`. */
+  private async internalError(error: unknown): Promise<unknown> {
+    const detail = error instanceof Error ? error.constructor.name : "Error";
+    await this.deps.errorReporter.report({ kind: "internal_error", detail });
+    return error;
+  }
+}
+
+/** The end without a kind-specific saving: nothing saved, the cause from the run. */
+function endOf(result: AgentRunResult): AiRequestEnd {
+  switch (result.outcome) {
+    case "complete":
+      return { outcome: "complete", cause: null, saved: false, reason: null };
+    case "aborted":
+      return { outcome: "aborted", cause: result.cause, saved: false, reason: null };
+    case "failed":
+      return { outcome: "incomplete", cause: toCauseCode(result.cause), saved: false, reason: null };
+  }
+}
+
+/** `session_unknown` is internal (TechSpec 2.6 rule 7); if it reaches the end, it counts as `unknown`. */
+function toCauseCode(cause: string): CauseCode {
+  return (CAUSE_CODES as readonly string[]).includes(cause) ? (cause as CauseCode) : "unknown";
+}
+
+/** `detail` of `ai_request_failed`: `exit=<code>` or `signal=<sig>` (TechSpec 2.14). */
+function processDetail(result: Extract<AgentRunResult, { outcome: "failed" }>): string | undefined {
+  if (result.signal !== null) return `signal=${result.signal}`;
+  if (result.exitCode !== null) return `exit=${result.exitCode}`;
+  return undefined;
+}

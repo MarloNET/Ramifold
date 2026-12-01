@@ -16,6 +16,7 @@ import { systemClock } from "./clock";
 import { WindowHub } from "./events/window-hub";
 import { createHttpApp } from "./http/create-http-app";
 import { ErrorReporter } from "./observability/error-reporter";
+import { AiRequestCoordinator } from "./plan/ai-request-coordinator";
 import { ConsentService } from "./plan/consent-service";
 import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
@@ -40,6 +41,9 @@ const agentGateway = new AgentGateway(new ClaudeCodeAdapter({ command: agentComm
 const createErrorReporter = (projectFolder: string) =>
   new ErrorReporter({ terminal, clock: systemClock, errorLog: new ErrorLog(areaPaths(projectFolder)) });
 
+// Services of the running instance, created with the HTTP server; the orderly shutdown and the start need them.
+let services: { areaStore: AreaStore; aiRequestCoordinator: AiRequestCoordinator } | null = null;
+
 const guard = new InstanceGuard({
   terminal,
   openHttp: (projectFolder) => {
@@ -52,6 +56,18 @@ const guard = new InstanceGuard({
       writeQueue: new WriteQueue(),
       clock: systemClock,
     });
+    const consentService = new ConsentService({ areaStore, errorReporter, clock: systemClock });
+    const aiRequestCoordinator = new AiRequestCoordinator({
+      projectFolder,
+      planRegistry,
+      consentService,
+      agentGateway,
+      areaStore,
+      windowHub,
+      errorReporter,
+      clock: systemClock,
+    });
+    services = { areaStore, aiRequestCoordinator };
     const app = createHttpApp({
       instance: { instanceId, projectFolder, simulated: options.simulated, ramifoldVersion },
       windowHub,
@@ -59,7 +75,8 @@ const guard = new InstanceGuard({
         planRegistry,
         treeEditService: new TreeEditService({ planRegistry, clock: systemClock }),
         resultService: new ResultService({ planRegistry, clock: systemClock }),
-        consentService: new ConsentService({ areaStore, errorReporter, clock: systemClock }),
+        consentService,
+        aiRequestCoordinator,
       }),
       webRoot,
     });
@@ -87,13 +104,15 @@ const guard = new InstanceGuard({
     }),
   probe: new RunningInstanceProbe(),
   createErrorReporter,
-  onRunning: ({ http, lock }) =>
+  onRunning: async ({ http, lock }) => {
+    const running = services!;
     new ShutdownController({
-      // Hook for ending a running AI request with `instance_stopped`; the AI coordination follows with #105.
-      stopAiRequest: async () => undefined,
+      stopAiRequest: () => running.aiRequestCoordinator.stopForShutdown(),
       closeHttp: () => http.close(),
       releaseLock: () => lock.release(),
-    }).install(),
+    }).install();
+    await running.areaStore.clearTempDir();
+  },
 });
 
 const result = await guard.start(options);

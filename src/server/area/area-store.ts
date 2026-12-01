@@ -4,7 +4,7 @@ import path from "node:path";
 import type { AreaPaths } from "./area-paths";
 import { syncFolder, writeAndSync, writeJsonFileAtomic } from "./atomic-write";
 import { chatHeaderLineSchema, type ConsentFile, type NodeFile, type PlanFile, type ResultVersionFile, type SessionEntry } from "./file-schemas";
-import { LocalStateFiles } from "./local-state-files";
+import { LocalStateFiles, type RunFile } from "./local-state-files";
 import { loadPlanFromDisk } from "./plan-loader";
 import { PlanStamp } from "./plan-stamp";
 import { assertNoSymlink, findSymlink } from "./symlink-guard";
@@ -61,6 +61,21 @@ export class AreaStore {
   /** Writes the session entry of a chat atomically; if writing fails, the previous entry stays (TechSpec 2.7). */
   writeSessionEntry(chatId: string, entry: SessionEntry): Promise<void> {
     return this.localState.writeSession(chatId, entry);
+  }
+
+  /** Writes the files of a run to `local/tmp/` before the agent starts (TechSpec 2.6 N-07); a failed write is passed on. */
+  writeRunFiles(requestId: string, files: readonly RunFile[]): Promise<void> {
+    return this.localState.writeRunFiles(requestId, files);
+  }
+
+  /** Deletes `local/tmp/<requestId>.*` at the end of a request; a missing file is no error (TechSpec 2.6). */
+  deleteRunFiles(requestId: string): Promise<void> {
+    return this.localState.deleteRunFiles(requestId);
+  }
+
+  /** Deletes leftovers in `local/tmp/` at the start, after the lock is created (TechSpec 2.1 step 7); never throws. */
+  clearTempDir(): Promise<void> {
+    return this.localState.clearTempDir();
   }
 
   /**

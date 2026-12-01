@@ -32,8 +32,11 @@ export type InstanceGuardDeps = {
   probe: Pick<RunningInstanceProbe, "isAlive" | "queryInstanceId" | "isRamifoldProcess">;
   /** Error reporter writing to `.ramifold/local/errors.log` below the given folder (only if that exists and is writable). */
   createErrorReporter(projectFolder: string): Pick<ErrorReporter, "recordStartupFailure">;
-  /** Called with server and lock before TERM-001, so that the orderly shutdown works from then on. */
-  onRunning(instance: RunningInstance): void;
+  /**
+   * Called with server and lock before TERM-001, so that the orderly shutdown works from then on; deletes the leftovers
+   * in `local/tmp/` while the lock is held (step 7, TechSpec 2.1).
+   */
+  onRunning(instance: RunningInstance): void | Promise<void>;
   sleep?(ms: number): Promise<unknown>;
 };
 
@@ -79,7 +82,7 @@ export class InstanceGuard {
         const port = await this.bindPort(http, explicitPort);
         await this.createArea(area, projectFolder);
         if (await this.acquireLock(lock, port, orphan, projectFolder)) {
-          this.deps.onRunning({ http, lock });
+          await this.deps.onRunning({ http, lock });
           this.deps.terminal.ready(projectFolder, port);
           if (options.simulated) this.deps.terminal.simulatedMode();
           return { status: "running", projectFolder, port };

@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
+import path from "node:path";
 import type { AreaPaths } from "./area-paths";
-import { writeJsonFileAtomic, type AtomicWriteFs } from "./atomic-write";
+import { writeFileAtomic, writeJsonFileAtomic, type AtomicWriteFs } from "./atomic-write";
 import {
   consentFileSchema,
   sessionEntrySchema,
@@ -8,7 +9,14 @@ import {
   type ConsentFile,
   type SessionEntry,
 } from "./file-schemas";
-import { assertNoSymlink } from "./symlink-guard";
+import { assertNoSymlink, findSymlink } from "./symlink-guard";
+
+/** A file of an agent run as the adapter returns it (TechSpec 2.6 N-07); `area` does not import from `agent/`. */
+export type RunFile = { name: string; content: string };
+
+const REQUEST_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+/** After `<requestId>.`: lower-case letters and digits in dot-separated parts, so never `/`, `\\` or `..`. */
+const RUN_FILE_EXTENSION = /^[a-z0-9]+(\.[a-z0-9]+)*$/;
 
 export type LocalStateFs = AtomicWriteFs & Pick<typeof fsp, "readFile">;
 
@@ -53,6 +61,57 @@ export class LocalStateFiles {
     const sessions = await this.readSessions();
     await assertNoSymlink(this.paths.root, "local");
     await writeJsonFileAtomic(this.paths.sessionsJson, { sessions: { ...sessions, [chatId]: entry } }, this.fs);
+  }
+
+  /**
+   * Writes the files of a run to `local/tmp/<name>` (TechSpec 2.6 N-07), each with `writeFileAtomic`; done when all
+   * are saved. Checks the request id (ULID) and every name (`<requestId>.<extension>`) before anything is written; a
+   * link at `local/` or `local/tmp/` rejects like a write error with `ELOOP` (N-06). A failed write is passed on; files
+   * written before stay for `deleteRunFiles`.
+   */
+  async writeRunFiles(requestId: string, files: readonly RunFile[]): Promise<void> {
+    if (!REQUEST_ID.test(requestId)) throw new Error("Invalid request id of the run files; expected a ULID.");
+    for (const { name } of files) {
+      if (!name.startsWith(`${requestId}.`) || !RUN_FILE_EXTENSION.test(name.slice(requestId.length + 1))) {
+        throw new Error("Invalid run file name; expected <requestId>.<extension>.");
+      }
+    }
+    await assertNoSymlink(this.paths.root, "local/tmp");
+    for (const file of files) await writeFileAtomic(path.join(this.paths.localTmp, file.name), file.content, this.fs);
+  }
+
+  /**
+   * Deletes all regular files `local/tmp/<requestId>.*` at the end of a request (TechSpec 2.6); a missing file is no
+   * error. Folders are never removed, links never followed; nothing is touched if `local/` or `local/tmp/` is a link.
+   */
+  async deleteRunFiles(requestId: string): Promise<void> {
+    if (!REQUEST_ID.test(requestId)) return;
+    await this.deleteTempFiles((name) => name.startsWith(`${requestId}.`));
+  }
+
+  /**
+   * Deletes the leftovers of earlier runs in `local/tmp/` at the start, only while the lock is held (TechSpec 2.1
+   * step 7). Best effort: never throws; what stays is removed by the next start.
+   */
+  async clearTempDir(): Promise<void> {
+    await this.deleteTempFiles(() => true).catch(() => undefined);
+  }
+
+  private async deleteTempFiles(matches: (name: string) => boolean): Promise<void> {
+    if ((await findSymlink(this.paths.root, "local/tmp")) !== null) return;
+    let entries;
+    try {
+      entries = await fsp.readdir(this.paths.localTmp, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || !matches(entry.name)) continue;
+      await fsp.unlink(path.join(this.paths.localTmp, entry.name)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
   }
 
   /** All raw entries; a missing or unreadable file counts as empty and is replaced on the next write. */

@@ -1,4 +1,5 @@
 import {
+  abortAiRequestRequestSchema,
   addNodeRequestSchema,
   confirmConsentRequestSchema,
   createPlanRequestSchema,
@@ -6,6 +7,7 @@ import {
   moveNodeRequestSchema,
   saveResultRequestSchema,
   updateNodeRequestSchema,
+  type AbortAiRequestResponseDto,
   type AddNodeResponseDto,
   type ConfirmConsentResponseDto,
   type ConsentDto,
@@ -20,6 +22,7 @@ import {
   type UpdateNodeResponseDto,
 } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
+import type { AiRequestCoordinator } from "./ai-request-coordinator";
 import { projectChat } from "./chat-projection";
 import type { ConsentService } from "./consent-service";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
@@ -42,6 +45,7 @@ export class PlanService {
       >;
       resultService: Pick<ResultService, "saveResult">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
+      aiRequestCoordinator: Pick<AiRequestCoordinator, "abort">;
     },
   ) {}
 
@@ -165,5 +169,15 @@ export class PlanService {
     confirmConsentRequestSchema.parse(body);
     await this.deps.consentService.confirm();
     return { confirmed: true };
+  }
+
+  /**
+   * POST /api/ai-requests/:requestId/abort (TechSpec 2.6): checks the body `{}` (schema → 400) and ends the running
+   * request with `aborted_by_planner`; `404 ai_request_not_found` if it no longer runs.
+   */
+  async abortAiRequest(requestId: string, body: unknown): Promise<AbortAiRequestResponseDto> {
+    abortAiRequestRequestSchema.parse(body);
+    await this.deps.aiRequestCoordinator.abort(requestId);
+    return {};
   }
 }

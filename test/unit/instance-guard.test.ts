@@ -142,7 +142,9 @@ function setup(
         events.push(`record ${projectFolder} ${cause}`);
       },
     }),
-    onRunning: ({ http, lock }) => events.push(`onRunning ${typeof http.close} ${typeof lock.release}`),
+    onRunning: ({ http, lock }) => {
+      events.push(`onRunning ${typeof http.close} ${typeof lock.release}`);
+    },
     sleep: async (ms) => events.push(`sleep ${ms}`),
   });
   const start = (o: Partial<StartOptions>) =>

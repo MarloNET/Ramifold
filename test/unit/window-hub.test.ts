@@ -140,3 +140,82 @@ describe("WindowHub", () => {
     expect(stream.written).toHaveLength(3);
   });
 });
+
+describe("WindowHub AI request events (TechSpec 2.6)", () => {
+  const INFO = {
+    requestId: "01JDZ000000000000000REQ001",
+    planId: "01JDZ00000000000000000PLAN",
+    nodeId: "01JDZ00000000000000000NODE",
+    nodeNumber: "2.1",
+    nodeTitle: "Embedding model",
+    kind: "chat" as const,
+  };
+  const FINISHED = {
+    requestId: INFO.requestId,
+    planId: INFO.planId,
+    nodeId: INFO.nodeId,
+    kind: INFO.kind,
+    outcome: "aborted" as const,
+    cause: "aborted_by_planner" as const,
+    saved: false,
+    reason: null,
+  };
+  const events = (stream: FakeStream) =>
+    stream.written.slice(1).map((chunk) => {
+      const [eventLine, dataLine] = chunk.split("\n");
+      return { name: eventLine!.slice("event: ".length), data: JSON.parse(dataLine!.slice("data: ".length)) as unknown };
+    });
+
+  async function connectedHub() {
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: true, agent: checkedAgent({ status: "ok", version: "2.1.300" }) });
+    const a = new FakeStream();
+    const b = new FakeStream();
+    hub.open(a);
+    hub.open(b);
+    await vi.waitFor(() => expect([a.written.length, b.written.length]).toEqual([1, 1]));
+    return { hub, a, b };
+  }
+
+  it("sends ai_request_started and ai_request_finished to all connected windows", async () => {
+    const { hub, a, b } = await connectedHub();
+    hub.aiRequestStarted(INFO);
+    hub.aiRequestFinished(FINISHED);
+    for (const stream of [a, b]) {
+      expect(events(stream)).toEqual([
+        { name: "ai_request_started", data: INFO },
+        { name: "ai_request_finished", data: FINISHED },
+      ]);
+    }
+  });
+
+  it("names the running request in connected of a window that connects during the request, and null after its end", async () => {
+    const { hub } = await connectedHub();
+    hub.aiRequestStarted(INFO);
+    const during = new FakeStream();
+    hub.open(during);
+    await vi.waitFor(() => expect(during.written).toHaveLength(1));
+    expect(connectedOf(during).aiRequest).toEqual(INFO);
+
+    hub.aiRequestFinished(FINISHED);
+    const after = new FakeStream();
+    hub.open(after);
+    await vi.waitFor(() => expect(after.written).toHaveLength(1));
+    expect(connectedOf(after).aiRequest).toBeNull();
+  });
+
+  it("sends no event to a closed window and none before connected", async () => {
+    const agent = pendingAgent();
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent });
+    const waiting = new FakeStream();
+    const closed = new FakeStream();
+    hub.open(waiting);
+    hub.open(closed);
+    closed.emit("close");
+    hub.aiRequestStarted(INFO);
+    expect(waiting.written).toEqual([]);
+    agent.set({ status: "ok", version: "2.1.300" });
+    await vi.waitFor(() => expect(waiting.written).toHaveLength(1));
+    expect(connectedOf(waiting).aiRequest).toEqual(INFO);
+    expect(closed.written).toEqual([]);
+  });
+});

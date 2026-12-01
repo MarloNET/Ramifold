@@ -3,6 +3,8 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
+import { AgentGateway } from "../../src/server/agent/agent-gateway";
+import { ClaudeCodeAdapter, type ClaudeCodeAdapterOptions } from "../../src/server/agent/claude-code/claude-code-adapter";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { AreaStore } from "../../src/server/area/area-store";
 import { ErrorLog } from "../../src/server/area/error-log";
@@ -10,6 +12,7 @@ import { systemClock } from "../../src/server/clock";
 import { WindowHub } from "../../src/server/events/window-hub";
 import { createHttpApp } from "../../src/server/http/create-http-app";
 import { ErrorReporter } from "../../src/server/observability/error-reporter";
+import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
 import { ConsentService } from "../../src/server/plan/consent-service";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
@@ -18,11 +21,17 @@ import { TreeEditService } from "../../src/server/plan/tree-edit-service";
 
 export const TEST_INSTANCE_ID = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
 
+/** The simulated Claude Code (TechSpec 2.6, REQ-064); scenario and record dir come from the environment. */
+export const FAKE_CLAUDE_COMMAND = [process.execPath, path.resolve(import.meta.dirname, "../../tools/fake-claude/fake-claude.mjs")];
+
 export type TestApp = {
   app: FastifyInstance;
   port: number;
   host: string;
   windowHub: WindowHub;
+  aiRequestCoordinator: AiRequestCoordinator;
+  areaStore: AreaStore;
+  planRegistry: PlanRegistry;
   projectFolder: string;
   /** `[ramifold]` error lines that would go to stderr. */
   errorLines: string[];
@@ -30,7 +39,9 @@ export type TestApp = {
 };
 
 /** createHttpApp on 127.0.0.1 with a free port, a temp project folder and a minimal web build. */
-export async function startTestApp(options: { projectFolder?: string; simulated?: boolean } = {}): Promise<TestApp> {
+export async function startTestApp(
+  options: { projectFolder?: string; simulated?: boolean; agent?: Partial<ClaudeCodeAdapterOptions>; areaStore?: AreaStore } = {},
+): Promise<TestApp> {
   const tmp = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), "ramifold-http-")));
   const webRoot = path.join(tmp, "web");
   await fsp.mkdir(path.join(webRoot, "assets"), { recursive: true });
@@ -50,8 +61,22 @@ export async function startTestApp(options: { projectFolder?: string; simulated?
     clock: systemClock,
     errorLog: new ErrorLog(paths),
   });
-  const areaStore = new AreaStore(paths);
+  const areaStore = options.areaStore ?? new AreaStore(paths);
   const planRegistry = new PlanRegistry({ areaStore, errorReporter });
+  const consentService = new ConsentService({ areaStore, errorReporter });
+  const agentGateway = new AgentGateway(new ClaudeCodeAdapter({ command: FAKE_CLAUDE_COMMAND, ...options.agent }), {
+    agentNotFound: () => undefined,
+    agentTooOld: () => undefined,
+  });
+  const aiRequestCoordinator = new AiRequestCoordinator({
+    projectFolder,
+    planRegistry,
+    consentService,
+    agentGateway,
+    areaStore,
+    windowHub,
+    errorReporter,
+  });
   const app = createHttpApp({
     instance: { instanceId: TEST_INSTANCE_ID, projectFolder, simulated, ramifoldVersion: "0.0.0-dev" },
     windowHub,
@@ -59,7 +84,8 @@ export async function startTestApp(options: { projectFolder?: string; simulated?
       planRegistry,
       treeEditService: new TreeEditService({ planRegistry }),
       resultService: new ResultService({ planRegistry }),
-      consentService: new ConsentService({ areaStore, errorReporter }),
+      consentService,
+      aiRequestCoordinator,
     }),
     webRoot,
   });
@@ -70,9 +96,13 @@ export async function startTestApp(options: { projectFolder?: string; simulated?
     port,
     host: `127.0.0.1:${port}`,
     windowHub,
+    aiRequestCoordinator,
+    areaStore,
+    planRegistry,
     projectFolder,
     errorLines,
     close: async () => {
+      await aiRequestCoordinator.stopForShutdown();
       await app.close();
       await fsp.rm(tmp, { recursive: true, force: true });
     },

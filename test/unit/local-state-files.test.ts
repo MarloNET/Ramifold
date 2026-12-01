@@ -5,7 +5,7 @@ import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
 import { AreaStore } from "../../src/server/area/area-store";
 import type { SessionEntry } from "../../src/server/area/file-schemas";
 import { LocalStateFiles } from "../../src/server/area/local-state-files";
-import { faultFs, InjectedFault } from "../helpers/fault-fs";
+import { errnoError, faultFs, InjectedFault } from "../helpers/fault-fs";
 import { checksums } from "../helpers/checksums";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 
@@ -195,5 +195,129 @@ describe("LocalStateFiles consent.json", () => {
     } finally {
       await outside.cleanup();
     }
+  });
+});
+
+describe("LocalStateFiles run files in local/tmp/ (TechSpec 2.6 N-07)", () => {
+  const REQUEST = "01JDZ000000000000000REQ001";
+  const OTHER_REQUEST = "01JDZ000000000000000REQ002";
+  const FILES = [
+    { name: `${REQUEST}.settings.json`, content: '{"permissions":{}}' },
+    { name: `${REQUEST}.context.md`, content: "# Context" },
+  ];
+  const tmpEntries = async () => (await fsp.readdir(paths.localTmp)).sort();
+
+  beforeEach(() => fsp.mkdir(paths.localTmp, { recursive: true }));
+
+  it("writes every file with its content to local/tmp/<name>", async () => {
+    await new LocalStateFiles(paths).writeRunFiles(REQUEST, FILES);
+    expect(await tmpEntries()).toEqual([`${REQUEST}.context.md`, `${REQUEST}.settings.json`]);
+    expect(await fsp.readFile(path.join(paths.localTmp, `${REQUEST}.context.md`), "utf8")).toBe("# Context");
+    expect(await fsp.readFile(path.join(paths.localTmp, `${REQUEST}.settings.json`), "utf8")).toBe('{"permissions":{}}');
+  });
+
+  it("passes an injected ENOSPC on as the write error and leaves no temp file of the atomic write", async () => {
+    const fs = faultFs({ override: { open: () => Promise.reject(errnoError("ENOSPC")) } }).fs;
+    await expect(new LocalStateFiles(paths, fs).writeRunFiles(REQUEST, FILES)).rejects.toMatchObject({ code: "ENOSPC" });
+    expect(await tmpEntries()).toEqual([]);
+  });
+
+  it("rejects with ELOOP when local/tmp is a symbolic link and writes nothing at the target", async () => {
+    const outside = await createTempProject();
+    try {
+      await fsp.rm(paths.localTmp, { recursive: true });
+      await fsp.symlink(outside.dir, paths.localTmp);
+      await expect(new LocalStateFiles(paths).writeRunFiles(REQUEST, FILES)).rejects.toMatchObject({ code: "ELOOP" });
+      expect(await fsp.readdir(outside.dir)).toEqual([]);
+    } finally {
+      await outside.cleanup();
+    }
+  });
+
+  it("rejects with ELOOP when local/ is a symbolic link", async () => {
+    const outside = await createTempProject();
+    try {
+      await fsp.rm(paths.local, { recursive: true });
+      await fsp.mkdir(path.join(outside.dir, "tmp"));
+      await fsp.symlink(outside.dir, paths.local);
+      await expect(new LocalStateFiles(paths).writeRunFiles(REQUEST, FILES)).rejects.toMatchObject({ code: "ELOOP" });
+      expect(await fsp.readdir(path.join(outside.dir, "tmp"))).toEqual([]);
+    } finally {
+      await outside.cleanup();
+    }
+  });
+
+  it.each([
+    ["a path upwards", "../x"],
+    ["a path with a folder", "a/b"],
+    ["a backslash", `${REQUEST}.a\\b`],
+    ["dots only", `${REQUEST}..`],
+    ["the name of another request", `${OTHER_REQUEST}.context.md`],
+    ["the request id without an extension", REQUEST],
+    ["upper-case letters in the extension", `${REQUEST}.MD`],
+  ])("rejects %s as name and writes no file", async (_label, name) => {
+    const files = [FILES[0]!, { name, content: "x" }];
+    await expect(new LocalStateFiles(paths).writeRunFiles(REQUEST, files)).rejects.toThrow(/run file name/);
+    expect(await tmpEntries()).toEqual([]);
+  });
+
+  it("rejects a request id that is no ULID and writes no file", async () => {
+    const files = [{ name: "../../x.json", content: "x" }];
+    await expect(new LocalStateFiles(paths).writeRunFiles("../..", files)).rejects.toThrow(/request id/);
+    expect(await tmpEntries()).toEqual([]);
+  });
+
+  it("deleteRunFiles deletes only <requestId>.* and keeps the files of other requests", async () => {
+    const files = new LocalStateFiles(paths);
+    await files.writeRunFiles(REQUEST, FILES);
+    await files.writeRunFiles(OTHER_REQUEST, [{ name: `${OTHER_REQUEST}.context.md`, content: "other" }]);
+    await fsp.writeFile(path.join(paths.localTmp, `x${REQUEST}.md`), "not of the request");
+    await files.deleteRunFiles(REQUEST);
+    expect(await tmpEntries()).toEqual([`${OTHER_REQUEST}.context.md`, `x${REQUEST}.md`]);
+  });
+
+  it("deleteRunFiles: a missing file or a missing local/tmp is no error", async () => {
+    const files = new LocalStateFiles(paths);
+    await expect(files.deleteRunFiles(REQUEST)).resolves.toBeUndefined();
+    await fsp.rm(paths.localTmp, { recursive: true });
+    await expect(files.deleteRunFiles(REQUEST)).resolves.toBeUndefined();
+  });
+
+  it("deleteRunFiles removes no folder and follows no link, and touches nothing when local/tmp is a link", async () => {
+    const outside = await createTempProject();
+    try {
+      await fsp.writeFile(path.join(outside.dir, `${REQUEST}.context.md`), "outside");
+      await fsp.mkdir(path.join(paths.localTmp, `${REQUEST}.folder`));
+      await new LocalStateFiles(paths).deleteRunFiles(REQUEST);
+      expect(await tmpEntries()).toEqual([`${REQUEST}.folder`]);
+
+      await fsp.rm(paths.localTmp, { recursive: true });
+      await fsp.symlink(outside.dir, paths.localTmp);
+      await new LocalStateFiles(paths).deleteRunFiles(REQUEST);
+      expect(await fsp.readdir(outside.dir)).toEqual([`${REQUEST}.context.md`]);
+    } finally {
+      await outside.cleanup();
+    }
+  });
+
+  it("clearTempDir deletes all files in local/tmp/ and no error escapes", async () => {
+    const files = new LocalStateFiles(paths);
+    await files.writeRunFiles(REQUEST, FILES);
+    await fsp.writeFile(path.join(paths.localTmp, "leftover.tmp-1a2b3c4d"), "x");
+    await files.clearTempDir();
+    expect(await tmpEntries()).toEqual([]);
+    await fsp.rm(paths.localTmp, { recursive: true });
+    await expect(files.clearTempDir()).resolves.toBeUndefined();
+  });
+
+  it("AreaStore passes writeRunFiles, deleteRunFiles and clearTempDir on to LocalStateFiles", async () => {
+    const store = new AreaStore(paths);
+    await store.writeRunFiles(REQUEST, FILES);
+    expect(await tmpEntries()).toHaveLength(2);
+    await store.deleteRunFiles(REQUEST);
+    expect(await tmpEntries()).toEqual([]);
+    await store.writeRunFiles(REQUEST, FILES);
+    await store.clearTempDir();
+    expect(await tmpEntries()).toEqual([]);
   });
 });

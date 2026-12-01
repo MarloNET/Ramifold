@@ -29,7 +29,7 @@ export type AgentRunSpec = {
 export type AbortReason = "planner" | "instance_stopped";
 
 /** Cause of an incomplete run; `session_unknown` is internal only and never shown (TechSpec 2.6 rule 7). */
-export type AgentFailureCause = Exclude<CauseCode, "aborted_by_planner" | "unusable_result" | "external_change" | "node_deleted"> | "session_unknown";
+export type AgentFailureCause = Exclude<CauseCode, "aborted_by_planner" | "unusable_result" | "external_change" | "agent_too_old"> | "session_unknown";
 
 export type AgentRunResult =
   | { outcome: "complete"; sessionId: string | null; resultText: string }
