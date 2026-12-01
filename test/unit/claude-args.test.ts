@@ -49,6 +49,20 @@ describe("buildClaudeArgs", () => {
     );
   });
 
+  it.each(MODES)("AC-REQ-024-03: offers and allows no tool to write, delete or execute commands in mode $mode", (session) => {
+    const { args, settings } = run(session);
+    // Only the read tools are offered and allowed; writing, deleting and commands are denied once more in the settings.
+    for (const option of ["--tools", "--allowedTools"]) {
+      expect(args[args.indexOf(option) + 1]!.split(",")).toEqual(["Read", "Glob", "Grep", "WebSearch", "WebFetch"]);
+    }
+    expect(settings.permissions.allow).toEqual(["Read", "Glob", "Grep", "WebSearch", "WebFetch"]);
+    expect(settings.permissions.deny).toEqual(expect.arrayContaining(["Edit", "Write", "Bash", "NotebookEdit"]));
+    // Nothing widens the rights: no approval mode that skips the rules, no MCP server, no skill, no further folder.
+    expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
+    expect(args).toEqual(expect.arrayContaining(["--restricted", "--strict-mcp-config", "--disable-slash-commands"]));
+    expect(args.some((arg) => /--mcp-config|--dangerously|bypassPermissions|acceptEdits|--add-dir/.test(arg))).toBe(false);
+  });
+
   it.each(MODES)("AC-REQ-022-02: offers and allows web search and web fetch without asking in mode $mode", (session) => {
     const { args, settings } = run(session);
     for (const option of ["--tools", "--allowedTools"]) {
