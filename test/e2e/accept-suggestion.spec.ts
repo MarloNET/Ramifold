@@ -299,28 +299,33 @@ test("DER-54-05 (UI-005.empty): after the last card the panel closes, the node s
   await expectNoAxeViolations(page);
 });
 
-test("CR-225-04 (DER-54-05, UI-005.empty): the last card is created although saving failed (createdCount 1): MSG-002, the panel closes and the toast No suggestions left appears", async ({
-  page,
-  project,
-}) => {
-  await seed(project.dir);
-  await useSuggestions(project.dir, [SUGGESTIONS[0]!]);
-  await openSuggestions(page, 1);
-  // The server creates the node; the answer becomes the save_failed of a failure after the node file (e.g. its stamp).
-  await page.route("**/suggestions/accept", async (route) => {
-    await route.fetch();
-    await route.fulfill({
-      status: 500,
-      contentType: "application/json",
-      body: JSON.stringify({ error: { code: "save_failed", details: { cause: "disk_full", createdCount: 1 } } }),
+test.describe("CR-225-04 (DER-54-05, UI-005.empty): failed save after the last card was created", () => {
+  // The forced 500 answer is logged by the browser as a console error.
+  test.use({ expectedConsoleErrors: [/status of 500/] });
+
+  test("the last card is created although saving failed (createdCount 1): MSG-002, the panel closes and the toast No suggestions left appears", async ({
+    page,
+    project,
+  }) => {
+    await seed(project.dir);
+    await useSuggestions(project.dir, [SUGGESTIONS[0]!]);
+    await openSuggestions(page, 1);
+    // The server creates the node; the answer becomes the save_failed of a failure after the node file (e.g. its stamp).
+    await page.route("**/suggestions/accept", async (route) => {
+      await route.fetch();
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "save_failed", details: { cause: "disk_full", createdCount: 1 } } }),
+      });
     });
+
+    await acceptButton(page, 1).click();
+
+    await expect(status(page, "No suggestions left")).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Your change was not saved. Cause: The disk is full." })).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(tree(page).getByRole("row", { name: "2.3 Chunking, No result yet", exact: true })).toBeVisible();
+    await expectNoAxeViolations(page);
   });
-
-  await acceptButton(page, 1).click();
-
-  await expect(status(page, "No suggestions left")).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: "Your change was not saved. Cause: The disk is full." })).toBeVisible();
-  await expect(panel(page)).toHaveCount(0);
-  await expect(tree(page).getByRole("row", { name: "2.3 Chunking, No result yet", exact: true })).toBeVisible();
-  await expectNoAxeViolations(page);
 });
