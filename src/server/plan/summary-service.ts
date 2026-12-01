@@ -3,6 +3,7 @@ import type { AgentRunResult, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, contextFingerprint, contextWithHistory } from "../context/context-builder";
+import { summarizeTask } from "../context/context-rules";
 import { renderHistory } from "../context/history-renderer";
 import { planSession } from "../context/session-planner";
 import { newId } from "../ids";
@@ -96,7 +97,7 @@ export class SummaryService {
       session.mode === "fork" && session.sessionId !== null ? { mode: "fork", sessionId: session.sessionId } : { mode: "new" };
     return {
       context: contextWithHistory(baseText, renderHistory(session.history)),
-      message: summaryTask(node.number, node.title),
+      message: summarizeTask(node.number === null ? node.title : `${node.number} ${node.title}`),
       session: agentSession,
     };
   }
@@ -126,13 +127,4 @@ export class SummaryService {
       this.deps.editLockRegistry.clearSummaryRunning(planId, nodeId);
     }
   }
-}
-
-/** The task on stdin (TechSpec 2.10 "Auftrag über stdin"), never in the context file; the root has no number. */
-export function summaryTask(number: string | null, title: string): string {
-  const node = number === null ? title : `${number} ${title}`;
-  return (
-    `Write the result of the current node ${node} as Markdown. Base it on the context, especially the fixed plans of ` +
-    "the direct children, and on the previous conversation. Reply only with the result text, without an introduction."
-  );
 }
