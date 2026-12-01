@@ -393,6 +393,20 @@ describe("POST …/summary/request (TechSpec 2.10)", () => {
     window.close();
   });
 
+  it("node deleted while the summary runs and the run fails: failed with reason node_deleted, no cause, no log entry", async () => {
+    await scenario([{ actions: [{ type: "init" }, { type: "reply", parts: 5, partMs: 300, stopAfter: 2 }, { type: "error", message: "Connection error: fetch failed" }] }]);
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    const requested = await summarize(window, ID.n21);
+    expect(requested.status).toBe(202);
+    expect((await request(window, "DELETE", nodeUrl(ID.n21), {})).status).toBe(200);
+
+    expect(await finishedEvent(window, requested.body.requestId)).toMatchObject({ outcome: "failed", cause: null, saved: false, reason: "node_deleted" });
+    expect(t.errorLines).toEqual([]);
+    expect(await errorLogEntries()).toEqual([]);
+    window.close();
+  });
+
   it("an empty summary (summary_empty) creates no draft and ends failed with unusable_result", async () => {
     vi.stubEnv("RAMIFOLD_FAKE_SCENARIO_FILE", "");
     vi.stubEnv("RAMIFOLD_FAKE_SCENARIO", "summary_empty");

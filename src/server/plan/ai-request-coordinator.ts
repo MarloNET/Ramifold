@@ -284,10 +284,11 @@ export class AiRequestCoordinator {
 
   /** Waits for the run, starts the fallback run if due, then handles the end. */
   private async settle(slot: Slot, order: AiRequestOrder, spec: AgentRunSpec): Promise<void> {
-    let result = await slot.handle!.done;
-    const forkUnknown = spec.session.mode === "fork" && result.outcome === "failed" && result.cause === "session_unknown";
-    if (forkUnknown && order.prepareFallback !== undefined) result = await this.fallback(slot, order.prepareFallback, spec, result);
-    await this.end(slot, order, result);
+    const first = await slot.handle!.done;
+    const forkUnknown = spec.session.mode === "fork" && first.outcome === "failed" && first.cause === "session_unknown";
+    if (!forkUnknown || order.prepareFallback === undefined) return this.end(slot, order, first);
+    const { result, reported } = await this.fallback(slot, order.prepareFallback, spec, first);
+    await this.end(slot, order, result, reported);
   }
 
   /**
@@ -295,38 +296,58 @@ export class AiRequestCoordinator {
    * exactly once, same request id, run files written anew under the same names (context with the whole chat, settings
    * unchanged), the same message on stdin; the idle limit applies anew. Never a second fallback. Stopped by the planner
    * or the orderly shutdown before its start, it ends like that abort without a process; if preparing or writing
-   * fails, the `session_unknown` of the fork is the end.
+   * fails, the `session_unknown` of the fork is the end and the error is reported like in step 7 (write error →
+   * `save_failed` with `errno`, else `internal_error`), not as `ai_request_failed`.
    */
   private async fallback(
     slot: Slot,
     prepareFallback: (requestId: string) => Promise<AiRequestRun>,
     spec: AgentRunSpec,
     unknown: AgentRunResult,
-  ): Promise<AgentRunResult> {
+  ): Promise<{ result: AgentRunResult; reported: boolean }> {
     try {
       const next: AgentRunSpec = { ...spec, ...(await prepareFallback(spec.requestId)) };
       if (slot.abortedBy === null && !this.stopping) {
-        await this.deps.areaStore.writeRunFiles(spec.requestId, this.deps.agentGateway.runFiles(next));
+        const files = this.deps.agentGateway.runFiles(next);
+        try {
+          await this.deps.areaStore.writeRunFiles(spec.requestId, files);
+        } catch (error) {
+          const errno = (error as NodeJS.ErrnoException | null)?.code;
+          if (typeof errno !== "string" || !errno.startsWith("E")) throw error;
+          const { info } = slot;
+          await this.deps.errorReporter.report({
+            kind: "save_failed",
+            cause: writeCauseOf(errno),
+            planId: info.planId,
+            nodeId: info.nodeId,
+            nodeNumber: info.nodeNumber,
+            detail: errno,
+          });
+          return { result: unknown, reported: true };
+        }
       }
       // Check point synchronously right before the start, like for the first run (TechSpec 2.6, N-18).
       if (this.stopping) slot.abortedBy ??= "instance_stopped";
-      if (slot.abortedBy === "planner") return { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
+      if (slot.abortedBy === "planner") {
+        return { result: { outcome: "aborted", cause: "aborted_by_planner", sessionId: null }, reported: false };
+      }
       if (slot.abortedBy === "instance_stopped") {
-        return { outcome: "failed", cause: "instance_stopped", sessionId: null, exitCode: null, signal: null };
+        return { result: { outcome: "failed", cause: "instance_stopped", sessionId: null, exitCode: null, signal: null }, reported: false };
       }
       slot.handle = this.deps.agentGateway.run(next);
-    } catch {
-      return unknown;
+    } catch (error) {
+      await this.internalError(error);
+      return { result: unknown, reported: true };
     }
-    return slot.handle.done;
+    return { result: await slot.handle.done, reported: false };
   }
 
   /**
    * End of every request (TechSpec 2.6): kind-specific saving, then free the slot, delete the run files, send
    * `ai_request_finished` to all windows and report the error (all causes except abort by the planner, change from
-   * outside and node deletion).
+   * outside and node deletion). `reported`: the error is reported already (the fallback run could not start).
    */
-  private async end(slot: Slot, order: AiRequestOrder, result: AgentRunResult): Promise<void> {
+  private async end(slot: Slot, order: AiRequestOrder, result: AgentRunResult, reported = false): Promise<void> {
     let end: AiRequestEnd;
     try {
       end = order.finish === undefined ? endOf(result) : await order.finish(result);
@@ -343,7 +364,7 @@ export class AiRequestCoordinator {
       kind: info.kind,
       ...end,
     });
-    if (end.outcome === "complete" || end.cause === null || end.reason !== null) return;
+    if (reported || end.outcome === "complete" || end.cause === null || end.reason !== null) return;
     if (UNREPORTED_CAUSES.includes(end.cause)) return;
     await this.deps.errorReporter.report({
       kind: "ai_request_failed",

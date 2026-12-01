@@ -105,7 +105,8 @@ export class SummaryService {
   /**
    * End of the run (TechSpec 2.10 "Ende"), before the slot is freed: a complete result that is not empty after trimming
    * replaces the AI draft of the node; empty → `failed` `unusable_result`; an error or an abort leaves everything
-   * unchanged; nothing if the node was deleted. `summaryRunning` is cleared in every case.
+   * unchanged; nothing if the node was deleted, and an error then ends with `node_deleted` instead of its cause, so it
+   * is not reported (TechSpec 2.6 "Ende jeder Anfrage"). `summaryRunning` is cleared in every case.
    */
   private async finish(planId: string, nodeId: string, result: AgentRunResult): Promise<AiRequestEnd> {
     try {
@@ -113,12 +114,12 @@ export class SummaryService {
         case "aborted":
           return { outcome: "aborted", cause: result.cause, saved: false, reason: null };
         case "failed":
+          if (await this.nodeDeleted(planId, nodeId)) return NODE_DELETED;
           // `session_unknown` is internal; after a fork it was handled by the fallback run.
           return { outcome: "failed", cause: result.cause === "session_unknown" ? "unknown" : result.cause, saved: false, reason: null };
         case "complete": {
           if (result.resultText.trim() === "") return { outcome: "failed", cause: "unusable_result", saved: false, reason: null };
-          const { plan } = await this.deps.planRegistry.getLoaded(planId);
-          if (!plan.nodes.some((node) => node.id === nodeId)) return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
+          if (await this.nodeDeleted(planId, nodeId)) return NODE_DELETED;
           this.deps.aiDraftStore.set(planId, nodeId, { draftId: newId(), content: result.resultText, createdAt: isoNow(this.clock) });
           return { outcome: "complete", cause: null, saved: true, reason: null };
         }
@@ -127,4 +128,11 @@ export class SummaryService {
       this.deps.editLockRegistry.clearSummaryRunning(planId, nodeId);
     }
   }
+
+  private async nodeDeleted(planId: string, nodeId: string): Promise<boolean> {
+    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+    return !plan.nodes.some((node) => node.id === nodeId);
+  }
 }
+
+const NODE_DELETED: AiRequestEnd = { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };

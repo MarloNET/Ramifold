@@ -492,6 +492,37 @@ describe("AiRequestCoordinator fallback after session_unknown of a fork (TechSpe
     expect(t.coordinator.running).toBeNull();
   });
 
+  it("a write error of the fallback's run files is reported like step 7 (save_failed with errno), not as ai_request_failed", async () => {
+    const options: Options = {};
+    const t = setup(options);
+    const { requestId } = await t.coordinator.start({ ...forkOrder(t, [], []), finish: undefined });
+    options.writeError = errnoError("EACCES");
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.log.filter((entry) => entry === "run")).toHaveLength(1);
+    expect(t.reports).toEqual([{ kind: "save_failed", cause: "no_permission", planId: PLAN_ID, nodeId: N1, nodeNumber: "1", detail: "EACCES" }]);
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "incomplete", cause: "unknown" })]);
+    expect(t.deleted).toEqual([requestId]);
+    expect(t.coordinator.running).toBeNull();
+  });
+
+  it("any other error while preparing the fallback is reported as internal_error with the error class", async () => {
+    const t = setup();
+    const { requestId } = await t.coordinator.start({
+      ...forkOrder(t, [], []),
+      prepareFallback: async () => {
+        throw new TypeError("broken");
+      },
+      finish: undefined,
+    });
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.log.filter((entry) => entry === "run")).toHaveLength(1);
+    expect(t.reports).toEqual([{ kind: "internal_error", detail: "TypeError" }]);
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "incomplete", cause: "unknown" })]);
+    expect(t.coordinator.running).toBeNull();
+  });
+
   it("the orderly shutdown before the fallback starts: no second run, the end is instance_stopped", async () => {
     const t = setup();
     const finishes: AgentRunResult[] = [];
