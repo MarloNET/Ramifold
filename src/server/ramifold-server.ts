@@ -16,15 +16,18 @@ import { systemClock } from "./clock";
 import { WindowHub } from "./events/window-hub";
 import { createHttpApp } from "./http/create-http-app";
 import { ErrorReporter } from "./observability/error-reporter";
+import { AiDraftStore } from "./plan/ai-draft-store";
 import { AiRequestCoordinator } from "./plan/ai-request-coordinator";
 import { ChatService } from "./plan/chat-service";
 import { ConsentService } from "./plan/consent-service";
+import { EditLockRegistry } from "./plan/edit-lock-registry";
 import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
 import { PlanRegistry } from "./plan/plan-registry";
 import { ResultService } from "./plan/result-service";
 import { SuggestionService } from "./plan/suggestion-service";
 import { SuggestionStore } from "./plan/suggestion-store";
+import { SummaryService } from "./plan/summary-service";
 import { InstanceGuard } from "./startup/instance-guard";
 import { InstanceLock } from "./startup/instance-lock";
 import { RunningInstanceProbe } from "./startup/running-instance-probe";
@@ -82,6 +85,17 @@ const guard = new InstanceGuard({
       suggestionStore: new SuggestionStore(),
       agent: agentGateway,
     });
+    const aiDraftStore = new AiDraftStore();
+    const editLockRegistry = new EditLockRegistry();
+    const summaryService = new SummaryService({
+      planRegistry,
+      areaStore,
+      aiRequestCoordinator,
+      agent: agentGateway,
+      aiDraftStore,
+      editLockRegistry,
+      clock: systemClock,
+    });
     services = { areaStore, aiRequestCoordinator };
     const app = createHttpApp({
       instance: { instanceId, projectFolder, simulated: options.simulated, ramifoldVersion },
@@ -89,11 +103,14 @@ const guard = new InstanceGuard({
       planService: new PlanService({
         planRegistry,
         treeEditService: new TreeEditService({ planRegistry, clock: systemClock }),
-        resultService: new ResultService({ planRegistry, clock: systemClock }),
+        resultService: new ResultService({ planRegistry, aiDraftStore, editLockRegistry, clock: systemClock }),
         consentService,
         aiRequestCoordinator,
         chatService,
         suggestionService,
+        summaryService,
+        aiDraftStore,
+        editLockRegistry,
       }),
       webRoot,
     });

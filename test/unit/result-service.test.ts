@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { NodeFile, ResultVersionFile } from "../../src/server/area/file-schemas";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
-import { NodeNotFoundError, ValidationFailedError } from "../../src/server/plan/plan-errors";
+import { AiDraftStore } from "../../src/server/plan/ai-draft-store";
+import { EditLockRegistry } from "../../src/server/plan/edit-lock-registry";
+import { NodeNotFoundError, PlanReadOnlyError, ResultLockedError, ValidationFailedError } from "../../src/server/plan/plan-errors";
 import type { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { ResultService } from "../../src/server/plan/result-service";
 
 // TechSpec 2.5 "Speichern" (REQ-042): the content is checked with `nonEmptyTextRule` before the write job and saved
-// unchanged as a new version; the node must exist inside the write job.
+// unchanged as a new version; the node must exist inside the write job. While a summary runs the result is locked;
+// saving or discarding an edit from the AI draft removes that draft (TechSpec 2.5, 2.10, REQ-073; task #129).
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
 const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R1N0";
@@ -22,7 +25,7 @@ const node = (id: string, parentId: string | null, position: string): NodeFile =
   updatedAt: "2026-11-03T10:00:00.000Z",
 });
 
-function setup() {
+function setup(state: "writable" | "read_only" = "writable") {
   const plan = {
     planId: PLAN_ID,
     title: "Root",
@@ -32,7 +35,8 @@ function setup() {
     chats: new Map(),
   } as LoadedPlan;
   const written: ResultVersionFile[] = [];
-  const planRegistry: Pick<PlanRegistry, "writeResultVersion"> = {
+  const planRegistry: Pick<PlanRegistry, "getLoaded" | "writeResultVersion"> = {
+    getLoaded: async () => ({ state, plan }) as Awaited<ReturnType<PlanRegistry["getLoaded"]>>,
     writeResultVersion: async (_planId, build) => {
       const version = build(plan);
       written.push(version);
@@ -40,7 +44,10 @@ function setup() {
       return plan;
     },
   };
-  return { service: new ResultService({ planRegistry, clock: { now: () => new Date(at) } }), written };
+  const aiDraftStore = new AiDraftStore();
+  const editLockRegistry = new EditLockRegistry();
+  const service = new ResultService({ planRegistry, aiDraftStore, editLockRegistry, clock: { now: () => new Date(at) } });
+  return { service, written, aiDraftStore, editLockRegistry };
 }
 
 const concept = (content: string) => ({ status: "concept" as const, content, basis: "empty" as const, aiDraftId: null });
@@ -72,5 +79,56 @@ describe("ResultService.saveResult", () => {
     const { service, written } = setup();
     await expect(service.saveResult(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N9", concept("x"))).rejects.toBeInstanceOf(NodeNotFoundError);
     expect(written).toEqual([]);
+  });
+});
+
+describe("ResultService and the AI draft (TechSpec 2.5, 2.10, REQ-073)", () => {
+  const DRAFT = { draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R1D1", content: "## Draft", createdAt: at };
+  const fromDraft = (status: "concept" | "fixed", aiDraftId: string) => ({ status, content: "## Draft edited", basis: "ai_draft" as const, aiDraftId });
+
+  it("DER-57-02: saving with basis ai_draft and the id of the current AI draft removes the draft", async () => {
+    for (const status of ["concept", "fixed"] as const) {
+      const { service, written, aiDraftStore } = setup();
+      aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+      await service.saveResult(PLAN_ID, NODE, fromDraft(status, DRAFT.draftId));
+      expect(written.at(-1)).toMatchObject({ status, content: "## Draft edited" });
+      expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
+    }
+  });
+
+  it("saving with another basis or the id of an older draft keeps the current AI draft", async () => {
+    const { service, aiDraftStore } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await service.saveResult(PLAN_ID, NODE, { status: "concept", content: "x", basis: "saved", aiDraftId: null });
+    await service.saveResult(PLAN_ID, NODE, fromDraft("concept", "01JDQ7Z8M3A6Y2W4X5V7T9R1D0"));
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+  });
+
+  it("while a summary runs for the node, saving is 409 result_locked summary_running and nothing is written", async () => {
+    const { service, written, editLockRegistry } = setup();
+    editLockRegistry.setSummaryRunning(PLAN_ID, NODE);
+    const error = await service.saveResult(PLAN_ID, NODE, concept("x")).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ResultLockedError);
+    expect((error as ResultLockedError).details).toEqual({ reason: "summary_running" });
+    expect(written).toEqual([]);
+  });
+
+  it("DER-57-02: releaseResultLock with discardAiDraftId removes the current AI draft; without it the draft stays", async () => {
+    const { service, aiDraftStore } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: null });
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+    await service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: DRAFT.draftId });
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
+  });
+
+  it("releaseResultLock: unknown node is 404; discarding in a read-only plan is 409 plan_read_only and keeps the draft", async () => {
+    const { service } = setup();
+    await expect(service.releaseResultLock(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N9", { discardAiDraftId: null })).rejects.toBeInstanceOf(NodeNotFoundError);
+    const readOnly = setup("read_only");
+    readOnly.aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: null })).resolves.toBeUndefined();
+    await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: DRAFT.draftId })).rejects.toBeInstanceOf(PlanReadOnlyError);
+    expect(readOnly.aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
   });
 });

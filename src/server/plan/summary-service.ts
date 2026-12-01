@@ -1,0 +1,135 @@
+import type { RequestSummaryRequestDto, RequestSummaryResponseDto } from "../../shared/api-schemas";
+import type { AgentRunResult, AgentSession } from "../agent/agent-port";
+import type { AreaStore } from "../area/area-store";
+import { isoNow, systemClock, type Clock } from "../clock";
+import { buildContext, contextFingerprint, contextWithHistory } from "../context/context-builder";
+import { summarizeTask } from "../context/context-rules";
+import { renderHistory } from "../context/history-renderer";
+import { planSession, type SessionPlanInput } from "../context/session-planner";
+import { newId } from "../ids";
+import type { AiDraftStore } from "./ai-draft-store";
+import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
+import { contextNodes } from "./chat-service";
+import { projectChat } from "./chat-projection";
+import type { EditLockRegistry } from "./edit-lock-registry";
+import { NodeNotFoundError, ReplaceConfirmationRequiredError } from "./plan-errors";
+import type { PlanRegistry } from "./plan-registry";
+import { buildTree } from "./tree-model";
+
+// "Summarize with AI" (TechSpec 2.10, F-10; REQ-041, REQ-073): an AI request of kind `summarize` over the
+// AiRequestCoordinator. Step 7 builds the base text, reads chat and session entry and lets planSession fork the chat
+// session or plan a new one-time session; the task goes only over stdin. A fork that ends with `session_unknown` gets
+// exactly one fallback run with the whole chat, run by the coordinator from `fallbackContext` (TechSpec 2.8). While the request runs, the result of the node is
+// `summary_running` (EditLockRegistry). A complete, non-empty result becomes the AI draft of the instance (AiDraftStore);
+// result status, chat and `sessions.json` stay unchanged. Error banner MSG-016 follows with task #130, the replace
+// dialog UI-010 with task #132, the lock between windows with feature #12.
+
+export class SummaryService {
+  private readonly clock: Clock;
+
+  constructor(
+    private readonly deps: {
+      planRegistry: Pick<PlanRegistry, "getLoaded">;
+      areaStore: Pick<AreaStore, "readSessionEntry">;
+      aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
+      agent: { kind: string; capabilities: { canForkSession: boolean } };
+      aiDraftStore: Pick<AiDraftStore, "get" | "set">;
+      editLockRegistry: Pick<EditLockRegistry, "setSummaryRunning" | "clearSummaryRunning">;
+      clock?: Clock;
+    },
+  ) {
+    this.clock = deps.clock ?? systemClock;
+  }
+
+  /**
+   * POST …/summary/request (TechSpec 2.6, 2.10): the preconditions of the coordinator with the additional check of
+   * step 2 (an AI draft exists and `replaceConfirmed` is not true → `409 replace_confirmation_required`); answers once
+   * the process runs (`202`).
+   */
+  async requestSummary(planId: string, nodeId: string, windowId: string, input: RequestSummaryRequestDto): Promise<RequestSummaryResponseDto> {
+    let running = false;
+    try {
+      return await this.deps.aiRequestCoordinator.start({
+        kind: "summarize",
+        planId,
+        nodeId,
+        windowId,
+        check: () => {
+          if (this.deps.aiDraftStore.get(planId, nodeId) !== null && input.replaceConfirmed !== true) {
+            throw new ReplaceConfirmationRequiredError();
+          }
+        },
+        prepare: () => {
+          this.deps.editLockRegistry.setSummaryRunning(planId, nodeId);
+          running = true;
+          return this.prepare(planId, nodeId);
+        },
+        finish: (result) => this.finish(planId, nodeId, result),
+      });
+    } catch (error) {
+      if (running) this.deps.editLockRegistry.clearSummaryRunning(planId, nodeId);
+      throw error;
+    }
+  }
+
+  /**
+   * Step 7 (TechSpec 2.8): base text and fingerprint from the saved plan, the whole saved chat and the session entry;
+   * planSession forks the chat session (context of the next chat message) or plans a new one-time session with the
+   * whole chat. A fork also gets the context with the whole chat for the one fallback run after `session_unknown`.
+   */
+  private async prepare(planId: string, nodeId: string): Promise<AiRequestRun> {
+    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+    const node = buildTree(plan).find((candidate) => candidate.id === nodeId);
+    const baseText = buildContext({ title: plan.title, nodes: contextNodes(plan) }, nodeId);
+    if (node === undefined || baseText === null) throw new NodeNotFoundError(planId, nodeId);
+    const chat = plan.chats.get(nodeId) ?? null;
+    const input: SessionPlanInput = {
+      kind: "summarize",
+      fingerprint: contextFingerprint(baseText),
+      entries: projectChat(chat).entries,
+      sessionEntry: chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId),
+      agent: this.deps.agent,
+    };
+    const session = planSession(input);
+    const context = contextWithHistory(baseText, renderHistory(session.history));
+    const message = summarizeTask(node.number === null ? node.title : `${node.number} ${node.title}`);
+    if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
+    const fallback = planSession({ ...input, sessionUnknown: true });
+    const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
+    return { context, message, session: agentSession, fallbackContext: contextWithHistory(baseText, renderHistory(fallback.history)) };
+  }
+
+  /**
+   * End of the run (TechSpec 2.10 "Ende"), before the slot is freed: a complete result that is not empty after trimming
+   * replaces the AI draft of the node; empty → `failed` `unusable_result`; an error or an abort leaves everything
+   * unchanged; nothing if the node was deleted, and an error then ends with `node_deleted` instead of its cause, so it
+   * is not reported (TechSpec 2.6 "Ende jeder Anfrage"). `summaryRunning` is cleared in every case.
+   */
+  private async finish(planId: string, nodeId: string, result: AgentRunResult): Promise<AiRequestEnd> {
+    try {
+      switch (result.outcome) {
+        case "aborted":
+          return { outcome: "aborted", cause: result.cause, saved: false, reason: null };
+        case "failed":
+          if (await this.nodeDeleted(planId, nodeId)) return NODE_DELETED;
+          // `session_unknown` is internal; after a fork it was handled by the fallback run.
+          return { outcome: "failed", cause: result.cause === "session_unknown" ? "unknown" : result.cause, saved: false, reason: null };
+        case "complete": {
+          if (result.resultText.trim() === "") return { outcome: "failed", cause: "unusable_result", saved: false, reason: null };
+          if (await this.nodeDeleted(planId, nodeId)) return NODE_DELETED;
+          this.deps.aiDraftStore.set(planId, nodeId, { draftId: newId(), content: result.resultText, createdAt: isoNow(this.clock) });
+          return { outcome: "complete", cause: null, saved: true, reason: null };
+        }
+      }
+    } finally {
+      this.deps.editLockRegistry.clearSummaryRunning(planId, nodeId);
+    }
+  }
+
+  private async nodeDeleted(planId: string, nodeId: string): Promise<boolean> {
+    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+    return !plan.nodes.some((node) => node.id === nodeId);
+  }
+}
+
+const NODE_DELETED: AiRequestEnd = { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };

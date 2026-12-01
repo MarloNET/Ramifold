@@ -5,7 +5,9 @@ import type { AiRequestInfo } from "../../src/shared/sse-events";
 import { ChatMessageView, formatChatTime } from "../../src/web/screens/workspace/ChatMessageView";
 import { shownChatEntries } from "../../src/web/screens/workspace/ChatSection";
 import { NodeHeader } from "../../src/web/screens/workspace/NodeHeader";
+import type { ApiClient } from "../../src/web/api/api-client";
 import { ResultSection } from "../../src/web/screens/workspace/ResultSection";
+import { windowStore } from "../../src/web/state/window-store";
 
 // Display units of the node area of UI-003 (task #78): NodeHeader, ResultSection, ChatMessageView; the running
 // indicator in the chat (task #112).
@@ -83,17 +85,23 @@ describe("NodeHeader", () => {
 });
 
 const noEdit = () => undefined;
+const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+const NODE = { id: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", number: "2", title: "Retrieval" };
+/** Props for "Summarize with AI"; rendering never sends a request. */
+const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, onSummaryRequested: noEdit };
 
 describe("ResultSection", () => {
   it("has the action Edit result with the symbol pencil in the head of the section, with and without a result", () => {
     for (const result of [null, { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "x", savedAt: "2026-11-24T10:00:00.000Z" }]) {
-      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} />);
+      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} />);
       expect(html).toMatch(/class="node-section__head">[\s\S]*<button type="button" class="button"><svg[^>]*data-icon="edit-result"[\s\S]*Edit result<\/button>/);
+      // DER-57-01: "Summarize with AI" with the symbol sparkles after "Edit result".
+      expect(html).toMatch(/Edit result<\/button><button type="button" class="button"><svg[^>]*data-icon="summarize"[^>]*>[\s\S]*Summarize with AI<\/button>/);
     }
   });
 
   it("without a version: No result yet. with the pill No result yet (status-none)", () => {
-    const html = renderToStaticMarkup(<ResultSection result={null} backflow={[]} onEditResult={noEdit} />);
+    const html = renderToStaticMarkup(<ResultSection result={null} backflow={[]} onEditResult={noEdit} {...summary} />);
     expect(html).toContain("No result yet.");
     expect(html).toContain('data-kind="open"');
     expect(html).toContain('data-icon="status-none"');
@@ -104,7 +112,7 @@ describe("ResultSection", () => {
     ["fixed", "Fixed plan", "status-fixed"],
   ] as const)("with a %s version: its content and the pill %s", (status, word, icon) => {
     const html = renderToStaticMarkup(
-      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status, content: "Hybride Suche", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} />,
+      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status, content: "Hybride Suche", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} {...summary} />,
     );
     expect(html).toContain(`>${word}</span>`);
     expect(html).toContain(`data-icon="${icon}"`);
@@ -119,19 +127,19 @@ describe("ResultSection with a backflow note (REQ-046, DER-33-01)", () => {
   const chunking = { nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R8A3", number: "2.1", title: "Chunking" };
 
   it("one child: an info banner (role status, symbol info) with the singular text before the head of the section", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[embedding]} onEditResult={noEdit} />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[embedding]} onEditResult={noEdit} {...summary} />);
     expect(html).toMatch(
       /<div class="banner" data-variant="info" role="status"><svg[^>]*data-icon="info"[\s\S]*Child 2\.2 Embedding-Modell was fixed after this result was last saved\.<\/div><\/div><div class="node-section__head">/,
     );
   });
 
   it("several children: the plural text with the children in the given order", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[chunking, embedding]} onEditResult={noEdit} />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[chunking, embedding]} onEditResult={noEdit} {...summary} />);
     expect(html).toContain("Children 2.1 Chunking, 2.2 Embedding-Modell were fixed after this result was last saved.");
   });
 
   it("an empty note: no banner", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} />);
     expect(html).not.toContain("banner");
   });
 });
@@ -139,7 +147,7 @@ describe("ResultSection with a backflow note (REQ-046, DER-33-01)", () => {
 describe("ResultSection with Markdown", () => {
   it("shows the content as Markdown (AC-REQ-048-02)", () => {
     const html = renderToStaticMarkup(
-      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} />,
+      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} {...summary} />,
     );
     expect(html).toContain('<div class="result-content"><div class="markdown"><h2>Wahl</h2>');
     expect(html).toContain("<td>1</td>");
@@ -263,5 +271,42 @@ describe("shownChatEntries", () => {
 
   it("a suggestion or summary request shows no running answer in the chat", () => {
     expect(shownChatEntries([question], { ...running, kind: "suggest" })).toEqual([question]);
+  });
+});
+
+describe("ResultSection while an AI request runs (DER-57-01, TechSpec 2.10)", () => {
+  const info = (nodeId: string, kind: "chat" | "summarize") => ({ requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId, nodeNumber: "2", nodeTitle: "Retrieval", kind });
+  const render = () => renderToStaticMarkup(<ResultSection result={null} backflow={[]} onEditResult={noEdit} {...summary} />);
+  const button = (html: string, name: string) => new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*${name}</button>`).exec(html)?.[0] ?? "";
+
+  it("no request: both actions enabled, no running indicator", () => {
+    const html = render();
+    expect(button(html, "Edit result")).not.toContain("aria-disabled");
+    expect(button(html, "Summarize with AI")).not.toContain("aria-disabled");
+    expect(html).not.toContain("AI request running");
+  });
+
+  it("a summary of this node: Edit result and Summarize with AI aria-disabled, running indicator with loader-circle", () => {
+    windowStore.aiRequestStarted(info(NODE.id, "summarize"));
+    try {
+      const html = render();
+      expect(button(html, "Edit result")).toContain('aria-disabled="true"');
+      expect(button(html, "Summarize with AI")).toContain('aria-disabled="true"');
+      expect(html).toMatch(/<p class="ai-running-indicator" role="status"><svg[^>]*data-icon="ai-running"[^>]*>[\s\S]*AI request running in 2 Retrieval<\/p>/);
+    } finally {
+      windowStore.aiRequestFinished({ requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId: NODE.id, kind: "summarize", outcome: "complete", cause: null, saved: true, reason: null });
+    }
+  });
+
+  it("another request (chat elsewhere): only Summarize with AI is aria-disabled, no running indicator here", () => {
+    windowStore.aiRequestStarted(info("01JDQ7Z8M3A6Y2W4X5V7T9R1N4", "chat"));
+    try {
+      const html = render();
+      expect(button(html, "Edit result")).not.toContain("aria-disabled");
+      expect(button(html, "Summarize with AI")).toContain('aria-disabled="true"');
+      expect(html).not.toContain("AI request running");
+    } finally {
+      windowStore.aiRequestFinished({ requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N4", kind: "chat", outcome: "complete", cause: null, saved: true, reason: null });
+    }
   });
 });

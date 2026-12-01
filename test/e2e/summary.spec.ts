@@ -1,0 +1,287 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { expect, ramifoldTest } from "./fixtures";
+
+// "Summarize with AI" and the AI draft in UI-004 (task #129, story #57): UI-003 section "Result" (action, disabled
+// state, running indicator), UI-004 with "AI draft, not saved yet", saving and discarding the draft, and UI-009 before
+// the first request. docs/ux/screens/UI-003-workspace/screen.md, UI-004-result-editor/screen.md,
+// UI-009-data-notice/screen.md; TechSpec 2.5, 2.10, 2.11. AC-REQ-041-01, AC-REQ-041-02, DER-57-01, DER-57-02,
+// DER-57-04.
+
+/** fake-claude records every run in the project folder (outside `.ramifold/`). */
+const test = ramifoldTest.extend({
+  ramifoldEnv: async ({ project }, use) => use({ RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") }),
+});
+
+const RAG = {
+  planId: "01JDQ7Z8M3A6Y2W4X5V7T9RBP1",
+  root: "01JDQ7Z8M3A6Y2W4X5V7T9RBA0",
+  n1: "01JDQ7Z8M3A6Y2W4X5V7T9RBA1",
+  n2: "01JDQ7Z8M3A6Y2W4X5V7T9RBA2",
+  n21: "01JDQ7Z8M3A6Y2W4X5V7T9RBA3",
+  n22: "01JDQ7Z8M3A6Y2W4X5V7T9RBA4",
+};
+const FIXED_PLAN_22 = "Wir nutzen bge-m3 als Embedding-Modell.";
+const CONCEPT_2 = "Hybrid-Suche mit BM25 (Konzept)";
+/** First line of the summary of scenario `demo` (tools/fake-claude/scenarios.mjs). */
+const DRAFT_START = "## Result\n\nSimulated draft of the result.";
+
+async function seed(projectFolder: string, options: { consent?: boolean } = {}) {
+  await writeSeedArea(projectFolder);
+  const question = "01JDQ7Z8M3A6Y2W4X5V7T9RBQ0";
+  const answer = "01JDQ7Z8M3A6Y2W4X5V7T9RBQ1";
+  await writeSeedPlan(projectFolder, {
+    planId: RAG.planId,
+    createdAt: "2026-11-03T10:00:00.000Z",
+    nodes: [
+      { id: RAG.root, parentId: null, title: "Eigenes produktives RAG", position: "a0" },
+      { id: RAG.n1, parentId: RAG.root, title: "Datenquellen und Ingestion", position: "a0" },
+      { id: RAG.n2, parentId: RAG.root, title: "Retrieval", position: "a1", objective: "Retrieval planen" },
+      { id: RAG.n21, parentId: RAG.n2, title: "Chunking", position: "a0" },
+      { id: RAG.n22, parentId: RAG.n2, title: "Embedding-Modell", position: "a1" },
+    ],
+    results: [
+      { id: "01JDQ7Z8M3A6Y2W4X5V7T9RBR1", nodeId: RAG.n2, status: "concept", content: CONCEPT_2, createdAt: "2026-11-20T10:00:00.000Z" },
+      { id: "01JDQ7Z8M3A6Y2W4X5V7T9RBR2", nodeId: RAG.n22, status: "fixed", content: FIXED_PLAN_22, createdAt: "2026-11-19T10:00:00.000Z" },
+    ],
+    chats: [
+      {
+        id: "01JDQ7Z8M3A6Y2W4X5V7T9RBC0",
+        nodeId: RAG.n2,
+        createdAt: "2026-11-24T09:42:00.000Z",
+        events: [
+          { t: "planner_message", id: question, text: "Wie kombinieren wir die Suche?", at: "2026-11-24T09:42:00.000Z" },
+          { t: "ai_start", id: answer, replyTo: question, sessionRebuilt: false, at: "2026-11-24T09:42:05.000Z" },
+          { t: "ai_text", id: answer, text: "Mit BM25 und Vektoren." },
+          { t: "ai_end", id: answer, status: "complete", at: "2026-11-24T09:42:20.000Z" },
+        ],
+      },
+    ],
+  });
+  if (options.consent !== false) {
+    await fsp.mkdir(path.join(projectFolder, ".ramifold", "local"), { recursive: true });
+    await fsp.writeFile(
+      path.join(projectFolder, ".ramifold", "local", "consent.json"),
+      JSON.stringify({ confirmedAt: "2026-11-24T09:00:00.000Z", noticeVersion: 1 }),
+    );
+  }
+}
+
+const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
+const editResult = (page: Page) => page.getByRole("button", { name: "Edit result" });
+const summarize = (page: Page) => page.getByRole("button", { name: "Summarize with AI" });
+const runningIndicator = (page: Page) => page.getByRole("status").filter({ hasText: "AI request running in 2 Retrieval" });
+const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
+const dataNotice = (page: Page) => page.getByRole("dialog", { name: "Your content is sent to the AI provider" });
+
+async function expectNoAxeViolations(page: Page) {
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
+}
+
+/** Opens the plan and node 2 Retrieval and waits until the consent of the window is loaded. */
+async function openRetrieval(page: Page) {
+  const consent = page.waitForResponse((response) => response.url().endsWith("/api/consent"));
+  await page.goto(`/plans/${RAG.planId}`);
+  await consent;
+  await tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
+}
+
+/** Every POST of the page to …/summary/request. */
+function recordRequests(page: Page): string[] {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/summary/request")) requests.push(request.postData() ?? "");
+  });
+  return requests;
+}
+
+async function records(projectFolder: string): Promise<Array<{ stdin: string; context: string }>> {
+  const dir = path.join(projectFolder, "record");
+  const names = (await fsp.readdir(dir).catch(() => [] as string[])).filter((name) => /^\d+\.json$/.test(name)).sort();
+  return Promise.all(names.map(async (name) => JSON.parse(await fsp.readFile(path.join(dir, name), "utf8"))));
+}
+
+test.describe("with scenario slow_10s", () => {
+  test.use({ ramifoldEnv: async ({ project }, use) => use({ RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record"), RAMIFOLD_FAKE_SCENARIO: "slow_10s" }) });
+
+  test("DER-57-01: while the summary runs, Edit result and Summarize with AI are aria-disabled in every window, with the running indicator", async ({
+    page,
+    context,
+    project,
+  }) => {
+    await seed(project.dir);
+    const other = await context.newPage();
+    await openRetrieval(page);
+    await openRetrieval(other);
+
+    await summarize(page).click();
+    for (const window of [page, other]) {
+      await expect(runningIndicator(window)).toBeVisible();
+      await expect(runningIndicator(window).locator('[data-icon="ai-running"]')).toBeVisible();
+      await expect(editResult(window)).toHaveAttribute("aria-disabled", "true");
+      await expect(summarize(window)).toHaveAttribute("aria-disabled", "true");
+    }
+    // The result stays readable; "Edit result" does not open the editor while the summary runs.
+    await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
+    await editResult(other).click({ force: true });
+    await expect(resultField(other)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    await expectNoAxeViolations(other);
+  });
+});
+
+test("AC-REQ-041-01, AC-REQ-041-02, DER-57-01: the agent gets the fixed plan of 2.2; UI-004 opens with the editable draft and 'AI draft, not saved yet'; result status and chat of 2 stay unchanged", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  const requests = recordRequests(page);
+  await openRetrieval(page);
+  await expect(page.locator(".chat-message")).toHaveCount(2);
+
+  await summarize(page).click();
+  await expect(runningIndicator(page)).toBeVisible();
+  expect(requests).toEqual([JSON.stringify({ replaceConfirmed: false })]);
+
+  // UI-004 with the draft: info banner, the draft editable in "Result (Markdown)", focus in the field.
+  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible({ timeout: 10_000 });
+  await expect(resultField(page)).toHaveValue(new RegExp(`^${DRAFT_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  await expect(resultField(page)).toBeEditable();
+  await expect(resultField(page)).toBeFocused();
+  await expect(page.getByRole("region", { name: "Preview" }).getByRole("heading", { name: "Result" })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // AC-REQ-041-01: the simulated agent got the fixed plan of child 2.2 in its context; the task on stdin.
+  const [run] = await records(project.dir);
+  expect(run!.context).toContain(`<child number="2.2" title="Embedding-Modell">`);
+  expect(run!.context).toContain(`<result status="fixed plan">${FIXED_PLAN_22}</result>`);
+  expect(run!.stdin).toMatch(/^Write the result of the current node 2 Retrieval as Markdown\./);
+
+  // AC-REQ-041-02: the result status of 2 is unchanged and its chat has no new message.
+  await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true })).toBeVisible();
+  await tree(page).getByRole("row", { name: "2.1 Chunking, No result yet", exact: true }).click();
+  await tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true }).click();
+  await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
+  await expect(page.locator(".chat-message")).toHaveCount(2);
+});
+
+test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft and its id and removes the draft; Discard draft removes it after the question", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  await openRetrieval(page);
+
+  // Save as fixed plan: basis ai_draft with the id, the editor closes as in UI-004.
+  await summarize(page).click();
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  await resultField(page).press("Control+End");
+  await resultField(page).pressSequentially("\n\nGeprüft.");
+  const saved = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/results"));
+  await page.getByRole("button", { name: "Save as fixed plan" }).click();
+  const body = JSON.parse((await saved).postData()!) as Record<string, unknown>;
+  expect(body).toMatchObject({ status: "fixed", basis: "ai_draft", aiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
+  expect(body.content).toMatch(/Geprüft\.$/);
+  await expect(page.locator(".toast").filter({ hasText: "Saved as fixed plan" })).toBeVisible();
+  await expect(resultField(page)).toHaveCount(0);
+  await expect(page.locator(".result-content")).toContainText("Geprüft.");
+  await expect(tree(page).getByRole("row", { name: "2 Retrieval, Fixed plan", exact: true })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // The draft is gone: a new summary needs no confirmation to replace (202, not 409 replace_confirmation_required).
+  const requested = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
+  await summarize(page).click();
+  expect((await requested).status()).toBe(202);
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+
+  // Discard draft after a change: the question "Discard the draft?", then the draft is removed in the instance.
+  await resultField(page).fill("Geändert");
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  const question = page.getByRole("dialog", { name: "Discard the draft?" });
+  await expect(question).toBeVisible();
+  await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await expectNoAxeViolations(page);
+  const discarded = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
+  await question.getByRole("button", { name: "Discard" }).click();
+  expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
+  await expect(resultField(page)).toHaveCount(0);
+  await expect(editResult(page)).toBeFocused();
+  await expect(page.locator(".result-content")).toContainText("Geprüft.");
+  const again = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
+  await summarize(page).click();
+  expect((await again).status()).toBe(202);
+});
+
+test("DER-57-02: Discard draft without a change removes the draft without the question; Save as concept from the AI draft saves with basis ai_draft and its id", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  await openRetrieval(page);
+
+  // Discard draft unchanged: no question, the draft is removed in the instance and the editor closes.
+  await summarize(page).click();
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  const discarded = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
+  await expect(page.getByRole("dialog", { name: "Discard the draft?" })).toHaveCount(0);
+  await expect(resultField(page)).toHaveCount(0);
+  await expect(editResult(page)).toBeFocused();
+  await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
+
+  // The draft is gone: a new summary needs no confirmation to replace (202, not 409 replace_confirmation_required).
+  const requested = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
+  await summarize(page).click();
+  expect((await requested).status()).toBe(202);
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+
+  // Save as concept: basis ai_draft with the id, the editor closes as in UI-004.
+  const saved = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/results"));
+  await page.getByRole("button", { name: "Save as concept" }).click();
+  const body = JSON.parse((await saved).postData()!) as Record<string, unknown>;
+  expect(body).toMatchObject({ status: "concept", basis: "ai_draft", aiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
+  expect(String(body.content).startsWith(DRAFT_START)).toBe(true);
+  await expect(page.locator(".toast").filter({ hasText: "Saved as concept" })).toBeVisible();
+  await expect(resultField(page)).toHaveCount(0);
+  await expect(page.locator(".result-content")).toContainText("Simulated draft of the result.");
+  await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true })).toBeVisible();
+  await expectNoAxeViolations(page);
+  const again = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
+  await summarize(page).click();
+  expect((await again).status()).toBe(202);
+});
+
+test("DER-57-04: without confirmed data notice Summarize with AI opens UI-009; Cancel and ESC send nothing; after Continue the request runs", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir, { consent: false });
+  const requests = recordRequests(page);
+  await openRetrieval(page);
+
+  await summarize(page).click();
+  await expect(dataNotice(page)).toBeVisible();
+  await expect(dataNotice(page).getByRole("checkbox", { name: "I understand and want to continue" })).toBeVisible();
+  await expectNoAxeViolations(page);
+  await dataNotice(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(dataNotice(page)).toBeHidden();
+  await summarize(page).click();
+  await expect(dataNotice(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dataNotice(page)).toBeHidden();
+  expect(requests).toEqual([]);
+  expect(await records(project.dir)).toEqual([]);
+
+  await summarize(page).click();
+  await dataNotice(page).getByRole("checkbox", { name: "I understand and want to continue" }).check();
+  await dataNotice(page).getByRole("button", { name: "Continue" }).click();
+  await expect(dataNotice(page)).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible({ timeout: 10_000 });
+  expect(requests).toEqual([JSON.stringify({ replaceConfirmed: false })]);
+});

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Label, Text, TextArea, TextField } from "react-aria-components";
 import {
+  releaseResultLockResponseSchema,
   saveResultResponseSchema,
   validationFailedDetailsSchema,
   type NodeDetailDto,
@@ -24,9 +25,12 @@ import { messages } from "../../text/messages";
 // (the caller closes the editor and shows the toast). The preview renders with MarkdownView 250 ms after the last
 // input and is not announced (`aria-live="off"`). Ctrl/Cmd+S saves as concept instead of the save dialog of the
 // browser while the editor is open, wherever the focus is (listener on `document`). "Discard draft" asks "Discard the draft?" only if the text differs from the saved one.
-// "Save as fixed plan" saves the same way with status `fixed`, without a confirmation dialog (A-UX-02). Result lock,
-// window-local drafts (`inputStore`), AI drafts and the error banners (MSG-002, -004, -005, -013) follow with their
-// tasks.
+// "Save as fixed plan" saves the same way with status `fixed`, without a confirmation dialog (A-UX-02).
+// Opened with an AI draft (TechSpec 2.5, 2.10, REQ-073): the field starts with the draft, the banner says "AI draft, not
+// saved yet", saving sends `basis: "ai_draft"` with the `aiDraftId` (the server removes the draft), and "Discard draft"
+// removes the draft in the instance with `DELETE …/result-lock {discardAiDraftId}` before the editor closes (after the
+// question only if the text was changed). Result lock, window-local drafts (`inputStore`), the state during a summary
+// (UI-004.disabled) and the error banners (MSG-002, -004, -005, -013) follow with their tasks.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -35,13 +39,15 @@ export function ResultEditor(props: {
   planId: string;
   node: { id: string; number: string | null; title: string };
   saved: NodeDetailDto["result"];
+  /** The AI draft to start from; null starts from the saved result (or empty). */
+  aiDraft: NodeDetailDto["aiDraft"];
   onSaved: (saved: SaveResultResponseDto) => void;
   /** Discarding ends the editor without saving. */
   onClose: () => void;
 }) {
-  const { api, planId, node, saved, onSaved, onClose } = props;
-  const originalText = saved?.content ?? "";
-  const basis = saved === null ? "empty" : "saved";
+  const { api, planId, node, saved, aiDraft, onSaved, onClose } = props;
+  const originalText = aiDraft?.content ?? saved?.content ?? "";
+  const basis = aiDraft !== null ? "ai_draft" : saved === null ? "empty" : "saved";
   const [text, setText] = useState(originalText);
   const [preview, setPreview] = useState(originalText);
   const [required, setRequired] = useState(false);
@@ -72,7 +78,7 @@ export function ResultEditor(props: {
     savingRef.current = true;
     setSaving(true);
     try {
-      const body = { status, content: text, basis, aiDraftId: null };
+      const body = { status, content: text, basis, aiDraftId: aiDraft?.draftId ?? null };
       onSaved(await api.post(`/api/plans/${planId}/nodes/${node.id}/results`, saveResultResponseSchema, body));
     } catch (error) {
       savingRef.current = false;
@@ -85,9 +91,18 @@ export function ResultEditor(props: {
     }
   };
 
+  /** Ends the edit; an AI draft is removed in the instance first. */
+  const close = async () => {
+    if (aiDraft !== null) {
+      const url = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
+      if (!(await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId: aiDraft.draftId }).then(() => true, () => false))) return;
+    }
+    onClose();
+  };
+
   const discard = () => {
     if (savingRef.current) return;
-    if (text === originalText) onClose();
+    if (text === originalText) void close();
     else setConfirmDiscard(true);
   };
 
@@ -114,7 +129,9 @@ export function ResultEditor(props: {
           {node.title}
         </h1>
       </header>
-      <Banner variant="info">{basis === "empty" ? messages["UI-004.newResult"] : messages["UI-004.unsavedChanges"]}</Banner>
+      <Banner variant="info">
+        {basis === "ai_draft" ? messages["UI-004.aiDraft"] : basis === "empty" ? messages["UI-004.newResult"] : messages["UI-004.unsavedChanges"]}
+      </Banner>
       <div className="result-editor__columns">
         <TextField
           className="field result-editor__source"
@@ -186,7 +203,7 @@ export function ResultEditor(props: {
               <Button className="button" onPress={() => setConfirmDiscard(false)} autoFocus>
                 {messages["UI-004.keepEditing"]}
               </Button>
-              <Button className="button button--primary" onPress={onClose}>
+              <Button className="button button--primary" onPress={() => void close()}>
                 {messages["UI-004.discard"]}
               </Button>
             </>

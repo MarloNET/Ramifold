@@ -891,6 +891,23 @@ code {
   margin: 0;
 }
 
+/* "Edit result" and "Summarize with AI" while they are not available (UI-003 "disabled", default.png): light border
+   and muted text on the normal background, still focusable. */
+.node-section__actions .button[aria-disabled="true"] {
+  border-color: var(--divider);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* Running indicator of a summary (DESIGN.md "KI läuft": loader-circle in info with the text beside it). */
+.ai-running-indicator {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 12px;
+  color: var(--info);
+}
+
 .result-content {
   max-width: 84ch;
   padding: 16px 20px;
