@@ -241,9 +241,19 @@ describe("ChatMessageView running (DER-44-01)", () => {
     expect(html).toContain("AI request running in Eigenes produktives RAG<");
   });
 
-  it("delivered text stands above the running indicator", () => {
-    const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer("Erster Teil")} running={running} />);
+  it("AC-REQ-020-01: the live parts of the request stand above the running indicator (requesting window)", () => {
+    const live = { ...running, requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ02" };
+    windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", seq: 1, text: "Erster ", saved: true });
+    windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", seq: 2, text: "Teil", saved: true });
+    const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer()} running={live} />);
     expect(html).toMatch(/<div class="markdown"><p>Erster Teil<\/p><\/div><p class="chat-message__running"/);
+    windowStore.aiRequestFinished({ requestId: live.requestId, planId: live.planId, nodeId: live.nodeId, kind: "chat", outcome: "complete", cause: null, saved: true, reason: null });
+  });
+
+  it("CC-07: without live parts of the request the running answer shows no text, also if the entry has some", () => {
+    const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer("Teiltext")} running={running} />);
+    expect(html).not.toContain('class="markdown"');
+    expect(html).toContain("chat-message__running");
   });
 
   it("no indicator without a running request", () => {
