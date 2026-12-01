@@ -1,5 +1,5 @@
 import type { ChatViewDto, ContextPreviewDto, SendChatMessageRequestDto, SendChatMessageResponseDto } from "../../shared/api-schemas";
-import type { CauseCode } from "../../shared/codes";
+import { writeCauseOf, type CauseCode } from "../../shared/codes";
 import { nonEmptyTextRule } from "../../shared/validation-rules";
 import type { AgentRunResult } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
@@ -17,9 +17,9 @@ import type { WindowHub } from "../events/window-hub";
 import type { ErrorReporter } from "../observability/error-reporter";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat, type RunningChat } from "./chat-projection";
-import { NodeNotFoundError, SaveFailedError, ValidationFailedError, writeCauseOf } from "./plan-errors";
+import { NodeNotFoundError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
-import { buildTree, latestResultVersion } from "./tree-model";
+import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
 // Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
 // (the only access to the agent). Step 6 appends the question, step 7 builds the context and plans the session
@@ -167,7 +167,7 @@ export class ChatService {
     try {
       written = await this.writeChat(run, () => [line]);
     } catch (error) {
-      throw await this.reportSaveFailed(run, error);
+      throw this.saveFailed(error);
     }
     if (written === null) throw new NodeNotFoundError(run.planId, run.nodeId);
     run.chatId = written;
@@ -348,10 +348,9 @@ export class ChatService {
     }
   }
 
-  /** A failed write of the answer: `save_failed`, an error without errno `internal_error` with its class (TechSpec 2.14, CR-214-04). */
+  /** A failed write of the answer: WriteQueue reported `save_failed`; an error without errno is `internal_error` with its class (TechSpec 2.14, CR-214-04). */
   private async reportWriteFailure(run: ChatRun, error: unknown): Promise<void> {
-    const reported = await this.reportSaveFailed(run, error).catch(() => undefined);
-    if (reported === error) {
+    if (this.saveFailed(error) === error) {
       const detail = error instanceof Error ? error.constructor.name : "Error";
       await this.deps.errorReporter.report({ kind: "internal_error", detail }).catch(() => undefined);
     }
@@ -381,7 +380,7 @@ export class ChatService {
   private async writeChat(run: ChatRun, build: () => ChatEventLine[]): Promise<string | null> {
     const runtime = await this.deps.planRegistry.getLoaded(run.planId);
     const { plan } = runtime;
-    return this.deps.writeQueue.write(run.planId, runtime.stamp, async (touch) => {
+    return this.deps.writeQueue.write(run.planId, runtime.stamp, () => nodeRefOf(plan, run.nodeId), async (touch) => {
       if (!plan.nodes.some((node) => node.id === run.nodeId)) return null;
       const lines = build();
       const chat = plan.chats.get(run.nodeId);
@@ -400,23 +399,14 @@ export class ChatService {
   }
 
   /**
-   * Reports a failed chat write as `save_failed` (TechSpec 2.14) and returns `SaveFailedError` with its cause; a file
+   * Converts a failed chat write to `SaveFailedError` after WriteQueue has reported it; a file
    * without any `\n` (only from outside) counts as `file_system_error`. Other errors are passed on.
    */
-  private async reportSaveFailed(run: ChatRun, error: unknown): Promise<unknown> {
+  private saveFailed(error: unknown): unknown {
     const errno = (error as NodeJS.ErrnoException | null)?.code;
     const isErrno = typeof errno === "string" && errno.startsWith("E");
     if (!isErrno && !(error instanceof ChatFileWithoutNewlineError)) return error;
     const cause = isErrno ? writeCauseOf(errno) : "file_system_error";
-    const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
-    await this.deps.errorReporter.report({
-      kind: "save_failed",
-      cause,
-      planId: run.planId,
-      nodeId: run.nodeId,
-      nodeNumber: buildTree(plan).find((node) => node.id === run.nodeId)?.number ?? null,
-      ...(isErrno ? { detail: errno } : {}),
-    });
     return new SaveFailedError(cause);
   }
 }

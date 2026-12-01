@@ -1,5 +1,5 @@
 import type { CreatePlanResponseDto, PlanListItemDto } from "../../shared/api-schemas";
-import type { UnreadableCause } from "../../shared/codes";
+import { writeCauseOf, type UnreadableCause } from "../../shared/codes";
 import type { AreaStore } from "../area/area-store";
 import type { PlanStamp } from "../area/plan-stamp";
 import type { NodeFile, ResultVersionFile } from "../area/file-schemas";
@@ -8,7 +8,8 @@ import { WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { newId } from "../ids";
 import type { ErrorReporter } from "../observability/error-reporter";
-import { PlanNotFoundError, PlanUnreadableError } from "./plan-errors";
+import { PlanNotFoundError, PlanUnreadableError, SaveFailedError } from "./plan-errors";
+import { nodeRefOf } from "./tree-model";
 
 // Loaded plans and their runtime state (TechSpec 2.3 "Laden", 3.3 PlanRuntime, REQ-006, REQ-072, REQ-074). A plan is
 // loaded completely at the first listing (or when it is first asked for), checked, and kept until Ramifold ends.
@@ -95,13 +96,13 @@ export class PlanRegistry {
     const now = isoNow(this.clock);
     const planId = newId();
     const rootNodeId = newId();
-    await this.writeQueue.run(planId, async () => {
+    await this.writeQueue.write(planId, null, () => ({ nodeId: rootNodeId, nodeNumber: null }), async () => {
       await this.deps.areaStore.createPlan(
         { format: 1, id: planId, createdAt: now, profile: "software" },
         { id: rootNodeId, parentId: null, position: "a0", title: input.title, objective: input.objective, createdAt: now, updatedAt: now },
       );
       await this.ensureLoaded(planId);
-    });
+    }).catch(rethrowSaveFailed);
     return { planId, rootNodeId };
   }
 
@@ -112,8 +113,8 @@ export class PlanRegistry {
    * id; a written root also sets the plan title (the title of the root, TechSpec 3.1). A failed write leaves the loaded
    * plan unchanged. Returns the loaded plan.
    */
-  async writeNode(planId: string, build: (plan: LoadedPlan) => NodeFile): Promise<LoadedPlan> {
-    return this.writeNodes(planId, (plan) => [build(plan)]);
+  async writeNode(planId: string, nodeId: string, build: (plan: LoadedPlan) => NodeFile): Promise<LoadedPlan> {
+    return this.writeNodes(planId, nodeId, (plan) => [build(plan)]);
   }
 
   /**
@@ -121,10 +122,10 @@ export class PlanRegistry {
    * moving). The files are written one after another; each written node is kept in the loaded plan at once, so after
    * a failed write the loaded plan matches the files.
    */
-  async writeNodes(planId: string, build: (plan: LoadedPlan) => NodeFile[]): Promise<LoadedPlan> {
+  async writeNodes(planId: string, nodeId: string, build: (plan: LoadedPlan) => NodeFile[]): Promise<LoadedPlan> {
     const runtime = await this.getLoaded(planId);
     const { plan } = runtime;
-    return this.writeQueue.write(planId, runtime.stamp, async (touch) => {
+    return this.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
       for (const node of build(plan)) {
         touch(`nodes/${node.id}.json`);
         await this.deps.areaStore.writeNode(planId, node);
@@ -134,7 +135,7 @@ export class PlanRegistry {
         if (node.parentId === null) plan.title = node.title;
       }
       return plan;
-    });
+    }).catch(rethrowSaveFailed);
   }
 
   /**
@@ -144,11 +145,11 @@ export class PlanRegistry {
    * is taken over into the loaded plan at once; at the end the folders are synced. A failure midway passes the error
    * on; the loaded plan then matches the files, and with leaves first it is still a valid tree. Returns the loaded plan.
    */
-  async deleteNodes(planId: string, select: (plan: LoadedPlan) => string[]): Promise<LoadedPlan> {
+  async deleteNodes(planId: string, nodeId: string, select: (plan: LoadedPlan) => string[]): Promise<LoadedPlan> {
     const runtime = await this.getLoaded(planId);
     const { plan } = runtime;
     const { areaStore } = this.deps;
-    return this.writeQueue.write(planId, runtime.stamp, async (touch) => {
+    return this.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
       const nodeIds = select(plan);
       const chatFiles = await areaStore.chatFilesByNode(planId);
       for (const nodeId of nodeIds) {
@@ -166,7 +167,7 @@ export class PlanRegistry {
       }
       await areaStore.syncPlanFolders(planId);
       return plan;
-    });
+    }).catch(rethrowSaveFailed);
   }
 
   /**
@@ -175,16 +176,16 @@ export class PlanRegistry {
    * written atomically and then added to the versions of its node in the loaded plan; a failed write leaves the loaded
    * plan unchanged. Returns the loaded plan.
    */
-  async writeResultVersion(planId: string, build: (plan: LoadedPlan) => ResultVersionFile): Promise<LoadedPlan> {
+  async writeResultVersion(planId: string, nodeId: string, build: (plan: LoadedPlan) => ResultVersionFile): Promise<LoadedPlan> {
     const runtime = await this.getLoaded(planId);
     const { plan } = runtime;
-    return this.writeQueue.write(planId, runtime.stamp, async (touch) => {
+    return this.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
       const version = build(plan);
       touch(`results/${version.nodeId}/${version.id}.json`);
       await this.deps.areaStore.writeResultVersion(planId, version);
       plan.results.set(version.nodeId, [...(plan.results.get(version.nodeId) ?? []), version]);
       return plan;
-    });
+    }).catch(rethrowSaveFailed);
   }
 
   /** The runtime of a plan, loaded at most once; null if there is no plan folder with `plan.json`. */
@@ -224,6 +225,12 @@ export class PlanRegistry {
     }
     return runtime;
   }
+}
+
+function rethrowSaveFailed(error: unknown): never {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (typeof code === "string" && /^E[A-Z0-9]{1,15}$/.test(code)) throw new SaveFailedError(writeCauseOf(code));
+  throw error;
 }
 
 function toListItem(runtime: PlanRuntime): PlanListItemDto {

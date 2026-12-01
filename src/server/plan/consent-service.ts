@@ -1,7 +1,8 @@
 import type { AreaStore } from "../area/area-store";
 import { isoNow, systemClock, type Clock } from "../clock";
 import type { ErrorReporter } from "../observability/error-reporter";
-import { ConsentRequiredError, SaveFailedError, writeCauseOf } from "./plan-errors";
+import { writeCauseOf } from "../../shared/codes";
+import { ConsentRequiredError, SaveFailedError } from "./plan-errors";
 
 /** Version of the data notice text in UI-009; written to `consent.json` (TechSpec 3.2). */
 export const NOTICE_VERSION = 1;

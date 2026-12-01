@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ConsentFile } from "../../src/server/area/file-schemas";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { ConsentService } from "../../src/server/plan/consent-service";
-import { SaveFailedError, writeCauseOf } from "../../src/server/plan/plan-errors";
+import { SaveFailedError } from "../../src/server/plan/plan-errors";
+import { writeCauseOf } from "../../src/shared/codes";
 import { errnoError } from "../helpers/fault-fs";
 
 // Confirmation of the data notice (TechSpec 2.11, 3.2, REQ-030).

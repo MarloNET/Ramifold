@@ -57,6 +57,22 @@ export type AgentUnavailableCause = (typeof AGENT_UNAVAILABLE_CAUSES)[number];
 export const WRITE_CAUSES = ["no_permission", "read_only_file_system", "disk_full", "file_system_error"] as const;
 export type WriteCause = (typeof WRITE_CAUSES)[number];
 
+/** Cause of a failed write from its errno code (TechSpec 2.0, N-22). */
+export function writeCauseOf(errno: string): WriteCause {
+  switch (errno) {
+    case "EACCES":
+    case "EPERM":
+      return "no_permission";
+    case "EROFS":
+      return "read_only_file_system";
+    case "ENOSPC":
+    case "EDQUOT":
+      return "disk_full";
+    default:
+      return "file_system_error";
+  }
+}
+
 /** Causes of an unreadable plan (TechSpec 2.3). */
 export const UNREADABLE_CAUSES = ["newer_version", "git_conflict", "damaged", "inconsistent"] as const;
 export type UnreadableCause = (typeof UNREADABLE_CAUSES)[number];

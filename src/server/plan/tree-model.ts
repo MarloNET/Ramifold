@@ -6,6 +6,12 @@ import type { NodeFile, ResultVersionFile } from "../area/file-schemas";
 
 type TreeSource = { nodes: readonly NodeFile[]; results: ReadonlyMap<string, readonly ResultVersionFile[]> };
 
+/** Node of a write action in the currently loaded tree; absent nodes have no report subject. */
+export function nodeRefOf(plan: TreeSource, nodeId: string): { nodeId: string; nodeNumber: string | null } | null {
+  const node = buildTree(plan).find((candidate) => candidate.id === nodeId);
+  return node === undefined ? null : { nodeId, nodeNumber: node.number };
+}
+
 /** The nodes in tree order (pre-order) as `TreeNodeDto`; the root has the number null and depth 0. */
 export function buildTree(plan: TreeSource): TreeNodeDto[] {
   const children = new Map<string | null, NodeFile[]>();

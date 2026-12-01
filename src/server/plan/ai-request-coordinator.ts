@@ -1,4 +1,4 @@
-import { CAUSE_CODES, type CauseCode } from "../../shared/codes";
+import { CAUSE_CODES, writeCauseOf, type CauseCode } from "../../shared/codes";
 import type { AiRequestFinishedEvent, AiRequestInfo } from "../../shared/sse-events";
 import type { AgentGateway } from "../agent/agent-gateway";
 import type { AgentRunFile, AgentRunHandle, AgentRunResult, AgentRunSpec, AgentSession } from "../agent/agent-port";
@@ -15,7 +15,6 @@ import {
   NodeNotFoundError,
   PlanReadOnlyError,
   SaveFailedError,
-  writeCauseOf,
 } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTree } from "./tree-model";

@@ -57,26 +57,6 @@ export class SuggestionNotFoundError extends DomainError {
   }
 }
 
-/**
- * Cause of a failed write by its errno code (TechSpec 2.0 "Zuordnung der Schreibfehler"): `EACCES`, `EPERM` →
- * `no_permission`; `EROFS` → `read_only_file_system`; `ENOSPC`, `EDQUOT` → `disk_full`; anything else →
- * `file_system_error`.
- */
-export function writeCauseOf(errno: string): WriteCause {
-  switch (errno) {
-    case "EACCES":
-    case "EPERM":
-      return "no_permission";
-    case "EROFS":
-      return "read_only_file_system";
-    case "ENOSPC":
-    case "EDQUOT":
-      return "disk_full";
-    default:
-      return "file_system_error";
-  }
-}
-
 /** `409 move_not_possible`: the root, the first child up or the last child down (TechSpec 2.4); not with a correct UI. */
 export class MoveNotPossibleError extends DomainError {
   constructor(planId: string, nodeId: string) {

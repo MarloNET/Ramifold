@@ -111,7 +111,7 @@ describe("WriteQueue.write (TechSpec 2.12 \"Schreibauftrag\")", () => {
   ])("refreshes the stamp of the touched paths in the same job (write job %s)", async (_name, fails) => {
     const queue = new WriteQueue();
     const stamp = await PlanStamp.capture(areaPaths(project.dir), "P");
-    const job = queue.write("P", stamp, async (touch) => {
+    const job = queue.write("P", stamp, () => null, async (touch) => {
       touch("nodes/N.json");
       await fsp.mkdir(path.join(planDir, "nodes"));
       await fsp.writeFile(path.join(planDir, "nodes", "N.json"), "{}\n");
