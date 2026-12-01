@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CAUSE_CODES } from "./codes";
 
 // Server-sent events of GET /api/events (TechSpec 2.0): `connected`, `ai_request_started` and `ai_request_finished`
-// (F-06); `ai_chunk` follows with the chat (F-07).
+// (F-06), and `ai_chunk` with the text parts of a chat answer, only to the requesting window (F-07, CC-07).
 
 export const aiRequestInfoSchema = z.object({
   requestId: z.string(),
@@ -44,9 +44,23 @@ export const aiRequestFinishedEventSchema = z.object({
 });
 export type AiRequestFinishedEvent = z.infer<typeof aiRequestFinishedEventSchema>;
 
+/**
+ * One text part of the running chat answer `messageId`, only to the window that started the request (TechSpec 2.0,
+ * 2.7); `seq` counts the parts of the request from 1, `saved: false` once the parts are no longer written (MSG-012).
+ */
+export const aiChunkEventSchema = z.object({
+  requestId: z.string(),
+  messageId: z.string(),
+  seq: z.number().int().positive(),
+  text: z.string(),
+  saved: z.boolean(),
+});
+export type AiChunkEvent = z.infer<typeof aiChunkEventSchema>;
+
 export const SSE_EVENT_CONNECTED = "connected";
 export const SSE_EVENT_AI_REQUEST_STARTED = "ai_request_started";
 export const SSE_EVENT_AI_REQUEST_FINISHED = "ai_request_finished";
+export const SSE_EVENT_AI_CHUNK = "ai_chunk";
 
 /** Serializes one event in the SSE wire format: `event: <name>` and `data: <JSON>`. */
 export function formatSseEvent(name: string, data: unknown): string {

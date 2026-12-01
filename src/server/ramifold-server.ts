@@ -74,6 +74,7 @@ const guard = new InstanceGuard({
       writeQueue,
       areaStore,
       aiRequestCoordinator,
+      windowHub,
       agent: agentGateway,
       errorReporter,
       clock: systemClock,
