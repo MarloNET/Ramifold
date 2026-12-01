@@ -13,7 +13,8 @@ import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-ap
 import { startRamifold } from "../helpers/ramifold-process";
 
 // Sending a chat message against the simulated Claude Code (TechSpec 2.6, 2.7, 2.8, 2.14; task #109): AC-REQ-017-01,
-// AC-REQ-017-02, DER-42-05, DER-42-07 (mapping ELOOP → 500 save_failed) and the orderly shutdown during a run.
+// AC-REQ-017-02, DER-42-05, DER-42-07 (mapping ELOOP → 500 save_failed) and the orderly shutdown during a run;
+// AC-REQ-022-02 (source instruction and web tools per request, task #99).
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9P1";
 const ID = {
@@ -127,7 +128,9 @@ async function finishedEvent(events: SseEvent[], requestId: unknown, timeout = 1
   return found!.data;
 }
 
-async function records(): Promise<Array<{ stdin: string; context: string; resumeId: string | null }>> {
+type Settings = { permissions: { allow: string[]; deny: string[] } };
+
+async function records(): Promise<Array<{ args: string[]; stdin: string; context: string; settings: Settings; resumeId: string | null }>> {
   const names = await fsp.readdir(recordDir).catch(() => [] as string[]);
   const runs = names.filter((name) => /^\d+\.json$/.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
   return Promise.all(runs.map(async (name) => JSON.parse(await fsp.readFile(path.join(recordDir, name), "utf8"))));
@@ -178,6 +181,33 @@ describe("POST …/chat/messages (TechSpec 2.7)", () => {
     const sessions = JSON.parse(await fsp.readFile(paths.sessionsJson, "utf8")) as { sessions: Record<string, { knownThroughMessageId: string }> };
     const answers = (((await openNode(t.port, window.windowId, ID.n22)).body.chat as { entries: Array<{ kind: string; id: string }> }).entries).filter((e) => e.kind === "ai");
     expect(Object.values(sessions.sessions)[0]!.knownThroughMessageId).toBe(answers.at(-1)!.id);
+    window.close();
+  });
+
+  it("AC-REQ-022-02: every message reaches the agent with the source instruction in the context and web search and web fetch allowed", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+
+    // The first message starts a new session, the second resumes it (TechSpec 2.8); both must carry the rule and the tools.
+    for (const text of [QUESTION, "Nenne bitte die Quellen."]) {
+      const sent = await sendMessage(t.port, window.windowId, ID.n22, text);
+      expect(sent.status).toBe(202);
+      expect(await finishedEvent(window.events, sent.body.requestId)).toMatchObject({ outcome: "complete" });
+    }
+
+    const runs = await records();
+    expect(runs).toHaveLength(2);
+    expect(runs[1]!.resumeId).not.toBeNull();
+    for (const run of runs) {
+      expect(run.context).toContain("- When you report research results, name each source with its URL.");
+      for (const option of ["--tools", "--allowedTools"]) {
+        expect(run.args[run.args.indexOf(option) + 1]!.split(",")).toEqual(expect.arrayContaining(["WebSearch", "WebFetch"]));
+      }
+      expect(run.args[run.args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
+      expect(run.settings.permissions.allow).toEqual(expect.arrayContaining(["WebSearch", "WebFetch"]));
+      expect(run.settings.permissions.deny.filter((rule) => /^Web(Search|Fetch)/.test(rule))).toEqual([]);
+    }
     window.close();
   });
 
