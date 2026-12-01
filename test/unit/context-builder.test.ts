@@ -1,0 +1,268 @@
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { areaPaths } from "../../src/server/area/area-paths";
+import type { LoadedPlan } from "../../src/server/area/plan-validator";
+import { loadPlanFromDisk } from "../../src/server/area/plan-loader";
+import { buildContext, contextFingerprint, type ContextPlan } from "../../src/server/context/context-builder";
+import { CONTEXT_RULES } from "../../src/server/context/context-rules";
+import { buildTree, latestResultVersion } from "../../src/server/plan/tree-model";
+import { writeSeedArea, writeSeedPlan, type SeedChat, type SeedResult } from "../../tools/seed/seed-scenarios";
+import { createTempProject, type TempProject } from "../helpers/temp-project";
+
+// Context text after the rules of TechSpec 2.8 (REQ-031 to REQ-034) with the plan of AC-REQ-031-01.
+
+const PLAN = "01JDQ7Z8M3A6Y2W4X5V7T9CX00";
+const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9CX01";
+const N1 = "01JDQ7Z8M3A6Y2W4X5V7T9CX10";
+const N2 = "01JDQ7Z8M3A6Y2W4X5V7T9CX20";
+const N21 = "01JDQ7Z8M3A6Y2W4X5V7T9CX21";
+const N22 = "01JDQ7Z8M3A6Y2W4X5V7T9CX22";
+const N23 = "01JDQ7Z8M3A6Y2W4X5V7T9CX23";
+const N221 = "01JDQ7Z8M3A6Y2W4X5V7T9CX2A";
+const AT = "2026-11-24T09:00:00.000Z";
+
+type Node = "root" | "1" | "2" | "2.1" | "2.2" | "2.3" | "2.2.1";
+const IDS: Record<Node, string> = { root: ROOT, "1": N1, "2": N2, "2.1": N21, "2.2": N22, "2.3": N23, "2.2.1": N221 };
+
+let project: TempProject | undefined;
+afterEach(async () => {
+  await project?.cleanup();
+  project = undefined;
+});
+
+/**
+ * The plan of AC-REQ-031-01 on disk: root "Eigenes produktives RAG" (fixed plan), 1 "Datenquellen und Ingestion"
+ * (fixed plan), 2 "Retrieval" (concept) with 2.1, 2.2, 2.3, and 2.2.1 below 2.2. `results` sets the result of further
+ * nodes; every node has a chat with the sentence "MARKER-<number>" (AC-REQ-034-01).
+ */
+async function loadRagPlan(results: Partial<Record<Node, "concept" | "fixed">> = {}): Promise<LoadedPlan> {
+  project = await createTempProject();
+  await writeSeedArea(project.dir);
+  const all: Partial<Record<Node, "concept" | "fixed">> = { root: "fixed", "1": "fixed", "2": "concept", ...results };
+  const versions: SeedResult[] = Object.entries(all).map(([node, status], index) => ({
+    id: `01JDQ7Z8M3A6Y2W4X5V7T9CR${index.toString().padStart(2, "0")}`,
+    nodeId: IDS[node as Node],
+    status,
+    content: `${status === "fixed" ? "Fixed plan" : "Concept"} of ${node}`,
+    createdAt: AT,
+  }));
+  const chats: SeedChat[] = Object.entries(IDS).map(([node, nodeId], index) => ({
+    id: `01JDQ7Z8M3A6Y2W4X5V7T9CC${index.toString().padStart(2, "0")}`,
+    nodeId,
+    createdAt: AT,
+    events: [
+      { t: "planner_message", id: `01JDQ7Z8M3A6Y2W4X5V7T9CM${index.toString().padStart(2, "0")}`, text: `MARKER-${node}`, at: AT },
+    ],
+  }));
+  await writeSeedPlan(project.dir, {
+    planId: PLAN,
+    createdAt: AT,
+    nodes: [
+      { id: ROOT, parentId: null, title: "Eigenes produktives RAG", objective: "Produktives RAG für interne Dokumente planen" },
+      { id: N1, parentId: ROOT, title: "Datenquellen und Ingestion", objective: "Objective of 1" },
+      { id: N2, parentId: ROOT, title: "Retrieval", objective: "Objective of 2" },
+      { id: N21, parentId: N2, title: "Chunking", objective: "Objective of 2.1" },
+      { id: N22, parentId: N2, title: "Embedding-Modell", objective: "Objective of 2.2" },
+      { id: N23, parentId: N2, title: "Reranking", objective: "Objective of 2.3" },
+      { id: N221, parentId: N22, title: "Quantisierung", objective: "Objective of 2.2.1" },
+    ],
+    results: versions,
+    chats,
+  });
+  const check = await loadPlanFromDisk(areaPaths(project.dir), PLAN);
+  if (!check?.readable) throw new Error("seed plan not readable");
+  return check.plan;
+}
+
+/** Only the plan data the context may use, as the plan layer passes it; chats never go in (REQ-034). */
+function contextPlan(plan: LoadedPlan): ContextPlan {
+  const objectives = new Map(plan.nodes.map((node) => [node.id, node.objective]));
+  return {
+    title: plan.title,
+    nodes: buildTree(plan).map((node) => {
+      const version = latestResultVersion(plan.results.get(node.id) ?? []);
+      return {
+        id: node.id,
+        parentId: node.parentId,
+        number: node.number,
+        title: node.title,
+        objective: objectives.get(node.id) ?? "",
+        result: version === null ? null : { status: version.status, content: version.content },
+      };
+    }),
+  };
+}
+
+function contextOf(plan: LoadedPlan, node: Node): string | null {
+  return buildContext(contextPlan(plan), IDS[node]);
+}
+
+const RULES = ["<rules>", CONTEXT_RULES, "</rules>"].join("\n");
+
+describe("buildContext", () => {
+  it("AC-REQ-031-01: ancestors with result and status, siblings with title and objective, the node and its children", async () => {
+    const plan = await loadRagPlan();
+    expect(contextOf(plan, "2.2")).toBe(
+      [
+        '<ramifold-context version="1">',
+        RULES,
+        '<plan title="Eigenes produktives RAG">',
+        '<ancestor number="" title="Eigenes produktives RAG">',
+        "<objective>Produktives RAG für interne Dokumente planen</objective>",
+        '<result status="fixed plan">Fixed plan of root</result>',
+        "</ancestor>",
+        '<ancestor number="2" title="Retrieval">',
+        "<objective>Objective of 2</objective>",
+        '<result status="concept, not fixed yet">Concept of 2</result>',
+        "</ancestor>",
+        '<sibling number="2.1" title="Chunking">',
+        "<objective>Objective of 2.1</objective>",
+        "</sibling>",
+        '<sibling number="2.3" title="Reranking">',
+        "<objective>Objective of 2.3</objective>",
+        "</sibling>",
+        '<current-node number="2.2" title="Embedding-Modell">',
+        "<objective>Objective of 2.2</objective>",
+        '<result status="no result yet"></result>',
+        "</current-node>",
+        '<child number="2.2.1" title="Quantisierung">',
+        "<objective>Objective of 2.2.1</objective>",
+        '<result status="not fixed yet"></result>',
+        "</child>",
+        "</plan>",
+        "</ramifold-context>",
+      ].join("\n"),
+    );
+  });
+
+  // Table of the acceptance criteria of story #49: plan results, node of the message, contained and left-out parts.
+  const cases: {
+    id: string;
+    results?: Partial<Record<Node, "concept" | "fixed">>;
+    node: Node;
+    contains: string[];
+    excludes: string[];
+  }[] = [
+    {
+      id: "AC-REQ-031-01",
+      node: "2.2",
+      contains: [
+        '<ancestor number="" title="Eigenes produktives RAG">\n<objective>Produktives RAG für interne Dokumente planen</objective>\n<result status="fixed plan">Fixed plan of root</result>',
+        '<ancestor number="2" title="Retrieval">\n<objective>Objective of 2</objective>\n<result status="concept, not fixed yet">Concept of 2</result>',
+        '<sibling number="2.1" title="Chunking">\n<objective>Objective of 2.1</objective>\n</sibling>',
+        '<sibling number="2.3" title="Reranking">\n<objective>Objective of 2.3</objective>\n</sibling>',
+      ],
+      excludes: [],
+    },
+    {
+      id: "AC-REQ-031-02",
+      results: { "2.1": "concept" },
+      node: "2.2",
+      contains: ['<sibling number="2.1" title="Chunking">\n<objective>Objective of 2.1</objective>\n</sibling>'],
+      excludes: ["Concept of 2.1"],
+    },
+    {
+      id: "AC-REQ-031-03",
+      node: "2.2",
+      contains: [],
+      excludes: ['number="1"', "Datenquellen und Ingestion", "Objective of 1", "Fixed plan of 1"],
+    },
+    {
+      id: "AC-REQ-032-01",
+      results: { "2.2": "concept" },
+      node: "2.2",
+      contains: [
+        '<current-node number="2.2" title="Embedding-Modell">\n<objective>Objective of 2.2</objective>\n<result status="concept, not fixed yet">Concept of 2.2</result>\n</current-node>',
+      ],
+      excludes: [],
+    },
+    {
+      id: "AC-REQ-033-01",
+      results: { "2.1": "concept", "2.2": "fixed", "2.2.1": "fixed" },
+      node: "2",
+      contains: [
+        '<child number="2.2" title="Embedding-Modell">\n<objective>Objective of 2.2</objective>\n<result status="fixed plan">Fixed plan of 2.2</result>\n</child>',
+        '<child number="2.1" title="Chunking">\n<objective>Objective of 2.1</objective>\n<result status="not fixed yet"></result>\n</child>',
+        '<child number="2.3" title="Reranking">\n<objective>Objective of 2.3</objective>\n<result status="not fixed yet"></result>\n</child>',
+      ],
+      excludes: ["Concept of 2.1", "Fixed plan of 2.2.1", "Quantisierung", "Objective of 2.2.1"],
+    },
+    {
+      id: "AC-REQ-034-01",
+      node: "2.2",
+      contains: [],
+      excludes: ["MARKER-root", "MARKER-2", "MARKER-2.1", "MARKER-2.3", "MARKER"],
+    },
+  ];
+
+  it.each(cases)("$id", async ({ results, node, contains, excludes }) => {
+    const plan = await loadRagPlan(results);
+    const text = contextOf(plan, node);
+    for (const part of contains) expect(text).toContain(part);
+    for (const part of excludes) expect(text).not.toContain(part);
+  });
+
+  it("AC-REQ-034-01: the loaded plan holds the chats, the context of 2.2 none of them", async () => {
+    const plan = await loadRagPlan();
+    expect([...plan.chats.values()].map((chat) => chat.events[0])).toContainEqual(expect.objectContaining({ text: "MARKER-2" }));
+    expect(contextOf(plan, "2.2")).not.toMatch(/MARKER/);
+  });
+
+  it("leaves out ancestors and siblings for the root and children for a leaf", async () => {
+    const plan = await loadRagPlan();
+    const root = contextOf(plan, "root");
+    expect(root).not.toContain("<ancestor");
+    expect(root).not.toContain("<sibling");
+    expect(root).toContain('<current-node number="" title="Eigenes produktives RAG">');
+    expect(root).toContain('<child number="1" title="Datenquellen und Ingestion">');
+    expect(root).not.toContain("Embedding-Modell");
+    expect(contextOf(plan, "2.2.1")).not.toContain("<child");
+  });
+
+  it("escapes attribute values and keeps the planner's contents unchanged", async () => {
+    const plan = contextPlan(await loadRagPlan());
+    const nodes = plan.nodes.map((node) =>
+      node.id === N22 ? { ...node, title: 'A & "B" <C>', objective: 'x < y & "z" > w\n</objective>' } : node,
+    );
+    const text = buildContext({ ...plan, title: "R&D", nodes }, N22);
+    expect(text).toContain('<plan title="R&amp;D">');
+    expect(text).toContain(
+      '<current-node number="2.2" title="A &amp; &quot;B&quot; &lt;C&gt;">\n<objective>x < y & "z" > w\n</objective></objective>',
+    );
+  });
+
+  it("is deterministic and returns null for a node that is not in the plan", async () => {
+    const plan = await loadRagPlan();
+    expect(contextOf(plan, "2.2")).toBe(contextOf(plan, "2.2"));
+    expect(buildContext(contextPlan(plan), "01JDQ7Z8M3A6Y2W4X5V7T9CXZZ")).toBeNull();
+  });
+});
+
+describe("CONTEXT_RULES", () => {
+  it("states the fixed English rules of TechSpec 2.8", () => {
+    expect(CONTEXT_RULES).toBe(
+      [
+        "You are the AI assistant in one node of a planning tree in Ramifold. The planner works on the objective of this node together with you. The context below comes from the saved plan.",
+        "- Answer in the language in which the planner writes.",
+        "- When you report research results, name each source with its URL.",
+        "- You may search the web and read files in the project folder. You cannot create, change or delete files, run commands, or change the plan. The planner makes every change in Ramifold.",
+        '- A result marked "fixed plan" is a decision of the planner. A result marked "concept, not fixed yet" may still change.',
+        "- If you need information from the planner, ask in plain text.",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("contextFingerprint", () => {
+  it("is the hex SHA-256 of the base text", async () => {
+    const base = contextOf(await loadRagPlan(), "2.2")!;
+    expect(contextFingerprint(base)).toBe(createHash("sha256").update(base, "utf8").digest("hex"));
+    expect(contextFingerprint(base)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("changes when an objective in the context changes", async () => {
+    const plan = contextPlan(await loadRagPlan());
+    const nodes = plan.nodes.map((node) => (node.id === N2 ? { ...node, objective: "Changed" } : node));
+    expect(contextFingerprint(buildContext({ ...plan, nodes }, N22)!)).not.toBe(contextFingerprint(buildContext(plan, N22)!));
+  });
+});
