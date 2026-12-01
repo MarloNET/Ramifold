@@ -8,6 +8,7 @@ import type { CauseCode } from "../../shared/codes";
 import { titleRule } from "../../shared/validation-rules";
 import type { AgentRunResult, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
+import { WriteQueue } from "../area/write-queue";
 import { buildContext, contextFingerprint, contextWithHistory } from "../context/context-builder";
 import { suggestSubItemsTask } from "../context/context-rules";
 import { renderHistory } from "../context/history-renderer";
@@ -33,8 +34,11 @@ import { buildTree } from "./tree-model";
 type SuggestRun = { planId: string; nodeId: string; ended: boolean };
 
 export class SuggestionService {
-  /** Suggestion ids whose accept has passed its check and not yet ended. */
-  private readonly accepting = new Set<string>();
+  /**
+   * Accepts of a plan one after another, each up to its last change of the store: the next one checks the final state
+   * (created or still open), also after `save_failed`.
+   */
+  private readonly acceptQueue = new WriteQueue();
 
   constructor(
     private readonly deps: {
@@ -77,8 +81,8 @@ export class SuggestionService {
    * `422` with `items[<i>].title`, nothing created); a read-only plan is `409 plan_read_only`. Then one node per entry
    * is created as last child of the node in the order of the entries, in one write job; inside it the node must exist
    * and every suggestion must still be open (`404 suggestion_not_found`, e.g. accepted or discarded in another
-   * window, or still being accepted there); the same suggestion twice in `items` is `404` before writing. Accepted
-   * suggestions leave the store; after `save_failed` those of the `createdCount` created nodes.
+   * window); the same suggestion twice in `items` is `404` before writing. Accepted suggestions leave the store;
+   * after `save_failed` those of the `createdCount` created nodes. Accepts of a plan run one after another.
    */
   async accept(planId: string, nodeId: string, items: AcceptSuggestionsRequestDto["items"]): Promise<AcceptSuggestionsResponseDto> {
     const fields: { field: string; rule: "required" | "max_length" }[] = [];
@@ -94,26 +98,22 @@ export class SuggestionService {
     const suggestionIds = items.map((item) => item.suggestionId);
     // The same suggestion twice would become two nodes; the second entry names a suggestion the first one accepts.
     if (new Set(suggestionIds).size !== suggestionIds.length) throw new SuggestionNotFoundError(planId, nodeId);
-    // Inside the write job the suggestions are claimed at once: a parallel accept of the same suggestion (another
-    // window) runs its check after this one and finds it claimed, even before this one has left the store.
-    let claimed = false;
+    // Checked inside the write job, so that the result cannot change before the nodes are written.
     const checkOpen = () => {
       const open = new Set(store.list(planId, nodeId).map((suggestion) => suggestion.suggestionId));
-      if (!suggestionIds.every((id) => open.has(id) && !this.accepting.has(id))) throw new SuggestionNotFoundError(planId, nodeId);
-      for (const id of suggestionIds) this.accepting.add(id);
-      claimed = true;
+      if (!suggestionIds.every((id) => open.has(id))) throw new SuggestionNotFoundError(planId, nodeId);
     };
-    try {
-      const { created, tree } = await this.deps.treeEditService.addChildren(planId, nodeId, children, checkOpen);
-      store.remove(planId, nodeId, suggestionIds);
-      return { created, tree, remaining: store.list(planId, nodeId) };
-    } catch (error) {
-      const createdCount = error instanceof SaveFailedError ? error.details?.createdCount : undefined;
-      if (typeof createdCount === "number") store.remove(planId, nodeId, suggestionIds.slice(0, createdCount));
-      throw error;
-    } finally {
-      if (claimed) for (const id of suggestionIds) this.accepting.delete(id);
-    }
+    return this.acceptQueue.run(planId, async () => {
+      try {
+        const { created, tree } = await this.deps.treeEditService.addChildren(planId, nodeId, children, checkOpen);
+        store.remove(planId, nodeId, suggestionIds);
+        return { created, tree, remaining: store.list(planId, nodeId) };
+      } catch (error) {
+        const createdCount = error instanceof SaveFailedError ? error.details?.createdCount : undefined;
+        if (typeof createdCount === "number") store.remove(planId, nodeId, suggestionIds.slice(0, createdCount));
+        throw error;
+      }
+    });
   }
 
   /**

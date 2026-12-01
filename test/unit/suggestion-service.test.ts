@@ -255,8 +255,10 @@ function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error }
     { title: "Caching", objective: "" },
   ]);
   const calls: Array<{ parentId: string; children: readonly { title: string; objective: string }[] }> = [];
+  // The first write job fails with `options.fail`, the ones after it succeed.
   let fail = options.fail;
-  // One write job after the other, like the WriteQueue: the caller goes on only after the queue moved to the next job.
+  // One write job after the other, like the WriteQueue: the caller goes on only after the queue moved to the next job;
+  // after a failed job it first reads the loaded plan for `createdCount`, like TreeEditService.addChildren.
   let queue: Promise<unknown> = Promise.resolve();
   const treeEditService: Pick<TreeEditService, "addChildren"> = {
     addChildren: async (planId, parentId, children, check = () => undefined) => {
@@ -264,10 +266,17 @@ function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error }
         if (parentId !== NODE) throw new NodeNotFoundError(planId, parentId);
         check(plan);
         calls.push({ parentId, children });
-        if (fail !== undefined) throw fail;
+        const failure = fail;
+        fail = undefined;
+        if (failure !== undefined) throw failure;
       });
       queue = job.catch(() => undefined);
-      await job;
+      try {
+        await job;
+      } catch (error) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        throw error;
+      }
       return {
         created: children.map((child, i) => ({ nodeId: `01JDQ7Z8M3A6Y2W4X5V7T9R9N${i}`, number: `1.${i + 1}`, title: child.title })),
         tree: [],
@@ -283,10 +292,7 @@ function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error }
     agent: { kind: "claude-code", capabilities: { canForkSession: true } },
   });
   const [chunking, reranking, caching] = store.list(PLAN_ID, NODE);
-  const succeed = () => {
-    fail = undefined;
-  };
-  return { service, store, calls, succeed, chunking: chunking!, reranking: reranking!, caching: caching! };
+  return { service, store, calls, chunking: chunking!, reranking: reranking!, caching: caching! };
 }
 
 describe("SuggestionService.accept", () => {
@@ -344,6 +350,27 @@ describe("SuggestionService.accept", () => {
     expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
   });
 
+  it("CR-225-01: parallel accepts, the first fails with createdCount 0: the second sees the suggestion open and creates it", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept({ fail: new SaveFailedError("disk_full", { createdCount: 0 }) });
+    const item = { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" };
+    const results = await Promise.allSettled([service.accept(PLAN_ID, NODE, [item]), service.accept(PLAN_ID, NODE, [item])]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "fulfilled"]);
+    expect((results[0] as PromiseRejectedResult).reason).toBeInstanceOf(SaveFailedError);
+    expect(calls).toHaveLength(2);
+    expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
+  });
+
+  it("CR-225-01: parallel accepts, the first fails after creating the node (createdCount 1): the second gets 404", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept({ fail: new SaveFailedError("disk_full", { createdCount: 1 }) });
+    const item = { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" };
+    const results = await Promise.allSettled([service.accept(PLAN_ID, NODE, [item]), service.accept(PLAN_ID, NODE, [item])]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect((results[0] as PromiseRejectedResult).reason).toBeInstanceOf(SaveFailedError);
+    expect((results[1] as PromiseRejectedResult).reason).toBeInstanceOf(SuggestionNotFoundError);
+    expect(calls).toHaveLength(1);
+    expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
+  });
+
   it("CR-225-02: the same suggestion twice in one request: 404 suggestion_not_found before writing, the store unchanged", async () => {
     const { service, store, calls, chunking } = setupAccept();
     const before = store.list(PLAN_ID, NODE);
@@ -358,7 +385,6 @@ describe("SuggestionService.accept", () => {
     const t = setupAccept({ fail: new SaveFailedError("disk_full", { createdCount: 0 }) });
     const item = { suggestionId: t.chunking.suggestionId, title: "Chunking", objective: "" };
     await expect(t.service.accept(PLAN_ID, NODE, [item])).rejects.toBeInstanceOf(SaveFailedError);
-    t.succeed();
     await expect(t.service.accept(PLAN_ID, NODE, [item])).resolves.toMatchObject({ remaining: [t.reranking, t.caching] });
   });
 
