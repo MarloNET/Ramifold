@@ -8,7 +8,9 @@ import {
   planUnreadableDetailsSchema,
   planViewSchema,
   type DeletionImpactDto,
+  type NodeDetailDto,
 } from "../../../shared/api-schemas";
+import type { AiRequestFinishedEvent } from "../../../shared/sse-events";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
@@ -51,7 +53,13 @@ import { ResultSection } from "./ResultSection";
 // "Send" in the chat (TechSpec 2.7): after `202` the node is loaded anew, so the question shows at once; once
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
 // arrive before the `202` (two connections), so ends of requests are remembered until their `202`.
+// "Summarize with AI" (TechSpec 2.10): once `ai_request_finished` of this window's summary arrives with `complete`, the
+// node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). After
+// saving or discarding the AI draft the node is loaded again, so the removed draft is gone from it.
 // Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
+
+/** A request of this window, remembered until its end. */
+type OwnRequest = { kind: "chat" | "summarize"; nodeId: string };
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -64,7 +72,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [planColumnOpen, setPlanColumnOpen] = useState(true);
   const [nodeForm, setNodeForm] = useState<NodeFormMode | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
-  const [editingResultOf, setEditingResultOf] = useState<string | null>(null);
+  /** The node whose result is edited in UI-004, and the AI draft the edit started from (null: the saved result). */
+  const [editing, setEditing] = useState<{ nodeId: string; aiDraft: NodeDetailDto["aiDraft"] } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
   const returnFocusToEditResult = useRef(false);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
@@ -74,7 +83,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
-  const editingResult = node !== null && node.node.id === editingResultOf;
+  const editingResult = node !== null && node.node.id === editing?.nodeId;
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
 
@@ -115,7 +124,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   }, [api, connected, planId, loaded, selectedNodeId]);
 
   // Another node closes the editor of the previous one.
-  useEffect(() => setEditingResultOf(null), [selectedNodeId]);
+  useEffect(() => setEditing(null), [selectedNodeId]);
 
   useEffect(() => {
     if (editingResult || !returnFocusToEditResult.current) return;
@@ -132,20 +141,40 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   };
   const reloadNodeRef = useRef(reloadNode);
   reloadNodeRef.current = reloadNode;
-  /** Chat requests of this window waiting for their end, and ended requests whose `202` has not arrived yet. */
-  const chatRequests = useRef({ waiting: new Map<string, string>(), ended: new Set<string>() });
+  /** Opens UI-004 with the AI draft of the node once it is loaded again and still selected. */
+  const openAiDraft = (nodeId: string) => {
+    api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
+      (detail) => {
+        if (planViewStore.getState().selectedNodeId !== nodeId) return;
+        planViewStore.setNode(planId, detail);
+        if (detail.aiDraft !== null) setEditing({ nodeId, aiDraft: detail.aiDraft });
+      },
+      () => undefined,
+    );
+  };
+
+  /** End of a request of this window: the chat shows the answer, a complete summary opens its AI draft. */
+  const requestEnded = (request: OwnRequest, end: AiRequestFinishedEvent | null) => {
+    if (request.kind === "chat") reloadNode(request.nodeId);
+    else if (end?.outcome === "complete") openAiDraft(request.nodeId);
+  };
+  const requestEndedRef = useRef(requestEnded);
+  requestEndedRef.current = requestEnded;
+  /** Requests of this window waiting for their end, and ended requests whose `202` has not arrived yet. */
+  const ownRequests = useRef({ waiting: new Map<string, OwnRequest>(), ended: new Map<string, AiRequestFinishedEvent | null>() });
 
   useEffect(() => {
     let previous = windowStore.getState().aiRequest;
     const unsubscribe = windowStore.subscribe(() => {
-      const current = windowStore.getState().aiRequest;
+      const { aiRequest: current, lastFinished } = windowStore.getState();
       if (previous !== null && previous.requestId !== current?.requestId) {
-        const { waiting, ended } = chatRequests.current;
-        const nodeId = waiting.get(previous.requestId);
-        if (nodeId === undefined) ended.add(previous.requestId);
+        const end = lastFinished?.requestId === previous.requestId ? lastFinished : null;
+        const { waiting, ended } = ownRequests.current;
+        const request = waiting.get(previous.requestId);
+        if (request === undefined) ended.set(previous.requestId, end);
         else {
           waiting.delete(previous.requestId);
-          reloadNodeRef.current(nodeId);
+          requestEndedRef.current(request, end);
         }
       }
       previous = current;
@@ -153,15 +182,26 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     return () => void unsubscribe();
   }, []);
 
+  /** After the `202` of a request of this window. */
+  const requestStarted = (requestId: string, request: OwnRequest) => {
+    const { waiting, ended } = ownRequests.current;
+    if (ended.has(requestId)) {
+      const end = ended.get(requestId)!;
+      ended.delete(requestId);
+      requestEnded(request, end);
+    } else waiting.set(requestId, request);
+  };
+
   const chatMessageSent = (nodeId: string, requestId: string) => {
     reloadNode(nodeId);
-    const { waiting, ended } = chatRequests.current;
-    if (!ended.delete(requestId)) waiting.set(requestId, nodeId);
+    requestStarted(requestId, { kind: "chat", nodeId });
   };
 
   const closeResultEditor = () => {
     returnFocusToEditResult.current = true;
-    setEditingResultOf(null);
+    // A saved or discarded AI draft is removed in the instance; the node is loaded again without it.
+    if (editing?.aiDraft != null) reloadNode(editing.nodeId);
+    setEditing(null);
   };
 
   const moveNode = (nodeId: string, direction: "up" | "down") => {
@@ -217,6 +257,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             planId={planId}
             node={node.node}
             saved={node.result}
+            aiDraft={editing?.aiDraft ?? null}
             onClose={closeResultEditor}
             onSaved={(saved) => {
               planViewStore.resultSaved(planId, node.node.id, saved);
@@ -246,10 +287,14 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
             <ResultSection
+              api={api}
+              planId={planId}
+              node={node.node}
               result={node.result}
               backflow={node.backflow}
               editResultRef={editResultRef}
-              onEditResult={() => setEditingResultOf(node.node.id)}
+              onEditResult={() => setEditing({ nodeId: node.node.id, aiDraft: null })}
+              onSummaryRequested={(requested) => requestStarted(requested.requestId, { kind: "summarize", nodeId: node.node.id })}
             />
             <ChatSection nodeId={node.node.id} entries={node.chat.entries}>
               <ChatComposer

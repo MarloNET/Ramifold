@@ -98,6 +98,9 @@ export const messages = {
   "UI-003.delete": "Delete",
   "UI-003.nodeDeleted": "Node deleted",
   "UI-003.editResult": "Edit result",
+  "UI-003.summarizeWithAi": "Summarize with AI",
+  "UI-003.aiRequestRunning": (number: string | null, title: string) =>
+    number === null ? `AI request running in ${title}` : `AI request running in ${number} ${title}`,
   "UI-003.backflow": (children: readonly { number: string; title: string }[]) => {
     const names = children.map((child) => `${child.number} ${child.title}`).join(", ");
     return children.length === 1
@@ -105,6 +108,7 @@ export const messages = {
       : `Children ${names} were fixed after this result was last saved.`;
   },
 
+  "UI-004.aiDraft": "AI draft, not saved yet",
   "UI-004.unsavedChanges": "Unsaved changes",
   "UI-004.newResult": "New result, not saved yet",
   "UI-004.resultLabel": "Result (Markdown)",

@@ -14,6 +14,8 @@ export type WindowState = {
   instance: InstanceInfoDto | null;
   /** The running AI request of the instance, from `connected` and `ai_request_started`; null after its end. */
   aiRequest: AiRequestInfo | null;
+  /** The last `ai_request_finished` (outcome of a request, for example whether a summary delivered a draft). */
+  lastFinished: AiRequestFinishedEvent | null;
   /** From GET /api/consent after `connected`; null until it has loaded (TechSpec 2.11). */
   consentConfirmed: boolean | null;
 };
@@ -23,7 +25,14 @@ type Listener = () => void;
 export type WindowStore = ReturnType<typeof createWindowStore>;
 
 export function createWindowStore() {
-  let state: WindowState = { connection: "connecting", connected: null, instance: null, aiRequest: null, consentConfirmed: null };
+  let state: WindowState = {
+    connection: "connecting",
+    connected: null,
+    instance: null,
+    aiRequest: null,
+    lastFinished: null,
+    consentConfirmed: null,
+  };
   const listeners = new Set<Listener>();
   const set = (next: Partial<WindowState>) => {
     state = { ...state, ...next };
@@ -43,7 +52,7 @@ export function createWindowStore() {
       set({ aiRequest });
     },
     aiRequestFinished(event: AiRequestFinishedEvent) {
-      if (state.aiRequest?.requestId === event.requestId) set({ aiRequest: null });
+      set(state.aiRequest?.requestId === event.requestId ? { aiRequest: null, lastFinished: event } : { lastFinished: event });
     },
     setInstance(instance: InstanceInfoDto) {
       set({ instance });
@@ -61,5 +70,7 @@ export function createWindowStore() {
 export const windowStore = createWindowStore();
 
 export function useWindowState<T>(select: (state: WindowState) => T, store: WindowStore = windowStore): T {
-  return useSyncExternalStore(store.subscribe, () => select(store.getState()));
+  const snapshot = () => select(store.getState());
+  // The same snapshot when rendered outside a browser (tests with renderToStaticMarkup).
+  return useSyncExternalStore(store.subscribe, snapshot, snapshot);
 }
