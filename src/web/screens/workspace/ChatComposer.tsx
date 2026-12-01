@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { sendChatMessageResponseSchema, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
@@ -24,7 +24,8 @@ export function ChatComposer(props: {
 }) {
   const { api, planId, nodeId, onSent } = props;
   const key = chatInputKey(planId, nodeId);
-  const [text, setText] = useState(() => inputStore.get(key));
+  // Derived from the store, so the field follows changes by an earlier instance of this node (CR-214-05).
+  const text = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
   const [dataNotice, setDataNotice] = useState(false);
   // Guards against a second request before the answer to the first (double click, Ctrl+Enter twice).
   const sendingRef = useRef(false);
@@ -32,10 +33,7 @@ export function ChatComposer(props: {
   const fieldId = useId();
   const empty = text.trim() === "";
 
-  const update = (value: string) => {
-    setText(value);
-    inputStore.set(key, value);
-  };
+  const update = (value: string) => inputStore.set(key, value);
 
   const send = async (confirmed = consentConfirmed !== false) => {
     const message = inputStore.get(key);

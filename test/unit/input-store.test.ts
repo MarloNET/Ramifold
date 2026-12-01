@@ -26,6 +26,17 @@ describe("inputStore", () => {
     expect(store.get(chatInputKey("P", "A"))).toBe("");
   });
 
+  it("notifies subscribers of every change until they unsubscribe", () => {
+    const { store } = setup();
+    let calls = 0;
+    const unsubscribe = store.subscribe(() => calls++);
+    store.set("chat/P/A", "x");
+    store.set("chat/P/A", "");
+    unsubscribe();
+    store.set("chat/P/A", "y");
+    expect(calls).toBe(2);
+  });
+
   it("asks on beforeunload only while an input is not empty", () => {
     const { store, unload } = setup();
     expect(unload()).toBe(false);

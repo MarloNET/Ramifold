@@ -8,15 +8,22 @@ export type InputStore = ReturnType<typeof createInputStore>;
 
 export function createInputStore(target: UnloadTarget | null) {
   const inputs = new Map<string, string>();
+  const listeners = new Set<() => void>();
   const store = {
     /** The input under `key`; empty if there is none. */
     get(key: string): string {
       return inputs.get(key) ?? "";
     },
-    /** Keeps the input; an empty one is removed. */
+    /** Keeps the input; an empty one is removed. Notifies the subscribers. */
     set(key: string, value: string): void {
       if (value === "") inputs.delete(key);
       else inputs.set(key, value);
+      for (const listener of listeners) listener();
+    },
+    /** For `useSyncExternalStore`: calls `listener` after every change; returns the unsubscribe function. */
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
     /** True while any input is not empty. */
     hasInput(): boolean {
