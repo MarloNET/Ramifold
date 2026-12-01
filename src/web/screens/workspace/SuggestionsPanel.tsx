@@ -27,7 +27,8 @@ import { messages } from "../../text/messages";
 // the button shows "Accepting…" and the buttons of the panel are disabled. success: the node is the last child, the
 // card leaves, the status message "Added <Nr> <Titel>" shows and the focus goes to the next card. empty: after the last
 // card the panel closes and the toast "No suggestions left" shows. A failed save shows MSG-002, a read-only plan
-// MSG-005 in the panel; card and inputs stay. A suggestion gone meanwhile (`404 suggestion_not_found`) reloads the node.
+// MSG-005 in the panel; card and inputs stay. If the node was created all the same (`save_failed` with `createdCount`),
+// tree and suggestions load anew and its card leaves; the banner stays. A suggestion gone meanwhile (`404 suggestion_not_found`) reloads the node.
 // "Accept all", "Discard", "Discard all" and "Back to node" follow with their tasks.
 
 type CardValues = { title: string; objective: string };
@@ -50,8 +51,10 @@ export function SuggestionsPanel(props: {
   onAccepted: (accepted: AcceptSuggestionsResponseDto) => void;
   /** The suggestion was accepted or discarded meanwhile: load the node anew. */
   onSuggestionGone: () => void;
+  /** `save_failed` after nodes were created: load tree and suggestions anew. */
+  onPartlyAccepted: () => void;
 }) {
-  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onSuggestionGone } = props;
+  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onSuggestionGone, onPartlyAccepted } = props;
   /** The suggestion being accepted, or null. */
   const [accepting, setAccepting] = useState<string | null>(null);
   // Guards against a second request before the state update renders (double click).
@@ -110,6 +113,11 @@ export function SuggestionsPanel(props: {
       } else if (code === "suggestion_not_found") {
         onSuggestionGone();
       } else {
+        // The node may be created although the save failed (e.g. its stamp afterwards); its suggestion is gone then.
+        if (code === "save_failed" && (saveFailedDetailsSchema.safeParse(details).data?.createdCount ?? 0) > 0) {
+          inputStore.set(suggestionCardKey(planId, nodeId, suggestion.suggestionId), "");
+          onPartlyAccepted();
+        }
         setError(errorText(code, details));
       }
     } finally {
@@ -134,7 +142,7 @@ export function SuggestionsPanel(props: {
       </div>
     );
   }
-  if (suggestions === null || suggestions.length === 0) return null;
+  if (suggestions === null || suggestions.length === 0) return error === null ? null : <Banner variant="error">{error}</Banner>;
   return (
     <section className="node-section suggestions" aria-labelledby="suggestions-heading">
       <div className="node-section__head">

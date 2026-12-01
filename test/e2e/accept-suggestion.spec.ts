@@ -232,6 +232,35 @@ test.describe("DER-54-04 (UI-005 Aktionen): failed save and change from outside"
     await expect(panel(page).getByRole("alert")).toHaveCount(0);
   });
 
+  test("CR-225-03: saving fails after the node was created (createdCount 1): MSG-002; the tree shows the node, its card leaves, the others stay", async ({
+    page,
+    project,
+  }) => {
+    await seed(project.dir);
+    await openSuggestions(page);
+    // The server creates the node; the answer becomes the save_failed of a failure after the node file (e.g. its stamp).
+    await page.route("**/suggestions/accept", async (route) => {
+      await route.fetch();
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "save_failed", details: { cause: "disk_full", createdCount: 1 } } }),
+      });
+    });
+    await titleField(page, 1).fill("Chunking-Strategie");
+
+    await acceptButton(page, 1).click();
+
+    await expect(panel(page).getByRole("alert")).toHaveText(
+      "Your change was not saved. Cause: The disk is full. Your input is still here; you can try again.",
+    );
+    await expect(tree(page).getByRole("row", { name: "2.3 Chunking-Strategie, No result yet", exact: true })).toBeVisible();
+    await expect(cards(page)).toHaveCount(2);
+    await expect(titleField(page, 1)).toHaveValue("Hybrid-Suche");
+    await expect(titleField(page, 2)).toHaveValue("Caching");
+    await expectNoAxeViolations(page);
+  });
+
   test("the project was changed from outside: MSG-005; card and changed inputs stay", async ({ page, project }) => {
     await seed(project.dir);
     await openSuggestions(page);

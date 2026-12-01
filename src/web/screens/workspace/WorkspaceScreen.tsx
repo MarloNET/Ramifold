@@ -155,6 +155,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       () => undefined,
     );
   };
+  /** After `save_failed` with created nodes (TechSpec 2.9): tree and open suggestions of the node load anew. */
+  const reloadAfterPartialAccept = (nodeId: string) => {
+    Promise.all([api.get(`/api/plans/${planId}`, planViewSchema), api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema)]).then(
+      ([view, detail]) => {
+        planViewStore.suggestionsAccepted(planId, nodeId, view.nodes, detail.suggestions ?? []);
+        planViewStore.setNode(planId, detail);
+      },
+      () => undefined,
+    );
+  };
   const reloadNodeRef = useRef(reloadNode);
   reloadNodeRef.current = reloadNode;
   /** Opens UI-004 with the AI draft of the node once it is loaded again and still selected. */
@@ -356,6 +366,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               onStop={aiRequest !== null && aiRequest.requestId === ownSuggestRequest ? () => stopAiRequest(aiRequest.requestId) : null}
               onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
               onSuggestionGone={() => reloadNode(node.node.id)}
+              onPartlyAccepted={() => reloadAfterPartialAccept(node.node.id)}
             />
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
