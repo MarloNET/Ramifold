@@ -206,6 +206,7 @@ export type ResultDto = z.infer<typeof resultSchema>;
 
 /** Backflow note of a node (TechSpec 2.5, REQ-046): children fixed after its latest version, in tree order. */
 export const backflowSchema = z.array(z.object({ nodeId: ulidSchema, number: z.string(), title: z.string() }));
+export type BackflowDto = z.infer<typeof backflowSchema>;
 
 /** GET /api/plans/:planId/nodes/:nodeId */
 export const nodeDetailSchema = z.object({

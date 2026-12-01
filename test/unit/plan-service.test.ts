@@ -235,8 +235,32 @@ describe("PlanService.openNode", () => {
       ["planner", "Welche?"],
       ["ai", ""],
     ]);
-    // Filled by later tasks; until then their empty values.
+    // A node without children has no backflow note; the others are filled by later tasks.
     expect(detail).toMatchObject({ backflow: [], aiDraft: null, suggestions: null, resultLock: "free", aiRequest: null, readOnly: null });
+  });
+
+  it("AC-REQ-046-01, -04: the backflow note of computeBackflow, only at the direct parent (TechSpec 2.5)", async () => {
+    // Node 1 "Retrieval" saved its concept before the child 1.1 was fixed (2026-11-23); the root saved too.
+    const parentVersion = { ...version("01JDQ7Z8M3A6Y2W4X5V7T9R1V3", "concept", "Eltern", "2026-11-22T10:00:00.000Z"), nodeId: childId };
+    const rootVersion = { ...version("01JDQ7Z8M3A6Y2W4X5V7T9R1V4", "concept", "Wurzel", "2026-11-22T10:00:00.000Z"), nodeId: rootId };
+    const withParentResult = {
+      ...plan,
+      results: new Map([...plan.results, [childId, [parentVersion]], [rootId, [rootVersion]]]),
+    } as LoadedPlan;
+    const backflowService = new PlanService({
+      resultService: unusedResults,
+      consentService: unusedConsent,
+      aiRequestCoordinator: unusedCoordinator,
+      treeEditService: unusedTreeEdit,
+      planRegistry: {
+        list: async () => [],
+        create: async () => expect.unreachable(),
+        getLoaded: async () => ({ state: "writable" as const, planId, plan: withParentResult, stamp: {} as PlanStamp }),
+      },
+    });
+    const parent = nodeDetailSchema.parse(await backflowService.openNode(planId, childId));
+    expect(parent.backflow).toEqual([{ nodeId: grandchildId, number: "1.1", title: "Embedding-Modell" }]);
+    expect((await backflowService.openNode(planId, rootId)).backflow).toEqual([]);
   });
 
   it("a new node: no result and an empty chat (AC-REQ-010-02)", async () => {
