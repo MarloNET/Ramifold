@@ -37,6 +37,8 @@ type Options = {
   /** Open promise as hook: step 4 or 5 waits for it (TechSpec 2.6, N-18). */
   consentGate?: Promise<void>;
   agentGate?: Promise<void>;
+  /** Open promise as hook: writes after the first one wait for it (fallback files, TechSpec 2.8). */
+  writeGate?: Promise<void>;
 };
 
 function setup(options: Options = {}) {
@@ -96,6 +98,7 @@ function setup(options: Options = {}) {
       writeRunFiles: async (_requestId: string, files: AgentRunFile[]) => {
         log.push("writeRunFiles");
         written.push(files);
+        if (written.length > 1) await options.writeGate;
         if (options.writeError !== undefined && written.length > (options.writeErrorAfter ?? 0)) throw options.writeError;
       },
       deleteRunFiles: async (requestId: string) => {
@@ -537,5 +540,21 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork (TechSp
     expect(t.reports[0]).toMatchObject({ kind: "save_failed", cause: "disk_full", detail: "ENOSPC" });
     expect(t.coordinator.running).toBeNull();
     expect(t.deleted).toContain(requestId);
+  });
+
+  it("Stop while the fallback files are written starts no second run; the request ends as aborted and the files are deleted", async () => {
+    const writeGate = gate();
+    const t = setup({ writeGate: writeGate.promise });
+    const { requestId } = await t.coordinator.start(forkOrder(t));
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.written).toHaveLength(2);
+    const aborted = t.coordinator.abort(requestId);
+    writeGate.open();
+    await aborted;
+    expect(t.runs).toHaveLength(1);
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "aborted", cause: "aborted_by_planner" })]);
+    expect(t.coordinator.running).toBeNull();
+    expect(t.deleted).toEqual([requestId]);
   });
 });

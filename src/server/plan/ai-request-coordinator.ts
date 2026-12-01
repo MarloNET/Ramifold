@@ -215,8 +215,8 @@ export class AiRequestCoordinator {
    * Waits for the run; a fork that ends with `session_unknown` is followed by exactly one new run under the same
    * requestId (TechSpec 2.8 "Ablauf bei Vorschlägen und Zusammenfassung"): the context file is written anew with the
    * whole chat, the settings file and the task on stdin stay the same, and the slot is kept. A fallback run never gets
-   * a further fallback. Stop or the orderly shutdown before the fallback starts end the request as aborted or
-   * `instance_stopped`.
+   * a further fallback. Stop or the orderly shutdown before the fallback starts, also while its files are written, end
+   * the request as aborted or `instance_stopped` without a second run.
    */
   private async runToEnd(slot: Slot, order: AiRequestOrder, spec: AgentRunSpec, fallbackContext: string | undefined): Promise<void> {
     let result = await slot.handle!.done;
@@ -227,7 +227,9 @@ export class AiRequestCoordinator {
         const fallback: AgentRunSpec = { ...spec, context: fallbackContext, session: { mode: "new" } };
         // A failed write or contract violation is reported there; the request then ends as `unknown`.
         const written = await this.writeRunFiles(slot.info, fallback).then(() => true, () => false);
-        if (written && this.stopping) result = { ...result, cause: "instance_stopped" };
+        // Stop or the orderly shutdown may arrive while the files are written; checked right before the start.
+        if (written && slot.abortRequested) result = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
+        else if (written && this.stopping) result = { ...result, cause: "instance_stopped" };
         else if (written) {
           const handle = await this.run(fallback).catch(() => undefined);
           if (handle !== undefined) {
