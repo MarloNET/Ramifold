@@ -28,7 +28,8 @@ import { messages } from "../../text/messages";
 // card leaves, the status message "Added <Nr> <Titel>" shows and the focus goes to the next card. empty: after the last
 // card the panel closes and the toast "No suggestions left" shows. A failed save shows MSG-002, a read-only plan
 // MSG-005 in the panel; card and inputs stay. If the node was created all the same (`save_failed` with `createdCount`),
-// tree and suggestions load anew and its card leaves; the banner stays. A suggestion gone meanwhile (`404 suggestion_not_found`) reloads the node.
+// tree and suggestions load anew and its card leaves; the banner stays, and with no suggestion left the toast "No
+// suggestions left" shows. A suggestion gone meanwhile (`404 suggestion_not_found`) reloads the node.
 // "Accept all", "Discard", "Discard all" and "Back to node" follow with their tasks.
 
 type CardValues = { title: string; objective: string };
@@ -51,8 +52,8 @@ export function SuggestionsPanel(props: {
   onAccepted: (accepted: AcceptSuggestionsResponseDto) => void;
   /** The suggestion was accepted or discarded meanwhile: load the node anew. */
   onSuggestionGone: () => void;
-  /** `save_failed` after nodes were created: load tree and suggestions anew. */
-  onPartlyAccepted: () => void;
+  /** `save_failed` after nodes were created: load tree and suggestions anew; the open suggestions, null if not loaded. */
+  onPartlyAccepted: () => Promise<readonly SuggestionDto[] | null>;
 }) {
   const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onSuggestionGone, onPartlyAccepted } = props;
   /** The suggestion being accepted, or null. */
@@ -116,7 +117,9 @@ export function SuggestionsPanel(props: {
         // The node may be created although the save failed (e.g. its stamp afterwards); its suggestion is gone then.
         if (code === "save_failed" && (saveFailedDetailsSchema.safeParse(details).data?.createdCount ?? 0) > 0) {
           inputStore.set(suggestionCardKey(planId, nodeId, suggestion.suggestionId), "");
-          onPartlyAccepted();
+          void onPartlyAccepted().then((remaining) => {
+            if (remaining?.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
+          });
         }
         setError(errorText(code, details));
       }

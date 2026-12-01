@@ -9,6 +9,7 @@ import {
   planViewSchema,
   type DeletionImpactDto,
   type NodeDetailDto,
+  type SuggestionDto,
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import type { AiRequestFinishedEvent } from "../../../shared/sse-events";
@@ -155,16 +156,20 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       () => undefined,
     );
   };
-  /** After `save_failed` with created nodes (TechSpec 2.9): tree and open suggestions of the node load anew. */
-  const reloadAfterPartialAccept = (nodeId: string) => {
+  /**
+   * After `save_failed` with created nodes (TechSpec 2.9): tree and open suggestions of the node load anew. Resolves
+   * with the open suggestions, null if loading failed.
+   */
+  const reloadAfterPartialAccept = (nodeId: string): Promise<readonly SuggestionDto[] | null> =>
     Promise.all([api.get(`/api/plans/${planId}`, planViewSchema), api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema)]).then(
       ([view, detail]) => {
-        planViewStore.suggestionsAccepted(planId, nodeId, view.nodes, detail.suggestions ?? []);
+        const remaining = detail.suggestions ?? [];
+        planViewStore.suggestionsAccepted(planId, nodeId, view.nodes, remaining);
         planViewStore.setNode(planId, detail);
+        return remaining;
       },
-      () => undefined,
+      () => null,
     );
-  };
   const reloadNodeRef = useRef(reloadNode);
   reloadNodeRef.current = reloadNode;
   /** Opens UI-004 with the AI draft of the node once it is loaded again and still selected. */
