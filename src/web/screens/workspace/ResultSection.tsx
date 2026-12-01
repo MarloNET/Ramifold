@@ -72,8 +72,10 @@ export function ResultSection(props: {
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}
       {aiDraft !== null && resultLock === "free" && (
         <Banner variant="info">
-          {messages["UI-003.aiDraftNotice"]}
-          <button type="button" className="button" onClick={onReviewAiDraft}>{messages["UI-003.reviewAiDraft"]}</button>
+          <div className="result-draft-notice">
+            <span>{messages["UI-003.aiDraftNotice"]}</span>
+            <button type="button" className="button" onClick={onReviewAiDraft}>{messages["UI-003.reviewAiDraft"]}</button>
+          </div>
         </Banner>
       )}
       <div className="node-section__head">

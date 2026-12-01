@@ -600,6 +600,13 @@ code {
   flex: 1;
 }
 
+.result-draft-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .banner[data-variant="info"] {
   border-color: var(--info-border);
   background: var(--info-bg);
