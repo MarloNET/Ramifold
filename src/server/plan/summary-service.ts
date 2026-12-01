@@ -5,7 +5,7 @@ import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, contextFingerprint, contextWithHistory } from "../context/context-builder";
 import { summarizeTask } from "../context/context-rules";
 import { renderHistory } from "../context/history-renderer";
-import { planSession } from "../context/session-planner";
+import { planSession, type SessionPlanInput } from "../context/session-planner";
 import { newId } from "../ids";
 import type { AiDraftStore } from "./ai-draft-store";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
@@ -19,7 +19,7 @@ import { buildTree } from "./tree-model";
 // "Summarize with AI" (TechSpec 2.10, F-10; REQ-041, REQ-073): an AI request of kind `summarize` over the
 // AiRequestCoordinator. Step 7 builds the base text, reads chat and session entry and lets planSession fork the chat
 // session or plan a new one-time session; the task goes only over stdin. A fork that ends with `session_unknown` gets
-// exactly one fallback run with the whole chat (TechSpec 2.8). While the request runs, the result of the node is
+// exactly one fallback run with the whole chat, run by the coordinator from `fallbackContext` (TechSpec 2.8). While the request runs, the result of the node is
 // `summary_running` (EditLockRegistry). A complete, non-empty result becomes the AI draft of the instance (AiDraftStore);
 // result status, chat and `sessions.json` stay unchanged. Error banner MSG-016 follows with task #130, the replace
 // dialog UI-010 with task #132, the lock between windows with feature #12.
@@ -62,9 +62,8 @@ export class SummaryService {
         prepare: () => {
           this.deps.editLockRegistry.setSummaryRunning(planId, nodeId);
           running = true;
-          return this.prepare(planId, nodeId, false);
+          return this.prepare(planId, nodeId);
         },
-        prepareFallback: () => this.prepare(planId, nodeId, true),
         finish: (result) => this.finish(planId, nodeId, result),
       });
     } catch (error) {
@@ -76,30 +75,28 @@ export class SummaryService {
   /**
    * Step 7 (TechSpec 2.8): base text and fingerprint from the saved plan, the whole saved chat and the session entry;
    * planSession forks the chat session (context of the next chat message) or plans a new one-time session with the
-   * whole chat, the latter always for the fallback after `session_unknown`.
+   * whole chat. A fork also gets the context with the whole chat for the one fallback run after `session_unknown`.
    */
-  private async prepare(planId: string, nodeId: string, sessionUnknown: boolean): Promise<AiRequestRun> {
+  private async prepare(planId: string, nodeId: string): Promise<AiRequestRun> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
     const node = buildTree(plan).find((candidate) => candidate.id === nodeId);
     const baseText = buildContext({ title: plan.title, nodes: contextNodes(plan) }, nodeId);
     if (node === undefined || baseText === null) throw new NodeNotFoundError(planId, nodeId);
     const chat = plan.chats.get(nodeId) ?? null;
-    const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
-    const session = planSession({
+    const input: SessionPlanInput = {
       kind: "summarize",
       fingerprint: contextFingerprint(baseText),
       entries: projectChat(chat).entries,
-      sessionEntry,
+      sessionEntry: chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId),
       agent: this.deps.agent,
-      sessionUnknown,
-    });
-    const agentSession: AgentSession =
-      session.mode === "fork" && session.sessionId !== null ? { mode: "fork", sessionId: session.sessionId } : { mode: "new" };
-    return {
-      context: contextWithHistory(baseText, renderHistory(session.history)),
-      message: summarizeTask(node.number === null ? node.title : `${node.number} ${node.title}`),
-      session: agentSession,
     };
+    const session = planSession(input);
+    const context = contextWithHistory(baseText, renderHistory(session.history));
+    const message = summarizeTask(node.number === null ? node.title : `${node.number} ${node.title}`);
+    if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
+    const fallback = planSession({ ...input, sessionUnknown: true });
+    const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
+    return { context, message, session: agentSession, fallbackContext: contextWithHistory(baseText, renderHistory(fallback.history)) };
   }
 
   /**

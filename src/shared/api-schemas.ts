@@ -203,6 +203,20 @@ export type SendChatMessageRequestDto = z.infer<typeof sendChatMessageRequestSch
 export const sendChatMessageResponseSchema = z.object({ requestId: ulidSchema, messageId: ulidSchema });
 export type SendChatMessageResponseDto = z.infer<typeof sendChatMessageResponseSchema>;
 
+// F-09 (sub-item suggestions, TechSpec 2.9)
+
+/** An open suggestion of a node (TechSpec 2.9, 3.3): kept by the instance and shown in every window (REQ-071). */
+export const suggestionSchema = z.object({ suggestionId: ulidSchema, title: z.string(), objective: z.string() });
+export type SuggestionDto = z.infer<typeof suggestionSchema>;
+
+/** POST /api/plans/:planId/nodes/:nodeId/suggestions/request: only `{}`. */
+export const requestSuggestionsRequestSchema = z.strictObject({});
+export type RequestSuggestionsRequestDto = z.infer<typeof requestSuggestionsRequestSchema>;
+
+/** `202` of POST …/suggestions/request: the started AI request. */
+export const requestSuggestionsResponseSchema = z.object({ requestId: ulidSchema });
+export type RequestSuggestionsResponseDto = z.infer<typeof requestSuggestionsResponseSchema>;
+
 // F-04/F-05 (node detail, TechSpec 2.5)
 
 /** The current result of a node: its latest version (TechSpec 2.5, 3.1). */
@@ -232,7 +246,7 @@ export const nodeDetailSchema = z.object({
   backflow: backflowSchema,
   chat: chatViewSchema,
   aiDraft: z.object({ draftId: ulidSchema, content: z.string(), createdAt: isoTimestampSchema }).nullable(),
-  suggestions: z.array(z.object({ suggestionId: ulidSchema, title: z.string(), objective: z.string() })).nullable(),
+  suggestions: z.array(suggestionSchema).nullable(),
   resultLock: z.enum(["free", "mine", "other_window", "summary_running"]),
   aiRequest: aiRequestInfoSchema.nullable(),
   readOnly: readOnlyInfoSchema.nullable(),

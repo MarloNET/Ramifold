@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { CauseCode } from "../../shared/codes";
 import type { AgentFindingDto } from "../../shared/sse-events";
 import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
@@ -38,4 +39,16 @@ const AGENT_FINDING_TEXT: Partial<Record<AgentFindingDto["status"], string>> = {
 export function AgentFindingBanner({ status }: { status: AgentFindingDto["status"] | null }) {
   const text = status === null ? undefined : AGENT_FINDING_TEXT[status];
   return text === undefined ? null : <Banner variant="error">{text}</Banner>;
+}
+
+/**
+ * End of a failed suggestion request in the requesting window (TechSpec 2.9 UI-005.error): no usable list → warning
+ * banner MSG-009; another cause → error banner MSG-015 with the short text of the cause (for `not_authenticated` with
+ * the step to sign in); after Stop no banner. Never "Send again".
+ */
+export function SuggestionsFailedBanner({ cause }: { cause: CauseCode }) {
+  if (cause === "aborted_by_planner") return null;
+  if (cause === "unusable_result") return <Banner variant="warn">{messages["MSG-009"]}</Banner>;
+  if (cause === "not_authenticated") return <Banner variant="error">{messages["MSG-015.notAuthenticated"]}</Banner>;
+  return <Banner variant="error">{messages["MSG-015"](messages[`MSG-015.${cause}`])}</Banner>;
 }

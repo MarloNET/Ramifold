@@ -31,10 +31,14 @@ type Options = {
   consent?: boolean;
   finding?: AgentFinding["status"];
   writeError?: unknown;
+  /** Number of writes that succeed before `writeError` is thrown. */
+  writeErrorAfter?: number;
   runThrows?: boolean;
   /** Open promise as hook: step 4 or 5 waits for it (TechSpec 2.6, N-18). */
   consentGate?: Promise<void>;
   agentGate?: Promise<void>;
+  /** Open promise as hook: writes after the first one wait for it (fallback files, TechSpec 2.8). */
+  writeGate?: Promise<void>;
 };
 
 function setup(options: Options = {}) {
@@ -44,6 +48,8 @@ function setup(options: Options = {}) {
   const finished: AiRequestFinishedEvent[] = [];
   const aborts: AbortReason[] = [];
   const deleted: string[] = [];
+  const runs: AgentRunSpec[] = [];
+  const written: AgentRunFile[][] = [];
   let endRun!: (result: AgentRunResult) => void;
   const plan = {
     planId: PLAN_ID,
@@ -78,8 +84,9 @@ function setup(options: Options = {}) {
         log.push("runFiles");
         return [{ name: `${spec.requestId}.context.md`, content: spec.context }];
       },
-      run: () => {
+      run: (spec: AgentRunSpec) => {
         log.push("run");
+        runs.push(spec);
         if (options.runThrows) throw new TypeError("contract violation");
         return {
           done: new Promise<AgentRunResult>((resolve) => (endRun = resolve)),
@@ -88,9 +95,11 @@ function setup(options: Options = {}) {
       },
     },
     areaStore: {
-      writeRunFiles: async () => {
+      writeRunFiles: async (_requestId: string, files: AgentRunFile[]) => {
         log.push("writeRunFiles");
-        if (options.writeError !== undefined) throw options.writeError;
+        written.push(files);
+        if (written.length > 1) await options.writeGate;
+        if (options.writeError !== undefined && written.length > (options.writeErrorAfter ?? 0)) throw options.writeError;
       },
       deleteRunFiles: async (requestId: string) => {
         log.push("deleteRunFiles");
@@ -117,7 +126,7 @@ function setup(options: Options = {}) {
     ...overrides,
   });
   const end = (result: AgentRunResult) => endRun(result);
-  return { coordinator, order, log, reports, started, finished, aborts, deleted, end };
+  return { coordinator, order, log, reports, started, finished, aborts, deleted, end, runs, written };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -410,129 +419,162 @@ describe("AiRequestCoordinator.stopForShutdown before the process start (DER-42-
   });
 });
 
-describe("AiRequestCoordinator fallback after session_unknown of a fork (TechSpec 2.8, F-FORK-04/-05; task #129)", () => {
-  const fork = { mode: "fork", sessionId: "S" } as const;
-  const forkOrder = (t: ReturnType<typeof setup>, finishes: AgentRunResult[], fallbacks: string[]) =>
+describe("AiRequestCoordinator: fallback after session_unknown of a fork (TechSpec 2.8)", () => {
+  const SESSION = "11111111-2222-4333-8444-555555555555";
+  const forkOrder = (t: ReturnType<typeof setup>, overrides: Partial<AiRequestOrder> = {}) =>
     t.order({
-      kind: "summarize",
+      kind: "suggest",
       saveBefore: undefined,
-      prepare: async () => ({ context: "ctx-fork", message: "task", session: fork }),
-      prepareFallback: async (requestId) => {
-        fallbacks.push(requestId);
-        return { context: "ctx-all", message: "task", session: { mode: "new" } };
-      },
-      finish: async (result) => {
-        finishes.push(result);
-        return { outcome: result.outcome === "complete" ? "complete" : "failed", cause: null, saved: false, reason: null };
-      },
+      prepare: async () => ({ context: "fork ctx", message: "task", session: { mode: "fork", sessionId: SESSION }, fallbackContext: "full ctx" }),
+      ...overrides,
     });
 
-  it("starts exactly one fallback run under the same request id while the slot stays held; its result is the end", async () => {
+  it("starts exactly one new run under the same requestId: context file rewritten with the whole chat, same task, slot kept", async () => {
     const t = setup();
-    const finishes: AgentRunResult[] = [];
-    const fallbacks: string[] = [];
-    const { requestId } = await t.coordinator.start(forkOrder(t, finishes, fallbacks));
-    t.log.length = 0;
+    const { requestId } = await t.coordinator.start(forkOrder(t));
     t.end(failed("session_unknown"));
     await settle();
-    expect(fallbacks).toEqual([requestId]);
-    expect(t.log).toEqual(["runFiles", "writeRunFiles", "run"]);
+    expect(t.runs).toHaveLength(2);
+    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "task", session: { mode: "new" } });
+    expect(t.written[1]).toEqual([{ name: `${requestId}.context.md`, content: "full ctx" }]);
     expect(t.coordinator.running?.requestId).toBe(requestId);
-    expect(t.finished).toEqual([]);
-    t.end({ outcome: "complete", sessionId: "N", resultText: "draft" });
-    await settle();
-    expect(finishes).toEqual([{ outcome: "complete", sessionId: "N", resultText: "draft" }]);
     expect(t.started).toHaveLength(1);
-    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "complete" })]);
+    expect(t.finished).toEqual([]);
+    expect(t.deleted).toEqual([]);
+    t.end({ outcome: "complete", sessionId: "new-session", resultText: "{}" });
+    await settle();
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, kind: "suggest", outcome: "complete" })]);
     expect(t.coordinator.running).toBeNull();
+    expect(t.deleted).toEqual([requestId]);
     expect(t.reports).toEqual([]);
   });
 
-  it("a fallback run that ends with session_unknown again gets no third run", async () => {
+  it("a summary request gets the same one fallback run; its result is the end (task #129)", async () => {
     const t = setup();
-    const finishes: AgentRunResult[] = [];
-    const fallbacks: string[] = [];
-    await t.coordinator.start(forkOrder(t, finishes, fallbacks));
+    const finish = vi.fn(async (result: AgentRunResult) => ({
+      outcome: result.outcome === "complete" ? ("complete" as const) : ("failed" as const),
+      cause: null,
+      saved: result.outcome === "complete",
+      reason: null,
+    }));
+    const { requestId } = await t.coordinator.start(forkOrder(t, { kind: "summarize", finish }));
     t.end(failed("session_unknown"));
     await settle();
-    t.end(failed("session_unknown"));
+    expect(t.runs).toHaveLength(2);
+    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "task", session: { mode: "new" } });
+    t.end({ outcome: "complete", sessionId: "new-session", resultText: "draft" });
     await settle();
-    expect(fallbacks).toHaveLength(1);
-    expect(t.log.filter((entry) => entry === "run")).toHaveLength(2);
-    expect(finishes).toEqual([failed("session_unknown")]);
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ outcome: "complete", sessionId: "new-session", resultText: "draft" });
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, kind: "summarize", outcome: "complete" })]);
     expect(t.coordinator.running).toBeNull();
   });
 
-  it("no fallback for another cause of the fork, nor for session_unknown of a new session", async () => {
-    for (const [session, cause] of [
-      [fork, "usage_limit"],
-      [{ mode: "new" }, "session_unknown"],
-    ] as const) {
-      const t = setup();
-      const finishes: AgentRunResult[] = [];
-      const fallbacks: string[] = [];
-      await t.coordinator.start({ ...forkOrder(t, finishes, fallbacks), prepare: async () => ({ context: "c", message: "m", session }) });
-      t.end(failed(cause));
-      await settle();
-      expect(fallbacks).toEqual([]);
-      expect(finishes).toEqual([failed(cause)]);
-    }
+  it("a failing fallback run ends with its own cause and is never followed by a third run", async () => {
+    const t = setup();
+    const finish = vi.fn(async (result: AgentRunResult) => ({
+      outcome: "failed" as const,
+      cause: result.outcome === "failed" && result.cause !== "session_unknown" ? result.cause : ("unknown" as const),
+      saved: false,
+      reason: null,
+    }));
+    await t.coordinator.start(forkOrder(t, { finish }));
+    t.end(failed("session_unknown"));
+    await settle();
+    t.end(failed("usage_limit"));
+    await settle();
+    expect(t.runs).toHaveLength(2);
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", cause: "usage_limit" })]);
+    expect(t.reports).toEqual([expect.objectContaining({ kind: "ai_request_failed", cause: "usage_limit", requestKind: "suggest" })]);
+
+    const again = setup();
+    await again.coordinator.start(forkOrder(again));
+    again.end(failed("session_unknown"));
+    await settle();
+    again.end(failed("session_unknown"));
+    await settle();
+    expect(again.runs).toHaveLength(2);
+    expect(again.finished).toEqual([expect.objectContaining({ outcome: "incomplete", cause: "unknown" })]);
   });
 
-  it("aborted by the planner before the fallback starts: no second run, the end is aborted_by_planner", async () => {
+  it.each([
+    ["another cause of the fork run", { mode: "fork" as const }, failed("usage_limit")],
+    ["session_unknown of a resumed chat session", { mode: "resume" as const }, failed("session_unknown")],
+  ])("no fallback for %s", async (_label, session, result) => {
     const t = setup();
-    const finishes: AgentRunResult[] = [];
-    const fallbacks: string[] = [];
-    const { requestId } = await t.coordinator.start(forkOrder(t, finishes, fallbacks));
+    await t.coordinator.start(
+      forkOrder(t, { prepare: async () => ({ context: "c", message: "m", session: { ...session, sessionId: SESSION }, fallbackContext: "full" }) }),
+    );
+    t.end(result);
+    await settle();
+    expect(t.runs).toHaveLength(1);
+    expect(t.finished).toHaveLength(1);
+  });
+
+  it("no fallback without a fallback context", async () => {
+    const t = setup();
+    await t.coordinator.start(forkOrder(t, { prepare: async () => ({ context: "c", message: "m", session: { mode: "fork", sessionId: SESSION } }) }));
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.runs).toHaveLength(1);
+  });
+
+  it("Stop during the fallback run aborts that run; Stop before the fork ends prevents the fallback", async () => {
+    const t = setup();
+    const { requestId } = await t.coordinator.start(forkOrder(t));
+    t.end(failed("session_unknown"));
+    await settle();
     const aborted = t.coordinator.abort(requestId);
-    t.end(failed("session_unknown"));
+    expect(t.aborts).toEqual(["planner"]);
+    t.end({ outcome: "aborted", cause: "aborted_by_planner", sessionId: null });
     await aborted;
-    expect(t.log.filter((entry) => entry === "run")).toHaveLength(1);
-    expect(finishes).toEqual([{ outcome: "aborted", cause: "aborted_by_planner", sessionId: null }]);
-    expect(t.coordinator.running).toBeNull();
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "aborted", cause: "aborted_by_planner" })]);
+
+    const early = setup();
+    const started = await early.coordinator.start(forkOrder(early));
+    const abortedEarly = early.coordinator.abort(started.requestId);
+    early.end(failed("session_unknown"));
+    await abortedEarly;
+    expect(early.runs).toHaveLength(1);
+    expect(early.finished).toEqual([expect.objectContaining({ outcome: "aborted", cause: "aborted_by_planner" })]);
   });
 
-  it("a write error of the fallback's run files is reported like step 7 (save_failed with errno), not as ai_request_failed", async () => {
-    const options: Options = {};
-    const t = setup(options);
-    const { requestId } = await t.coordinator.start({ ...forkOrder(t, [], []), finish: undefined });
-    options.writeError = errnoError("EACCES");
-    t.end(failed("session_unknown"));
-    await settle();
-    expect(t.log.filter((entry) => entry === "run")).toHaveLength(1);
-    expect(t.reports).toEqual([{ kind: "save_failed", cause: "no_permission", planId: PLAN_ID, nodeId: N1, nodeNumber: "1", detail: "EACCES" }]);
-    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "incomplete", cause: "unknown" })]);
-    expect(t.deleted).toEqual([requestId]);
-    expect(t.coordinator.running).toBeNull();
-  });
-
-  it("any other error while preparing the fallback is reported as internal_error with the error class", async () => {
+  it("the orderly shutdown before the fork ends prevents the fallback; the request ends with instance_stopped", async () => {
     const t = setup();
-    const { requestId } = await t.coordinator.start({
-      ...forkOrder(t, [], []),
-      prepareFallback: async () => {
-        throw new TypeError("broken");
-      },
-      finish: undefined,
-    });
-    t.end(failed("session_unknown"));
-    await settle();
-    expect(t.log.filter((entry) => entry === "run")).toHaveLength(1);
-    expect(t.reports).toEqual([{ kind: "internal_error", detail: "TypeError" }]);
-    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "incomplete", cause: "unknown" })]);
-    expect(t.coordinator.running).toBeNull();
-  });
-
-  it("the orderly shutdown before the fallback starts: no second run, the end is instance_stopped", async () => {
-    const t = setup();
-    const finishes: AgentRunResult[] = [];
-    const fallbacks: string[] = [];
-    await t.coordinator.start(forkOrder(t, finishes, fallbacks));
+    await t.coordinator.start(forkOrder(t));
     const stopped = t.coordinator.stopForShutdown();
+    expect(t.aborts).toEqual(["instance_stopped"]);
     t.end(failed("session_unknown"));
     await stopped;
-    expect(t.aborts).toEqual(["instance_stopped"]);
-    expect(t.log.filter((entry) => entry === "run")).toHaveLength(1);
-    expect(finishes).toEqual([failed("instance_stopped", null, null)]);
+    expect(t.runs).toHaveLength(1);
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "incomplete", cause: "instance_stopped" })]);
+  });
+
+  it("a failed write of the fallback files starts no second run and ends the request as unknown with a save_failed report", async () => {
+    const t = setup({ writeError: errnoError("ENOSPC"), writeErrorAfter: 1 });
+    const { requestId } = await t.coordinator.start(forkOrder(t));
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.runs).toHaveLength(1);
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "incomplete", cause: "unknown" })]);
+    expect(t.reports[0]).toMatchObject({ kind: "save_failed", cause: "disk_full", detail: "ENOSPC" });
+    expect(t.coordinator.running).toBeNull();
+    expect(t.deleted).toContain(requestId);
+  });
+
+  it("Stop while the fallback files are written starts no second run; the request ends as aborted and the files are deleted", async () => {
+    const writeGate = gate();
+    const t = setup({ writeGate: writeGate.promise });
+    const { requestId } = await t.coordinator.start(forkOrder(t));
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.written).toHaveLength(2);
+    const aborted = t.coordinator.abort(requestId);
+    writeGate.open();
+    await aborted;
+    expect(t.runs).toHaveLength(1);
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "aborted", cause: "aborted_by_planner" })]);
+    expect(t.coordinator.running).toBeNull();
+    expect(t.deleted).toEqual([requestId]);
   });
 });

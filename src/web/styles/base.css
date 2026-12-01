@@ -1193,3 +1193,34 @@ code {
   color: var(--text-muted);
   cursor: not-allowed;
 }
+
+/* UI-005 sub-item suggestions (SuggestionsPanel): running status, hint and one bordered card per suggestion */
+.suggestions-running {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 24px;
+}
+.suggestions-running p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--info-text);
+}
+.suggestions__hint {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.suggestion-card {
+  max-width: 84ch;
+  margin-bottom: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-l);
+  background: var(--bg);
+}
+.suggestion-card .field {
+  margin-bottom: 10px;
+}

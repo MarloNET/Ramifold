@@ -25,6 +25,8 @@ import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
 import { PlanRegistry } from "./plan/plan-registry";
 import { ResultService } from "./plan/result-service";
+import { SuggestionService } from "./plan/suggestion-service";
+import { SuggestionStore } from "./plan/suggestion-store";
 import { SummaryService } from "./plan/summary-service";
 import { InstanceGuard } from "./startup/instance-guard";
 import { InstanceLock } from "./startup/instance-lock";
@@ -76,6 +78,13 @@ const guard = new InstanceGuard({
       errorReporter,
       clock: systemClock,
     });
+    const suggestionService = new SuggestionService({
+      planRegistry,
+      areaStore,
+      aiRequestCoordinator,
+      suggestionStore: new SuggestionStore(),
+      agent: agentGateway,
+    });
     const aiDraftStore = new AiDraftStore();
     const editLockRegistry = new EditLockRegistry();
     const summaryService = new SummaryService({
@@ -98,6 +107,7 @@ const guard = new InstanceGuard({
         consentService,
         aiRequestCoordinator,
         chatService,
+        suggestionService,
         summaryService,
         aiDraftStore,
         editLockRegistry,

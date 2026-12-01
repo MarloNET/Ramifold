@@ -21,6 +21,8 @@ import { EditLockRegistry } from "../../src/server/plan/edit-lock-registry";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
 import { ResultService } from "../../src/server/plan/result-service";
+import { SuggestionService } from "../../src/server/plan/suggestion-service";
+import { SuggestionStore } from "../../src/server/plan/suggestion-store";
 import { SummaryService } from "../../src/server/plan/summary-service";
 import { TreeEditService } from "../../src/server/plan/tree-edit-service";
 
@@ -84,6 +86,13 @@ export async function startTestApp(
     errorReporter,
   });
   const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, agent: agentGateway, errorReporter });
+  const suggestionService = new SuggestionService({
+    planRegistry,
+    areaStore,
+    aiRequestCoordinator,
+    suggestionStore: new SuggestionStore(),
+    agent: agentGateway,
+  });
   const aiDraftStore = new AiDraftStore();
   const editLockRegistry = new EditLockRegistry();
   const summaryService = new SummaryService({ planRegistry, areaStore, aiRequestCoordinator, agent: agentGateway, aiDraftStore, editLockRegistry });
@@ -97,6 +106,7 @@ export async function startTestApp(
       consentService,
       aiRequestCoordinator,
       chatService,
+      suggestionService,
       summaryService,
       aiDraftStore,
       editLockRegistry,
