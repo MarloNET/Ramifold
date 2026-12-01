@@ -1,0 +1,191 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { Page, Route } from "@playwright/test";
+import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { expect, ramifoldTest as test } from "./fixtures";
+
+// Side panel UI-008 "Show context" (docs/ux/screens/UI-008-context/screen.md, states default, loading, error, actions)
+// and the button "Show context" of UI-003 below the message field; TechSpec 2.8, 2.16; story #51 (DER-51-01 to
+// DER-51-04), task #121.
+
+const PLAN = { planId: "01JDQ7Z8M3A6Y2W4X5V7T9R9P1", title: "Eigenes produktives RAG" };
+const ID = {
+  root: "01JDQ7Z8M3A6Y2W4X5V7T9R9A0",
+  n1: "01JDQ7Z8M3A6Y2W4X5V7T9R9A1",
+  n2: "01JDQ7Z8M3A6Y2W4X5V7T9R9A2",
+  chunking: "01JDQ7Z8M3A6Y2W4X5V7T9R9A3",
+  embedding: "01JDQ7Z8M3A6Y2W4X5V7T9R9A4",
+  reranking: "01JDQ7Z8M3A6Y2W4X5V7T9R9A5",
+};
+const HINT =
+  "This is the text Ramifold sends with the next AI request of this node. Claude Code may add its own instructions, which are not shown here.";
+const CONTEXT_URL = `**/api/plans/${PLAN.planId}/nodes/${ID.embedding}/context`;
+
+test.beforeEach(async ({ project }) => {
+  await writeSeedArea(project.dir);
+  await writeSeedPlan(project.dir, {
+    planId: PLAN.planId,
+    createdAt: "2026-11-03T10:00:00.000Z",
+    nodes: [
+      { id: ID.root, parentId: null, title: PLAN.title, objective: "Ein lokales RAG-System für interne Fachtexte planen.", position: "a0" },
+      { id: ID.n1, parentId: ID.root, title: "Datenquellen und Ingestion", position: "a0" },
+      { id: ID.n2, parentId: ID.root, title: "Retrieval", objective: "Wie finden wir die passenden Textstellen?", position: "a1" },
+      { id: ID.chunking, parentId: ID.n2, title: "Chunking", position: "a0" },
+      { id: ID.embedding, parentId: ID.n2, title: "Embedding-Modell", objective: "Welches Embedding-Modell nutzen wir für deutsche Fachtexte?", position: "a1" },
+      { id: ID.reranking, parentId: ID.n2, title: "Reranking", position: "a2" },
+    ],
+  });
+});
+
+const showContext = (page: Page) => page.getByRole("button", { name: "Show context" });
+const panel = (page: Page) => page.getByRole("dialog", { name: "Context for 2.2 Embedding-Modell" });
+const textArea = (page: Page) => panel(page).getByRole("region", { name: "Context for 2.2 Embedding-Modell" });
+
+async function openPanel(page: Page) {
+  await page.goto(`/plans/${PLAN.planId}`);
+  await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.2 Embedding-Modell, No result yet", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
+  await showContext(page).click();
+  await expect(panel(page)).toBeVisible();
+}
+
+async function expectNoAxeViolations(page: Page) {
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations).toEqual([]);
+}
+
+test("UI-008.default (DER-51-01): side panel at the right, 640 px, as dialog with title, hint and the read-only context text; no copy button", async ({ page }) => {
+  await openPanel(page);
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText("Context for 2.2 Embedding-Modell");
+  await expect(panel(page)).toHaveAttribute("aria-modal", "true");
+  await expect(panel(page).getByText(HINT)).toBeVisible();
+
+  await expect(textArea(page)).toContainText('<current-node number="2.2" title="Embedding-Modell">');
+  await expect(textArea(page)).toContainText('<sibling number="2.1" title="Chunking">');
+  await expect(textArea(page)).toHaveAttribute("tabindex", "0");
+  expect(await textArea(page).evaluate((element) => getComputedStyle(element).fontFamily)).toContain("IBM Plex Mono");
+  // Read-only: no input, no editable content.
+  expect(await textArea(page).evaluate((element) => (element as HTMLElement).isContentEditable)).toBe(false);
+  await expect(panel(page).getByRole("textbox")).toHaveCount(0);
+  await expect(panel(page).getByRole("button")).toHaveText(["Close", ""]);
+  await expect(panel(page).getByRole("button", { name: /copy/i })).toHaveCount(0);
+
+  // Right edge, full height, 640 px wide at 1280 px.
+  const box = (await panel(page).boundingBox())!;
+  expect(Math.round(box.width)).toBe(640);
+  expect(Math.round(box.x + box.width)).toBe(1280);
+  expect(Math.round(box.height)).toBe(800);
+
+  // Keyboard-focusable and scrollable.
+  await textArea(page).focus();
+  await expect(textArea(page)).toBeFocused();
+  expect(await textArea(page).evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
+  await expectNoAxeViolations(page);
+});
+
+test("UI-008.default (DER-51-01): below 1024 px the panel fills the width", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await openPanel(page);
+  await expect(textArea(page)).toContainText("<ramifold-context");
+  const box = (await panel(page).boundingBox())!;
+  expect(Math.round(box.x)).toBe(0);
+  expect(Math.round(box.width)).toBe(900);
+  await expectNoAxeViolations(page);
+});
+
+test("UI-008.loading (DER-51-02): while the request runs, 'Loading context…' stands in the text area", async ({ page }) => {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(CONTEXT_URL, async (route: Route) => {
+    await released;
+    await route.fallback();
+  });
+  await openPanel(page);
+  await expect(textArea(page)).toHaveText("Loading context…");
+  await expect(textArea(page)).toHaveAttribute("aria-busy", "true");
+  await expectNoAxeViolations(page);
+  release();
+  await expect(textArea(page)).toContainText("<ramifold-context");
+  await expect(textArea(page)).not.toHaveAttribute("aria-busy");
+});
+
+test.describe("UI-008.error", () => {
+  // The browser logs the forced error response.
+  test.use({ expectedConsoleErrors: [/status of 404/] });
+
+  test("UI-008.error (DER-51-03): a failed request shows the error text with the symbol circle-x in the error colour in the text area, no banner", async ({ page }) => {
+    await page.route(CONTEXT_URL, (route: Route) =>
+      route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "node_not_found" } }) }),
+    );
+    await openPanel(page);
+    const error = textArea(page).getByText("The context could not be loaded. Close this panel and try again.");
+    await expect(error).toBeVisible();
+    await expect(textArea(page).locator("svg.lucide-circle-x")).toBeVisible();
+    const colours = await textArea(page).locator(".context-panel__error").evaluate((element) => {
+      const svg = element.querySelector("svg")!;
+      return { text: getComputedStyle(element).color, icon: getComputedStyle(svg).color };
+    });
+    // Token `error` (#b42318).
+    expect(colours).toEqual({ text: "rgb(180, 35, 24)", icon: "rgb(180, 35, 24)" });
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+});
+
+test("UI-008 actions (DER-51-04): Close, x and ESC close the panel and return the focus to 'Show context'; every opening builds the context anew", async ({ page }) => {
+  let requests = 0;
+  await page.route(CONTEXT_URL, async (route: Route) => {
+    requests += 1;
+    await route.fallback();
+  });
+  await openPanel(page);
+  await expect(textArea(page)).toContainText("<ramifold-context");
+  await expectNoAxeViolations(page);
+
+  await panel(page).getByRole("button", { name: "Close" }).first().click();
+  await expect(panel(page)).toBeHidden();
+  await expect(showContext(page)).toBeFocused();
+
+  await showContext(page).press("Enter");
+  await expect(panel(page)).toBeVisible();
+  await panel(page).locator(".modal-dialog__close").click();
+  await expect(panel(page)).toBeHidden();
+  await expect(showContext(page)).toBeFocused();
+
+  // The objective of 2 changes meanwhile (another window); the next opening shows it.
+  const changed = await page.evaluate(
+    async ({ planId, nodeId }) => {
+      const { instanceId } = (await (await fetch("/api/instance")).json()) as { instanceId: string };
+      const events = new EventSource("/api/events");
+      const windowId = await new Promise<string>((resolve) =>
+        events.addEventListener("connected", (event) => resolve((JSON.parse((event as MessageEvent).data) as { windowId: string }).windowId)),
+      );
+      const response = await fetch(`/api/plans/${planId}/nodes/${nodeId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-ramifold-instance": instanceId, "x-ramifold-window": windowId, "x-ramifold-request-id": crypto.randomUUID() },
+        body: JSON.stringify({ objective: "Hybride Suche mit BM25 und Vektoren" }),
+      });
+      events.close();
+      return response.status;
+    },
+    { planId: PLAN.planId, nodeId: ID.n2 },
+  );
+  expect(changed).toBe(200);
+
+  await showContext(page).press("Enter");
+  await expect(panel(page)).toBeVisible();
+  await expect(textArea(page)).toContainText("<objective>Hybride Suche mit BM25 und Vektoren</objective>");
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  await expect(showContext(page)).toBeFocused();
+  expect(requests).toBe(3);
+});
+
+test("UI-003: 'Show context' follows 'Suggest sub-items' in the tab order below the message field", async ({ page }) => {
+  await page.goto(`/plans/${PLAN.planId}`);
+  await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.2 Embedding-Modell, No result yet", exact: true }).click();
+  await page.getByRole("button", { name: "Suggest sub-items" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(showContext(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Send" })).toBeFocused();
+});
