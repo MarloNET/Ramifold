@@ -23,6 +23,7 @@ import {
 } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
 import type { AiRequestCoordinator } from "./ai-request-coordinator";
+import { computeBackflow } from "./backflow";
 import { projectChat } from "./chat-projection";
 import type { ConsentService } from "./consent-service";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
@@ -123,13 +124,14 @@ export class PlanService {
 
   /**
    * GET /api/plans/:planId/nodes/:nodeId (TechSpec 2.4, 2.5): node with number, objective, current result and chat as
-   * saved in the files; `NodeNotFoundError` (404) for an unknown node. Backflow, AI draft, suggestions, result lock,
-   * the running AI request and the stamp check when opening (`readOnly`) follow with their tasks; until then they have
-   * their empty values.
+   * saved in the files and the backflow note computed on every load (`computeBackflow`, REQ-046); `NodeNotFoundError`
+   * (404) for an unknown node. AI draft, suggestions, result lock, the running AI request and the stamp check when
+   * opening (`readOnly`) follow with their tasks; until then they have their empty values.
    */
   async openNode(planId: string, nodeId: string): Promise<NodeDetailDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
-    const treeNode = buildTree(plan).find((node) => node.id === nodeId);
+    const tree = buildTree(plan);
+    const treeNode = tree.find((node) => node.id === nodeId);
     const file = plan.nodes.find((node) => node.id === nodeId);
     if (treeNode === undefined || file === undefined) throw new NodeNotFoundError(planId, nodeId);
     const version = latestResultVersion(plan.results.get(nodeId) ?? []);
@@ -146,7 +148,7 @@ export class PlanService {
         version === null
           ? null
           : { versionId: version.id, status: version.status, content: version.content, savedAt: version.createdAt },
-      backflow: [],
+      backflow: computeBackflow(tree, plan.results, nodeId),
       chat: projectChat(plan.chats.get(nodeId) ?? null),
       aiDraft: null,
       suggestions: null,

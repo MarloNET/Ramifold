@@ -83,13 +83,13 @@ const noEdit = () => undefined;
 describe("ResultSection", () => {
   it("has the action Edit result with the symbol pencil in the head of the section, with and without a result", () => {
     for (const result of [null, { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "x", savedAt: "2026-11-24T10:00:00.000Z" }]) {
-      const html = renderToStaticMarkup(<ResultSection result={result} onEditResult={noEdit} />);
+      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} />);
       expect(html).toMatch(/class="node-section__head">[\s\S]*<button type="button" class="button"><svg[^>]*data-icon="edit-result"[\s\S]*Edit result<\/button>/);
     }
   });
 
   it("without a version: No result yet. with the pill No result yet (status-none)", () => {
-    const html = renderToStaticMarkup(<ResultSection result={null} onEditResult={noEdit} />);
+    const html = renderToStaticMarkup(<ResultSection result={null} backflow={[]} onEditResult={noEdit} />);
     expect(html).toContain("No result yet.");
     expect(html).toContain('data-kind="open"');
     expect(html).toContain('data-icon="status-none"');
@@ -100,7 +100,7 @@ describe("ResultSection", () => {
     ["fixed", "Fixed plan", "status-fixed"],
   ] as const)("with a %s version: its content and the pill %s", (status, word, icon) => {
     const html = renderToStaticMarkup(
-      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status, content: "Hybride Suche", savedAt: "2026-11-24T10:00:00.000Z" }} onEditResult={noEdit} />,
+      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status, content: "Hybride Suche", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} />,
     );
     expect(html).toContain(`>${word}</span>`);
     expect(html).toContain(`data-icon="${icon}"`);
@@ -109,10 +109,33 @@ describe("ResultSection", () => {
   });
 });
 
+describe("ResultSection with a backflow note (REQ-046, DER-33-01)", () => {
+  const result = { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "x", savedAt: "2026-11-24T10:00:00.000Z" };
+  const embedding = { nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R8A4", number: "2.2", title: "Embedding-Modell" };
+  const chunking = { nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R8A3", number: "2.1", title: "Chunking" };
+
+  it("one child: an info banner (role status, symbol info) with the singular text before the head of the section", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[embedding]} onEditResult={noEdit} />);
+    expect(html).toMatch(
+      /<div class="banner" data-variant="info" role="status"><svg[^>]*data-icon="info"[\s\S]*Child 2\.2 Embedding-Modell was fixed after this result was last saved\.<\/div><\/div><div class="node-section__head">/,
+    );
+  });
+
+  it("several children: the plural text with the children in the given order", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[chunking, embedding]} onEditResult={noEdit} />);
+    expect(html).toContain("Children 2.1 Chunking, 2.2 Embedding-Modell were fixed after this result was last saved.");
+  });
+
+  it("an empty note: no banner", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} />);
+    expect(html).not.toContain("banner");
+  });
+});
+
 describe("ResultSection with Markdown", () => {
   it("shows the content as Markdown (AC-REQ-048-02)", () => {
     const html = renderToStaticMarkup(
-      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} onEditResult={noEdit} />,
+      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} />,
     );
     expect(html).toContain('<div class="result-content"><div class="markdown"><h2>Wahl</h2>');
     expect(html).toContain("<td>1</td>");

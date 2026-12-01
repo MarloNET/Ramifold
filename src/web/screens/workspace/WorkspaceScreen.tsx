@@ -207,6 +207,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             <AgentFindingBanner status={agentStatus} />
             <ResultSection
               result={node.result}
+              backflow={node.backflow}
               editResultRef={editResultRef}
               onEditResult={() => setEditingResultOf(node.node.id)}
             />
