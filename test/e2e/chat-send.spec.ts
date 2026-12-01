@@ -8,7 +8,7 @@ import { expect, ramifoldTest } from "./fixtures";
 // Sending a chat message and showing the answer (task #109, story #42): UI-003 "Message", "Send", chat history, and
 // UI-009 before the first sending. docs/ux/screens/UI-003-workspace/screen.md, UI-009-data-notice/screen.md;
 // TechSpec 2.7, 2.11. AC-REQ-017-01, AC-REQ-017-02, DER-42-01 to DER-42-03, DER-42-06, DER-42-07 (text stays),
-// DER-23-03 (rest).
+// DER-23-03 (rest). 409 consent_required (CR-214-03); field follows the inputStore (CR-214-05).
 
 /** fake-claude records every run in the project folder (outside `.ramifold/`). */
 const test = ramifoldTest.extend({
@@ -210,6 +210,63 @@ test("DER-42-03: without confirmed data notice Send opens UI-009, the message st
   expect(sends).toHaveLength(1);
   await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
   await expectNoAxeViolations(page);
+});
+
+test.describe("409 consent_required", () => {
+  test.use({ expectedConsoleErrors: [/status of 409/] });
+
+  test("DER-42-03: the notice was withdrawn from outside → 409 consent_required opens UI-009, the text stays; after Continue it is sent", async ({
+    page,
+    project,
+  }) => {
+    await seed(project.dir);
+    const sends = recordSends(page);
+    await openEmbedding(page);
+    // The window still holds "confirmed"; consent.json is removed from outside (TechSpec 2.11).
+    await fsp.rm(path.join(project.dir, ".ramifold", "local", "consent.json"));
+
+    await message(page).fill(QUESTION);
+    const rejected = page.waitForResponse((response) => response.url().endsWith("/chat/messages") && response.status() === 409);
+    await sendButton(page).click();
+    await rejected;
+    await expect(dataNotice(page)).toBeVisible();
+    await expect(message(page)).toHaveValue(QUESTION);
+    await expect(page.getByText("No messages yet.")).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    await dataNotice(page).getByRole("checkbox", { name: "I understand and want to continue" }).check();
+    await dataNotice(page).getByRole("button", { name: "Continue" }).click();
+    await expect(dataNotice(page)).toBeHidden();
+    await expect(chatMessages(page).first()).toContainText(QUESTION);
+    await expect(message(page)).toHaveValue("");
+    expect(sends).toHaveLength(2);
+    await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
+  });
+});
+
+test("DER-42-06: changing the node and back while sending, the field follows the inputStore and is empty after 202", async ({ page, project }) => {
+  await seed(project.dir);
+  await openEmbedding(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/chat/messages", async (route) => {
+    await held;
+    await route.fallback();
+  });
+
+  await message(page).fill(QUESTION);
+  await sendButton(page).click();
+  await tree(page).getByRole("row", { name: "2.1 Chunking, No result yet", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.1 Chunking");
+  await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, No result yet", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding-Modell");
+  await expect(message(page)).toHaveValue(QUESTION);
+
+  const accepted = page.waitForResponse((response) => response.url().endsWith("/chat/messages"));
+  release();
+  expect((await accepted).status()).toBe(202);
+  await expect(message(page)).toHaveValue("");
+  await expect(sendButton(page)).toHaveAttribute("aria-disabled", "true");
 });
 
 test.describe("errors keep the text", () => {
