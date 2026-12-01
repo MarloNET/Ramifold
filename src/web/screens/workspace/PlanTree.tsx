@@ -3,6 +3,7 @@ import { Button, Tree, TreeItem, TreeItemContent, type Key, type TreeItemContent
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon, type IconName } from "../../components/Icon";
 import { inputStore, resultEditKey } from "../../state/input-store";
+import { aiRequestIn, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { STATUS_WORD, hiddenCount, treeRowName } from "./tree-row-text";
 import { TreeRowTooltip } from "./TreeRowTooltip";
@@ -11,7 +12,9 @@ import { TreeRowTooltip } from "./TreeRowTooltip";
 // the expand arrow (only with children), number, title (one line, shortened with "…") and the status symbol; the
 // accessible name of the row comes from `treeRowName`. One tab stop, arrow keys, Home/End, Enter selects the node.
 // A collapsed node shows "+n" (all hidden descendants, REQ-009); the expansion state lives only in `planViewStore`.
-// "Draft" and "AI running" in the row follow with their tasks (#131, #112).
+// The node in which an AI request of the instance runs shows the mark "AI running" (symbol `ai-running` and text) before
+// the status symbol, in every window, until `ai_request_finished` (DER-44-02). "Draft" marks an instance AI draft or
+// this window's result edit (DER-58-01).
 
 const STATUS_ICON: Record<TreeNodeDto["resultStatus"], IconName> = {
   open: "status-none",
@@ -29,6 +32,7 @@ export function PlanTree(props: {
 }) {
   const { planId, nodes, selectedNodeId, expandedIds, onSelect, onExpandedChange } = props;
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
+  const runningNodeId = useWindowState((s) => aiRequestIn(s.aiRequest, planId)?.nodeId ?? null);
   const childrenOf = useMemo(() => {
     const map = new Map<string | null, TreeNodeDto[]>();
     for (const node of nodes) map.set(node.parentId, [...(map.get(node.parentId) ?? []), node]);
@@ -41,13 +45,15 @@ export function PlanTree(props: {
     <TreeItem
       key={node.id}
       id={node.id}
-      textValue={treeRowName({ ...node, draft, hiddenCount: hiddenCount(node, expandedIds.has(node.id)) })}
+      textValue={treeRowName({ ...node, draft, hiddenCount: hiddenCount(node, expandedIds.has(node.id)), aiRunning: node.id === runningNodeId })}
       className="tree-row"
       data-root={node.parentId === null || undefined}
       style={{ paddingInlineStart: `${8 + node.depth * 16}px` }}
     >
       <TreeItemContent>
-        {(state) => <PlanTreeRow node={node} state={state} draft={draft} hidden={hiddenCount(node, expandedIds.has(node.id))} />}
+        {(state) => (
+          <PlanTreeRow node={node} state={state} draft={draft} hidden={hiddenCount(node, expandedIds.has(node.id))} aiRunning={node.id === runningNodeId} />
+        )}
       </TreeItemContent>
       {(childrenOf.get(node.id) ?? []).map(renderItem)}
     </TreeItem>
@@ -93,7 +99,8 @@ function focusFirstChild(event: KeyboardEvent<HTMLDivElement>) {
   next.focus();
 }
 
-function PlanTreeRow({ node, state, draft, hidden }: { node: TreeNodeDto; state: TreeItemContentRenderProps; draft: boolean; hidden: number }) {
+function PlanTreeRow(props: { node: TreeNodeDto; state: TreeItemContentRenderProps; draft: boolean; hidden: number; aiRunning: boolean }) {
+  const { node, state, draft, hidden, aiRunning } = props;
   const titleRef = useRef<HTMLSpanElement>(null);
   return (
     <>
@@ -117,6 +124,12 @@ function PlanTreeRow({ node, state, draft, hidden }: { node: TreeNodeDto; state:
       {hidden > 0 && (
         <span className="tree-row__hidden" aria-hidden="true">
           +{hidden}
+        </span>
+      )}
+      {aiRunning && (
+        <span className="tree-row__ai-running" aria-hidden="true">
+          <Icon name="ai-running" size="compact" />
+          {messages["UI-003.aiRunning"]}
         </span>
       )}
       <span className="tree-row__status" data-status={node.resultStatus}>

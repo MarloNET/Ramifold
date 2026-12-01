@@ -342,11 +342,14 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await expect.poll(() => atEnd(page)).toBe(true);
     await message(page).fill(QUESTION);
     await sendButton(page).click();
-    await expect(chatMessages(page)).toHaveCount(13);
-    await expect(chatMessages(page).last()).toContainText(QUESTION);
+    // The question and the running answer with its indicator (task #112).
+    await expect(chatMessages(page)).toHaveCount(14);
+    await expect(chatMessages(page).nth(12)).toContainText(QUESTION);
+    await expect(chatMessages(page).last().getByRole("status")).toHaveText("AI request running in 2.2 Embedding-Modell");
     await expect.poll(() => atEnd(page)).toBe(true);
     await expect(chatMessages(page).last()).toBeInViewport();
-    await expect(chatMessages(page)).toHaveCount(14, { timeout: 20_000 });
+    await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
+    await expect(chatMessages(page)).toHaveCount(14);
     await expect.poll(() => atEnd(page)).toBe(true);
     await expect(chatMessages(page).last()).toBeInViewport();
     await expectNoAxeViolations(page);
@@ -357,10 +360,12 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await openNode(page, "2.2 Embedding-Modell, No result yet", "2.2 Embedding-Modell");
     await message(page).fill(QUESTION);
     await sendButton(page).click();
-    await expect(chatMessages(page)).toHaveCount(13);
+    // The question and the running answer with its indicator (task #112).
+    await expect(chatMessages(page).last().getByRole("status")).toBeVisible();
+    await expect(chatMessages(page)).toHaveCount(14);
     await nodeArea(page).evaluate((e) => e.scrollTo({ top: 200 }));
     await expect.poll(() => nodeArea(page).evaluate((e) => e.scrollTop)).toBe(200);
-    await expect(chatMessages(page)).toHaveCount(14, { timeout: 20_000 });
+    await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
     expect(await nodeArea(page).evaluate((e) => e.scrollTop)).toBe(200);
     await expectNoAxeViolations(page);
   });
