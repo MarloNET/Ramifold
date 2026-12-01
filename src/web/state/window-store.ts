@@ -60,6 +60,15 @@ export function createWindowStore() {
 
 export const windowStore = createWindowStore();
 
+/**
+ * The running AI request if it runs in `planId` and, when given, in `nodeId`; else null. Drives the mark "AI running" in
+ * the tree and the running indicator in the chat (TechSpec 2.7 "Laufanzeige", 2.16 "Baumzeile").
+ */
+export function aiRequestIn(aiRequest: AiRequestInfo | null, planId: string | null, nodeId?: string): AiRequestInfo | null {
+  if (aiRequest === null || aiRequest.planId !== planId) return null;
+  return nodeId === undefined || aiRequest.nodeId === nodeId ? aiRequest : null;
+}
+
 export function useWindowState<T>(select: (state: WindowState) => T, store: WindowStore = windowStore): T {
   return useSyncExternalStore(store.subscribe, () => select(store.getState()));
 }
