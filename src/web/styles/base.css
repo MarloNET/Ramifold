@@ -1010,6 +1010,37 @@ code {
   color: var(--text-muted);
 }
 
+/* Running indicator in the running AI message (mockup `.running`): symbol in info, text muted */
+.chat-message__running {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.chat-message__running .icon {
+  color: var(--info);
+}
+
+/* `ai-running` turns gently and stands still with reduced motion (TechSpec 2.16, DESIGN.md "Barrierefreiheit") */
+.icon[data-icon="ai-running"] {
+  animation: ai-running-turn 1.6s linear infinite;
+}
+
+@keyframes ai-running-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon[data-icon="ai-running"] {
+    animation: none;
+  }
+}
+
 /* Tree (PlanTree, TechSpec 2.16 "Baumzeile") */
 .tree-row {
   position: relative;
@@ -1085,6 +1116,17 @@ code {
 .tree-row__hidden {
   color: var(--tree-muted);
   font-size: 0.8rem;
+}
+
+/* Mark "AI running" before the status symbol (mockup `.row .run`) */
+.tree-row__ai-running {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--info);
 }
 
 .tree-row__status {
