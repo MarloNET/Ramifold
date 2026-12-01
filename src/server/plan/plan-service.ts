@@ -5,6 +5,7 @@ import {
   createPlanRequestSchema,
   deleteNodeRequestSchema,
   moveNodeRequestSchema,
+  requestSuggestionsRequestSchema,
   saveResultRequestSchema,
   sendChatMessageRequestSchema,
   updateNodeRequestSchema,
@@ -19,6 +20,7 @@ import {
   type NodeDetailDto,
   type PlanListResponseDto,
   type PlanViewDto,
+  type RequestSuggestionsResponseDto,
   type SaveResultResponseDto,
   type SendChatMessageResponseDto,
   type UpdateNodeResponseDto,
@@ -32,6 +34,7 @@ import type { ConsentService } from "./consent-service";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import type { ResultService } from "./result-service";
+import type { SuggestionService } from "./suggestion-service";
 import type { TreeEditService } from "./tree-edit-service";
 import { buildTree, latestResultVersion } from "./tree-model";
 
@@ -51,6 +54,7 @@ export class PlanService {
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort">;
       chatService: Pick<ChatService, "sendMessage" | "runningChat">;
+      suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions">;
     },
   ) {}
 
@@ -129,7 +133,8 @@ export class PlanService {
   /**
    * GET /api/plans/:planId/nodes/:nodeId (TechSpec 2.4, 2.5): node with number, objective, current result and chat as
    * saved in the files, with the running chat request of the node (`running`, TechSpec 2.7), and the backflow note
-   * computed on every load (`computeBackflow`, REQ-046); `NodeNotFoundError` (404) for an unknown node. AI draft, suggestions, result lock, the running AI request and the stamp check when
+   * computed on every load (`computeBackflow`, REQ-046), and the open suggestions of the instance (TechSpec 2.9);
+   * `NodeNotFoundError` (404) for an unknown node. AI draft, result lock, the running AI request and the stamp check when
    * opening (`readOnly`) follow with their tasks; until then they have their empty values.
    */
   async openNode(planId: string, nodeId: string): Promise<NodeDetailDto> {
@@ -155,7 +160,7 @@ export class PlanService {
       backflow: computeBackflow(tree, plan.results, nodeId),
       chat: projectChat(plan.chats.get(nodeId) ?? null, this.deps.chatService.runningChat(planId, nodeId)),
       aiDraft: null,
-      suggestions: null,
+      suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),
       resultLock: "free",
       aiRequest: null,
       readOnly: null,
@@ -168,6 +173,15 @@ export class PlanService {
    */
   async sendChatMessage(planId: string, nodeId: string, windowId: string, body: unknown): Promise<SendChatMessageResponseDto> {
     return this.deps.chatService.sendMessage(planId, nodeId, windowId, sendChatMessageRequestSchema.parse(body));
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/suggestions/request (TechSpec 2.9): checks the body `{}` (schema → 400) and
+   * requests sub-item suggestions for the node as an AI request of window `windowId`; `202` once the run has started.
+   */
+  async requestSuggestions(planId: string, nodeId: string, windowId: string, body: unknown): Promise<RequestSuggestionsResponseDto> {
+    requestSuggestionsRequestSchema.parse(body);
+    return this.deps.suggestionService.requestSuggestions(planId, nodeId, windowId);
   }
 
   /** GET /api/consent (TechSpec 2.11): whether the data notice is confirmed in this project folder. */

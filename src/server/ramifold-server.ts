@@ -23,6 +23,8 @@ import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
 import { PlanRegistry } from "./plan/plan-registry";
 import { ResultService } from "./plan/result-service";
+import { SuggestionService } from "./plan/suggestion-service";
+import { SuggestionStore } from "./plan/suggestion-store";
 import { InstanceGuard } from "./startup/instance-guard";
 import { InstanceLock } from "./startup/instance-lock";
 import { RunningInstanceProbe } from "./startup/running-instance-probe";
@@ -73,6 +75,13 @@ const guard = new InstanceGuard({
       errorReporter,
       clock: systemClock,
     });
+    const suggestionService = new SuggestionService({
+      planRegistry,
+      areaStore,
+      aiRequestCoordinator,
+      suggestionStore: new SuggestionStore(),
+      agent: agentGateway,
+    });
     services = { areaStore, aiRequestCoordinator };
     const app = createHttpApp({
       instance: { instanceId, projectFolder, simulated: options.simulated, ramifoldVersion },
@@ -84,6 +93,7 @@ const guard = new InstanceGuard({
         consentService,
         aiRequestCoordinator,
         chatService,
+        suggestionService,
       }),
       webRoot,
     });

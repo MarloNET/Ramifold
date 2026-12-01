@@ -1,0 +1,227 @@
+import { describe, expect, it } from "vitest";
+import type { AgentRunResult, AgentRunSpec } from "../../src/server/agent/agent-port";
+import type { ChatEventLine, NodeFile, SessionEntry } from "../../src/server/area/file-schemas";
+import type { LoadedPlan } from "../../src/server/area/plan-validator";
+import { contextFingerprint } from "../../src/server/context/context-builder";
+import type { ErrorReport } from "../../src/server/observability/error-reporter";
+import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
+import { SuggestionService } from "../../src/server/plan/suggestion-service";
+import { SuggestionStore } from "../../src/server/plan/suggestion-store";
+import type { AiRequestFinishedEvent } from "../../src/shared/sse-events";
+
+// SuggestionService with test doubles (TechSpec 2.8, 2.9): request with fork or new one-off session, task only on
+// stdin, open suggestions discarded on acceptance, the answer checked by parseSuggestions and kept in SuggestionStore;
+// chat and session entry stay unchanged. Against fake-claude: integration test suggestions.test.ts.
+
+const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9P1";
+const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R9A0";
+const NODE = "01JDQ7Z8M3A6Y2W4X5V7T9R9A2";
+const WINDOW = "01JDQ7Z8M3A6Y2W4X5V7T9R9W1";
+const CHAT = "01JDQ7Z8M3A6Y2W4X5V7T9R9C1";
+const Q1 = "01JDQ7Z8M3A6Y2W4X5V7T9R9Q1";
+const A1 = "01JDQ7Z8M3A6Y2W4X5V7T9R9B1";
+const AT = "2026-11-24T09:42:00.000Z";
+const SESSION = "4b1c7a8e-0f5d-4b8e-9a51-2a3c9d3e7f10";
+const THREE = JSON.stringify({
+  suggestions: [
+    { title: "Kandidaten vergleichen", objective: "Drei Modelle gegenüberstellen." },
+    { title: "Lizenz prüfen", objective: "Lizenzbedingungen klären." },
+    { title: "Evaluation festlegen" },
+  ],
+});
+
+const node = (id: string, parentId: string | null, title: string): NodeFile => ({
+  id,
+  parentId,
+  position: "a0",
+  title,
+  objective: `objective of ${title}`,
+  createdAt: AT,
+  updatedAt: AT,
+});
+
+const chatEvents: ChatEventLine[] = [
+  { t: "planner_message", id: Q1, text: "Welche Modelle?", at: AT },
+  { t: "ai_start", id: A1, replyTo: Q1, sessionRebuilt: false, at: AT },
+  { t: "ai_text", id: A1, text: "Drei Kandidaten." },
+  { t: "ai_end", id: A1, status: "complete", at: AT },
+];
+
+function setup(options: { withChat?: boolean; sessionEntry?: SessionEntry | null; canForkSession?: boolean } = {}) {
+  const plan: LoadedPlan = {
+    planId: PLAN_ID,
+    createdAt: AT,
+    title: "RAG",
+    nodes: [node(ROOT, null, "RAG"), node(NODE, ROOT, "Retrieval")],
+    results: new Map(),
+    chats: new Map(),
+  };
+  if (options.withChat) {
+    plan.chats.set(NODE, { chatId: CHAT, header: { t: "chat", id: CHAT, nodeId: NODE, createdAt: AT }, events: [...chatEvents] });
+  }
+  const reports: ErrorReport[] = [];
+  const finished: AiRequestFinishedEvent[] = [];
+  const specs: AgentRunSpec[] = [];
+  const ends: Array<(result: AgentRunResult) => void> = [];
+  const planRegistry = { getLoaded: async () => ({ state: "writable" as const, planId: PLAN_ID, plan, stamp: null as never }) };
+  const coordinator = new AiRequestCoordinator({
+    projectFolder: "/work/project",
+    planRegistry,
+    consentService: { assertConfirmed: async () => undefined },
+    agentGateway: {
+      ensureAvailable: async () => ({ status: "ok", version: null }),
+      runFiles: () => [],
+      run: (spec) => {
+        specs.push(spec);
+        return { done: new Promise<AgentRunResult>((resolve) => ends.push(resolve)), abort: () => undefined };
+      },
+    },
+    areaStore: { writeRunFiles: async () => undefined, deleteRunFiles: async () => undefined },
+    windowHub: { aiRequestStarted: () => undefined, aiRequestFinished: (event) => void finished.push(event) },
+    errorReporter: { report: async (report) => void reports.push(report) },
+  });
+  const store = new SuggestionStore();
+  const service = new SuggestionService({
+    planRegistry,
+    areaStore: { readSessionEntry: async () => options.sessionEntry ?? null },
+    aiRequestCoordinator: coordinator,
+    suggestionStore: store,
+    agent: { kind: "claude-code", capabilities: { canForkSession: options.canForkSession ?? true } },
+  });
+  const request = () => service.requestSuggestions(PLAN_ID, NODE, WINDOW);
+  const settle = async () => {
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  /** Ends the latest run and waits for the end of the request (or the start of the fallback run). */
+  const endRun = async (result: AgentRunResult) => {
+    ends.at(-1)!(result);
+    await settle();
+  };
+  return { service, coordinator, store, plan, specs, finished, reports, request, endRun };
+}
+
+/** The session entry a chat run in node 2 would have saved: same fingerprint, knows the chat up to A1. */
+async function matchingEntry(): Promise<SessionEntry> {
+  const probe = setup({ withChat: true });
+  await probe.request();
+  const base = probe.specs[0]!.context.replace(/\n<previous-conversation>[\s\S]*<\/previous-conversation>/, "");
+  return {
+    agent: "claude-code",
+    sessionId: SESSION,
+    contextFingerprint: contextFingerprint(base),
+    historyThroughMessageId: null,
+    knownThroughMessageId: A1,
+    updatedAt: AT,
+  };
+}
+
+describe("SuggestionService.requestSuggestions", () => {
+  it("AC-REQ-037-01: the task goes only over stdin; three suggestions with title and objective in the order of the AI", async () => {
+    const t = setup();
+    const { requestId } = await t.request();
+    expect(requestId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(t.specs[0]!.message).toBe(
+      'Suggest sub-items for the current node 1 Retrieval. Base them on the context and the previous conversation. Reply only with a JSON object in this form, without any other text:\n{"suggestions":[{"title":"...","objective":"..."}]}\nSuggest at least one sub-item. Each title has at most 200 characters.',
+    );
+    expect(t.specs[0]!.context).not.toContain("Suggest sub-items");
+    expect(t.specs[0]!.session).toEqual({ mode: "new" });
+    await t.endRun({ outcome: "complete", sessionId: "fork-session", resultText: THREE });
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, kind: "suggest", outcome: "complete", cause: null })]);
+    expect(t.service.openSuggestions(PLAN_ID, NODE)!.map(({ title, objective }) => ({ title, objective }))).toEqual([
+      { title: "Kandidaten vergleichen", objective: "Drei Modelle gegenüberstellen." },
+      { title: "Lizenz prüfen", objective: "Lizenzbedingungen klären." },
+      { title: "Evaluation festlegen", objective: "" },
+    ]);
+  });
+
+  it("AC-REQ-037-01: with a matching chat session the request forks it with the context of the next chat message", async () => {
+    const t = setup({ withChat: true, sessionEntry: await matchingEntry() });
+    await t.request();
+    expect(t.specs[0]!.session).toEqual({ mode: "fork", sessionId: SESSION });
+    expect(t.specs[0]!.context).not.toContain("<previous-conversation>");
+  });
+
+  it("without a fork the one-off session gets the whole chat as history", async () => {
+    const t = setup({ withChat: true, sessionEntry: await matchingEntry(), canForkSession: false });
+    await t.request();
+    expect(t.specs[0]!.session).toEqual({ mode: "new" });
+    expect(t.specs[0]!.context).toContain("<previous-conversation>");
+    expect(t.specs[0]!.context).toContain("Drei Kandidaten.");
+  });
+
+  it("session_unknown of the fork: one new run with the whole chat and the same task; its suggestions are kept", async () => {
+    const t = setup({ withChat: true, sessionEntry: await matchingEntry() });
+    await t.request();
+    await t.endRun({ outcome: "failed", cause: "session_unknown", sessionId: null, exitCode: 1, signal: null });
+    expect(t.specs).toHaveLength(2);
+    expect(t.specs[1]!.session).toEqual({ mode: "new" });
+    expect(t.specs[1]!.message).toBe(t.specs[0]!.message);
+    expect(t.specs[1]!.context).toContain("<previous-conversation>");
+    await t.endRun({ outcome: "complete", sessionId: null, resultText: THREE });
+    expect(t.service.openSuggestions(PLAN_ID, NODE)).toHaveLength(3);
+    expect(t.reports).toEqual([]);
+  });
+
+  it("AC-REQ-037-02: no usable list ends as failed unusable_result; nothing is kept and a new request is possible", async () => {
+    const t = setup();
+    await t.request();
+    await t.endRun({ outcome: "complete", sessionId: null, resultText: JSON.stringify({ suggestions: [] }) });
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", cause: "unusable_result" })]);
+    expect(t.service.openSuggestions(PLAN_ID, NODE)).toBeNull();
+    expect(t.coordinator.running).toBeNull();
+    await expect(t.request()).resolves.toMatchObject({ requestId: expect.any(String) });
+  });
+
+  it("another cause ends as failed with that cause; Stop ends as aborted", async () => {
+    const t = setup();
+    await t.request();
+    await t.endRun({ outcome: "failed", cause: "not_authenticated", sessionId: null, exitCode: 1, signal: null });
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "failed", cause: "not_authenticated" });
+    await t.request();
+    await t.endRun({ outcome: "aborted", cause: "aborted_by_planner", sessionId: null });
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "aborted", cause: "aborted_by_planner" });
+  });
+
+  it("KL-05: open suggestions are discarded as soon as the server accepts a new request; the new list replaces them", async () => {
+    const t = setup();
+    await t.request();
+    await t.endRun({ outcome: "complete", sessionId: null, resultText: THREE });
+    expect(t.service.openSuggestions(PLAN_ID, NODE)).toHaveLength(3);
+    await t.request();
+    expect(t.service.openSuggestions(PLAN_ID, NODE)).toBeNull();
+    await t.endRun({ outcome: "complete", sessionId: null, resultText: JSON.stringify({ suggestions: [{ title: "Neu" }] }) });
+    expect(t.service.openSuggestions(PLAN_ID, NODE)!.map((suggestion) => suggestion.title)).toEqual(["Neu"]);
+  });
+
+  it("a rejected request keeps the open suggestions", async () => {
+    const t = setup();
+    await t.request();
+    await t.endRun({ outcome: "complete", sessionId: null, resultText: THREE });
+    // A chat request in the root holds the slot.
+    await t.coordinator.start({
+      kind: "chat",
+      planId: PLAN_ID,
+      nodeId: ROOT,
+      windowId: WINDOW,
+      prepare: async () => ({ context: "c", message: "m", session: { mode: "new" } }),
+    });
+    await expect(t.request()).rejects.toMatchObject({ code: "ai_request_running" });
+    expect(t.service.openSuggestions(PLAN_ID, NODE)).toHaveLength(3);
+  });
+
+  it("the chat of the node stays unchanged", async () => {
+    const t = setup({ withChat: true });
+    await t.request();
+    await t.endRun({ outcome: "complete", sessionId: "fork-session", resultText: THREE });
+    expect(t.plan.chats.get(NODE)!.events).toEqual(chatEvents);
+  });
+
+  it("a node deleted while running gets no suggestions (reason node_deleted)", async () => {
+    const t = setup();
+    await t.request();
+    t.plan.nodes = t.plan.nodes.filter((candidate) => candidate.id !== NODE);
+    await t.endRun({ outcome: "complete", sessionId: null, resultText: THREE });
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", reason: "node_deleted" })]);
+    expect(t.store.list(PLAN_ID, NODE)).toEqual([]);
+  });
+});
