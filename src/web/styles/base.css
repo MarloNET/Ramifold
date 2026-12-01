@@ -1135,3 +1135,44 @@ code {
     width: auto;
   }
 }
+
+/* Chat input (UI-003 "Message", mockup base.css `.composer`) */
+.chat-composer {
+  max-width: 84ch;
+  margin-top: 14px;
+}
+
+.chat-composer label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.chat-composer textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-m);
+  background: var(--bg);
+  resize: vertical;
+}
+
+.chat-composer__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chat-composer__spacer {
+  flex: 1;
+}
+
+.chat-composer__send[aria-disabled="true"] {
+  border-color: var(--divider);
+  background: var(--hover);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
