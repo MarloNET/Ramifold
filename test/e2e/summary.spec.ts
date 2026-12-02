@@ -322,6 +322,75 @@ test.describe("draft preservation while a summary finishes", () => {
   });
 });
 
+test.describe("draft mark in every window", () => {
+  test.use({ ramifoldEnv: async ({ project }, use) => use({ RAMIFOLD_FAKE_SCENARIO: "slow_10s", RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") }) });
+
+  test("UI-003.default (DER-58-01, DER-58-02): a summary started in one window marks the tree row with Draft in every open window, and a window showing the node gets the info banner", async ({
+    page,
+    context,
+    project,
+  }) => {
+    await seed(project.dir);
+    const elsewhere = await context.newPage();
+    const showing = await context.newPage();
+    await openRetrieval(page);
+    await openRetrieval(elsewhere);
+    await tree(elsewhere).getByRole("row", { name: "3 Auswertung, No result yet", exact: true }).click();
+    await expect(elsewhere.getByRole("heading", { level: 1 })).toHaveText("3 Auswertung");
+    await openRetrieval(showing);
+
+    await summarize(page).click();
+    await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 20_000 });
+
+    // Without reloading: the other windows mark the row, with "Draft" after the status word in the accessible name.
+    for (const window of [elsewhere, showing]) {
+      const row = tree(window).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true });
+      await expect(row).toBeVisible();
+      await expect(row.locator('[data-icon="draft"]')).toHaveCount(1);
+      await expectNoAxeViolations(window);
+    }
+    await attachScreenshot(elsewhere, "UI-003.default-draft-other-window");
+    const notice = showing.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
+    await expect(notice.getByRole("button", { name: "Review AI draft" })).toBeVisible();
+    await expect(showing.locator(".result-content")).toContainText(CONCEPT_2);
+  });
+});
+
+test("UI-003.default (DER-58-02): after saving the AI draft no info banner shows for the consumed draft, even while the node loads again slowly", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  await openRetrieval(page);
+  await summarize(page).click();
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+
+  // Hold every later GET of node 2 until the checks below are done.
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let held = 0;
+  await page.route(`**/api/plans/${RAG.planId}/nodes/${RAG.n2}`, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    held++;
+    await released;
+    await route.continue();
+  });
+
+  await page.getByRole("button", { name: "Save as concept" }).click();
+  await expect(page.locator(".toast").filter({ hasText: "Saved as concept" })).toBeVisible();
+  await expect(resultField(page)).toHaveCount(0);
+  await expect(page.locator(".result-content")).toContainText("Simulated draft of the result.");
+  await expect.poll(() => held).toBeGreaterThan(0);
+  await expect(page.getByText("There is an unsaved AI draft for this node.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Review AI draft" })).toHaveCount(0);
+  await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true })).toBeVisible();
+
+  release();
+  await page.unroute(`**/api/plans/${RAG.planId}/nodes/${RAG.n2}`);
+  await expect(page.getByRole("button", { name: "Review AI draft" })).toHaveCount(0);
+  await expectNoAxeViolations(page);
+});
+
 test("UI-004.default (AC-REQ-073-02, DER-58-01, DER-58-03): a window keeps its edited result through node and list navigation", async ({ page, project }) => {
   await seed(project.dir);
   await page.goto(`/plans/${RAG.planId}`);
