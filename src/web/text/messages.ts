@@ -28,11 +28,14 @@ export const messages = {
   "MSG-005": (planTitle: string) =>
     `"${planTitle}" was changed outside Ramifold. What this window shows may be out of date. Nothing was saved, and this project is read-only until you restart Ramifold. Copy any text you want to keep now: restarting discards everything that is not saved, including the text in this window. Reloading this window is not enough. Then restart Ramifold in the terminal to load the changed version.`,
   "MSG-004": "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
+  // MSG-007 (only chat messages) with the short text of its cause (MSG-015.<code>), which ends with its own full stop.
+  "MSG-007": (cause: string) => `The AI answer is incomplete. Cause: ${cause} Your message is kept; use "Send again" to ask again.`,
   "MSG-008": "Session was rebuilt from the saved chat history.",
   "MSG-009": "The AI returned no usable suggestions. The plan is unchanged. Try again.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
-  // "Try again." (H-01, AC-REQ-004-03).
+  // "Try again." (H-01, AC-REQ-004-03). The short texts `MSG-015.<code>` are also the causes of MSG-007 and of the marks
+  // at chat messages ("incomplete – <cause>").
   "MSG-015": (cause: string) => `The AI request failed. Cause: ${cause} The plan is unchanged. Try again.`,
   "MSG-015.notAuthenticated":
     'The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.',
@@ -118,6 +121,7 @@ export const messages = {
   "UI-003.senderAi": "AI",
   "UI-003.message": "Message",
   "UI-003.send": "Send",
+  "UI-003.sendAgain": "Send again",
   "UI-003.suggestSubItems": "Suggest sub-items",
   "UI-003.aiRequestRunning": (number: string | null, title: string) =>
     number === null ? `AI request running in ${title}` : `AI request running in ${number} ${title}`,

@@ -10,6 +10,7 @@ import {
   releaseResultLockRequestSchema,
   requestSuggestionsRequestSchema,
   requestSummaryRequestSchema,
+  resendChatMessageRequestSchema,
   saveResultRequestSchema,
   sendChatMessageRequestSchema,
   updateNodeRequestSchema,
@@ -64,7 +65,7 @@ export class PlanService {
       resultService: Pick<ResultService, "saveResult" | "releaseResultLock">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
-      chatService: Pick<ChatService, "sendMessage" | "chatView" | "previewContext">;
+      chatService: Pick<ChatService, "sendMessage" | "resendMessage" | "chatView" | "previewContext">;
       suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions" | "accept" | "discard">;
       summaryService: Pick<SummaryService, "requestSummary">;
       aiDraftStore: Pick<AiDraftStore, "get" | "nodeIdsWithDraft">;
@@ -198,6 +199,15 @@ export class PlanService {
    */
   async sendChatMessage(planId: string, nodeId: string, windowId: string, body: unknown): Promise<SendChatMessageResponseDto> {
     return this.deps.chatService.sendMessage(planId, nodeId, windowId, sendChatMessageRequestSchema.parse(body));
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/chat/resend (TechSpec 2.7): checks the body (schema → 400) and sends the
+   * question `messageId` again for window `windowId`; `202` once the run has started, `409 not_resendable` if the
+   * latest entry of the chat is neither this question with `not_sent` nor an `incomplete` answer to it.
+   */
+  async resendChatMessage(planId: string, nodeId: string, windowId: string, body: unknown): Promise<SendChatMessageResponseDto> {
+    return this.deps.chatService.resendMessage(planId, nodeId, windowId, resendChatMessageRequestSchema.parse(body));
   }
 
   /**

@@ -447,6 +447,171 @@ describe("ChatService: session rebuilt from the saved chat (TechSpec 2.7, 2.8, R
   });
 });
 
+describe("ChatService.resendMessage (TechSpec 2.7 \"Erneut senden\", task #116)", () => {
+  const resend = (t: ReturnType<typeof setup>, messageId: string) => t.service.resendMessage(PLAN_ID, NODE, WINDOW, { messageId });
+  const withoutAt = (lines: ChatEventLine[]) => lines.map(({ at: _at, ...rest }) => rest);
+  const complete: AgentRunResult = { outcome: "complete", sessionId: null, resultText: "" };
+
+  /** A question that ended `not_sent` (not_authenticated without a text part). */
+  async function notSentQuestion() {
+    const t = setup();
+    const { messageId } = await t.send("Welche Modelle?");
+    await t.finishRun(failed("not_authenticated"));
+    return { t, questionId: messageId };
+  }
+
+  /**
+   * After a complete exchange F1/A1 a question whose answer ended `incomplete` (network after two parts) with a known
+   * session (TechSpec 2.8: a question without earlier messages always starts a new session).
+   */
+  async function incompleteAnswer() {
+    const t = setup();
+    await t.send("F1");
+    await t.finishRun(complete, ["A1"], SESSION);
+    const { messageId } = await t.send("Welche Modelle?");
+    await t.finishRun(failed("network"), ["Teil 1 ", "Teil 2"], SESSION);
+    const answerId = t.chatLines().filter((line) => line.t === "ai_start").at(-1)!.id;
+    return { t, questionId: messageId, answerId };
+  }
+
+  it("409 not_resendable when the latest entry is a complete answer, another question, or the id is unknown; no run, nothing written", async () => {
+    const t = setup();
+    const first = await t.send("F1");
+    await t.finishRun(failed("network"), ["halb"], SESSION);
+    const second = await t.send("F2");
+    await t.finishRun(complete, ["ganz"], SESSION);
+    const lines = structuredClone(t.chatLines());
+    for (const messageId of [second.messageId, first.messageId, "01JDQ7Z8M3A6Y2W4X5V7T9R8ZZ"]) {
+      await expect(resend(t, messageId)).rejects.toMatchObject({ code: "not_resendable" });
+    }
+    expect(t.specs).toHaveLength(2);
+    expect(t.chatLines()).toEqual(lines);
+    expect(t.coordinator.running).toBeNull();
+  });
+
+  it("409 not_resendable for a node without chat", async () => {
+    const t = setup();
+    await expect(resend(t, "01JDQ7Z8M3A6Y2W4X5V7T9R8ZZ")).rejects.toMatchObject({ code: "not_resendable" });
+    expect(t.specs).toHaveLength(0);
+  });
+
+  it("not_sent → nothing appended before the run; the same question on stdin; planner_status sent before ai_start, no copy", async () => {
+    const { t, questionId } = await notSentQuestion();
+    const before = structuredClone(t.chatLines());
+    const sent = await resend(t, questionId);
+    expect(sent.messageId).toBe(questionId);
+    expect(t.chatLines()).toEqual(before);
+    expect(t.specs.at(-1)).toMatchObject({ message: "Welche Modelle?", session: { mode: "new" } });
+
+    await t.finishRun(complete, ["Antwort"], SESSION);
+    const answerId = t.chatLines().at(-1)!.id;
+    expect(withoutAt(t.chatLines().slice(before.length))).toEqual([
+      { t: "planner_status", id: questionId, status: "sent" },
+      { t: "ai_start", id: answerId, replyTo: questionId, sessionRebuilt: false },
+      { t: "ai_text", id: answerId, text: "Antwort" },
+      { t: "ai_end", id: answerId, status: "complete" },
+    ]);
+    expect(t.chatLines().filter((line) => line.t === "planner_message")).toHaveLength(1);
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "complete", saved: true });
+  });
+
+  it.each(["not_authenticated", "agent_not_found"] as const)("not_sent → fails again with %s without a text part: a new planner_status not_sent with the cause, no session entry", async (cause) => {
+    const { t, questionId } = await notSentQuestion();
+    const before = t.chatLines().length;
+    await resend(t, questionId);
+    await t.finishRun(failed(cause));
+    expect(withoutAt(t.chatLines().slice(before))).toEqual([{ t: "planner_status", id: questionId, status: "not_sent", cause }]);
+    expect(t.sessions).toEqual([]);
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent", cause });
+  });
+
+  it("not_sent → network before the first text part: the question is sent, its answer incomplete without text", async () => {
+    const { t, questionId } = await notSentQuestion();
+    const before = t.chatLines().length;
+    await resend(t, questionId);
+    await t.finishRun(failed("network"));
+    const answerId = t.chatLines().at(-1)!.id;
+    expect(withoutAt(t.chatLines().slice(before))).toEqual([
+      { t: "planner_status", id: questionId, status: "sent" },
+      { t: "ai_start", id: answerId, replyTo: questionId, sessionRebuilt: false },
+      { t: "ai_end", id: answerId, status: "incomplete", cause: "network" },
+    ]);
+  });
+
+  it("DER-47-02: incomplete → a further answer with the same replyTo below it; the incomplete answer stays unchanged", async () => {
+    const { t, questionId, answerId } = await incompleteAnswer();
+    const before = structuredClone(t.chatLines());
+    await resend(t, questionId);
+    expect(t.chatLines()).toEqual(before);
+    await t.finishRun(complete, ["Neu"], SESSION);
+    expect(t.chatLines().slice(0, before.length)).toEqual(before);
+    const newAnswerId = t.chatLines().at(-1)!.id;
+    expect(newAnswerId).not.toBe(answerId);
+    expect(withoutAt(t.chatLines().slice(before.length))).toEqual([
+      { t: "ai_start", id: newAnswerId, replyTo: questionId, sessionRebuilt: false },
+      { t: "ai_text", id: newAnswerId, text: "Neu" },
+      { t: "ai_end", id: newAnswerId, status: "complete" },
+    ]);
+    expect(t.service.chatView(PLAN_ID, NODE, t.plan.chats.get(NODE)!).entries.map((entry) => [entry.id, entry.kind === "ai" ? entry.status : "question"])).toEqual([
+      [expect.any(String), "question"],
+      [expect.any(String), "complete"],
+      [questionId, "question"],
+      [answerId, "incomplete"],
+      [newAnswerId, "complete"],
+    ]);
+  });
+
+  it("DER-48-03: incomplete with a matching session entry → resume of the session, the same question on stdin, no MSG-008; then an entry with the new answer", async () => {
+    const { t, questionId, answerId } = await incompleteAnswer();
+    expect(t.sessions.at(-1)!.entry).toMatchObject({ sessionId: SESSION, knownThroughMessageId: answerId });
+    await resend(t, questionId);
+    expect(t.specs.at(-1)).toMatchObject({ message: "Welche Modelle?", session: { mode: "resume", sessionId: SESSION } });
+    await t.finishRun(complete, ["Neu"], SESSION);
+    const newAnswerId = t.chatLines().at(-1)!.id;
+    expect(t.chatLines().find((line) => line.t === "ai_start" && line.id === newAnswerId)).toMatchObject({ sessionRebuilt: false });
+    expect(t.sessions.at(-1)!.entry).toMatchObject({ sessionId: SESSION, knownThroughMessageId: newAnswerId });
+    expect(t.reports.filter((report) => report.kind === "ai_session_rebuilt")).toEqual([]);
+  });
+
+  it("incomplete without a matching session entry → new session whose history ends before the resent question", async () => {
+    const t = setup();
+    await t.send("F1");
+    await t.finishRun(complete, ["A1"], SESSION);
+    const { messageId } = await t.send("F2");
+    await t.finishRun(failed("usage_limit"), [], null);
+    await resend(t, messageId);
+    const spec = t.specs.at(-1)!;
+    expect(spec).toMatchObject({ message: "F2", session: { mode: "new" } });
+    expect(spec.context).toContain(">F1</message>");
+    expect(spec.context).not.toContain(">F2</message>");
+    await t.finishRun(complete, ["A2"]);
+  });
+
+  it("incomplete → fails with not_authenticated without a text part: nothing appended, outcome not_sent, session entry unchanged", async () => {
+    const { t, questionId } = await incompleteAnswer();
+    const before = structuredClone(t.chatLines());
+    const sessions = t.sessions.length;
+    await resend(t, questionId);
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.chatLines()).toEqual(before);
+    expect(t.sessions).toHaveLength(sessions);
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent", cause: "not_authenticated" });
+  });
+
+  it.each(["usage_limit", "provider_error", "network"] as const)("incomplete → fails again with %s: a further incomplete answer with the cause", async (cause) => {
+    const { t, questionId } = await incompleteAnswer();
+    const before = t.chatLines().length;
+    await resend(t, questionId);
+    await t.finishRun(failed(cause));
+    const newAnswerId = t.chatLines().at(-1)!.id;
+    expect(withoutAt(t.chatLines().slice(before))).toEqual([
+      { t: "ai_start", id: newAnswerId, replyTo: questionId, sessionRebuilt: false },
+      { t: "ai_end", id: newAnswerId, status: "incomplete", cause },
+    ]);
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "incomplete", cause });
+  });
+});
+
 describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
   it("without messages: the context of a new session without history, byte-equal to the context of the next message", async () => {
     const t = setup();

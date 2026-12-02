@@ -218,6 +218,54 @@ describe("ChatMessageView", () => {
   });
 });
 
+describe("ChatMessageView incomplete and Send again (task #116, DER-47-01, DER-47-02)", () => {
+  const ANSWER = "01JDQ7Z8M3A6Y2W4X5V7T9R1M2";
+  const incomplete = (text: string, resendable: boolean): Extract<ChatEntryDto, { kind: "ai" }> => ({
+    kind: "ai",
+    id: ANSWER,
+    replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1",
+    text,
+    at: null,
+    status: "incomplete",
+    cause: "network",
+    sessionRebuilt: false,
+    derived: false,
+    resendable,
+  });
+
+  it("DER-47-01: the delivered parts stay, below them the mark incomplete with circle-x and the short text of the cause", () => {
+    const html = renderToStaticMarkup(<ChatMessageView entry={incomplete("Teil 1", false)} />);
+    expect(html).toMatch(
+      /<div class="markdown"><p>Teil 1<\/p><\/div><p class="chat-message__mark"><span class="status-badge" data-kind="incomplete"><svg[^>]*data-icon="error"[^>]*>.*<\/svg>incomplete – There is no connection to the AI provider\.<\/span><\/p>/,
+    );
+  });
+
+  it("DER-47-01: an incomplete answer without text has no text body, only the mark", () => {
+    const html = renderToStaticMarkup(<ChatMessageView entry={{ ...incomplete("", false), cause: "usage_limit" }} />);
+    expect(html).not.toContain('class="markdown"');
+    expect(html).toContain("incomplete – The usage limit of the AI provider was reached.");
+  });
+
+  it("DER-47-03: an answer cut off by a hard stop names instance_stopped", () => {
+    const html = renderToStaticMarkup(<ChatMessageView entry={{ ...incomplete("halb", false), cause: "instance_stopped" }} />);
+    expect(html).toContain("incomplete – Ramifold was stopped during the request.");
+  });
+
+  it("DER-47-02: Send again (symbol send-again) only at a resendable entry (the click is covered by the E2E test)", () => {
+    const onSendAgain = () => undefined;
+    const resendable = renderToStaticMarkup(<ChatMessageView entry={incomplete("Teil", true)} onSendAgain={onSendAgain} />);
+    expect(resendable).toMatch(/<div class="chat-message__actions"><button type="button" class="button button--text"><svg[^>]*data-icon="send-again"[^>]*>.*<\/svg>Send again<\/button><\/div>/);
+    expect(renderToStaticMarkup(<ChatMessageView entry={incomplete("Teil", false)} onSendAgain={onSendAgain} />)).not.toContain("Send again");
+  });
+
+  it("a complete or aborted answer has no incomplete mark", () => {
+    for (const status of ["complete", "aborted"] as const) {
+      const html = renderToStaticMarkup(<ChatMessageView entry={{ ...incomplete("Text", false), status, cause: status === "aborted" ? "aborted_by_planner" : null }} />);
+      expect(html).not.toContain("incomplete");
+    }
+  });
+});
+
 const QUESTION_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1M1";
 const running: AiRequestInfo = {
   requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ01",

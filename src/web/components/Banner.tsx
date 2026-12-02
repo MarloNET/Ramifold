@@ -42,6 +42,14 @@ export function AgentFindingBanner({ status }: { status: AgentFindingDto["status
 }
 
 /**
+ * MSG-007 in the requesting window after a chat answer ended `incomplete` (TechSpec 2.7 UI-003.error): warning banner
+ * with the short text of the cause; the message is kept and can be sent again.
+ */
+export function ChatIncompleteBanner({ cause }: { cause: CauseCode }) {
+  return <Banner variant="warn">{messages["MSG-007"](messages[`MSG-015.${cause}`])}</Banner>;
+}
+
+/**
  * End of a failed suggestion request in the requesting window (TechSpec 2.9 UI-005.error): no usable list → warning
  * banner MSG-009; another cause → error banner MSG-015 with the short text of the cause (for `not_authenticated` with
  * the step to sign in); after Stop no banner. Never "Send again".
