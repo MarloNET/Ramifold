@@ -15,7 +15,8 @@ import { startRamifold } from "../helpers/ramifold-process";
 // Sending a chat message against the simulated Claude Code (TechSpec 2.6, 2.7, 2.8, 2.14; task #109): AC-REQ-017-01,
 // AC-REQ-017-02, DER-42-05, DER-42-07 (mapping ELOOP → 500 save_failed) and the orderly shutdown during a run;
 // AC-REQ-022-02 (source instruction and web tools per request, task #99); live parts `ai_chunk` only to the requesting
-// window and the collected writing of `ai_text` (REQ-020, REQ-054, task #113).
+// window and the collected writing of `ai_text` (REQ-020, REQ-054, task #113). "Send again" (POST …/chat/resend) for
+// both cases of TechSpec 2.7, F-RES-05 (DER-48-03) and the hard abort AC-REQ-028-03 (task #116).
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9P1";
 const ID = {
@@ -115,6 +116,8 @@ const instanceIdOf = (port: number) => instanceIds.get(port) ?? TEST_INSTANCE_ID
 
 const sendMessage = (port: number, windowId: string, nodeId: string, text: string) =>
   request(port, windowId, "POST", `/api/plans/${PLAN_ID}/nodes/${nodeId}/chat/messages`, { text });
+const resendMessage = (port: number, windowId: string, nodeId: string, messageId: unknown) =>
+  request(port, windowId, "POST", `/api/plans/${PLAN_ID}/nodes/${nodeId}/chat/resend`, { messageId });
 const openNode = (port: number, windowId: string, nodeId: string) => request(port, windowId, "GET", `/api/plans/${PLAN_ID}/nodes/${nodeId}`);
 
 async function finishedEvent(events: SseEvent[], requestId: unknown, timeout = 15_000) {
@@ -358,4 +361,176 @@ describe("orderly shutdown during a chat run (TechSpec 2.1, 2.6, 2.7; built serv
       await restarted.stop();
     }
   });
+});
+
+type ChatEntry = Record<string, unknown> & { kind: string; id: string | null; status: string };
+const chatEntries = async (port: number, windowId: string, nodeId: string) =>
+  ((await openNode(port, windowId, nodeId)).body.chat as { entries: ChatEntry[] }).entries;
+
+describe("POST …/chat/resend (TechSpec 2.7 \"Erneut senden\", task #116)", () => {
+  /** Sends the question with `scenario` and waits for the end of its request. */
+  async function sendWith(window: Window, scenario: string, text = QUESTION) {
+    vi.stubEnv("RAMIFOLD_FAKE_SCENARIO", scenario);
+    const sent = await sendMessage(t!.port, window.windowId, ID.n22, text);
+    expect(sent.status).toBe(202);
+    return { messageId: sent.body.messageId as string, end: await finishedEvent(window.events, sent.body.requestId) };
+  }
+
+  async function resendWith(window: Window, scenario: string, messageId: string) {
+    vi.stubEnv("RAMIFOLD_FAKE_SCENARIO", scenario);
+    const sent = await resendMessage(t!.port, window.windowId, ID.n22, messageId);
+    expect(sent).toMatchObject({ status: 202, body: { messageId } });
+    return finishedEvent(window.events, sent.body.requestId);
+  }
+
+  const chatFile = async () => chatFileLines((await fsp.readdir(path.join(paths.planDir(PLAN_ID), "chats")))[0]!);
+
+  it("409 not_resendable when the latest entry is a complete answer or the id is no question of the chat; 400 for a body without messageId; nothing written, no run", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    const { messageId } = await sendWith(window, "demo");
+    const before = await chatFile();
+    for (const id of [messageId, "01JDQ7Z8M3A6Y2W4X5V7T9R9ZZ"]) {
+      const rejected = await resendMessage(t.port, window.windowId, ID.n22, id);
+      expect(rejected).toMatchObject({ status: 409, body: { error: { code: "not_resendable" } } });
+    }
+    expect((await request(t.port, window.windowId, "POST", `/api/plans/${PLAN_ID}/nodes/${ID.n22}/chat/resend`, {})).status).toBe(400);
+    expect(await chatFile()).toEqual(before);
+    expect(await records()).toHaveLength(1);
+    window.close();
+  });
+
+  it("not_sent → planner_status sent before ai_start, no copy of the question, the same question on stdin; failing again appends a new planner_status not_sent", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    const { messageId, end } = await sendWith(window, "not_authenticated");
+    expect(end).toMatchObject({ outcome: "not_sent", cause: "not_authenticated" });
+
+    expect(await resendWith(window, "not_authenticated", messageId)).toMatchObject({ outcome: "not_sent", cause: "not_authenticated" });
+    expect((await chatFile()).filter((line) => line.t === "planner_status")).toEqual([
+      expect.objectContaining({ id: messageId, status: "not_sent", cause: "not_authenticated" }),
+      expect.objectContaining({ id: messageId, status: "not_sent", cause: "not_authenticated" }),
+    ]);
+
+    expect(await resendWith(window, "demo", messageId)).toMatchObject({ outcome: "complete", saved: true });
+    const lines = await chatFile();
+    expect(lines.filter((line) => line.t === "planner_message")).toHaveLength(1);
+    const sentAt = lines.findIndex((line) => line.t === "planner_status" && line.status === "sent");
+    expect(lines[sentAt + 1]).toMatchObject({ t: "ai_start", replyTo: messageId });
+    expect((await records()).map((run) => run.stdin)).toEqual([QUESTION, QUESTION, QUESTION]);
+    const entries = await chatEntries(t.port, window.windowId, ID.n22);
+    expect(entries.map((entry) => [entry.kind, entry.status, entry.resendable])).toEqual([
+      ["planner", "sent", false],
+      ["ai", "complete", false],
+    ]);
+    window.close();
+  });
+
+  it("incomplete (usage_limit) → a further answer with the same replyTo below the incomplete one; the incomplete one stays", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    const { messageId, end } = await sendWith(window, "usage_limit");
+    expect(end).toMatchObject({ outcome: "incomplete", cause: "usage_limit" });
+    const before = await chatFile();
+
+    expect(await resendWith(window, "demo", messageId)).toMatchObject({ outcome: "complete" });
+    const lines = await chatFile();
+    expect(lines.slice(0, before.length)).toEqual(before);
+    expect(lines.filter((line) => line.t === "planner_message")).toHaveLength(1);
+    const entries = await chatEntries(t.port, window.windowId, ID.n22);
+    expect(entries.map((entry) => [entry.kind, entry.status, entry.replyTo ?? null, entry.resendable])).toEqual([
+      ["planner", "sent", null, false],
+      ["ai", "incomplete", messageId, false],
+      ["ai", "complete", messageId, false],
+    ]);
+    expect(entries[1]).toMatchObject({ cause: "usage_limit", text: "" });
+    window.close();
+  });
+
+  it("F-RES-05, DER-48-03: after network_after_2 (answer incomplete, session known, entry of the answer) Send again resumes the session, the same question on stdin, no MSG-008; then an entry with the new answer", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    await sendWith(window, "demo", "Welche Kandidaten gibt es?");
+    const { messageId, end } = await sendWith(window, "network_after_2");
+    expect(end).toMatchObject({ outcome: "incomplete", cause: "network" });
+    const sessionsOf = async () => Object.values((JSON.parse(await fsp.readFile(paths.sessionsJson, "utf8")) as { sessions: Record<string, { sessionId: string; knownThroughMessageId: string }> }).sessions)[0]!;
+    const incomplete = (await chatEntries(t.port, window.windowId, ID.n22)).at(-1)!;
+    expect(incomplete).toMatchObject({ kind: "ai", status: "incomplete", cause: "network", resendable: true });
+    const session = await sessionsOf();
+    expect(session.knownThroughMessageId).toBe(incomplete.id);
+
+    expect(await resendWith(window, "demo", messageId)).toMatchObject({ outcome: "complete", saved: true });
+    const run = (await records()).at(-1)!;
+    expect(run.resumeId).toBe(session.sessionId);
+    expect(run.stdin).toBe(QUESTION);
+    const answer = (await chatEntries(t.port, window.windowId, ID.n22)).at(-1)!;
+    expect(answer).toMatchObject({ kind: "ai", status: "complete", replyTo: messageId, sessionRebuilt: false });
+    expect(await sessionsOf()).toMatchObject({ sessionId: session.sessionId, knownThroughMessageId: answer.id });
+    expect((await errorLogEntries()).filter((entry) => entry.kind === "ai_session_rebuilt")).toEqual([]);
+    window.close();
+  });
+});
+
+describe("hard abort during an answer (AC-REQ-028-03, DER-47-03; built server)", () => {
+  it("SIGKILL ≥ 2 s after the 2nd of 5 parts: after the restart 2.2 shows the question and exactly these 2 parts as incomplete with instance_stopped, and Send again works", async () => {
+    await seed();
+    // The simulated agent should answer in 5 parts; 4 s between the parts leave a safe window of ≥ 2 s after the 2nd
+    // part before the 3rd (scenario parts_5x2s with a longer pause, so the abort never races the 3rd part). Every
+    // further request (Send again after the restart) gets the demo answer.
+    const scenarioFile = path.join(projectFolder, "scenario.json");
+    const reply = (partMs: number) => ({ type: "reply", parts: 5, partMs });
+    await fsp.writeFile(
+      scenarioFile,
+      JSON.stringify({ requests: [{ actions: [{ type: "init" }, reply(4000)] }], default: { actions: [{ type: "init" }, reply(300)] } }),
+    );
+    const env = { RAMIFOLD_FAKE_SCENARIO_FILE: scenarioFile, RAMIFOLD_FAKE_RECORD_DIR: recordDir };
+    const running = await startRamifold({ folder: projectFolder, env });
+    let window: Window | undefined;
+    let messageId: unknown;
+    let parts: string[] = [];
+    try {
+      instanceIds.set(running.port, ((await (await fetch(`${running.url}/api/instance`)).json()) as { instanceId: string }).instanceId);
+      window = await openWindow(running.port);
+      const sent = await sendMessage(running.port, window.windowId, ID.n22, QUESTION);
+      expect(sent.status).toBe(202);
+      messageId = sent.body.messageId;
+      const chunks = () => window!.events.filter((event) => event.name === "ai_chunk").map((event) => event.data.text as string);
+      await vi.waitFor(() => expect(chunks()).toHaveLength(2), { timeout: 15_000, interval: 20 });
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      parts = chunks();
+      expect(parts).toHaveLength(2);
+      running.kill("SIGKILL");
+      await running.exited;
+    } finally {
+      window?.close();
+      await running.stop();
+    }
+
+    const restarted = await startRamifold({ folder: projectFolder, env });
+    try {
+      instanceIds.set(restarted.port, ((await (await fetch(`${restarted.url}/api/instance`)).json()) as { instanceId: string }).instanceId);
+      const again = await openWindow(restarted.port);
+      const entries = await chatEntries(restarted.port, again.windowId, ID.n22);
+      expect(entries).toEqual([
+        expect.objectContaining({ kind: "planner", id: messageId, text: QUESTION, status: "sent", resendable: false }),
+        expect.objectContaining({ kind: "ai", replyTo: messageId, text: parts.join(""), status: "incomplete", cause: "instance_stopped", resendable: true }),
+      ]);
+      const resent = await resendMessage(restarted.port, again.windowId, ID.n22, messageId);
+      expect(resent.status).toBe(202);
+      expect(await finishedEvent(again.events, resent.body.requestId)).toMatchObject({ outcome: "complete" });
+      const after = await chatEntries(restarted.port, again.windowId, ID.n22);
+      expect(after.map((entry) => [entry.kind, entry.status])).toEqual([
+        ["planner", "sent"],
+        ["ai", "incomplete"],
+        ["ai", "complete"],
+      ]);
+      again.close();
+    } finally {
+      await restarted.stop();
+    }
+  }, 60_000);
 });
