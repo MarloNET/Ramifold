@@ -385,8 +385,9 @@ test("UI-003.default (DER-58-02): after saving the AI draft no info banner shows
   await expect(page.getByRole("button", { name: "Review AI draft" })).toHaveCount(0);
   await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true })).toBeVisible();
 
+  const reloaded = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith(`/nodes/${RAG.n2}`));
   release();
-  await page.unroute(`**/api/plans/${RAG.planId}/nodes/${RAG.n2}`);
+  await reloaded;
   await expect(page.getByRole("button", { name: "Review AI draft" })).toHaveCount(0);
   await expectNoAxeViolations(page);
 });
