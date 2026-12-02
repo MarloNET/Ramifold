@@ -1,5 +1,5 @@
 import type { ChatViewDto, ContextPreviewDto, SendChatMessageRequestDto, SendChatMessageResponseDto } from "../../shared/api-schemas";
-import { writeCauseOf, type CauseCode } from "../../shared/codes";
+import { errnoCodeOf, writeCauseOf, type CauseCode } from "../../shared/codes";
 import { nonEmptyTextRule } from "../../shared/validation-rules";
 import type { AgentRunResult } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
@@ -403,10 +403,9 @@ export class ChatService {
    * without any `\n` (only from outside) counts as `file_system_error`. Other errors are passed on.
    */
   private saveFailed(error: unknown): unknown {
-    const errno = (error as NodeJS.ErrnoException | null)?.code;
-    const isErrno = typeof errno === "string" && errno.startsWith("E");
-    if (!isErrno && !(error instanceof ChatFileWithoutNewlineError)) return error;
-    const cause = isErrno ? writeCauseOf(errno) : "file_system_error";
+    const errno = errnoCodeOf(error);
+    if (errno === null && !(error instanceof ChatFileWithoutNewlineError)) return error;
+    const cause = errno === null ? "file_system_error" : writeCauseOf(errno);
     return new SaveFailedError(cause);
   }
 }

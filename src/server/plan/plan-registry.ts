@@ -1,5 +1,5 @@
 import type { CreatePlanResponseDto, PlanListItemDto } from "../../shared/api-schemas";
-import { writeCauseOf, type UnreadableCause } from "../../shared/codes";
+import { errnoCodeOf, writeCauseOf, type UnreadableCause } from "../../shared/codes";
 import type { AreaStore } from "../area/area-store";
 import type { PlanStamp } from "../area/plan-stamp";
 import type { NodeFile, ResultVersionFile } from "../area/file-schemas";
@@ -58,7 +58,7 @@ export class PlanRegistry {
       clock?: Clock;
     },
   ) {
-    this.writeQueue = deps.writeQueue ?? new WriteQueue();
+    this.writeQueue = deps.writeQueue ?? new WriteQueue(deps.errorReporter);
     this.clock = deps.clock ?? systemClock;
   }
 
@@ -228,8 +228,8 @@ export class PlanRegistry {
 }
 
 function rethrowSaveFailed(error: unknown): never {
-  const code = (error as NodeJS.ErrnoException | null)?.code;
-  if (typeof code === "string" && /^E[A-Z0-9]{1,15}$/.test(code)) throw new SaveFailedError(writeCauseOf(code));
+  const errno = errnoCodeOf(error);
+  if (errno !== null) throw new SaveFailedError(writeCauseOf(errno));
   throw error;
 }
 

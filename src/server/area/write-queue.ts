@@ -1,5 +1,5 @@
 import type { PlanStamp } from "./plan-stamp";
-import { writeCauseOf } from "../../shared/codes";
+import { errnoCodeOf, writeCauseOf } from "../../shared/codes";
 import type { ErrorReporter } from "../observability/error-reporter";
 import { ChatFileWithoutNewlineError } from "./chat-file";
 
@@ -46,8 +46,7 @@ export class WriteQueue {
           await stamp?.refresh(touched);
         }
       } catch (error) {
-        const code = (error as NodeJS.ErrnoException | null)?.code;
-        const errno = typeof code === "string" && /^E[A-Z0-9]{1,15}$/.test(code) ? code : null;
+        const errno = errnoCodeOf(error);
         if (errno !== null || error instanceof ChatFileWithoutNewlineError) {
           const node = subject();
           const report = {

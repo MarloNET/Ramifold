@@ -61,8 +61,10 @@ describe("ConsentService.confirm", () => {
     expect(reports).toEqual([{ kind: "save_failed", cause, detail: errno }]);
   });
 
-  it("passes an error without errno code on unchanged and reports nothing (500 internal_error)", async () => {
-    const failure = new TypeError("boom");
+  it.each([
+    ["without code", new TypeError("boom")],
+    ["with a code that is no errno code (N-24)", Object.assign(new Error("boom"), { code: "ERR_INVALID_ARG_VALUE" })],
+  ])("passes an error %s on unchanged and reports nothing (500 internal_error)", async (_name, failure) => {
     const { service, reports } = setup({ writeError: failure });
     await expect(service.confirm()).rejects.toBe(failure);
     expect(reports).toEqual([]);

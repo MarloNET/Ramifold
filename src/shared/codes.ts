@@ -57,6 +57,15 @@ export type AgentUnavailableCause = (typeof AGENT_UNAVAILABLE_CAUSES)[number];
 export const WRITE_CAUSES = ["no_permission", "read_only_file_system", "disk_full", "file_system_error"] as const;
 export type WriteCause = (typeof WRITE_CAUSES)[number];
 
+/** An errno code (TechSpec 2.0, v0.24, N-24): not Node.js' own codes (`ERR_…`) or other codes with `_`. */
+export const ERRNO_CODE = /^E[A-Z0-9]{1,15}$/;
+
+/** The errno code of an error, or null; the only detection of an errno code (TechSpec 2.0, v0.24, N-24). */
+export function errnoCodeOf(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return typeof code === "string" && ERRNO_CODE.test(code) ? code : null;
+}
+
 /** Cause of a failed write from its errno code (TechSpec 2.0, N-22). */
 export function writeCauseOf(errno: string): WriteCause {
   switch (errno) {
