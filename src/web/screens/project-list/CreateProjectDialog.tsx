@@ -2,7 +2,8 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { Button, Input, Label, Text, TextArea, TextField } from "react-aria-components";
 import { createPlanResponseSchema, validationFailedDetailsSchema } from "../../../shared/api-schemas";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
-import { ApiError, type ApiClient } from "../../api/api-client";
+import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
@@ -11,7 +12,8 @@ import { messages } from "../../text/messages";
 // loading and success. The title is checked on submit with `titleRule` (the server's rule), not while typing; a
 // server `422` shows the same way. Ctrl/Cmd+Enter submits like "Create project". While the request runs, the fields are
 // locked and closing is ignored, so that a created plan is never left behind by a closed dialog. On `201` the caller
-// closes the dialog, shows the toast and opens UI-003. MSG-002 in the dialog follows with task #151.
+// closes the dialog, shows the toast and opens UI-003. A failed save shows MSG-002 with its cause in the dialog
+// (UI-002.error, TechSpec 2.0): the dialog stays open with the inputs, and "Create project" again is the retry.
 
 const TITLE_ERROR = {
   required: messages["UI-002.titleRequired"],
@@ -24,6 +26,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
   const [objective, setObjective] = useState("");
   const [titleError, setTitleError] = useState<ValidationRuleName | null>(null);
   const [creating, setCreating] = useState(false);
+  const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
   // Guards against a second submit before the state update renders (double click).
   const creatingRef = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -41,6 +44,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
       return;
     }
     setTitleError(null);
+    setSaveFailure(null);
     creatingRef.current = true;
     setCreating(true);
     try {
@@ -54,6 +58,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
         : undefined;
       const titleField = fields?.find((field) => field.field === "title");
       if (titleField !== undefined) showTitleError(titleField.rule);
+      setSaveFailure(saveFailureCauseOf(error));
     }
   };
 
@@ -69,6 +74,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
       title={messages["UI-002.title"]}
       showClose
       onClose={() => !creatingRef.current && onClose()}
+      banner={saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />}
       footer={
         <>
           <Button className="button" onPress={() => !creatingRef.current && onClose()}>

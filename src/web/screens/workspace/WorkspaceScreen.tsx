@@ -12,11 +12,11 @@ import {
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import type { AiRequestFinishedEvent } from "../../../shared/sse-events";
-import { ApiError, type ApiClient } from "../../api/api-client";
+import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { onAiRequestFinished } from "../../api/event-stream-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
-import { AgentFindingBanner, ChatIncompleteBanner, SuggestionsFailedBanner } from "../../components/Banner";
+import { AgentFindingBanner, ChatIncompleteBanner, SaveFailedBanner, SuggestionsFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
@@ -69,7 +69,10 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // `complete` loads the node and shows the panel above the node content, `failed` shows MSG-009 or MSG-015 below the
 // objective, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Accept" on a card
 // (task #126) takes the tree and the open rest of the suggestions from the `201`; the node stays selected.
-// Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
+// A failed write of a node action in UI-003 ("Move up"/"Move down" here, "Send", "Suggest sub-items" and "Summarize
+// with AI" in their sections) shows MSG-002 with its cause above the node head (`windowStore.saveFailure`, UI-003.error,
+// TechSpec 2.0, 2.4) until the next attempt or another node. Error messages MSG-004 and MSG-005 outside the dialogs
+// follow with their tasks.
 
 /** A request of this window, remembered until its end. */
 type OwnRequest = { kind: "chat" | "summarize"; nodeId: string };
@@ -102,6 +105,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
   const aiRequest = useWindowState((s) => s.aiRequest);
+  const saveFailure = useWindowState((s) => s.saveFailure);
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
   const editKey = node === null ? null : resultEditKey(planId, node.node.id);
@@ -147,11 +151,13 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
 
-  // A node change hides the banners of a failed suggestion request or summary; its result edit stays in the input store.
+  // A node change hides the banners of a failed suggestion request, summary or write; its result edit stays in the input
+  // store.
   useEffect(() => {
     setSuggestFailure(null);
     setSummaryFailure(null);
     setChatIncomplete(null);
+    windowStore.setSaveFailure(null);
   }, [selectedNodeId]);
 
   useEffect(() => {
@@ -330,12 +336,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   };
 
   const moveNode = (nodeId: string, direction: "up" | "down") => {
+    windowStore.setSaveFailure(null);
     api.post(`/api/plans/${planId}/nodes/${nodeId}/move`, moveNodeResponseSchema, { direction }).then(
       (moved) => {
         planViewStore.nodeMoved(planId, moved.tree, nodeId);
         showToast(messages["UI-003.movedToPosition"](moved.position));
       },
-      () => undefined,
+      (error: unknown) => {
+        const cause = saveFailureCauseOf(error);
+        if (cause !== null) windowStore.setSaveFailure({ planId, nodeId, cause });
+      },
     );
   };
 
@@ -393,6 +403,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           />
         ) : (
           <>
+            {saveFailure?.planId === planId && saveFailure.nodeId === node.node.id && <SaveFailedBanner cause={saveFailure.cause} />}
             <NodeHeader
               number={node.node.number}
               title={node.node.title}

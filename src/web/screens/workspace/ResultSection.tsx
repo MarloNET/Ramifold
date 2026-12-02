@@ -1,7 +1,7 @@
 import { useRef, useState, type Ref } from "react";
 import { requestSummaryResponseSchema, type NodeDetailDto, type RequestSummaryResponseDto } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
-import { ApiError, type ApiClient } from "../../api/api-client";
+import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { Banner, SummaryFailedBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
@@ -23,7 +23,8 @@ import { messages } from "../../text/messages";
 // `aria-disabled` and the running indicator "AI request running in <number> <title>" (`loader-circle`, `role="status"`)
 // shows below the head. After a failed summary of this window the error banner MSG-016 shows at the top of the section
 // (UI-003.error; after Stop none); the saved result below stays as it was. An unedited AI draft has the info banner
-// with "Review AI draft". The result lock between windows (MSG-011), the replace dialog UI-010 and MSG-003 follow with
+// with "Review AI draft". A failed write of the summary request (`500 save_failed`, an unexpected error) shows MSG-002
+// above the node head (`windowStore.saveFailure`, TechSpec 2.0); "Summarize with AI" again is the retry. The result lock between windows (MSG-011), the replace dialog UI-010 and MSG-003 follow with
 // their tasks.
 
 export function ResultSection(props: {
@@ -71,6 +72,7 @@ export function ResultSection(props: {
       return;
     }
     requestingRef.current = true;
+    windowStore.setSaveFailure(null);
     try {
       onSummaryRequested(
         await api.post(`/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed: false }),
@@ -80,6 +82,8 @@ export function ResultSection(props: {
         windowStore.setConsentConfirmed(false);
         setDataNotice(true);
       }
+      const cause = saveFailureCauseOf(error);
+      if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
     } finally {
       requestingRef.current = false;
     }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { CauseCode } from "../../shared/codes";
+import type { SaveFailureCause } from "../api/api-client";
 import type { AgentFindingDto } from "../../shared/sse-events";
 import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
@@ -70,4 +71,13 @@ export function SummaryFailedBanner({ cause }: { cause: CauseCode }) {
   if (cause === "aborted_by_planner") return null;
   if (cause === "not_authenticated") return <Banner variant="error">{messages["MSG-016.notAuthenticated"]}</Banner>;
   return <Banner variant="error">{messages["MSG-016"](messages[`MSG-015.${cause}`])}</Banner>;
+}
+
+/**
+ * MSG-002 after a failed write (TechSpec 2.0, 2.16): error banner with the short text of the cause ("Ursachen beim
+ * Speichern", KL-01; `unknown` for an unexpected error, KL-04). In the dialogs UI-002, UI-006, UI-007, above the node head
+ * of UI-003 and at the top of UI-004; the input stays, and sending again is the retry.
+ */
+export function SaveFailedBanner({ cause }: { cause: SaveFailureCause }) {
+  return <Banner variant="error">{messages["MSG-002"](messages[`MSG-002.${cause}`])}</Banner>;
 }
