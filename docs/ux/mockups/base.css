@@ -194,3 +194,7 @@ dl.facts dd{margin:0}
 .toolbar-note{font-size:.85rem;color:var(--text-muted)}
 
 .row .draft .i{width:12px;height:12px}
+
+.editor .lbl-row{display:flex;align-items:center;justify-content:space-between;min-height:var(--ctl-h);margin-bottom:2px}
+.editor .lbl-row label{margin:0}
+.editor textarea[readonly]{background:var(--hover);color:var(--text)}

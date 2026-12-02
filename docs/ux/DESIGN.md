@@ -64,7 +64,7 @@ Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Er
 | Nach oben / nach unten | arrow-up / arrow-down | text-muted | „Move up“ / „Move down“ |
 | Neues Vorhaben | folder-plus | on-primary | Text „New project“ steht daneben |
 | Ergebnis bearbeiten | pencil | text | Text steht daneben |
-| Zusammenfassen | sparkles | text | Text steht daneben |
+| Zusammenfassen | sparkles | text | Text „Summarize with AI“ steht daneben (UI-003 Abschnitt „Result“, UI-004 über dem Feld) |
 | Vorschläge | list-tree | text | Text steht daneben |
 | Vorschlag übernehmen | check | text bzw. on-primary | Text „Accept“ / „Accept all“ steht daneben |
 | Senden / Stopp | send / square | je Schaltfläche | Text steht daneben |
