@@ -25,6 +25,18 @@ describe("inputStore", () => {
     store.set(key, "");
     expect(unload()).toBe(false);
   });
+  it("UI-010 (TechSpec 2.10): hasResultEdit is true only while the window edits the result of exactly that node", () => {
+    const { store } = setup();
+    expect(store.hasResultEdit("P", "A")).toBe(false);
+    store.set(chatInputKey("P", "A"), "Entwurf");
+    expect(store.hasResultEdit("P", "A")).toBe(false);
+    store.set(resultEditKey("P", "A"), JSON.stringify({ text: "", basis: "empty", aiDraftId: null, originalText: "" }));
+    expect(store.hasResultEdit("P", "A")).toBe(true);
+    expect(store.hasResultEdit("P", "B")).toBe(false);
+    expect(store.hasResultEdit("Q", "A")).toBe(false);
+    store.set(resultEditKey("P", "A"), "");
+    expect(store.hasResultEdit("P", "A")).toBe(false);
+  });
   it("keeps inputs per node; an empty input is removed", () => {
     const { store } = setup();
     store.set(chatInputKey("P", "A"), "Entwurf A");
