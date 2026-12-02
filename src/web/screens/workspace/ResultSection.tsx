@@ -24,8 +24,8 @@ import { messages } from "../../text/messages";
 // shows below the head. After a failed summary of this window the error banner MSG-016 shows at the top of the section
 // (UI-003.error; after Stop none); the saved result below stays as it was. An unedited AI draft has the info banner
 // with "Review AI draft". A failed write of the summary request (`500 save_failed`, an unexpected error) shows MSG-002
-// above the node head (`windowStore.saveFailure`, TechSpec 2.0); "Summarize with AI" again is the retry. The result lock between windows (MSG-011), the replace dialog UI-010 and MSG-003 follow with
-// their tasks.
+// above the node head (`windowStore.saveFailure`, TechSpec 2.0); "Summarize with AI" again is the retry. The result
+// lock between windows (MSG-011), the replace dialog UI-010 and MSG-003 follow with their tasks.
 
 export function ResultSection(props: {
   api: ApiClient;
