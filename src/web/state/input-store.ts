@@ -46,6 +46,10 @@ export function createInputStore(target: UnloadTarget | null) {
     hasInput(): boolean {
       return inputs.size > 0;
     },
+    /** True while this window edits the result of the node (UI-010 before "Summarize with AI", TechSpec 2.10). */
+    hasResultEdit(planId: string, nodeId: string): boolean {
+      return inputs.has(resultEditKey(planId, nodeId));
+    },
   };
   target?.addEventListener("beforeunload", (event) => {
     if (!store.hasInput()) return;

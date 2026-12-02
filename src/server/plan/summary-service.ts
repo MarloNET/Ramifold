@@ -21,8 +21,9 @@ import { buildTree } from "./tree-model";
 // session or plan a new one-time session; the task goes only over stdin. A fork that ends with `session_unknown` gets
 // exactly one fallback run with the whole chat, run by the coordinator from `fallbackContext` (TechSpec 2.8). While the request runs, the result of the node is
 // `summary_running` (EditLockRegistry). A complete, non-empty result becomes the AI draft of the instance (AiDraftStore);
-// result status, chat and `sessions.json` stay unchanged. Error banner MSG-016 follows with task #130, the replace
-// dialog UI-010 with task #132, the lock between windows with feature #12.
+// result status, chat and `sessions.json` stay unchanged. An existing AI draft needs `replaceConfirmed` (dialog UI-010
+// in web-ui); the lock between windows, and with it the confirmation for this window's result edit, follow with
+// feature #12.
 
 export class SummaryService {
   private readonly clock: Clock;

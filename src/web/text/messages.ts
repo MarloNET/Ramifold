@@ -229,6 +229,12 @@ export const messages = {
   "UI-009.confirmed": "You confirmed this notice for this project folder.",
   "UI-009.close": "Close",
 
+  "UI-010.title": "Replace the unsaved draft?",
+  "UI-010.text": (number: string | null, title: string) =>
+    `${number === null ? title : `${number} ${title}`} has an unsaved draft. If you summarize again, the new AI draft replaces it as soon as it arrives. Until then your draft stays untouched.`,
+  "UI-010.keepDraft": "Keep my draft",
+  "UI-010.summarizeAndReplace": "Summarize and replace",
+
   "UI-011.title":(title: string) => `${title} cannot be opened`,
   "UI-011.titleUntitled": "This project cannot be opened",
   "UI-011.text": "Ramifold cannot read the data of this project. Ramifold did not change anything.",
