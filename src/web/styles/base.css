@@ -159,6 +159,19 @@ textarea {
   background: var(--error-bg);
 }
 
+/* Text button with symbol in the primary color (mockup `.btn.text`), e.g. "Send again" at a chat message */
+.button--text {
+  border-color: transparent;
+  background: transparent;
+  color: var(--primary);
+  padding: 0 8px;
+}
+
+.button--text[data-hovered],
+.button--text:not([data-rac]):hover {
+  background: var(--hover);
+}
+
 /* Page */
 .page {
   max-width: 1100px;
@@ -1063,6 +1076,12 @@ code {
   .icon[data-icon="ai-running"] {
     animation: none;
   }
+}
+
+/* Mark "incomplete – <cause>" and "Send again" below the text of a message (mockup `.tag`, `.msg .actions`) */
+.chat-message__mark,
+.chat-message__actions {
+  margin: 6px 0 0;
 }
 
 /* System line MSG-008: a quiet text line without symbol, centred in the chat (TechSpec 2.7, 2.16, AL-01). */

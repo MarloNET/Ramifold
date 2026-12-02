@@ -16,7 +16,7 @@ import { ApiError, type ApiClient } from "../../api/api-client";
 import { onAiRequestFinished } from "../../api/event-stream-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
-import { AgentFindingBanner, SuggestionsFailedBanner } from "../../components/Banner";
+import { AgentFindingBanner, ChatIncompleteBanner, SuggestionsFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
@@ -56,7 +56,9 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // or discarding the focus returns to "Edit result".
 // "Send" in the chat (TechSpec 2.7): after `202` the node is loaded anew, so the question shows at once; once
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
-// arrive before the `202` (two connections), so ends of requests are remembered until their `202`.
+// arrive before the `202` (two connections), so ends of requests are remembered until their `202`. An answer of this
+// window that ends `incomplete` shows the warning banner MSG-007 with its cause in the banner area until another node is
+// selected or a chat message is sent (again); "Send again" works like "Send" (task #116).
 // "Summarize with AI" (TechSpec 2.10): once `ai_request_finished` of this window's summary arrives with `complete`, the
 // node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). Every
 // window marks the tree row of a completed summary with "Draft". Saving the AI draft drops it from the shown node at
@@ -89,6 +91,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   /** The failed end of this window's last summary (MSG-016). */
   const [summaryFailure, setSummaryFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
+  /** The incomplete end of this window's last chat answer (MSG-007). */
+  const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
   const returnFocusToEditResult = useRef(false);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
@@ -147,6 +151,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   useEffect(() => {
     setSuggestFailure(null);
     setSummaryFailure(null);
+    setChatIncomplete(null);
   }, [selectedNodeId]);
 
   useEffect(() => {
@@ -199,8 +204,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
    * shows MSG-016 (not for a deleted node, TechSpec 2.6).
    */
   const requestEnded = (request: OwnRequest, end: AiRequestFinishedEvent | null) => {
-    if (request.kind === "chat") reloadNode(request.nodeId);
-    else if (end?.outcome === "complete") openAiDraft(request.nodeId);
+    if (request.kind === "chat") {
+      reloadNode(request.nodeId);
+      if (end?.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId: request.nodeId, cause: end.cause });
+    } else if (end?.outcome === "complete") openAiDraft(request.nodeId);
     else if (end?.outcome === "failed" && end.reason === null && end.cause !== null) setSummaryFailure({ nodeId: request.nodeId, cause: end.cause });
   };
   const requestEndedRef = useRef(requestEnded);
@@ -297,6 +304,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   };
 
   const chatMessageSent = (nodeId: string, requestId: string) => {
+    setChatIncomplete(null);
     reloadNode(nodeId);
     requestStarted(requestId, { kind: "chat", nodeId });
   };
@@ -418,6 +426,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
             {suggestFailure?.nodeId === node.node.id && <SuggestionsFailedBanner cause={suggestFailure.cause} />}
+            {chatIncomplete?.nodeId === node.node.id && <ChatIncompleteBanner cause={chatIncomplete.cause} />}
             <ResultSection
               api={api}
               planId={planId}
@@ -435,7 +444,12 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                 requestStarted(requested.requestId, { kind: "summarize", nodeId: node.node.id });
               }}
             />
-            <ChatSection nodeId={node.node.id} entries={node.chat.entries}>
+            <ChatSection
+              api={api}
+              nodeId={node.node.id}
+              entries={node.chat.entries}
+              onSentAgain={(sent) => chatMessageSent(node.node.id, sent.requestId)}
+            >
               <ChatComposer
                 key={node.node.id}
                 api={api}

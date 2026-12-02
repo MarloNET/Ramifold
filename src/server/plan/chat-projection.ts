@@ -3,9 +3,10 @@ import type { LoadedChat } from "../area/plan-validator";
 
 // Projection of the chat lines (TechSpec 2.7, "Projektion"), pure. Entries in the order of the first line of each
 // message. An answer without `ai_end` is `running` if it belongs to the running request, else `incomplete` with
-// `instance_stopped` (Ramifold stopped hard, AC-REQ-028-03). Derived entries directly after the question: (a) the
-// running request without `ai_start` → answer `running` without text; (b) a sent question without any answer and not
-// running → `incomplete` with `instance_stopped`.
+// `instance_stopped` (Ramifold stopped hard, AC-REQ-028-03). Derived entries after the question: (a) the running
+// request without `ai_start` → answer `running` without text, after the earlier answers to the question ("Send again"
+// after `incomplete`: the new answer follows below the incomplete one); (b) a sent question without any answer and not
+// running → `incomplete` with `instance_stopped`. Only the latest entry can be `resendable`.
 
 type PlannerEntry = Extract<ChatEntryDto, { kind: "planner" }>;
 type AiEntry = Extract<ChatEntryDto, { kind: "ai" }>;
@@ -90,8 +91,11 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
   for (const item of order) {
     entries.push(item);
     if (item.kind !== "planner") continue;
-    if (runningWithoutStart && item.id === running.replyTo) entries.push(derivedRunning(item.id));
-    else if (item.status === "sent" && !answered.has(item.id) && item.id !== running?.replyTo) entries.push(derivedIncomplete(item.id));
+    if (item.status === "sent" && !answered.has(item.id) && item.id !== running?.replyTo) entries.push(derivedIncomplete(item.id));
+  }
+  if (runningWithoutStart) {
+    const after = entries.findLastIndex((entry) => (entry.kind === "planner" ? entry.id : entry.replyTo) === running.replyTo);
+    entries.splice(after + 1, 0, derivedRunning(running.replyTo));
   }
 
   const last = entries.at(-1);

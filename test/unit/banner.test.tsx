@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AgentFindingBanner, Banner, BANNER_ICON, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
+import { AgentFindingBanner, Banner, BANNER_ICON, ChatIncompleteBanner, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
 import { messages } from "../../src/web/text/messages";
 
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
@@ -53,6 +53,20 @@ describe("AgentFindingBanner", () => {
     expect(messages["MSG-001.tooOld"]).toBe(
       'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.',
     );
+  });
+});
+
+// MSG-007 after a chat answer ended incomplete (TechSpec 2.7 UI-003.error; DER-47-01).
+describe("ChatIncompleteBanner", () => {
+  it.each([
+    ["network", "There is no connection to the AI provider."],
+    ["usage_limit", "The usage limit of the AI provider was reached."],
+    ["provider_error", "The AI provider reported an error."],
+  ] as const)("%s: warning banner (role alert, triangle-alert) with MSG-007 and the short text of the cause", (cause, text) => {
+    const html = renderToStaticMarkup(<ChatIncompleteBanner cause={cause} />).replaceAll("&quot;", '"');
+    expect(html).toContain('data-variant="warn" role="alert"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="warning"']);
+    expect(html).toContain(`The AI answer is incomplete. Cause: ${text} Your message is kept; use "Send again" to ask again.`);
   });
 });
 

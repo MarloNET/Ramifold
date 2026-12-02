@@ -1,9 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import type { ChatEntryDto } from "../../../shared/api-schemas";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { sendChatMessageResponseSchema, type ChatEntryDto, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
+import type { ApiClient } from "../../api/api-client";
+import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { usePlanViewState } from "../../state/plan-view-store";
-import { aiRequestIn, useWindowState } from "../../state/window-store";
+import { aiRequestIn, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { isConsentRequired } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
 
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
@@ -16,6 +19,9 @@ import { ChatMessageView } from "./ChatMessageView";
 // <Titel>". The requesting window has the running answer from its reload after `202`; a window that loaded the chat
 // before the start shows it at the end instead of the answer. After the end the indicator goes, and the chat keeps the
 // state it has; the answer shows when the node is opened again (the requesting window reloads it).
+// "Send again" (TechSpec 2.7, 2.11; task #116) at the latest entry, if resendable: POST …/chat/resend with the id of the
+// question; if the data notice is not confirmed (also after `409 consent_required`), UI-009 opens first and the resend
+// follows after "Continue"; "Cancel"/ESC sends nothing. After `202` the node is loaded anew like after "Send".
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;
@@ -44,9 +50,21 @@ export function shownChatEntries(entries: readonly ChatEntryDto[], running: AiRe
   return [...entries, answer];
 }
 
-export function ChatSection(props: { nodeId: string; entries: readonly ChatEntryDto[]; children?: ReactNode }) {
-  const { nodeId, children } = props;
+export function ChatSection(props: {
+  api: ApiClient;
+  nodeId: string;
+  entries: readonly ChatEntryDto[];
+  /** After `202` of "Send again": the request runs. */
+  onSentAgain: (sent: SendChatMessageResponseDto) => void;
+  children?: ReactNode;
+}) {
+  const { api, nodeId, onSentAgain, children } = props;
   const planId = usePlanViewState((s) => s.planId);
+  const consentConfirmed = useWindowState((s) => s.consentConfirmed);
+  /** The question whose "Send again" waits for the data notice (TechSpec 2.11: the window remembers the action). */
+  const [pendingResend, setPendingResend] = useState<string | null>(null);
+  // Guards against a second request before the answer to the first (double click).
+  const sendingRef = useRef(false);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const running = aiRequestIn(aiRequest, planId, nodeId);
   const entries = useMemo(() => shownChatEntries(props.entries, running), [props.entries, running]);
@@ -71,6 +89,25 @@ export function ChatSection(props: { nodeId: string; entries: readonly ChatEntry
     return () => target.removeEventListener("scroll", remember);
   }, [nodeId, entries, liveLength]);
 
+  const sendAgain = async (messageId: string, confirmed = consentConfirmed !== false) => {
+    if (sendingRef.current) return;
+    if (!confirmed) {
+      setPendingResend(messageId);
+      return;
+    }
+    sendingRef.current = true;
+    try {
+      onSentAgain(await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/resend`, sendChatMessageResponseSchema, { messageId }));
+    } catch (error) {
+      if (isConsentRequired(error)) {
+        windowStore.setConsentConfirmed(false);
+        setPendingResend(messageId);
+      }
+    } finally {
+      sendingRef.current = false;
+    }
+  };
+
   return (
     <section ref={sectionRef} className="node-section" aria-labelledby="chat-heading">
       <div className="node-section__head">
@@ -82,11 +119,28 @@ export function ChatSection(props: { nodeId: string; entries: readonly ChatEntry
         // Focusable area in the tab order (screen.md UI-003, "Tab-Reihenfolge").
         <div className="chat-log" role="log" aria-live="polite" aria-labelledby="chat-heading" tabIndex={0}>
           {entries.map((entry, index) => (
-            <ChatMessageView key={entry.id ?? `derived-${index}`} entry={entry} running={running} />
+            <ChatMessageView
+              key={entry.id ?? `derived-${index}`}
+              entry={entry}
+              running={running}
+              onSendAgain={(messageId) => void sendAgain(messageId)}
+            />
           ))}
         </div>
       )}
       {children}
+      {pendingResend !== null && (
+        <DataNoticeDialog
+          api={api}
+          mode="confirm"
+          onClose={() => setPendingResend(null)}
+          onConfirmed={() => {
+            windowStore.setConsentConfirmed(true);
+            setPendingResend(null);
+            void sendAgain(pendingResend, true);
+          }}
+        />
+      )}
     </section>
   );
 }

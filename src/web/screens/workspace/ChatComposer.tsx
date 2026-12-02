@@ -149,6 +149,7 @@ export function ChatComposer(props: {
   );
 }
 
-function isConsentRequired(error: unknown): boolean {
+/** `409 consent_required`: the data notice is not confirmed (any more); also used by "Send again" in ChatSection. */
+export function isConsentRequired(error: unknown): boolean {
   return error instanceof ApiError && error.body?.error.code === "consent_required";
 }

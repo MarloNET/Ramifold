@@ -2,12 +2,16 @@ import type { ChatEntryDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
+import { StatusBadge } from "../../components/StatusBadge";
 import { useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // One chat message of UI-003 (TechSpec 2.7, 2.16): sender ("You", or the bot symbol with "AI"), time in local time
-// ("Nov 24, 10:42") and text as Markdown (MarkdownView, REQ-048). Display only; marks, causes and "Send again" follow
-// with tasks #109, #116, #98. A derived answer without time shows no time (TechSpec 2.7, MAR-1553).
+// ("Nov 24, 10:42") and text as Markdown (MarkdownView, REQ-048). A derived answer without time shows no time (TechSpec
+// 2.7, MAR-1553). An `incomplete` answer carries the mark "incomplete – <cause>" below the parts delivered so far; an
+// answer without text shows no text body (DER-47-01). The latest entry, if `resendable` (an `incomplete` answer or a
+// question `not_sent`), offers "Send again", which sends its question again (TechSpec 2.7, DER-47-02). The mark "not
+// sent" follows with task #98.
 // The running answer shows the text delivered so far and below it the running indicator "AI request running in <Nr>
 // <Titel>" with the symbol `ai-running` (`role="status"`, TechSpec 2.7 "Laufanzeige", DER-44-01); "Stop" follows with
 // #114. The delivered text are the live parts from `ai_chunk` that only the requesting window gets (REQ-020, CC-07);
@@ -28,7 +32,13 @@ export function formatChatTime(at: string): string {
   return timeFormat.format(new Date(at));
 }
 
-export function ChatMessageView({ entry, running = null }: { entry: ChatEntryDto; running?: AiRequestInfo | null }) {
+export function ChatMessageView(props: {
+  entry: ChatEntryDto;
+  running?: AiRequestInfo | null;
+  /** "Send again" with the id of the question to send again. */
+  onSendAgain?: (messageId: string) => void;
+}) {
+  const { entry, running = null, onSendAgain } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
   const isRunning = running !== null && entry.kind === "ai" && entry.status === "running";
@@ -50,6 +60,23 @@ export function ChatMessageView({ entry, running = null }: { entry: ChatEntryDto
             <Icon name="ai-running" />
             {messages["UI-003.aiRequestRunning"](running.nodeNumber, running.nodeTitle)}
           </p>
+        )}
+        {entry.kind === "ai" && entry.status === "incomplete" && (
+          <p className="chat-message__mark">
+            <StatusBadge kind="incomplete" cause={entry.cause === null ? null : messages[`MSG-015.${entry.cause}`]} />
+          </p>
+        )}
+        {entry.resendable && onSendAgain !== undefined && (
+          <div className="chat-message__actions">
+            <button
+              type="button"
+              className="button button--text"
+              onClick={() => onSendAgain(entry.kind === "planner" ? entry.id : entry.replyTo)}
+            >
+              <Icon name="send-again" />
+              {messages["UI-003.sendAgain"]}
+            </button>
+          </div>
         )}
       </div>
     </>
