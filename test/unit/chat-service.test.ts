@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentRunResult, AgentRunSpec } from "../../src/server/agent/agent-port";
 import type { ChatEventLine, ChatHeaderLine, NodeFile, SessionEntry } from "../../src/server/area/file-schemas";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
@@ -72,7 +72,8 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
         if (options.appendError !== undefined) throw options.appendError;
         files.get(chatId)!.lines.push(...lines);
       },
-      readSessionEntry: async () => options.sessionEntry ?? null,
+      // The entry written by the last run of this setup, like LocalStateFiles on one machine.
+      readSessionEntry: async () => options.sessionEntry ?? sessions.at(-1)?.entry ?? null,
       writeSessionEntry: async (chatId, entry) => void sessions.push({ chatId, entry, slotHeld: coordinator.running !== null }),
     },
     aiRequestCoordinator: coordinator,
@@ -90,8 +91,15 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
     endRun(result);
     while (coordinator.running !== null) await new Promise((resolve) => setTimeout(resolve, 0));
   };
+  /** Ends the current run only and waits for the next one (the one new run after `session_unknown`). */
+  const endRunAndWaitForNext = async (result: AgentRunResult, parts: string[] = []) => {
+    const count = specs.length;
+    for (const part of parts) specs.at(-1)!.onText(part);
+    endRun(result);
+    await vi.waitFor(() => expect(specs).toHaveLength(count + 1));
+  };
   const chatLines = () => [...files.values()][0]?.lines ?? [];
-  return { service, coordinator, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, chatLines };
+  return { service, coordinator, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines };
 }
 
 const failed = (cause: Extract<AgentRunResult, { outcome: "failed" }>["cause"]): AgentRunResult => ({
@@ -335,6 +343,106 @@ describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)'
     expect(t.sessions).toEqual([]);
     expect(t.finished).toEqual([expect.objectContaining({ outcome: "complete", saved: false })]);
     expect(t.reports).toEqual([{ kind: "internal_error", detail: "TypeError" }]);
+  });
+});
+
+describe("ChatService: session rebuilt from the saved chat (TechSpec 2.7, 2.8, REQ-029)", () => {
+  const NEW_SESSION = "9d2e4f60-1a3b-4c5d-8e7f-0a1b2c3d4e5f";
+  const historyMessages = (context: string) => context.match(/<message from=/g)?.length ?? 0;
+  const answerIds = (t: ReturnType<typeof setup>) => t.chatLines().filter((line) => line.t === "ai_start").map((line) => line.id);
+
+  /** Node with 4 saved messages F1, A1, F2, A2; the session entry knows A2. */
+  async function fourMessages() {
+    const t = setup();
+    for (const [question, answer] of [["F1", "A1"], ["F2", "A2"]]) {
+      await t.send(question);
+      await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: answer! }, [answer!], SESSION);
+    }
+    t.reports.length = 0;
+    return t;
+  }
+
+  it("AC-REQ-029-01/-02: session_unknown of the resumed session → exactly one new run with the 4 earlier messages; answer with sessionRebuilt, earlier lines unchanged, entry of the new session, one ai_session_rebuilt", async () => {
+    const t = await fourMessages();
+    const before = structuredClone(t.chatLines());
+    const [, a2] = answerIds(t);
+    const { messageId } = await t.send("F3");
+    expect(t.specs.at(-1)).toMatchObject({ message: "F3", session: { mode: "resume", sessionId: SESSION } });
+
+    await t.endRunAndWaitForNext({ outcome: "failed", cause: "session_unknown", sessionId: null, exitCode: 1, signal: null }, ["lost"]);
+    const rebuilt = t.specs.at(-1)!;
+    expect(rebuilt).toMatchObject({ message: "F3", session: { mode: "new" } });
+    expect(historyMessages(rebuilt.context)).toBe(4);
+    expect(rebuilt.context).not.toContain(">F3</message>");
+    await t.finishRun({ outcome: "complete", sessionId: NEW_SESSION, resultText: "Neu" }, ["Neu"], NEW_SESSION);
+
+    expect(t.specs).toHaveLength(4);
+    expect(t.chatLines().slice(0, before.length)).toEqual(before);
+    const written = t.chatLines().slice(before.length + 1);
+    const answerId = written[0]!.id;
+    expect(written).toEqual([
+      { t: "ai_start", id: answerId, replyTo: messageId, sessionRebuilt: true, at: NOW.toISOString() },
+      { t: "ai_text", id: answerId, text: "Neu" },
+      { t: "ai_end", id: answerId, status: "complete", at: NOW.toISOString() },
+    ]);
+    expect(t.sessions.at(-1)!.entry).toMatchObject({ sessionId: NEW_SESSION, historyThroughMessageId: a2, knownThroughMessageId: answerId });
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "complete", cause: null, saved: true });
+    expect(t.reports).toEqual([{ kind: "ai_session_rebuilt", planId: PLAN_ID, nodeId: NODE, nodeNumber: "1" }]);
+  });
+
+  it("the new run fails too: its cause applies, no third run; the answer still shows the rebuild", async () => {
+    const t = await fourMessages();
+    await t.send("F3");
+    await t.endRunAndWaitForNext({ outcome: "failed", cause: "session_unknown", sessionId: null, exitCode: 1, signal: null });
+    await t.finishRun({ outcome: "failed", cause: "usage_limit", sessionId: NEW_SESSION, exitCode: 1, signal: null }, [], NEW_SESSION);
+    expect(t.specs).toHaveLength(4);
+    expect(t.chatLines().at(-2)).toMatchObject({ t: "ai_start", sessionRebuilt: true });
+    expect(t.chatLines().at(-1)).toMatchObject({ t: "ai_end", status: "incomplete", cause: "usage_limit" });
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "incomplete", cause: "usage_limit" });
+    expect(t.reports.map((report) => report.kind)).toEqual(["ai_session_rebuilt", "ai_request_failed"]);
+  });
+
+  it("AC-REQ-029-03: no session entry on this machine but earlier messages → new session with all of them, sessionRebuilt, one ai_session_rebuilt", async () => {
+    const t = await fourMessages();
+    const t2 = setup();
+    t2.plan.chats = t.plan.chats;
+    t2.files.set(t.sessions[0]!.chatId, [...t.files.values()][0]!);
+    await t2.send("F3");
+    expect(t2.specs[0]).toMatchObject({ session: { mode: "new" } });
+    expect(historyMessages(t2.specs[0]!.context)).toBe(4);
+    await t2.finishRun({ outcome: "complete", sessionId: NEW_SESSION, resultText: "" }, ["Neu"], NEW_SESSION);
+    expect(t2.specs).toHaveLength(1);
+    expect(t2.chatLines().find((line) => line.t === "ai_start" && line.sessionRebuilt)).toBeDefined();
+    expect(t2.reports).toEqual([{ kind: "ai_session_rebuilt", planId: PLAN_ID, nodeId: NODE, nodeNumber: "1" }]);
+  });
+
+  it("DER-48-02: an entry that does not know the chat (stale or without the field) → new session with all messages, without MSG-008 and ai_session_rebuilt; then an entry with the new answer", async () => {
+    for (const knownThroughMessageId of ["01JDQ7Z8M3A6Y2W4X5V7T9R8ZZ", undefined]) {
+      const t = await fourMessages();
+      const entry: SessionEntry = { ...t.sessions.at(-1)!.entry, knownThroughMessageId };
+      if (knownThroughMessageId === undefined) delete entry.knownThroughMessageId;
+      const t2 = setup({ sessionEntry: entry });
+      t2.plan.chats = t.plan.chats;
+      t2.files.set(t.sessions[0]!.chatId, [...t.files.values()][0]!);
+      await t2.send("F3");
+      expect(t2.specs[0]).toMatchObject({ session: { mode: "new" } });
+      expect(historyMessages(t2.specs[0]!.context)).toBe(4);
+      await t2.finishRun({ outcome: "complete", sessionId: NEW_SESSION, resultText: "" }, ["Neu"], NEW_SESSION);
+      const start = t2.chatLines().at(-3)!;
+      expect(start).toMatchObject({ t: "ai_start", sessionRebuilt: false });
+      expect(t2.sessions.at(-1)!.entry).toMatchObject({ sessionId: NEW_SESSION, knownThroughMessageId: start.id });
+      expect(t2.reports).toEqual([]);
+    }
+  });
+
+  it("a matching entry resumes without MSG-008; another cause than session_unknown starts no new run", async () => {
+    const t = await fourMessages();
+    await t.send("F3");
+    expect(t.specs.at(-1)).toMatchObject({ session: { mode: "resume", sessionId: SESSION } });
+    await t.finishRun({ outcome: "failed", cause: "network", sessionId: null, exitCode: 1, signal: null }, ["Teil"], SESSION);
+    expect(t.specs).toHaveLength(3);
+    expect(t.chatLines().at(-3)).toMatchObject({ t: "ai_start", sessionRebuilt: false });
+    expect(t.reports.map((report) => report.kind)).toEqual(["ai_request_failed"]);
   });
 });
 
