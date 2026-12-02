@@ -418,3 +418,38 @@ describe("SuggestionService.accept", () => {
     expect(store.list(PLAN_ID, NODE)).toEqual([chunking, caching]);
   });
 });
+
+describe("SuggestionService.discard", () => {
+  it("AC-REQ-040-01: discarding B leaves A and C open in order; no write job runs, so the tree stays unchanged", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept();
+    const discarded = await service.discard(PLAN_ID, NODE, [reranking.suggestionId]);
+    expect(discarded).toEqual({ remaining: [chunking, caching] });
+    expect(store.list(PLAN_ID, NODE)).toEqual([chunking, caching]);
+    expect(calls).toEqual([]);
+  });
+
+  it("AC-REQ-040-02: discarding all leaves no open suggestion; the tree stays unchanged", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept();
+    const ids = [chunking.suggestionId, reranking.suggestionId, caching.suggestionId];
+    expect(await service.discard(PLAN_ID, NODE, ids)).toEqual({ remaining: [] });
+    expect(service.openSuggestions(PLAN_ID, NODE)).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("a suggestion gone meanwhile (accepted or discarded in another window) is ignored; the rest is answered", async () => {
+    const { service, chunking, reranking, caching } = setupAccept();
+    await service.discard(PLAN_ID, NODE, [chunking.suggestionId]);
+    expect(await service.discard(PLAN_ID, NODE, [chunking.suggestionId, "01JDQ7Z8M3A6Y2W4X5V7T9R9ZZ"])).toEqual({
+      remaining: [reranking, caching],
+    });
+  });
+
+  it("a read-only plan: 409 plan_read_only, the store unchanged", async () => {
+    const { service, store, chunking } = setupAccept({ state: "read_only" });
+    const before = store.list(PLAN_ID, NODE);
+    const error = await service.discard(PLAN_ID, NODE, [chunking.suggestionId]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PlanReadOnlyError);
+    expect((error as PlanReadOnlyError).details).toEqual({ planId: PLAN_ID, planTitle: "RAG" });
+    expect(store.list(PLAN_ID, NODE)).toEqual(before);
+  });
+});
