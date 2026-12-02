@@ -133,9 +133,9 @@ test("AC-REQ-019-01, DER-44-01 (UI-003 Laufanzeige): during the 10 s the chat of
   await waitUntil(page, sentAt, 3_000);
   await expect(runningIndicator(page)).toBeVisible();
 
-  // After the answer: no indicator, no mark, the answer shows.
-  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE, { timeout: 20_000 });
-  await expect(runningIndicator(page)).toHaveCount(0);
+  // After the answer: no indicator, no mark, the answer shows (its parts show already while it runs, task #113).
+  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(page.getByText(RUNNING_TEXT)).toHaveCount(0);
   await expect(treeRow(page, ROW_22)).toBeVisible();
   await expect(runningMark(page)).toHaveCount(0);
@@ -203,7 +203,8 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expectNoAxeViolations(other);
 
   // After the end: the indicator and the mark disappear, the answer does not show by itself.
-  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE, { timeout: 20_000 });
+  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(treeRow(other, ROW_22)).toBeVisible();
   await expect(runningIndicator(other)).toHaveCount(0);
   await expect(chatMessages(other)).toHaveCount(1);

@@ -14,7 +14,8 @@ import { startRamifold } from "../helpers/ramifold-process";
 
 // Sending a chat message against the simulated Claude Code (TechSpec 2.6, 2.7, 2.8, 2.14; task #109): AC-REQ-017-01,
 // AC-REQ-017-02, DER-42-05, DER-42-07 (mapping ELOOP → 500 save_failed) and the orderly shutdown during a run;
-// AC-REQ-022-02 (source instruction and web tools per request, task #99).
+// AC-REQ-022-02 (source instruction and web tools per request, task #99); live parts `ai_chunk` only to the requesting
+// window and the collected writing of `ai_text` (REQ-020, REQ-054, task #113).
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9P1";
 const ID = {
@@ -243,7 +244,11 @@ describe("POST …/chat/messages (TechSpec 2.7)", () => {
 
     const sent = await sendMessage(t.port, window.windowId, ID.n22, QUESTION);
     await finishedEvent(window.events, sent.body.requestId);
-    expect((await chatFileLines(`${older}.jsonl`)).map((line) => line.t)).toEqual(["chat", "planner_message", "planner_message", "ai_start", "ai_text", "ai_end"]);
+    // The answer of `demo` (5 parts in 1.5 s) is written in one or more ai_text lines (TechSpec 2.7, at most 1 s apart).
+    const types = (await chatFileLines(`${older}.jsonl`)).map((line) => line.t);
+    expect(types.slice(0, 4)).toEqual(["chat", "planner_message", "planner_message", "ai_start"]);
+    expect(types.slice(4, -1).every((type) => type === "ai_text") && types.length > 5).toBe(true);
+    expect(types.at(-1)).toBe("ai_end");
     expect(await fsp.readFile(newerFile)).toEqual(newerBefore);
     const entries = ((await openNode(t.port, window.windowId, ID.n22)).body.chat as { entries: Array<{ kind: string; text: string }> }).entries;
     expect(entries.filter((e) => e.kind === "planner").map((e) => e.text)).toEqual(["older chat", QUESTION]);
@@ -272,6 +277,45 @@ describe("POST …/chat/messages (TechSpec 2.7)", () => {
     ]);
     window.close();
   });
+});
+
+describe("live parts of the answer (TechSpec 2.0, 2.7; REQ-020, REQ-054, CC-07)", () => {
+  it("parts_5x2s: every delivered part comes as its own ai_chunk in delivery order, only to the requesting window; the file has the part ≤ 1 s later; GET shows the running answer without text", async () => {
+    vi.stubEnv("RAMIFOLD_FAKE_SCENARIO", "parts_5x2s");
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const a = await openWindow(t.port);
+    const b = await openWindow(t.port);
+    const chunksOf = (window: Window) => window.events.filter((event) => event.name === "ai_chunk").map((event) => event.data);
+
+    const sent = await sendMessage(t.port, a.windowId, ID.n22, QUESTION);
+    expect(sent.status).toBe(202);
+    const { requestId } = sent.body;
+    await vi.waitFor(() => expect(chunksOf(a)).toHaveLength(1), { timeout: 5000, interval: 20 });
+    const first = chunksOf(a)[0]!;
+    expect(first).toMatchObject({ requestId, seq: 1, saved: true });
+    // At most 1 s after the part, it is in the chat file (TechSpec 2.7); the next part comes only 2 s later.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(chunksOf(a)).toHaveLength(1);
+    const chatFile = (await fsp.readdir(path.join(paths.planDir(PLAN_ID), "chats")))[0]!;
+    expect((await chatFileLines(chatFile)).filter((line) => line.t === "ai_text")).toEqual([{ t: "ai_text", id: first.messageId, text: first.text }]);
+    // CC-07: GET …/nodes/:nodeId never carries the text of the running answer.
+    const running = ((await openNode(t.port, b.windowId, ID.n22)).body.chat as { entries: Array<Record<string, unknown>> }).entries.at(-1)!;
+    expect(running).toMatchObject({ kind: "ai", id: first.messageId, status: "running", text: "" });
+
+    const finished = await finishedEvent(a.events, requestId, 20_000);
+    expect(finished).toMatchObject({ outcome: "complete", saved: true });
+    const chunks = chunksOf(a);
+    expect(chunks.map((chunk) => chunk.seq)).toEqual([1, 2, 3, 4, 5]);
+    expect(chunks.every((chunk) => chunk.requestId === requestId && chunk.messageId === first.messageId && chunk.saved === true)).toBe(true);
+    // Every part arrives before the end of the request, and only window A gets parts.
+    expect(a.events.findIndex((event) => event.name === "ai_chunk" && event.data.seq === 5)).toBeLessThan(a.events.findIndex((event) => event.name === "ai_request_finished"));
+    expect(chunksOf(b)).toEqual([]);
+    const answer = ((await openNode(t.port, b.windowId, ID.n22)).body.chat as { entries: Array<Record<string, unknown>> }).entries.at(-1)!;
+    expect(answer).toMatchObject({ id: first.messageId, status: "complete", text: chunks.map((chunk) => chunk.text).join("") });
+    a.close();
+    b.close();
+  }, 30_000);
 });
 
 describe("orderly shutdown during a chat run (TechSpec 2.1, 2.6, 2.7; built server)", () => {

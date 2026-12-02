@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from "react";
 import type { InstanceInfoDto } from "../../shared/api-schemas";
-import type { AiRequestFinishedEvent, AiRequestInfo, ConnectedEvent } from "../../shared/sse-events";
+import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEvent } from "../../shared/sse-events";
 
 // State of this window (TechSpec 2.2): connection, instance, the data of `connected`, the running AI request of the
-// instance (TechSpec 2.6) and the confirmation of the data notice (TechSpec 2.11). Live parts and read-only follow
-// with their features.
+// instance (TechSpec 2.6), the live parts of the chat answer this window requested (TechSpec 2.7) and the confirmation
+// of the data notice (TechSpec 2.11). Read-only follows with its feature.
 
 export type Connection = "connecting" | "connected" | "server_down";
+
+/** The text parts of the running chat answer from `ai_chunk` (only the requesting window gets them, CC-07). */
+export type LiveAnswer = { requestId: string; messageId: string; seq: number; text: string; saved: boolean };
 
 export type WindowState = {
   connection: Connection;
@@ -16,6 +19,8 @@ export type WindowState = {
   aiRequest: AiRequestInfo | null;
   /** The last `ai_request_finished` (outcome of a request, for example whether a summary delivered a draft). */
   lastFinished: AiRequestFinishedEvent | null;
+  /** Live parts of the running chat answer of this window; null after the end of its request. */
+  liveAnswer: LiveAnswer | null;
   /** From GET /api/consent after `connected`; null until it has loaded (TechSpec 2.11). */
   consentConfirmed: boolean | null;
 };
@@ -31,6 +36,7 @@ export function createWindowStore() {
     instance: null,
     aiRequest: null,
     lastFinished: null,
+    liveAnswer: null,
     consentConfirmed: null,
   };
   const listeners = new Set<Listener>();
@@ -52,7 +58,20 @@ export function createWindowStore() {
       set({ aiRequest });
     },
     aiRequestFinished(event: AiRequestFinishedEvent) {
-      set(state.aiRequest?.requestId === event.requestId ? { aiRequest: null, lastFinished: event } : { lastFinished: event });
+      set({
+        ...(state.aiRequest?.requestId === event.requestId ? { aiRequest: null } : {}),
+        ...(state.liveAnswer?.requestId === event.requestId ? { liveAnswer: null } : {}),
+        lastFinished: event,
+      });
+    },
+    /** A text part of the running chat answer (TechSpec 2.7): appended in `seq` order; parts of a new request start anew. */
+    aiChunk(event: AiChunkEvent) {
+      const live = state.liveAnswer;
+      if (live === null || live.requestId !== event.requestId) {
+        set({ liveAnswer: { requestId: event.requestId, messageId: event.messageId, seq: event.seq, text: event.text, saved: event.saved } });
+      } else if (event.seq > live.seq) {
+        set({ liveAnswer: { ...live, seq: event.seq, text: live.text + event.text, saved: live.saved && event.saved } });
+      }
     },
     setInstance(instance: InstanceInfoDto) {
       set({ instance });

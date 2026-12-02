@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { NodeDetailDto, PlanViewDto, TreeNodeDto } from "../../shared/api-schemas";
+import type { NodeDetailDto, PlanViewDto, SuggestionDto, TreeNodeDto } from "../../shared/api-schemas";
 
 // The opened plan of this window (TechSpec 4.3, 2.4): loaded tree, selected node and expansion state. Only in the
 // memory of the window; nothing is saved (REQ-009). The node detail of the selected node is loaded on each selection.
@@ -125,6 +125,17 @@ export function createPlanViewStore() {
       if (planId !== state.planId || state.view === null) return;
       const node = state.node?.node.id === nodeId ? { ...state.node, result: saved.result, backflow: saved.backflow } : state.node;
       set({ view: { ...state.view, nodes: saved.tree }, node });
+    },
+    /**
+     * Suggestions were accepted as children of `nodeId` (UI-005, TechSpec 2.9): the tree of the answer replaces the
+     * loaded one, the node is expanded so that the new children are visible, and the shown node keeps its detail with
+     * the open rest of the suggestions (null when none is left, which closes the panel). The selection stays.
+     */
+    suggestionsAccepted(planId: string, nodeId: string, tree: TreeNodeDto[], remaining: SuggestionDto[]) {
+      if (planId !== state.planId || state.view === null) return;
+      const expandedIds = new Set(withAncestors(state.expandedIds, tree, nodeId)).add(nodeId);
+      const node = state.node?.node.id === nodeId ? { ...state.node, suggestions: remaining.length === 0 ? null : remaining } : state.node;
+      set({ view: { ...state.view, nodes: tree }, expandedIds, node });
     },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });

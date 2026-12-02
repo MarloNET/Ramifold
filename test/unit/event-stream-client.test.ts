@@ -88,6 +88,34 @@ describe("EventStreamClient AI request events", () => {
   });
 });
 
+describe("EventStreamClient and windowStore live parts (TechSpec 2.7, REQ-020)", () => {
+  const chunk = (seq: number, text: string, requestId = INFO.requestId) => ({ requestId, messageId: "01JDZ0000000000000000ANSW1", seq, text, saved: true });
+
+  it("collects the text of ai_chunk in seq order for the request; a repeated or older seq is ignored", () => {
+    const { store, source } = connect();
+    source.emit("connected", CONNECTED);
+    source.emit("ai_request_started", INFO);
+    source.emit("ai_chunk", chunk(1, "## Simu"));
+    expect(store.getState().liveAnswer).toEqual({ requestId: INFO.requestId, messageId: "01JDZ0000000000000000ANSW1", seq: 1, text: "## Simu", saved: true });
+    source.emit("ai_chunk", chunk(2, "lated"));
+    source.emit("ai_chunk", chunk(2, "lated"));
+    source.emit("ai_chunk", { ...chunk(3, " answer"), saved: false });
+    expect(store.getState().liveAnswer).toMatchObject({ seq: 3, text: "## Simulated answer", saved: false });
+  });
+
+  it("parts of a new request start new live text; the end of the request clears it; an invalid ai_chunk is ignored", () => {
+    const { store, source } = connect();
+    source.emit("connected", CONNECTED);
+    source.emit("ai_chunk", chunk(1, "old", "01JDZ000000000000000REQ000"));
+    source.emit("ai_chunk", chunk(1, "new"));
+    expect(store.getState().liveAnswer).toMatchObject({ requestId: INFO.requestId, text: "new" });
+    source.emit("ai_chunk", { ...chunk(2, "x"), seq: 0 });
+    expect(store.getState().liveAnswer).toMatchObject({ text: "new" });
+    source.emit("ai_request_finished", finished(INFO.requestId));
+    expect(store.getState().liveAnswer).toBeNull();
+  });
+});
+
 describe("onAiRequestFinished (TechSpec 2.9: the requesting window reacts to the end of its suggestion request)", () => {
   it("passes every ai_request_finished to the listeners after the store has ended the request; unsubscribing stops it", () => {
     const { source, store } = connect();

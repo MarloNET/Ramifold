@@ -1,17 +1,20 @@
 import { newId } from "../ids";
 import {
   formatSseEvent,
+  SSE_EVENT_AI_CHUNK,
   SSE_EVENT_AI_REQUEST_FINISHED,
   SSE_EVENT_AI_REQUEST_STARTED,
   SSE_EVENT_CONNECTED,
   type AgentFindingDto,
+  type AiChunkEvent,
   type AiRequestFinishedEvent,
   type AiRequestInfo,
   type ConnectedEvent,
 } from "../../shared/sse-events";
 
 // SSE streams of the windows (TechSpec 2.2). Window ids, `connected` with the running AI request and the finding about
-// Claude Code (2.6), ping, and the events `ai_request_started` and `ai_request_finished` to all windows (2.6).
+// Claude Code (2.6), ping, the events `ai_request_started` and `ai_request_finished` to all windows (2.6), and the text
+// parts `ai_chunk` only to the requesting window (2.7, CC-07).
 
 export type EventStream = {
   write(chunk: string): unknown;
@@ -87,6 +90,12 @@ export class WindowHub {
   aiRequestFinished(event: AiRequestFinishedEvent): void {
     if (this.aiRequest?.requestId === event.requestId) this.aiRequest = null;
     this.broadcast(SSE_EVENT_AI_REQUEST_FINISHED, event);
+  }
+
+  /** `ai_chunk` only to the window that started the request (TechSpec 2.0, CC-07); nothing if it is closed. */
+  aiChunk(windowId: string, event: AiChunkEvent): void {
+    if (!this.connected.has(windowId)) return;
+    this.windows.get(windowId)?.write(formatSseEvent(SSE_EVENT_AI_CHUNK, event));
   }
 
   private broadcast(name: string, data: unknown): void {

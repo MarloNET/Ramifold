@@ -1,18 +1,19 @@
-import type { ContextPreviewDto, SendChatMessageRequestDto, SendChatMessageResponseDto } from "../../shared/api-schemas";
+import type { ChatViewDto, ContextPreviewDto, SendChatMessageRequestDto, SendChatMessageResponseDto } from "../../shared/api-schemas";
 import type { CauseCode } from "../../shared/codes";
 import { nonEmptyTextRule } from "../../shared/validation-rules";
-import type { AgentRunResult, AgentSession } from "../agent/agent-port";
+import type { AgentRunResult } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { ChatFileWithoutNewlineError } from "../area/chat-file";
 import type { ChatEventLine } from "../area/file-schemas";
-import type { LoadedPlan } from "../area/plan-validator";
+import type { LoadedChat, LoadedPlan } from "../area/plan-validator";
 import type { WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, contextFingerprint, contextWithHistory, type ContextNode } from "../context/context-builder";
 import type { ChatEntry } from "../context/history-messages";
 import { renderHistory } from "../context/history-renderer";
-import { planSession, sessionEntryAfterChatRun, type ChatRunOutcome } from "../context/session-planner";
+import { planSession, sessionEntryAfterChatRun, type ChatRunOutcome, type SessionPlan } from "../context/session-planner";
 import { newId } from "../ids";
+import type { WindowHub } from "../events/window-hub";
 import type { ErrorReporter } from "../observability/error-reporter";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat, type RunningChat } from "./chat-projection";
@@ -23,8 +24,13 @@ import { buildTree, latestResultVersion } from "./tree-model";
 // Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
 // (the only access to the agent). Step 6 appends the question, step 7 builds the context and plans the session
 // (TechSpec 2.8); at the end the answer and the session entry are saved before the slot is freed (FIND-039). Every
-// write is one job of the plan's WriteQueue. Live parts (`ai_chunk`), resend and the rebuild after `session_unknown`
-// follow with tasks #113, #116 and #118: the answer is written as a whole at the end of the run.
+// write is one job of the plan's WriteQueue. Every text part goes at once as `ai_chunk` to the requesting window
+// (REQ-020, REQ-054); the file gets the collected parts as one `ai_text` at the latest 1 s after the oldest unwritten
+// part and at the end (AC-REQ-028-03). A resumed session that Claude Code no longer knows (`session_unknown`) is
+// rebuilt once with the whole chat (TechSpec 2.7, 2.8, REQ-029). Resend follows with task #116.
+
+/** The collected text parts are written at the latest this long after the oldest unwritten part (TechSpec 2.7). */
+export const CHAT_TEXT_WRITE_INTERVAL_MS = 1000;
 
 /** A chat request from the appended question to its end. */
 type ChatRun = {
@@ -32,16 +38,31 @@ type ChatRun = {
   nodeId: string;
   questionId: string;
   answerId: string;
+  windowId: string;
+  requestId: string;
   text: string;
   chatId: string | null;
   fingerprint: string;
   historyThroughMessageId: string | null;
   sessionRebuilt: boolean;
+  /** Last message of the history of the one new session after `session_unknown`; null without a resumed session. */
+  rebuildHistoryThroughMessageId: string | null;
   sessionId: string | null;
   /** Text parts of the answer so far. */
   answer: string;
   /** Time of the first text part (`at` of `ai_start`). */
   firstTextAt: string | null;
+  /** Number of text parts so far (`seq` of `ai_chunk`). */
+  parts: number;
+  /** Text parts not yet handed to a write, and the timer that writes them. */
+  unwritten: string;
+  writeTimer: ReturnType<typeof setTimeout> | null;
+  /** `ai_start` is part of a write already. */
+  startWritten: boolean;
+  /** The writes of the answer during the run, one after another. */
+  writes: Promise<void>;
+  /** Why parts are no longer written: the node was deleted, or a write failed (reported once). */
+  stopped: "node_deleted" | "save_failed" | null;
 };
 
 /** Causes that mean "not sent" when no text part came (TechSpec 2.7 "Ende des Laufs (Chat)"). */
@@ -58,6 +79,7 @@ export class ChatService {
       writeQueue: Pick<WriteQueue, "write">;
       areaStore: Pick<AreaStore, "createChat" | "appendChat" | "readSessionEntry" | "writeSessionEntry">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
+      windowHub: Pick<WindowHub, "aiChunk">;
       agent: { kind: string; capabilities: { canForkSession: boolean } };
       errorReporter: Pick<ErrorReporter, "report">;
       clock?: Clock;
@@ -74,6 +96,15 @@ export class ChatService {
   }
 
   /**
+   * The chat of a node for GET …/nodes/:nodeId (TechSpec 2.7 "Projektion"): the text of the running answer is always
+   * empty, other windows show only the running indicator (CC-07) and the requesting window has the live parts.
+   */
+  chatView(planId: string, nodeId: string, chat: LoadedChat | null): ChatViewDto {
+    const view = projectChat(chat, this.runningChat(planId, nodeId));
+    return { ...view, entries: view.entries.map((entry) => (entry.kind === "ai" && entry.status === "running" ? { ...entry, text: "" } : entry)) };
+  }
+
+  /**
    * POST …/chat/messages (TechSpec 2.6, 2.7): preconditions of the coordinator, then the question is appended (step 6),
    * the session planned and the run started; answers once the process runs (`202`). An empty text or one of spaces
    * only is `422 {field: "text", rule: "required"}` and nothing is saved (AC-REQ-017-02).
@@ -84,14 +115,23 @@ export class ChatService {
       nodeId,
       questionId: newId(),
       answerId: newId(),
+      windowId,
+      requestId: "",
       text: input.text,
       chatId: null,
       fingerprint: "",
       historyThroughMessageId: null,
       sessionRebuilt: false,
+      rebuildHistoryThroughMessageId: null,
       sessionId: null,
       answer: "",
       firstTextAt: null,
+      parts: 0,
+      unwritten: "",
+      writeTimer: null,
+      startWritten: false,
+      writes: Promise.resolve(),
+      stopped: null,
     };
     try {
       const { requestId } = await this.deps.aiRequestCoordinator.start({
@@ -104,14 +144,14 @@ export class ChatService {
           if (!text.valid) throw new ValidationFailedError([{ field: "text", rule: text.rule }]);
         },
         saveBefore: () => this.appendQuestion(run),
-        prepare: () => this.prepare(run),
-        onText: (text) => {
-          run.firstTextAt ??= isoNow(this.clock);
-          run.answer += text;
-        },
+        prepare: (requestId) => this.prepare(run, requestId),
+        onText: (text) => this.receiveText(run, text),
         onSessionId: (sessionId) => (run.sessionId = sessionId),
+        onFallback: () => this.rebuildSession(run),
         finish: (result) => this.finish(run, result),
       });
+      // No session entry on this machine, but earlier messages: the session was lost (TechSpec 2.8, AC-REQ-029-03).
+      if (run.sessionRebuilt) await this.reportSessionRebuilt(run);
       return { requestId, messageId: run.questionId };
     } catch (error) {
       if (this.current === run) this.current = null;
@@ -149,24 +189,55 @@ export class ChatService {
    * Step 7 (TechSpec 2.8): the chat before this request is the chat without the question just appended; the context
    * and session come from `nextContext` like for GET …/context.
    */
-  private async prepare(run: ChatRun): Promise<AiRequestRun> {
+  private async prepare(run: ChatRun, requestId: string): Promise<AiRequestRun> {
+    run.requestId = requestId;
     const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
     const entries = projectChat(plan.chats.get(run.nodeId) ?? null).entries.filter((entry) =>
       entry.kind === "planner" ? entry.id !== run.questionId : entry.replyTo !== run.questionId,
     );
-    const { fingerprint, session, context } = await this.nextContext(run.planId, run.nodeId, entries);
+    const { fingerprint, session, context, rebuild } = await this.nextContext(run.planId, run.nodeId, entries);
     run.fingerprint = fingerprint;
     run.historyThroughMessageId = session.historyThroughMessageId;
     run.sessionRebuilt = session.sessionRebuilt;
-    const agentSession: AgentSession =
-      session.mode === "resume" && session.sessionId !== null ? { mode: "resume", sessionId: session.sessionId } : { mode: "new" };
-    return { context, message: run.text, session: agentSession };
+    if (session.mode === "resume" && session.sessionId !== null && rebuild !== null) {
+      run.rebuildHistoryThroughMessageId = rebuild.session.historyThroughMessageId;
+      return { context, message: run.text, session: { mode: "resume", sessionId: session.sessionId }, fallbackContext: rebuild.context };
+    }
+    return { context, message: run.text, session: { mode: "new" } };
+  }
+
+  /**
+   * Claude Code reported `session_unknown` for the resumed session (TechSpec 2.7 "Ende des Laufs (Chat)"): the one new
+   * run gets all earlier messages; its answer shows MSG-008 and its session is stored. The failed run gave no answer.
+   */
+  private rebuildSession(run: ChatRun): void {
+    run.sessionRebuilt = true;
+    run.historyThroughMessageId = run.rebuildHistoryThroughMessageId;
+    run.sessionId = null;
+    run.answer = "";
+    run.firstTextAt = null;
+    run.unwritten = "";
+    if (run.writeTimer !== null) clearTimeout(run.writeTimer);
+    run.writeTimer = null;
+    void this.reportSessionRebuilt(run);
+  }
+
+  /** `ai_session_rebuilt` (TechSpec 2.14, REQ-063): one terminal line and one log entry per rebuilt session. */
+  private async reportSessionRebuilt(run: ChatRun): Promise<void> {
+    try {
+      const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
+      const nodeNumber = buildTree(plan).find((node) => node.id === run.nodeId)?.number ?? null;
+      await this.deps.errorReporter.report({ kind: "ai_session_rebuilt", planId: run.planId, nodeId: run.nodeId, nodeNumber });
+    } catch {
+      // Reporting is best effort; the chat goes on.
+    }
   }
 
   /**
    * The context of the next chat message of a node (TechSpec 2.8): base text and fingerprint from the saved plan, the
    * session entry of the chat, and planSession deciding between resume and a new session with history. The only place
-   * that builds it, so the run and GET …/context never differ (AC-REQ-036-01).
+   * that builds it, so the run and GET …/context never differ (AC-REQ-036-01). For a resumed session also the plan and
+   * context of the one new session after `session_unknown` (`rebuild`), else null.
    */
   private async nextContext(planId: string, nodeId: string, entries: readonly ChatEntry[]) {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
@@ -175,35 +246,99 @@ export class ChatService {
     const chat = plan.chats.get(nodeId) ?? null;
     const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
     const fingerprint = contextFingerprint(baseText);
-    const session = planSession({ kind: "chat", fingerprint, entries, sessionEntry, agent: this.deps.agent });
-    return { fingerprint, session, context: contextWithHistory(baseText, renderHistory(session.history)) };
+    const input = { kind: "chat" as const, fingerprint, entries, sessionEntry, agent: this.deps.agent };
+    const withHistory = (plan: SessionPlan) => contextWithHistory(baseText, renderHistory(plan.history));
+    const session = planSession(input);
+    const rebuildSession = session.mode === "resume" ? planSession({ ...input, sessionUnknown: true }) : null;
+    const rebuild = rebuildSession === null ? null : { session: rebuildSession, context: withHistory(rebuildSession) };
+    return { fingerprint, session, context: withHistory(session), rebuild };
   }
 
   /**
-   * End of the run (TechSpec 2.7 "Ende des Laufs (Chat)"), before the slot is freed: the answer with `ai_start`, its
-   * text and `ai_end`, or `planner_status not_sent` for `not_authenticated`/`agent_not_found` without a text part;
-   * nothing if the node was deleted. Then the session entry by the rule of FIND-039.
+   * A text part (TechSpec 2.7 "Während des Laufs"): at once as `ai_chunk` to the requesting window; into the file with
+   * the other unwritten parts at the latest 1 s after the oldest of them. Once parts are no longer written, they go to
+   * the window with `saved: false`.
+   */
+  private receiveText(run: ChatRun, text: string): void {
+    run.firstTextAt ??= isoNow(this.clock);
+    run.answer += text;
+    run.parts += 1;
+    this.deps.windowHub.aiChunk(run.windowId, {
+      requestId: run.requestId,
+      messageId: run.answerId,
+      seq: run.parts,
+      text,
+      saved: run.stopped === null,
+    });
+    if (run.stopped !== null) return;
+    run.unwritten += text;
+    if (run.writeTimer === null) {
+      run.writeTimer = setTimeout(() => void this.writeUnwritten(run), CHAT_TEXT_WRITE_INTERVAL_MS);
+      run.writeTimer.unref?.();
+    }
+  }
+
+  /** Hands the unwritten parts (with `ai_start` before the first) to a write after the earlier ones. */
+  private writeUnwritten(run: ChatRun): Promise<void> {
+    run.writeTimer = null;
+    const lines = this.answerTextLines(run);
+    run.writes = run.writes.then(async () => {
+      if (run.stopped !== null) return;
+      try {
+        if ((await this.writeChat(run, () => lines)) === null) run.stopped = "node_deleted";
+      } catch (error) {
+        run.stopped = "save_failed";
+        await this.reportWriteFailure(run, error);
+      }
+    });
+    return run.writes;
+  }
+
+  /** `ai_start` if not written yet, and the unwritten parts as one `ai_text`; takes them from the run. */
+  private answerTextLines(run: ChatRun): ChatEventLine[] {
+    const id = run.answerId;
+    const lines: ChatEventLine[] = [];
+    if (!run.startWritten) {
+      lines.push({ t: "ai_start", id, replyTo: run.questionId, sessionRebuilt: run.sessionRebuilt, at: run.firstTextAt ?? isoNow(this.clock) });
+      run.startWritten = true;
+    }
+    if (run.unwritten !== "") lines.push({ t: "ai_text", id, text: run.unwritten });
+    run.unwritten = "";
+    return lines;
+  }
+
+  /**
+   * End of the run (TechSpec 2.7 "Ende des Laufs (Chat)"), before the slot is freed: after the writes during the run,
+   * the rest of the answer (`ai_start` if not written yet, the unwritten parts) and `ai_end`, or `planner_status
+   * not_sent` for `not_authenticated`/`agent_not_found` without a text part; nothing if the node was deleted, and
+   * nothing more after a failed write (`saved: false`). Then the session entry by the rule of FIND-039.
    */
   private async finish(run: ChatRun, result: AgentRunResult): Promise<AiRequestEnd> {
     try {
+      if (run.writeTimer !== null) clearTimeout(run.writeTimer);
+      run.writeTimer = null;
+      await run.writes;
+      if (run.stopped === "node_deleted") return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
       const { outcome, cause } = outcomeOf(run, result);
-      const now = isoNow(this.clock);
-      const lines: ChatEventLine[] =
-        outcome === "not_sent"
-          ? [{ t: "planner_status", id: run.questionId, status: "not_sent", cause: cause!, at: now }]
-          : this.answerLines(run, outcome, cause, now);
       let saved = false;
-      try {
-        if ((await this.writeChat(run, () => lines)) === null) {
-          return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
-        }
-        saved = true;
-      } catch (error) {
-        // An error without errno is unexpected: `internal_error` with the error class (TechSpec 2.14, CR-214-04).
-        const reported = await this.reportSaveFailed(run, error).catch(() => undefined);
-        if (reported === error) {
-          const detail = error instanceof Error ? error.constructor.name : "Error";
-          await this.deps.errorReporter.report({ kind: "internal_error", detail }).catch(() => undefined);
+      if (run.stopped === null) {
+        const now = isoNow(this.clock);
+        const lines: ChatEventLine[] =
+          outcome === "not_sent"
+            ? [{ t: "planner_status", id: run.questionId, status: "not_sent", cause: cause!, at: now }]
+            : [
+                ...this.answerTextLines(run),
+                cause === null
+                  ? { t: "ai_end", id: run.answerId, status: outcome, at: now }
+                  : { t: "ai_end", id: run.answerId, status: outcome, cause, at: now },
+              ];
+        try {
+          if ((await this.writeChat(run, () => lines)) === null) {
+            return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
+          }
+          saved = true;
+        } catch (error) {
+          await this.reportWriteFailure(run, error);
         }
       }
       await this.saveSessionEntry(run, outcome, saved, result);
@@ -213,14 +348,13 @@ export class ChatService {
     }
   }
 
-  private answerLines(run: ChatRun, outcome: "complete" | "incomplete" | "aborted", cause: CauseCode | null, now: string): ChatEventLine[] {
-    const id = run.answerId;
-    const lines: ChatEventLine[] = [
-      { t: "ai_start", id, replyTo: run.questionId, sessionRebuilt: run.sessionRebuilt, at: run.firstTextAt ?? now },
-    ];
-    if (run.answer !== "") lines.push({ t: "ai_text", id, text: run.answer });
-    lines.push(cause === null ? { t: "ai_end", id, status: outcome, at: now } : { t: "ai_end", id, status: outcome, cause, at: now });
-    return lines;
+  /** A failed write of the answer: `save_failed`, an error without errno `internal_error` with its class (TechSpec 2.14, CR-214-04). */
+  private async reportWriteFailure(run: ChatRun, error: unknown): Promise<void> {
+    const reported = await this.reportSaveFailed(run, error).catch(() => undefined);
+    if (reported === error) {
+      const detail = error instanceof Error ? error.constructor.name : "Error";
+      await this.deps.errorReporter.report({ kind: "internal_error", detail }).catch(() => undefined);
+    }
   }
 
   /** Writing `sessions.json` may fail; then the previous entry stays and the outcome of the run is unchanged. */
@@ -295,7 +429,7 @@ function outcomeOf(run: ChatRun, result: AgentRunResult): { outcome: Exclude<Cha
     case "aborted":
       return { outcome: "aborted", cause: result.cause };
     case "failed": {
-      // `session_unknown` is internal; the rebuild follows with task #118, until then it counts as `unknown`.
+      // `session_unknown` is internal; it reaches the end only if the one new run could not start: `unknown`.
       const cause: CauseCode = result.cause === "session_unknown" ? "unknown" : result.cause;
       if (NOT_SENT_CAUSES.includes(cause) && run.answer === "") return { outcome: "not_sent", cause };
       return { outcome: "incomplete", cause };

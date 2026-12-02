@@ -8,6 +8,8 @@ import {
   planUnreadableDetailsSchema,
   planViewSchema,
   type DeletionImpactDto,
+  type NodeDetailDto,
+  type SuggestionDto,
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import type { AiRequestFinishedEvent } from "../../../shared/sse-events";
@@ -62,7 +64,8 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
 // `complete` loads the node and shows the panel above the node content, `failed` shows MSG-009 or MSG-015 below the
-// objective, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat.
+// objective, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Accept" on a card
+// (task #126) takes the tree and the open rest of the suggestions from the `201`; the node stays selected.
 // Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
 
 /** A request of this window, remembered until its end. */
@@ -155,6 +158,20 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       () => undefined,
     );
   };
+  /**
+   * After `save_failed` with created nodes (TechSpec 2.9): tree and open suggestions of the node load anew. Resolves
+   * with the open suggestions, null if loading failed.
+   */
+  const reloadAfterPartialAccept = (nodeId: string): Promise<readonly SuggestionDto[] | null> =>
+    Promise.all([api.get(`/api/plans/${planId}`, planViewSchema), api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema)]).then(
+      ([view, detail]) => {
+        const remaining = detail.suggestions ?? [];
+        planViewStore.suggestionsAccepted(planId, nodeId, view.nodes, remaining);
+        planViewStore.setNode(planId, detail);
+        return remaining;
+      },
+      () => null,
+    );
   const reloadNodeRef = useRef(reloadNode);
   reloadNodeRef.current = reloadNode;
   /** Loads the completed draft, marks its tree row, and opens it when this window is editing or still shows the node. */
@@ -366,11 +383,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
             />
             <SuggestionsPanel
+              key={node.node.id}
+              api={api}
               planId={planId}
               nodeId={node.node.id}
               suggestions={node.suggestions}
               running={aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null}
               onStop={aiRequest !== null && aiRequest.requestId === ownSuggestRequest ? () => stopAiRequest(aiRequest.requestId) : null}
+              onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
+              onSuggestionGone={() => reloadNode(node.node.id)}
+              onPartlyAccepted={() => reloadAfterPartialAccept(node.node.id)}
             />
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />

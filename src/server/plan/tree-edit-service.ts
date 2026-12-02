@@ -1,4 +1,4 @@
-import type { DeletionImpactDto, TreeNodeDto } from "../../shared/api-schemas";
+import type { AcceptSuggestionsResponseDto, DeletionImpactDto, TreeNodeDto } from "../../shared/api-schemas";
 import { titleRule } from "../../shared/validation-rules";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { DomainError } from "../domain-error";
@@ -50,15 +50,10 @@ export class TreeEditService {
     const nodeId = newId();
     const plan = await this.deps.planRegistry.writeNode(planId, (loaded) => {
       if (!loaded.nodes.some((node) => node.id === input.parentId)) throw new NodeNotFoundError(planId, input.parentId);
-      // The last child has the greatest key; with equal keys (parallel work) the key is the same for all of them.
-      let lastPosition: string | null = null;
-      for (const node of loaded.nodes) {
-        if (node.parentId === input.parentId && (lastPosition === null || node.position > lastPosition)) lastPosition = node.position;
-      }
       return {
         id: nodeId,
         parentId: input.parentId,
-        position: positionKeyBetween(lastPosition, null),
+        position: positionKeyBetween(lastChildPosition(loaded, input.parentId), null),
         title: title.value,
         objective: input.objective,
         createdAt: now,
@@ -66,6 +61,49 @@ export class TreeEditService {
       };
     });
     return { nodeId, tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
+  }
+
+  /**
+   * Creates several nodes as the last children of `parentId` in the order given (TechSpec 2.9 "Übernehmen", REQ-038,
+   * REQ-039), in one write job with keys after the last child (`generateNKeysBetween`). The titles are already checked
+   * and trimmed (`titleRule`). Inside the job the parent must exist (`404 node_not_found`), then `check` runs on the
+   * loaded plan, so that its result cannot change before the nodes are written; an error of either writes nothing. A
+   * failed write after k nodes keeps these k nodes (a valid tree) and is `500 save_failed` with `createdCount: k`.
+   */
+  async addChildren(
+    planId: string,
+    parentId: string,
+    children: readonly { title: string; objective: string }[],
+    check: (plan: LoadedPlan) => void = () => undefined,
+  ): Promise<Pick<AcceptSuggestionsResponseDto, "created" | "tree">> {
+    const now = isoNow(this.clock);
+    const nodeIds = children.map(() => newId());
+    try {
+      const plan = await this.deps.planRegistry.writeNodes(planId, (loaded) => {
+        if (!loaded.nodes.some((node) => node.id === parentId)) throw new NodeNotFoundError(planId, parentId);
+        check(loaded);
+        const keys = positionKeysBetween(lastChildPosition(loaded, parentId), null, children.length);
+        return children.map((child, i) => ({
+          id: nodeIds[i]!,
+          parentId,
+          position: keys[i]!,
+          title: child.title,
+          objective: child.objective,
+          createdAt: now,
+          updatedAt: now,
+        }));
+      });
+      const tree = buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId));
+      const byId = new Map(tree.map((node) => [node.id, node]));
+      return { created: nodeIds.map((nodeId) => ({ nodeId, number: byId.get(nodeId)!.number, title: byId.get(nodeId)!.title })), tree };
+    } catch (error) {
+      const errno = (error as NodeJS.ErrnoException | null)?.code;
+      if (error instanceof DomainError || typeof errno !== "string" || !errno.startsWith("E")) throw error;
+      // The registry keeps each written node in the loaded plan at once.
+      const { plan } = await this.deps.planRegistry.getLoaded(planId);
+      const createdCount = nodeIds.filter((id) => plan.nodes.some((node) => node.id === id)).length;
+      throw new SaveFailedError(writeCauseOf(errno), { createdCount });
+    }
   }
 
   /**
@@ -180,6 +218,15 @@ export class TreeEditService {
       throw new SaveFailedError(writeCauseOf(errno));
     }
   }
+}
+
+/** The key of the last child of `parentId`, null without children. With equal keys (parallel work) it is the same key. */
+function lastChildPosition(plan: LoadedPlan, parentId: string): string | null {
+  let lastPosition: string | null = null;
+  for (const node of plan.nodes) {
+    if (node.parentId === parentId && (lastPosition === null || node.position > lastPosition)) lastPosition = node.position;
+  }
+  return lastPosition;
 }
 
 /**

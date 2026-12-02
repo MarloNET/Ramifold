@@ -1065,6 +1065,14 @@ code {
   }
 }
 
+/* System line MSG-008: a quiet text line without symbol, centred in the chat (TechSpec 2.7, 2.16, AL-01). */
+.chat-system-line {
+  align-self: center;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 /* Tree (PlanTree, TechSpec 2.16 "Baumzeile") */
 .tree-row {
   position: relative;
@@ -1337,4 +1345,18 @@ code {
 }
 .suggestion-card .field {
   margin-bottom: 10px;
+}
+.suggestion-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.suggestion-card__actions .button[aria-disabled="true"]:not([data-pending]) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.suggestions > .banner {
+  max-width: 84ch;
+  margin-bottom: 12px;
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import type { PlanStamp } from "../../src/server/area/plan-stamp";
-import type { LoadedPlan } from "../../src/server/area/plan-validator";
+import type { LoadedChat, LoadedPlan } from "../../src/server/area/plan-validator";
+import { projectChat } from "../../src/server/plan/chat-projection";
 import { NodeNotFoundError, PlanUnreadableError, ValidationFailedError } from "../../src/server/plan/plan-errors";
 import { PlanService } from "../../src/server/plan/plan-service";
 import { buildTreeDto } from "../../src/server/plan/tree-model";
@@ -23,14 +24,18 @@ const unusedConsent = {
   confirm: async () => expect.unreachable(),
 };
 const unusedCoordinator = { abort: async () => expect.unreachable(), running: null };
-const unusedChat = { sendMessage: async () => expect.unreachable(), runningChat: () => null, previewContext: async () => expect.unreachable() };
+const unusedChat = { sendMessage: async () => expect.unreachable(), chatView: (_planId: string, _nodeId: string, chat: LoadedChat | null) => projectChat(chat), previewContext: async () => expect.unreachable() };
 /** Summary, AI draft and result lock of a node without a summary: no draft, lock `free`. */
 const noSummary = {
   summaryService: { requestSummary: async () => expect.unreachable() },
   aiDraftStore: { get: () => null, nodeIdsWithDraft: () => new Set<string>() },
   editLockRegistry: { view: () => "free" as const },
 };
-const noSuggestions = { requestSuggestions: async () => expect.unreachable(), openSuggestions: () => null };
+const noSuggestions = {
+  requestSuggestions: async () => expect.unreachable(),
+  openSuggestions: () => null,
+  accept: async () => expect.unreachable(),
+};
 
 describe("PlanService.listPlans", () => {
   it("returns the listing of PlanRegistry (TechSpec 2.3)", async () => {
@@ -576,5 +581,33 @@ describe("PlanService previewContext (TechSpec 2.8)", () => {
     });
     await expect(service.previewContext("01JDQ7Z8M3A6Y2W4X5V7T9R9P1", "01JDQ7Z8M3A6Y2W4X5V7T9R9A4")).resolves.toEqual(preview);
     expect(calls).toEqual([["01JDQ7Z8M3A6Y2W4X5V7T9R9P1", "01JDQ7Z8M3A6Y2W4X5V7T9R9A4"]]);
+  });
+});
+
+describe("PlanService.acceptSuggestions (TechSpec 2.9)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N2";
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const item = { suggestionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1S1", title: "Chunking-Strategie", objective: "" };
+
+  it("passes the checked entries to SuggestionService.accept and returns its answer", async () => {
+    const calls: unknown[] = [];
+    const answer = { created: [], tree: [], remaining: [] };
+    const service = new PlanService({
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat,
+      suggestionService: { ...noSuggestions, accept: async (...args) => (calls.push(args), answer) },
+      ...noSummary,
+      planRegistry: unusedRegistry,
+      treeEditService: unusedTreeEdit,
+    });
+    await expect(service.acceptSuggestions(planId, nodeId, { items: [item] })).resolves.toBe(answer);
+    expect(calls).toEqual([[planId, nodeId, [item]]]);
+  });
+
+  it("no entry or an entry without title, objective or suggestionId is a schema error (400 bad_request)", async () => {
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    for (const body of [{}, { items: [] }, { items: [{ suggestionId: "x", title: "T" }] }, { items: [{ title: "T", objective: "" }] }]) {
+      await expect(service.acceptSuggestions(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
+    }
   });
 });

@@ -5,6 +5,14 @@ import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { contextFingerprint } from "../../src/server/context/context-builder";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
+import {
+  NodeNotFoundError,
+  PlanReadOnlyError,
+  SaveFailedError,
+  SuggestionNotFoundError,
+  ValidationFailedError,
+} from "../../src/server/plan/plan-errors";
+import type { TreeEditService } from "../../src/server/plan/tree-edit-service";
 import { SuggestionService } from "../../src/server/plan/suggestion-service";
 import { SuggestionStore } from "../../src/server/plan/suggestion-store";
 import type { AiRequestFinishedEvent } from "../../src/shared/sse-events";
@@ -86,6 +94,7 @@ function setup(options: { withChat?: boolean; sessionEntry?: SessionEntry | null
     areaStore: { readSessionEntry: async () => options.sessionEntry ?? null },
     aiRequestCoordinator: coordinator,
     suggestionStore: store,
+    treeEditService: { addChildren: async () => expect.unreachable() },
     agent: { kind: "claude-code", capabilities: { canForkSession: options.canForkSession ?? true } },
   });
   const request = () => service.requestSuggestions(PLAN_ID, NODE, WINDOW);
@@ -223,5 +232,189 @@ describe("SuggestionService.requestSuggestions", () => {
     await t.endRun({ outcome: "complete", sessionId: null, resultText: THREE });
     expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", reason: "node_deleted" })]);
     expect(t.store.list(PLAN_ID, NODE)).toEqual([]);
+  });
+});
+
+// Accepting suggestions (TechSpec 2.9 "Übernehmen", REQ-038, REQ-039): all titles checked first, then the nodes in one
+// write job of TreeEditService; accepted suggestions leave the store.
+
+function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error } = {}) {
+  const plan: LoadedPlan = {
+    planId: PLAN_ID,
+    createdAt: AT,
+    title: "RAG",
+    nodes: [node(ROOT, null, "RAG"), node(NODE, ROOT, "Retrieval")],
+    results: new Map(),
+    chats: new Map(),
+  };
+  const planRegistry = { getLoaded: async () => ({ state: options.state ?? "writable", planId: PLAN_ID, plan, stamp: null as never }) };
+  const store = new SuggestionStore();
+  store.replace(PLAN_ID, NODE, [
+    { title: "Chunking", objective: "Chunks bilden" },
+    { title: "Reranking", objective: "" },
+    { title: "Caching", objective: "" },
+  ]);
+  const calls: Array<{ parentId: string; children: readonly { title: string; objective: string }[] }> = [];
+  // The first write job fails with `options.fail`, the ones after it succeed.
+  let fail = options.fail;
+  // One write job after the other, like the WriteQueue: the caller goes on only after the queue moved to the next job;
+  // after a failed job it first reads the loaded plan for `createdCount`, like TreeEditService.addChildren.
+  let queue: Promise<unknown> = Promise.resolve();
+  const treeEditService: Pick<TreeEditService, "addChildren"> = {
+    addChildren: async (planId, parentId, children, check = () => undefined) => {
+      const job = queue.then(() => {
+        if (parentId !== NODE) throw new NodeNotFoundError(planId, parentId);
+        check(plan);
+        calls.push({ parentId, children });
+        const failure = fail;
+        fail = undefined;
+        if (failure !== undefined) throw failure;
+      });
+      queue = job.catch(() => undefined);
+      try {
+        await job;
+      } catch (error) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        throw error;
+      }
+      return {
+        created: children.map((child, i) => ({ nodeId: `01JDQ7Z8M3A6Y2W4X5V7T9R9N${i}`, number: `1.${i + 1}`, title: child.title })),
+        tree: [],
+      };
+    },
+  };
+  const service = new SuggestionService({
+    planRegistry,
+    areaStore: { readSessionEntry: async () => expect.unreachable() },
+    aiRequestCoordinator: { start: async () => expect.unreachable() },
+    suggestionStore: store,
+    treeEditService,
+    agent: { kind: "claude-code", capabilities: { canForkSession: true } },
+  });
+  const [chunking, reranking, caching] = store.list(PLAN_ID, NODE);
+  return { service, store, calls, chunking: chunking!, reranking: reranking!, caching: caching! };
+}
+
+describe("SuggestionService.accept", () => {
+  it("AC-REQ-038-01: the changed title and objective become the node; the suggestion leaves the store, the rest stays in order", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept();
+    const accepted = await service.accept(PLAN_ID, NODE, [
+      { suggestionId: chunking.suggestionId, title: "  Chunking-Strategie ", objective: "Chunk-Größe und Überlappung festlegen" },
+    ]);
+    expect(calls).toEqual([{ parentId: NODE, children: [{ title: "Chunking-Strategie", objective: "Chunk-Größe und Überlappung festlegen" }] }]);
+    expect(accepted.created).toEqual([{ nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R9N0", number: "1.1", title: "Chunking-Strategie" }]);
+    expect(accepted.remaining).toEqual([reranking, caching]);
+    expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
+  });
+
+  it("AC-REQ-038-02: an empty title (also only spaces) or one over 200 characters creates nothing: 422 with items[<i>].title", async () => {
+    const { service, store, calls, chunking, reranking } = setupAccept();
+    const before = store.list(PLAN_ID, NODE);
+    const error = await service
+      .accept(PLAN_ID, NODE, [
+        { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" },
+        { suggestionId: reranking.suggestionId, title: "   ", objective: "" },
+      ])
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ValidationFailedError);
+    expect((error as ValidationFailedError).details).toEqual({ fields: [{ field: "items[1].title", rule: "required" }] });
+    const tooLong = await service
+      .accept(PLAN_ID, NODE, [{ suggestionId: chunking.suggestionId, title: "x".repeat(201), objective: "y".repeat(5000) }])
+      .catch((e: unknown) => e);
+    expect((tooLong as ValidationFailedError).details).toEqual({ fields: [{ field: "items[0].title", rule: "max_length" }] });
+    expect(calls).toEqual([]);
+    expect(store.list(PLAN_ID, NODE)).toEqual(before);
+  });
+
+  it("a suggestion accepted or discarded already: 404 suggestion_not_found, checked inside the write job, nothing created", async () => {
+    const { service, store, calls, chunking, reranking } = setupAccept();
+    await service.accept(PLAN_ID, NODE, [{ suggestionId: chunking.suggestionId, title: "Chunking", objective: "" }]);
+    const error = await service
+      .accept(PLAN_ID, NODE, [
+        { suggestionId: reranking.suggestionId, title: "Reranking", objective: "" },
+        { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" },
+      ])
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SuggestionNotFoundError);
+    expect(calls).toHaveLength(1);
+    expect(store.list(PLAN_ID, NODE).map((s) => s.title)).toEqual(["Reranking", "Caching"]);
+  });
+
+  it("CR-225-01: two parallel accepts of the same suggestion create one node; the one checked second gets 404", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept();
+    const item = { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" };
+    const results = await Promise.allSettled([service.accept(PLAN_ID, NODE, [item]), service.accept(PLAN_ID, NODE, [item])]);
+    expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected"]);
+    expect((results[1] as PromiseRejectedResult).reason).toBeInstanceOf(SuggestionNotFoundError);
+    expect(calls).toHaveLength(1);
+    expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
+  });
+
+  it("CR-225-01: parallel accepts, the first fails with createdCount 0: the second sees the suggestion open and creates it", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept({ fail: new SaveFailedError("disk_full", { createdCount: 0 }) });
+    const item = { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" };
+    const results = await Promise.allSettled([service.accept(PLAN_ID, NODE, [item]), service.accept(PLAN_ID, NODE, [item])]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "fulfilled"]);
+    expect((results[0] as PromiseRejectedResult).reason).toBeInstanceOf(SaveFailedError);
+    expect(calls).toHaveLength(2);
+    expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
+  });
+
+  it("CR-225-01: parallel accepts, the first fails after creating the node (createdCount 1): the second gets 404", async () => {
+    const { service, store, calls, chunking, reranking, caching } = setupAccept({ fail: new SaveFailedError("disk_full", { createdCount: 1 }) });
+    const item = { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" };
+    const results = await Promise.allSettled([service.accept(PLAN_ID, NODE, [item]), service.accept(PLAN_ID, NODE, [item])]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect((results[0] as PromiseRejectedResult).reason).toBeInstanceOf(SaveFailedError);
+    expect((results[1] as PromiseRejectedResult).reason).toBeInstanceOf(SuggestionNotFoundError);
+    expect(calls).toHaveLength(1);
+    expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
+  });
+
+  it("CR-225-02: the same suggestion twice in one request: 404 suggestion_not_found before writing, the store unchanged", async () => {
+    const { service, store, calls, chunking } = setupAccept();
+    const before = store.list(PLAN_ID, NODE);
+    const item = { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" };
+    const error = await service.accept(PLAN_ID, NODE, [item, { ...item, title: "Chunking 2" }]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SuggestionNotFoundError);
+    expect(calls).toEqual([]);
+    expect(store.list(PLAN_ID, NODE)).toEqual(before);
+  });
+
+  it("a failed write releases the claim: the suggestion can be accepted afterwards", async () => {
+    const t = setupAccept({ fail: new SaveFailedError("disk_full", { createdCount: 0 }) });
+    const item = { suggestionId: t.chunking.suggestionId, title: "Chunking", objective: "" };
+    await expect(t.service.accept(PLAN_ID, NODE, [item])).rejects.toBeInstanceOf(SaveFailedError);
+    await expect(t.service.accept(PLAN_ID, NODE, [item])).resolves.toMatchObject({ remaining: [t.reranking, t.caching] });
+  });
+
+  it("an unknown node: 404 node_not_found; a read-only plan: 409 plan_read_only; nothing created, the store unchanged", async () => {
+    const unknown = setupAccept();
+    const notFound = await unknown.service
+      .accept(PLAN_ID, ROOT, [{ suggestionId: unknown.chunking.suggestionId, title: "Chunking", objective: "" }])
+      .catch((e: unknown) => e);
+    expect(notFound).toBeInstanceOf(NodeNotFoundError);
+
+    const readOnly = setupAccept({ state: "read_only" });
+    const error = await readOnly.service
+      .accept(PLAN_ID, NODE, [{ suggestionId: readOnly.chunking.suggestionId, title: "Chunking", objective: "" }])
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PlanReadOnlyError);
+    expect((error as PlanReadOnlyError).details).toEqual({ planId: PLAN_ID, planTitle: "RAG" });
+    expect(readOnly.calls).toEqual([]);
+    expect(readOnly.store.list(PLAN_ID, NODE)).toHaveLength(3);
+  });
+
+  it("save_failed after k nodes: the suggestions of the k created nodes leave the store, the others stay; the error is passed on", async () => {
+    const failure = new SaveFailedError("disk_full", { createdCount: 1 });
+    const { service, store, chunking, reranking, caching } = setupAccept({ fail: failure });
+    const error = await service
+      .accept(PLAN_ID, NODE, [
+        { suggestionId: reranking.suggestionId, title: "Reranking", objective: "" },
+        { suggestionId: chunking.suggestionId, title: "Chunking", objective: "" },
+      ])
+      .catch((e: unknown) => e);
+    expect(error).toBe(failure);
+    expect(store.list(PLAN_ID, NODE)).toEqual([chunking, caching]);
   });
 });

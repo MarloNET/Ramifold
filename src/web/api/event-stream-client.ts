@@ -1,8 +1,10 @@
 import {
+  aiChunkEventSchema,
   type AiRequestFinishedEvent,
   aiRequestFinishedEventSchema,
   aiRequestInfoSchema,
   connectedEventSchema,
+  SSE_EVENT_AI_CHUNK,
   SSE_EVENT_AI_REQUEST_FINISHED,
   SSE_EVENT_AI_REQUEST_STARTED,
   SSE_EVENT_CONNECTED,
@@ -10,7 +12,7 @@ import {
 import type { WindowStore } from "../state/window-store";
 
 // One EventSource per window (TechSpec 2.2). No reconnect: an error closes the stream and the window is server-down.
-// `connected`, `ai_request_started` and `ai_request_finished` go to the window store (TechSpec 2.6); the end of a
+// `connected`, `ai_request_started`, `ai_request_finished` (TechSpec 2.6) and `ai_chunk` (2.7) go to the window store; the end of a
 // request also goes to the listeners of `onAiRequestFinished` with its outcome (suggestions: TechSpec 2.9).
 
 const finishedListeners = new Set<(event: AiRequestFinishedEvent) => void>();
@@ -41,6 +43,10 @@ export function connectEventStream(
     if (!parsed.success) return;
     store.aiRequestFinished(parsed.data);
     for (const listener of finishedListeners) listener(parsed.data);
+  });
+  source.addEventListener(SSE_EVENT_AI_CHUNK, (event) => {
+    const parsed = aiChunkEventSchema.safeParse(dataOf(event));
+    if (parsed.success) store.aiChunk(parsed.data);
   });
   source.addEventListener("error", () => {
     source.close();

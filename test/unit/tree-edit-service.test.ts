@@ -543,3 +543,111 @@ describe("TreeEditService.deleteSubtree", () => {
     await expect(service.deleteSubtree(PLAN_ID, DEL.n2)).rejects.toBe(unexpected);
   });
 });
+
+// TechSpec 2.9 "Übernehmen" (REQ-038, REQ-039): accepted suggestions become nodes behind the existing children, in one
+// write job, with keys from one `generateNKeysBetween`; a failed write after k nodes keeps these k nodes.
+
+function setupAddChildren(options: { fail?: { afterNodes: number; errno: string } } = {}) {
+  const { plan } = setup();
+  const written: NodeFile[] = [];
+  let jobs = 0;
+  const planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes"> = {
+    getLoaded: async (planId) => {
+      if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
+      return { state: "writable", planId, plan, stamp: {} } as Awaited<ReturnType<PlanRegistry["getLoaded"]>>;
+    },
+    writeNode: async () => expect.unreachable(),
+    deleteNodes: async () => expect.unreachable(),
+    writeNodes: async (planId, build) => {
+      if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
+      jobs++;
+      for (const built of build(plan)) {
+        if (options.fail !== undefined && written.length === options.fail.afterNodes) {
+          throw Object.assign(new Error("injected"), { code: options.fail.errno });
+        }
+        written.push(built);
+        plan.nodes.push(built);
+      }
+      return plan;
+    },
+  };
+  const service = new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } });
+  return { service, written, plan, jobs: () => jobs };
+}
+
+describe("TreeEditService.addChildren", () => {
+  it("creates the nodes as last children in the order given, in one write job; the answer has number and title per node", async () => {
+    const { service, written, jobs } = setupAddChildren();
+    const { created, tree } = await service.addChildren(PLAN_ID, ID.n2, [
+      { title: "Chunking-Strategie", objective: "Chunk-Größe festlegen" },
+      { title: "Reranking", objective: "" },
+    ]);
+    expect(jobs()).toBe(1);
+    expect(created).toEqual([
+      { nodeId: written[0]!.id, number: "2.3", title: "Chunking-Strategie" },
+      { nodeId: written[1]!.id, number: "2.4", title: "Reranking" },
+    ]);
+    expect(written.map((n) => ({ parentId: n.parentId, title: n.title, objective: n.objective, createdAt: n.createdAt, updatedAt: n.updatedAt }))).toEqual([
+      { parentId: ID.n2, title: "Chunking-Strategie", objective: "Chunk-Größe festlegen", createdAt: at, updatedAt: at },
+      { parentId: ID.n2, title: "Reranking", objective: "", createdAt: at, updatedAt: at },
+    ]);
+    // Keys after the last child "a1", ascending.
+    expect(written[0]!.position > "a1").toBe(true);
+    expect(written[1]!.position > written[0]!.position).toBe(true);
+    // Status open (no result) and empty chat (no chat file) in the tree.
+    expect(tree.filter((n) => n.parentId === ID.n2).map((n) => [n.number, n.title, n.resultStatus])).toEqual([
+      ["2.1", "Chunking", "open"],
+      ["2.2", "Embedding-Modell", "open"],
+      ["2.3", "Chunking-Strategie", "open"],
+      ["2.4", "Reranking", "open"],
+    ]);
+  });
+
+  it("the first children of a leaf get keys from the start", async () => {
+    const { service, written } = setupAddChildren();
+    const { created } = await service.addChildren(PLAN_ID, ID.n1, [{ title: "Quellen", objective: "" }]);
+    expect(created.map((c) => c.number)).toEqual(["1.1"]);
+    expect(written[0]!.position).toBe("a0");
+  });
+
+  it("an unknown parent: NodeNotFoundError, nothing written; the check runs inside the write job before anything is written", async () => {
+    const { service, written } = setupAddChildren();
+    const unknown = "01JDQ7Z8M3A6Y2W4X5V7T9R1N9";
+    const error = await service.addChildren(PLAN_ID, unknown, [{ title: "A", objective: "" }]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NodeNotFoundError);
+    expect(written).toEqual([]);
+
+    const checked: string[] = [];
+    const refused = new Error("refused");
+    const failure = await service
+      .addChildren(PLAN_ID, ID.n2, [{ title: "A", objective: "" }], (plan) => {
+        checked.push(plan.planId);
+        throw refused;
+      })
+      .catch((e: unknown) => e);
+    expect(failure).toBe(refused);
+    expect(checked).toEqual([PLAN_ID]);
+    expect(written).toEqual([]);
+  });
+
+  it("a failed write after k nodes: SaveFailedError with its cause and createdCount k; the k nodes stay", async () => {
+    const { service, written, plan } = setupAddChildren({ fail: { afterNodes: 1, errno: "ENOSPC" } });
+    const error = await service
+      .addChildren(PLAN_ID, ID.n2, [
+        { title: "A", objective: "" },
+        { title: "B", objective: "" },
+        { title: "C", objective: "" },
+      ])
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SaveFailedError);
+    expect((error as SaveFailedError).details).toEqual({ cause: "disk_full", createdCount: 1 });
+    expect(written.map((n) => n.title)).toEqual(["A"]);
+    expect(plan.nodes.some((n) => n.title === "A")).toBe(true);
+  });
+
+  it("a failed first write: createdCount 0", async () => {
+    const { service } = setupAddChildren({ fail: { afterNodes: 0, errno: "EACCES" } });
+    const error = await service.addChildren(PLAN_ID, ID.n2, [{ title: "A", objective: "" }]).catch((e: unknown) => e);
+    expect((error as SaveFailedError).details).toEqual({ cause: "no_permission", createdCount: 0 });
+  });
+});

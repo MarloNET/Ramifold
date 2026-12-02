@@ -1,5 +1,6 @@
 import {
   abortAiRequestRequestSchema,
+  acceptSuggestionsRequestSchema,
   addNodeRequestSchema,
   confirmConsentRequestSchema,
   createPlanRequestSchema,
@@ -12,6 +13,7 @@ import {
   sendChatMessageRequestSchema,
   updateNodeRequestSchema,
   type AbortAiRequestResponseDto,
+  type AcceptSuggestionsResponseDto,
   type AddNodeResponseDto,
   type ConfirmConsentResponseDto,
   type ConsentDto,
@@ -34,7 +36,6 @@ import { titleRule } from "../../shared/validation-rules";
 import type { AiDraftStore } from "./ai-draft-store";
 import type { AiRequestCoordinator } from "./ai-request-coordinator";
 import { computeBackflow } from "./backflow";
-import { projectChat } from "./chat-projection";
 import type { ChatService } from "./chat-service";
 import type { ConsentService } from "./consent-service";
 import type { EditLockRegistry } from "./edit-lock-registry";
@@ -61,8 +62,8 @@ export class PlanService {
       resultService: Pick<ResultService, "saveResult" | "releaseResultLock">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
-      chatService: Pick<ChatService, "sendMessage" | "runningChat" | "previewContext">;
-      suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions">;
+      chatService: Pick<ChatService, "sendMessage" | "chatView" | "previewContext">;
+      suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions" | "accept">;
       summaryService: Pick<SummaryService, "requestSummary">;
       aiDraftStore: Pick<AiDraftStore, "get" | "nodeIdsWithDraft">;
       editLockRegistry: Pick<EditLockRegistry, "view">;
@@ -180,7 +181,7 @@ export class PlanService {
           ? null
           : { versionId: version.id, status: version.status, content: version.content, savedAt: version.createdAt },
       backflow: computeBackflow(buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)), plan.results, nodeId),
-      chat: projectChat(plan.chats.get(nodeId) ?? null, this.deps.chatService.runningChat(planId, nodeId)),
+      chat: this.deps.chatService.chatView(planId, nodeId, plan.chats.get(nodeId) ?? null),
       aiDraft: this.deps.aiDraftStore.get(planId, nodeId),
       suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),
       resultLock: this.deps.editLockRegistry.view(planId, nodeId),
@@ -204,6 +205,14 @@ export class PlanService {
   async requestSuggestions(planId: string, nodeId: string, windowId: string, body: unknown): Promise<RequestSuggestionsResponseDto> {
     requestSuggestionsRequestSchema.parse(body);
     return this.deps.suggestionService.requestSuggestions(planId, nodeId, windowId);
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/suggestions/accept (TechSpec 2.9): checks the body (schema → 400, at least one
+   * entry) and creates one node per entry as last child of the node; `201` with the new nodes, the tree and the rest.
+   */
+  async acceptSuggestions(planId: string, nodeId: string, body: unknown): Promise<AcceptSuggestionsResponseDto> {
+    return this.deps.suggestionService.accept(planId, nodeId, acceptSuggestionsRequestSchema.parse(body).items);
   }
 
   /**
