@@ -10,7 +10,8 @@ import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-ap
 
 // "Summarize with AI" against the simulated Claude Code (TechSpec 2.6, 2.8, 2.10; task #129): AC-REQ-041-01/-02, the
 // fork of the chat session F-FORK-01, -02, -04, -07 and -08 (TechSpec 6), the AI draft in the node detail, saving and
-// discarding it (DER-57-02) and the lock `summary_running` while the request runs.
+// discarding it (DER-57-02), the lock `summary_running` while the request runs and the failed end (AC-REQ-041-03,
+// task #130).
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9S9P1";
 const ID = {
@@ -416,6 +417,31 @@ describe("POST …/summary/request (TechSpec 2.10)", () => {
     const detail = await openNode(window, ID.n22);
     expect(detail.aiDraft).toBeNull();
     expect(detail.result).toMatchObject({ versionId: ID.fixed22 });
+    window.close();
+  });
+
+  it("AC-REQ-041-03: a failed summary (provider_error, not_authenticated) ends failed with its cause; concept, AI draft, chat and plan files stay unchanged", async () => {
+    const fail = (message: string) => ({ actions: [{ type: "init" }, { type: "error", message }] });
+    await scenario([FAST, fail("API Error: 529 Overloaded"), fail("Invalid API key · Please run /login")]);
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    await summary(window, ID.n2);
+    const before = await openNode(window, ID.n2);
+    const files = await checksums(paths.planDir(PLAN_ID));
+    const chats = await chatState();
+
+    for (const cause of ["provider_error", "not_authenticated"]) {
+      const requested = await summarize(window, ID.n2, true);
+      expect(requested.status).toBe(202);
+      expect(await finishedEvent(window, requested.body.requestId)).toMatchObject({ outcome: "failed", cause, saved: false, reason: null });
+      const after = await openNode(window, ID.n2);
+      expect(after.result).toEqual(before.result);
+      expect(after.result).toMatchObject({ versionId: ID.concept2, status: "concept", content: CONCEPT_2 });
+      expect(after.aiDraft).toEqual(before.aiDraft);
+      expect(after.resultLock).toBe("free");
+    }
+    expect(await checksums(paths.planDir(PLAN_ID))).toEqual(files);
+    expect(await chatState()).toEqual(chats);
     window.close();
   });
 
