@@ -85,6 +85,27 @@ function detail(id: string, title: string): NodeDetailDto {
   };
 }
 
+describe("plan view store AI draft state (DER-58-01)", () => {
+  it("sets the row mark from loaded node detail without changing selection or expansion", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    const expanded = store.getState().expandedIds;
+    store.setNode(PLAN, { ...detail(CHILD, CHILD), aiDraft: { draftId: "draft", content: "Hybrid search", createdAt: "2026-11-30T10:00:00.000Z" } });
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.hasAiDraft).toBe(true);
+    expect(store.getState().expandedIds).toBe(expanded);
+    expect(store.getState().selectedNodeId).toBe(CHILD);
+  });
+
+  it("marks a nonselected node after its own summary without replacing the selected detail", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.setNode(PLAN, detail(ROOT, ROOT));
+    const shown = store.getState().node;
+    store.aiDraftChanged(PLAN, CHILD, true);
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.hasAiDraft).toBe(true);
+    expect(store.getState().node).toBe(shown);
+  });
+});
+
 describe("plan view store nodeRenamed (UI-006 Rename, DER-25-02)", () => {
   const renamedTree = () => {
     const child = { ...treeNode(CHILD, ROOT, 1, 0), title: "Renamed" };
@@ -259,7 +280,7 @@ describe("plan view store resultSaved (UI-004 Save as concept, DER-30-04)", () =
     const expandedIds = store.getState().expandedIds;
     const tree = [treeNode(ROOT, null, 0, 1), { ...treeNode(CHILD, ROOT, 1, 0), resultStatus: "concept" as const }];
 
-    store.resultSaved(PLAN, CHILD, { ...saved, tree });
+    store.resultSaved(PLAN, CHILD, { ...saved, tree }, null);
 
     const state = store.getState();
     expect(state.view?.nodes).toBe(tree);
@@ -272,12 +293,38 @@ describe("plan view store resultSaved (UI-004 Save as concept, DER-30-04)", () =
     const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
     store.select(CHILD);
     store.setNode(PLAN, detail(CHILD, CHILD));
-    store.resultSaved(PLAN, ROOT, { ...saved, tree: [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)] });
+    store.resultSaved(PLAN, ROOT, { ...saved, tree: [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)] }, null);
     expect(store.getState().node).toEqual(detail(CHILD, CHILD));
 
     const view = store.getState().view;
-    store.resultSaved("01JOTHERPLAN00000000000000", CHILD, { ...saved, tree: [] });
+    store.resultSaved("01JOTHERPLAN00000000000000", CHILD, { ...saved, tree: [] }, null);
     expect(store.getState().view).toBe(view);
+  });
+
+  const draft = (draftId: string) => ({ draftId, content: "Hybrid search with BM25", createdAt: "2026-11-30T10:00:00.000Z" });
+
+  it("drops the consumed AI draft from the shown node at once, so no 'Review AI draft' shows while it loads again (DER-58-02)", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, { ...detail(CHILD, CHILD), aiDraft: draft("DRAFT1") });
+
+    store.resultSaved(PLAN, CHILD, { ...saved, tree: [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)] }, "DRAFT1");
+
+    expect(store.getState().node?.aiDraft).toBeNull();
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.hasAiDraft).toBe(false);
+  });
+
+  it("keeps a newer AI draft and the draft when a saved result was edited", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, { ...detail(CHILD, CHILD), aiDraft: draft("DRAFT2") });
+    const tree = [treeNode(ROOT, null, 0, 1), { ...treeNode(CHILD, ROOT, 1, 0), hasAiDraft: true }];
+
+    store.resultSaved(PLAN, CHILD, { ...saved, tree }, "DRAFT1");
+    expect(store.getState().node?.aiDraft).toEqual(draft("DRAFT2"));
+
+    store.resultSaved(PLAN, CHILD, { ...saved, tree }, null);
+    expect(store.getState().node?.aiDraft).toEqual(draft("DRAFT2"));
   });
 });
 
@@ -308,5 +355,28 @@ describe("plan view store suggestionsAccepted (UI-005 Accept, DER-54-01, DER-54-
 
     store.suggestionsAccepted(PLAN, CHILD, [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(NEW, CHILD, 2, 0)], []);
     expect(store.getState().node?.suggestions).toBeNull();
+  });
+});
+
+describe("plan view store suggestionsDiscarded (UI-005 Discard, DER-56-01, DER-56-02)", () => {
+  const open = (id: string) => ({ suggestionId: id, title: id, objective: "" });
+
+  it("keeps tree, expansion and selection; the detail keeps the rest of the suggestions, none left closes the panel", () => {
+    const tree = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)];
+    const store = loadedStore(tree);
+    store.select(CHILD);
+    store.setNode(PLAN, { ...detail(CHILD, CHILD), suggestions: [open("S1"), open("S2"), open("S3")] });
+    const { view, expandedIds } = store.getState();
+
+    store.suggestionsDiscarded(PLAN, CHILD, [open("S1"), open("S3")]);
+    expect(store.getState()).toMatchObject({ view, expandedIds, selectedNodeId: CHILD, node: { suggestions: [open("S1"), open("S3")] } });
+
+    store.suggestionsDiscarded("01JOTHER000000000000000000", CHILD, []);
+    store.suggestionsDiscarded(PLAN, ROOT, []);
+    expect(store.getState().node?.suggestions).toEqual([open("S1"), open("S3")]);
+
+    store.suggestionsDiscarded(PLAN, CHILD, []);
+    expect(store.getState().node?.suggestions).toBeNull();
+    expect(store.getState().view).toBe(view);
   });
 });

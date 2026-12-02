@@ -5,6 +5,7 @@ import type { NodeFile, ResultVersionFile } from "../area/file-schemas";
 // Children are sorted by (position, id) in byte order; the id decides for equal position keys (parallel work).
 
 type TreeSource = { nodes: readonly NodeFile[]; results: ReadonlyMap<string, readonly ResultVersionFile[]> };
+export type TreeNode = Omit<TreeNodeDto, "hasAiDraft">;
 
 /** Node of a write action in the currently loaded tree; absent nodes have no report subject. */
 export function nodeRefOf(plan: TreeSource, nodeId: string): { nodeId: string; nodeNumber: string | null } | null {
@@ -12,16 +13,16 @@ export function nodeRefOf(plan: TreeSource, nodeId: string): { nodeId: string; n
   return node === undefined ? null : { nodeId, nodeNumber: node.number };
 }
 
-/** The nodes in tree order (pre-order) as `TreeNodeDto`; the root has the number null and depth 0. */
-export function buildTree(plan: TreeSource): TreeNodeDto[] {
+/** The internal tree without instance-local AI draft state. */
+export function buildTree(plan: TreeSource): TreeNode[] {
   const children = new Map<string | null, NodeFile[]>();
   for (const node of plan.nodes) children.set(node.parentId, [...(children.get(node.parentId) ?? []), node]);
   for (const siblings of children.values()) siblings.sort(compareSiblings);
 
-  const tree: TreeNodeDto[] = [];
+  const tree: TreeNode[] = [];
   const visit = (node: NodeFile, depth: number, number: string | null): number => {
     const own = children.get(node.id) ?? [];
-    const dto: TreeNodeDto = {
+    const dto: TreeNode = {
       id: node.id,
       parentId: node.parentId,
       depth,
@@ -30,8 +31,6 @@ export function buildTree(plan: TreeSource): TreeNodeDto[] {
       resultStatus: resultStatus(plan.results.get(node.id) ?? []),
       childCount: own.length,
       descendantCount: 0,
-      // AI drafts live in the AiDraftStore of the instance (TechSpec 2.10); it follows with its task.
-      hasAiDraft: false,
     };
     tree.push(dto);
     own.forEach((child, index) => {
@@ -42,6 +41,11 @@ export function buildTree(plan: TreeSource): TreeNodeDto[] {
   };
   for (const root of children.get(null) ?? []) visit(root, 0, null);
   return tree;
+}
+
+/** The response tree includes draft state from the running instance. */
+export function buildTreeDto(plan: TreeSource, aiDraftNodeIds: ReadonlySet<string>): TreeNodeDto[] {
+  return buildTree(plan).map((node) => ({ ...node, hasAiDraft: aiDraftNodeIds.has(node.id) }));
 }
 
 /** `open` without a version, else the status of the latest version by (createdAt, id). */

@@ -66,7 +66,7 @@ function setup() {
     },
     writeNodes: async () => expect.unreachable(),
   };
-  const service = new TreeEditService({ planRegistry, clock: { now: () => new Date(at) } });
+  const service = new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } });
   return { service, written, plan };
 }
 
@@ -249,7 +249,7 @@ function setupMove(childPositions: [string, string, string] = ["a0", "a1", "a2"]
       return plan;
     },
   };
-  const service = new TreeEditService({ planRegistry, clock: { now: () => new Date(at) } });
+  const service = new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } });
   return { service, jobs, plan };
 }
 
@@ -473,7 +473,7 @@ function setupDelete(options: { fail?: { afterNodes: number; errno: string } | E
       return plan;
     },
   };
-  return { service: new TreeEditService({ planRegistry, clock: { now: () => new Date(at) } }), deleted, plan };
+  return { service: new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } }), deleted, plan };
 }
 
 describe("TreeEditService.deletionImpact", () => {
@@ -572,7 +572,7 @@ function setupAddChildren(options: { fail?: { afterNodes: number; errno: string 
       return plan;
     },
   };
-  const service = new TreeEditService({ planRegistry, clock: { now: () => new Date(at) } });
+  const service = new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } });
   return { service, written, plan, jobs: () => jobs };
 }
 

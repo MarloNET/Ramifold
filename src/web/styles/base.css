@@ -600,6 +600,13 @@ code {
   flex: 1;
 }
 
+.result-draft-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .banner[data-variant="info"] {
   border-color: var(--info-border);
   background: var(--info-bg);
@@ -1158,6 +1165,14 @@ code {
   display: inline-flex;
 }
 
+.tree-row__draft {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--tree-muted);
+  font-size: 0.8rem;
+}
+
 .tree-row__status[data-status="open"] {
   color: var(--status-none);
 }
@@ -1337,6 +1352,13 @@ code {
   justify-content: flex-end;
   gap: 8px;
 }
+.suggestions__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.suggestions__actions .button[aria-disabled="true"],
 .suggestion-card__actions .button[aria-disabled="true"]:not([data-pending]) {
   opacity: 0.6;
   cursor: not-allowed;

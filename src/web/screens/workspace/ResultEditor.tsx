@@ -14,6 +14,7 @@ import { Banner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { ModalDialog } from "../../components/ModalDialog";
+import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
 import { messages } from "../../text/messages";
 
 // UI-004 result editor (docs/ux/screens/UI-004-result-editor/screen.md, TechSpec 2.5, 2.16) in the node area, instead
@@ -39,17 +40,15 @@ export function ResultEditor(props: {
   planId: string;
   node: { id: string; number: string | null; title: string };
   saved: NodeDetailDto["result"];
-  /** The AI draft to start from; null starts from the saved result (or empty). */
-  aiDraft: NodeDetailDto["aiDraft"];
+  edit: ResultEdit;
   onSaved: (saved: SaveResultResponseDto) => void;
   /** Discarding ends the editor without saving. */
   onClose: () => void;
 }) {
-  const { api, planId, node, saved, aiDraft, onSaved, onClose } = props;
-  const originalText = aiDraft?.content ?? saved?.content ?? "";
-  const basis = aiDraft !== null ? "ai_draft" : saved === null ? "empty" : "saved";
-  const [text, setText] = useState(originalText);
-  const [preview, setPreview] = useState(originalText);
+  const { api, planId, node, edit, onSaved, onClose } = props;
+  const { originalText, basis, aiDraftId } = edit;
+  const [text, setText] = useState(edit.text);
+  const [preview, setPreview] = useState(edit.text);
   const [required, setRequired] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -78,7 +77,7 @@ export function ResultEditor(props: {
     savingRef.current = true;
     setSaving(true);
     try {
-      const body = { status, content: text, basis, aiDraftId: aiDraft?.draftId ?? null };
+      const body = { status, content: text, basis, aiDraftId };
       onSaved(await api.post(`/api/plans/${planId}/nodes/${node.id}/results`, saveResultResponseSchema, body));
     } catch (error) {
       savingRef.current = false;
@@ -93,9 +92,9 @@ export function ResultEditor(props: {
 
   /** Ends the edit; an AI draft is removed in the instance first. */
   const close = async () => {
-    if (aiDraft !== null) {
+    if (basis === "ai_draft" && aiDraftId !== null) {
       const url = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
-      if (!(await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId: aiDraft.draftId }).then(() => true, () => false))) return;
+      if (!(await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId: aiDraftId }).then(() => true, () => false))) return;
     }
     onClose();
   };
@@ -136,7 +135,10 @@ export function ResultEditor(props: {
         <TextField
           className="field result-editor__source"
           value={text}
-          onChange={setText}
+          onChange={(value) => {
+            setText(value);
+            inputStore.set(resultEditKey(planId, node.id), JSON.stringify({ ...edit, text: value } satisfies ResultEdit));
+          }}
           isReadOnly={saving}
           isInvalid={required}
           autoFocus

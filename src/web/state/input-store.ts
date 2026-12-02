@@ -5,11 +5,19 @@
 type UnloadTarget = { addEventListener(type: "beforeunload", listener: (event: BeforeUnloadEvent) => void): void };
 
 export type InputStore = ReturnType<typeof createInputStore>;
+export type ResultEdit = { text: string; basis: "saved" | "ai_draft" | "empty"; aiDraftId: string | null; originalText: string };
+
+/** Window-local edit of one result, kept as JSON in the input store. */
+export function resultEditKey(planId: string, nodeId: string): string {
+  return `result/${planId}/${nodeId}`;
+}
 
 export function createInputStore(target: UnloadTarget | null) {
   const inputs = new Map<string, string>();
   const listeners = new Set<() => void>();
+  let version = 0;
   const store = {
+    getVersion: () => version,
     /** The input under `key`; empty if there is none. */
     get(key: string): string {
       return inputs.get(key) ?? "";
@@ -18,6 +26,7 @@ export function createInputStore(target: UnloadTarget | null) {
     set(key: string, value: string): void {
       if (value === "") inputs.delete(key);
       else inputs.set(key, value);
+      version++;
       for (const listener of listeners) listener();
     },
     /** Removes every input whose key starts with `prefix` (for example the cards of a node, KL-05); notifies once. */
@@ -25,6 +34,7 @@ export function createInputStore(target: UnloadTarget | null) {
       const keys = [...inputs.keys()].filter((key) => key.startsWith(prefix));
       if (keys.length === 0) return;
       for (const key of keys) inputs.delete(key);
+      version++;
       for (const listener of listeners) listener();
     },
     /** For `useSyncExternalStore`: calls `listener` after every change; returns the unsubscribe function. */
