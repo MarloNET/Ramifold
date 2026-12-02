@@ -1,7 +1,7 @@
 # UI-010 – Ergebnisentwurf ersetzen? (Bestätigungsdialog)
 
 - Zweck: Vor einer neuen Zusammenfassung bestätigen lassen, dass ein vorhandener Ergebnisentwurf ersetzt werden darf.
-- Flows: FLOW-005
+- Flows: FLOW-005 (geöffnet aus UI-003 oder UI-004, seit 0.4.7)
 - Anforderungen: REQ-073 (Regel 2), REQ-041; AC-REQ-073-*
 - Rollen: Planer
 - Gerät(e): Desktop ab 1280 px
@@ -25,8 +25,8 @@ Keine.
 ## Aktionen
 | Aktion | Auslöser | Voraussetzung / Rolle | Ergebnis bei Erfolg | Ergebnis bei Fehler | Navigation danach |
 |---|---|---|---|---|---|
-| Summarize and replace | Primärbutton | KI-Anfrage zulässig (REQ-069, REQ-004, REQ-030) | Zusammenfassung wird angefordert; Entwurf bleibt bis zum Eingang des neuen KI-Entwurfs unverändert, Ergebnis in allen Fenstern nur lesbar | MSG-001 / MSG-003 / MSG-005; Fehler der Zusammenfassung: MSG-016 (Entwurf bleibt) | UI-003 (Knoten, Laufanzeige) |
-| Keep my draft / ESC | Button (Initialfokus), Taste | – | keine Anfrage, Entwurf unverändert | – | UI-003 / UI-004 |
+| Summarize and replace | Primärbutton | KI-Anfrage zulässig (REQ-069, REQ-004, REQ-030) | Zusammenfassung wird angefordert; Entwurf bleibt bis zum Eingang des neuen KI-Entwurfs unverändert, Ergebnis in allen Fenstern nur lesbar | MSG-001 / MSG-003 / MSG-005; Fehler der Zusammenfassung: MSG-016 (Entwurf bleibt) | **die Ansicht, aus der UI-010 geöffnet wurde:** UI-004 (Zustand `disabled`, Text bleibt lesbar sichtbar, AC-REQ-073-06) bzw. UI-003 (Laufanzeige; nur bei KI-Entwurf ohne Ergebnisbearbeitung) |
+| Keep my draft / ESC | Button (Initialfokus), Taste | – | keine Anfrage, Entwurf unverändert | – | Ursprungsansicht (UI-004 bzw. UI-003); Fokus zurück auf „Summarize with AI“ |
 
 ## Zustände
 | Zustand | Darstellung | Artefakt | Text / Microcopy |
@@ -35,7 +35,7 @@ Keine.
 | loading / error / empty / validation / permission / success / disabled | nicht anwendbar (Dialog schließt sofort, Folgezustände in UI-003/UI-004) | – | – |
 
 ## Responsive und Barrierefreiheit
-`role="alertdialog"`, Initialfokus auf „Keep my draft“ (sichere Wahl), Fokus-Falle.
+`role="alertdialog"`, Initialfokus auf „Keep my draft“ (sichere Wahl), Fokus-Falle; beim Schließen Fokus zurück auf den auslösenden Button „Summarize with AI“ (in UI-004 oder UI-003).
 
 ## Bekannte Abweichungen im Mockup
 keine. Der Hintergrund zeigt Beispielinhalt (abgedunkelt); der Dialog nennt im Mockup „2 Retrieval“ als Beispiel.
