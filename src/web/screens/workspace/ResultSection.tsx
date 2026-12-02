@@ -1,7 +1,8 @@
 import { useRef, useState, type Ref } from "react";
 import { requestSummaryResponseSchema, type NodeDetailDto, type RequestSummaryResponseDto } from "../../../shared/api-schemas";
+import type { CauseCode } from "../../../shared/codes";
 import { ApiError, type ApiClient } from "../../api/api-client";
-import { Banner } from "../../components/Banner";
+import { Banner, SummaryFailedBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
@@ -20,8 +21,9 @@ import { messages } from "../../text/messages";
 // after "Continue" (also after `409 consent_required`), "Cancel"/ESC send nothing. While a summary runs for this node,
 // in every window (events `ai_request_started`/`ai_request_finished`) "Edit result" and "Summarize with AI" are
 // `aria-disabled` and the running indicator "AI request running in <number> <title>" (`loader-circle`, `role="status"`)
-// shows below the head. The hint about an unsaved AI draft, the result lock between windows (MSG-011), the replace
-// dialog UI-010, MSG-003 and MSG-016 follow with their tasks.
+// shows below the head. After a failed summary of this window the error banner MSG-016 shows at the top of the section
+// (UI-003.error; after Stop none); the saved result below stays as it was. The hint about an unsaved AI draft, the
+// result lock between windows (MSG-011), the replace dialog UI-010 and MSG-003 follow with their tasks.
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -34,8 +36,10 @@ export function ResultSection(props: {
   onSummaryRequested: (requested: RequestSummaryResponseDto) => void;
   /** "Edit result", so that the focus can return to it when the editor closes (UI-004 "Discard draft"). */
   editResultRef?: Ref<HTMLButtonElement>;
+  /** The cause of this window's last failed summary of the node (MSG-016), null without one. */
+  summaryFailure?: CauseCode | null;
 }) {
-  const { api, planId, node, result, backflow, onEditResult, onSummaryRequested, editResultRef } = props;
+  const { api, planId, node, result, backflow, onEditResult, onSummaryRequested, editResultRef, summaryFailure = null } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const [dataNotice, setDataNotice] = useState(false);
@@ -66,6 +70,7 @@ export function ResultSection(props: {
 
   return (
     <section className="node-section" aria-labelledby="result-heading">
+      {summaryFailure !== null && <SummaryFailedBanner cause={summaryFailure} />}
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}
       <div className="node-section__head">
         <h2 id="result-heading">{messages["UI-003.result"]}</h2>

@@ -333,3 +333,23 @@ describe("ResultSection while an AI request runs (DER-57-01, TechSpec 2.10)", ()
     }
   });
 });
+
+describe("ResultSection after a failed summary (DER-57-03, TechSpec 2.10 UI-003.error)", () => {
+  const result = { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "A", savedAt: "2026-11-24T10:00:00.000Z" };
+
+  it("shows MSG-016 as an error banner above the head; the saved result stays shown", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} summaryFailure="provider_error" />);
+    expect(html).toMatch(
+      /^<section[^>]*><div class="banner" data-variant="error" role="alert"><svg[^>]*data-icon="error"[\s\S]*The AI request failed\. Cause: The AI provider reported an error\. Your draft and the saved result are unchanged\. Try again\.<\/div><\/div><div class="node-section__head">/,
+    );
+    expect(html).toContain("<p>A</p>");
+    expect(html).not.toContain("Send again");
+  });
+
+  it("without a failure or after Stop no banner", () => {
+    for (const summaryFailure of [null, "aborted_by_planner" as const]) {
+      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} summaryFailure={summaryFailure} />);
+      expect(html).not.toContain('role="alert"');
+    }
+  });
+});
