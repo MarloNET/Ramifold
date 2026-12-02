@@ -138,14 +138,14 @@ test("UI-010.default (DER-59-01, DER-59-02, AC-REQ-073-03): with an AI draft Sum
   await expect(summarizeAndReplace(page).locator("[data-icon='summarize']")).toHaveCount(1);
   // Initial focus on the safe choice; the focus stays in the dialog (focus trap).
   await expect(keepDraft(page)).toBeFocused();
+  await expectNoAxeViolations(page);
+  await attachScreenshot(page, "UI-010.default");
   await page.keyboard.press("Tab");
   await expect(summarizeAndReplace(page)).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(keepDraft(page)).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(summarizeAndReplace(page)).toBeFocused();
-  await expectNoAxeViolations(page);
-  await attachScreenshot(page, "UI-010.default");
 
   await keepDraft(page).click();
   await expect(dialog).toHaveCount(0);
