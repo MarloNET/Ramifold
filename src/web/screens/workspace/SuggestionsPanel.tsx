@@ -1,8 +1,19 @@
-import { useSyncExternalStore } from "react";
-import { Input, Label, TextArea, TextField } from "react-aria-components";
-import type { SuggestionDto } from "../../../shared/api-schemas";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefCallback } from "react";
+import { Input, Label, Text, TextArea, TextField } from "react-aria-components";
+import {
+  acceptSuggestionsResponseSchema,
+  planReadOnlyDetailsSchema,
+  saveFailedDetailsSchema,
+  validationFailedDetailsSchema,
+  type AcceptSuggestionsResponseDto,
+  type SuggestionDto,
+} from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
+import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
+import { ApiError, type ApiClient } from "../../api/api-client";
+import { Banner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
+import { showToast } from "../../components/ToastRegion";
 import { inputStore, suggestionCardKey } from "../../state/input-store";
 import { messages } from "../../text/messages";
 
@@ -11,11 +22,25 @@ import { messages } from "../../text/messages";
 // once suggestions are there. default: section "Suggested sub-items" with the count text and one card per suggestion
 // in the order of the AI (`role="group"`, "Suggestion <n>") with the fields "Title (required)" and "Objective", filled
 // with the suggestion. Changed fields are inputs of this window (inputStore) until the card is accepted or discarded.
-// Accept, Discard, their "all" variants, the title check and "Back to node" follow with their tasks.
+// "Accept" per card (task #126): validation: the title is checked with `titleRule` (a server `422` the same way), the
+// error shows below the title with `circle-x` like in UI-006 and nothing is created. disabled: while the request runs
+// the button shows "Accepting…" and the buttons of the panel are disabled. success: the node is the last child, the
+// card leaves, the status message "Added <Nr> <Titel>" shows and the focus goes to the next card. empty: after the last
+// card the panel closes and the toast "No suggestions left" shows. A failed save shows MSG-002, a read-only plan
+// MSG-005 in the panel; card and inputs stay. If the node was created all the same (`save_failed` with `createdCount`),
+// tree and suggestions load anew and its card leaves; the banner stays, and with no suggestion left the toast "No
+// suggestions left" shows. A suggestion gone meanwhile (`404 suggestion_not_found`) reloads the node.
+// "Accept all", "Discard", "Discard all" and "Back to node" follow with their tasks.
 
 type CardValues = { title: string; objective: string };
 
+const TITLE_ERROR = {
+  required: messages["UI-005.titleRequired"],
+  max_length: messages["UI-005.titleTooLong"],
+} as const satisfies Record<ValidationRuleName, string>;
+
 export function SuggestionsPanel(props: {
+  api: ApiClient;
   planId: string;
   nodeId: string;
   suggestions: readonly SuggestionDto[] | null;
@@ -23,8 +48,87 @@ export function SuggestionsPanel(props: {
   running: AiRequestInfo | null;
   /** Only in the requesting window: ends the running request. */
   onStop: (() => void) | null;
+  /** `201` of "Accept": new tree and the open rest of the suggestions. */
+  onAccepted: (accepted: AcceptSuggestionsResponseDto) => void;
+  /** The suggestion was accepted or discarded meanwhile: load the node anew. */
+  onSuggestionGone: () => void;
+  /** `save_failed` after nodes were created: load tree and suggestions anew; the open suggestions, null if not loaded. */
+  onPartlyAccepted: () => Promise<readonly SuggestionDto[] | null>;
 }) {
-  const { planId, nodeId, suggestions, running, onStop } = props;
+  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onSuggestionGone, onPartlyAccepted } = props;
+  /** The suggestion being accepted, or null. */
+  const [accepting, setAccepting] = useState<string | null>(null);
+  // Guards against a second request before the state update renders (double click).
+  const acceptingRef = useRef(false);
+  const [titleErrors, setTitleErrors] = useState<ReadonlyMap<string, ValidationRuleName>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const titleInputs = useRef(new Map<string, HTMLInputElement>());
+  /** After a card was accepted: the place of the card whose title gets the focus. */
+  const focusPlace = useRef<number | null>(null);
+
+  useEffect(() => {
+    const place = focusPlace.current;
+    if (place === null || suggestions === null) return;
+    focusPlace.current = null;
+    const next = suggestions[Math.min(place, suggestions.length - 1)];
+    if (next !== undefined) titleInputs.current.get(next.suggestionId)?.focus();
+  }, [suggestions]);
+
+  const showTitleError = (suggestionId: string, rule: ValidationRuleName | null) => {
+    setTitleErrors((current) => {
+      const next = new Map(current);
+      if (rule === null) next.delete(suggestionId);
+      else next.set(suggestionId, rule);
+      return next;
+    });
+    if (rule !== null) titleInputs.current.get(suggestionId)?.focus();
+  };
+
+  const accept = async (suggestion: SuggestionDto, values: CardValues, place: number) => {
+    if (acceptingRef.current) return;
+    const checked = titleRule(values.title);
+    if (!checked.valid) {
+      showTitleError(suggestion.suggestionId, checked.rule);
+      return;
+    }
+    showTitleError(suggestion.suggestionId, null);
+    setError(null);
+    acceptingRef.current = true;
+    setAccepting(suggestion.suggestionId);
+    try {
+      const accepted = await api.post(`/api/plans/${planId}/nodes/${nodeId}/suggestions/accept`, acceptSuggestionsResponseSchema, {
+        items: [{ suggestionId: suggestion.suggestionId, title: values.title, objective: values.objective }],
+      });
+      inputStore.set(suggestionCardKey(planId, nodeId, suggestion.suggestionId), "");
+      focusPlace.current = place;
+      onAccepted(accepted);
+      const [created] = accepted.created;
+      if (created !== undefined) showToast(messages["UI-005.added"](created.number, created.title));
+      if (accepted.remaining.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
+    } catch (failure) {
+      if (!(failure instanceof ApiError) || failure.body === null) return;
+      const { code, details } = failure.body.error;
+      if (code === "validation_failed") {
+        const rule = validationFailedDetailsSchema.safeParse(details).data?.fields.find((field) => field.field === "items[0].title")?.rule;
+        if (rule !== undefined) showTitleError(suggestion.suggestionId, rule);
+      } else if (code === "suggestion_not_found") {
+        onSuggestionGone();
+      } else {
+        // The node may be created although the save failed (e.g. its stamp afterwards); its suggestion is gone then.
+        if (code === "save_failed" && (saveFailedDetailsSchema.safeParse(details).data?.createdCount ?? 0) > 0) {
+          inputStore.set(suggestionCardKey(planId, nodeId, suggestion.suggestionId), "");
+          void onPartlyAccepted().then((remaining) => {
+            if (remaining?.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
+          });
+        }
+        setError(errorText(code, details));
+      }
+    } finally {
+      acceptingRef.current = false;
+      setAccepting(null);
+    }
+  };
+
   if (running !== null) {
     return (
       <div className="suggestions-running">
@@ -41,22 +145,49 @@ export function SuggestionsPanel(props: {
       </div>
     );
   }
-  if (suggestions === null || suggestions.length === 0) return null;
+  if (suggestions === null || suggestions.length === 0) return error === null ? null : <Banner variant="error">{error}</Banner>;
   return (
     <section className="node-section suggestions" aria-labelledby="suggestions-heading">
       <div className="node-section__head">
         <h2 id="suggestions-heading">{messages["UI-005.heading"]}</h2>
       </div>
       <p className="suggestions__hint">{messages["UI-005.count"](suggestions.length)}</p>
+      {error !== null && <Banner variant="error">{error}</Banner>}
       {suggestions.map((suggestion, index) => (
-        <SuggestionCard key={suggestion.suggestionId} planId={planId} nodeId={nodeId} suggestion={suggestion} position={index + 1} />
+        <SuggestionCard
+          key={suggestion.suggestionId}
+          planId={planId}
+          nodeId={nodeId}
+          suggestion={suggestion}
+          position={index + 1}
+          titleError={titleErrors.get(suggestion.suggestionId) ?? null}
+          titleInputRef={(input) => {
+            if (input === null) titleInputs.current.delete(suggestion.suggestionId);
+            else titleInputs.current.set(suggestion.suggestionId, input);
+          }}
+          busy={accepting !== null}
+          accepting={accepting === suggestion.suggestionId}
+          onAccept={(values) => void accept(suggestion, values, index)}
+        />
       ))}
     </section>
   );
 }
 
-function SuggestionCard(props: { planId: string; nodeId: string; suggestion: SuggestionDto; position: number }) {
-  const { planId, nodeId, suggestion, position } = props;
+function SuggestionCard(props: {
+  planId: string;
+  nodeId: string;
+  suggestion: SuggestionDto;
+  position: number;
+  titleError: ValidationRuleName | null;
+  titleInputRef: RefCallback<HTMLInputElement>;
+  /** An accept of the panel runs: all buttons are disabled. */
+  busy: boolean;
+  /** This card is being accepted: "Accepting…". */
+  accepting: boolean;
+  onAccept: (values: CardValues) => void;
+}) {
+  const { planId, nodeId, suggestion, position, titleError, titleInputRef, busy, accepting, onAccept } = props;
   const key = suggestionCardKey(planId, nodeId, suggestion.suggestionId);
   const stored = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
   const values: CardValues = stored === "" ? { title: suggestion.title, objective: suggestion.objective } : (JSON.parse(stored) as CardValues);
@@ -66,14 +197,45 @@ function SuggestionCard(props: { planId: string; nodeId: string; suggestion: Sug
 
   return (
     <div className="suggestion-card" role="group" aria-label={messages["UI-005.suggestion"](position)}>
-      <TextField className="field" value={values.title} onChange={(title) => update({ ...values, title })}>
+      <TextField className="field" value={values.title} onChange={(title) => update({ ...values, title })} isInvalid={titleError !== null}>
         <Label>{messages["UI-005.titleLabel"]}</Label>
-        <Input />
+        <Input ref={titleInputRef} />
+        {titleError !== null && (
+          <Text slot="errorMessage" className="field__error" role="alert">
+            <Icon name="error" size="compact" />
+            {TITLE_ERROR[titleError]}
+          </Text>
+        )}
       </TextField>
       <TextField className="field" value={values.objective} onChange={(objective) => update({ ...values, objective })}>
         <Label>{messages["UI-005.objectiveLabel"]}</Label>
         <TextArea rows={2} />
       </TextField>
+      <div className="suggestion-card__actions">
+        {/* A plain button like in UI-006: React Aria's `isPending` does not set `aria-busy`. */}
+        <button
+          type="button"
+          className="button"
+          aria-disabled={busy || undefined}
+          aria-busy={accepting || undefined}
+          data-pending={accepting || undefined}
+          onClick={() => !busy && onAccept(values)}
+        >
+          {!accepting && <Icon name="accept" />}
+          {accepting ? messages["UI-005.accepting"] : messages["UI-005.accept"]}
+        </button>
+      </div>
     </div>
   );
+}
+
+/** Text of the banner after a failed accept: MSG-005 for a read-only plan, MSG-004 for a deleted node, else MSG-002. */
+function errorText(code: string, details: unknown): string {
+  if (code === "plan_read_only") {
+    const planTitle = planReadOnlyDetailsSchema.safeParse(details).data?.planTitle;
+    if (planTitle !== undefined) return messages["MSG-005"](planTitle);
+  }
+  if (code === "node_not_found") return messages["MSG-004"];
+  const cause = code === "save_failed" ? saveFailedDetailsSchema.safeParse(details).data?.cause : undefined;
+  return messages["MSG-002"](messages[`MSG-002.${cause ?? "unknown"}`]);
 }

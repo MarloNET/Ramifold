@@ -48,4 +48,21 @@ describe("SuggestionStore", () => {
     store.list(PLAN, N1).pop();
     expect(store.list(PLAN, N1)).toHaveLength(1);
   });
+
+  it("remove drops the given suggestions of the node and keeps the order of the rest; the last one discards the list", () => {
+    const store = new SuggestionStore();
+    store.replace(PLAN, N1, [
+      { title: "A", objective: "" },
+      { title: "B", objective: "" },
+      { title: "C", objective: "" },
+    ]);
+    const [a, b, c] = store.list(PLAN, N1);
+    store.remove(PLAN, N1, [b!.suggestionId]);
+    expect(store.list(PLAN, N1)).toEqual([a, c]);
+    store.remove(PLAN, N1, [a!.suggestionId, c!.suggestionId]);
+    expect(store.list(PLAN, N1)).toEqual([]);
+    // Unknown ids and a node without suggestions change nothing.
+    store.remove(PLAN, N2, [a!.suggestionId]);
+    expect(store.list(PLAN, N2)).toEqual([]);
+  });
 });

@@ -24,6 +24,9 @@ export const messages = {
   "MSG-002.disk_full": "The disk is full.",
   "MSG-002.file_system_error": "A file system error occurred. Details are in the terminal and the error log.",
   "MSG-002.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
+  // MSG-005 (read-only, TechSpec 2.12) with the title of the plan; the line "Affected: …" follows with task #139.
+  "MSG-005": (planTitle: string) =>
+    `"${planTitle}" was changed outside Ramifold. What this window shows may be out of date. Nothing was saved, and this project is read-only until you restart Ramifold. Copy any text you want to keep now: restarting discards everything that is not saved, including the text in this window. Reloading this window is not enough. Then restart Ramifold in the terminal to load the changed version.`,
   "MSG-004": "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
   "MSG-008": "Session was rebuilt from the saved chat history.",
   "MSG-009": "The AI returned no usable suggestions. The plan is unchanged. Try again.",
@@ -154,6 +157,12 @@ export const messages = {
   "UI-005.suggestion": (n: number) => `Suggestion ${n}`,
   "UI-005.titleLabel": "Title (required)",
   "UI-005.objectiveLabel": "Objective",
+  "UI-005.accept": "Accept",
+  "UI-005.accepting": "Accepting…",
+  "UI-005.titleRequired": "A title is required.",
+  "UI-005.titleTooLong": "The title can be at most 200 characters.",
+  "UI-005.added": (number: string | null, title: string) => (number === null ? `Added ${title}` : `Added ${number} ${title}`),
+  "UI-005.noSuggestionsLeft": "No suggestions left",
 
   "UI-006.addChildTitle": (number: string | null, title: string) =>
     number === null ? `Add child to ${title}` : `Add child to ${number} ${title}`,

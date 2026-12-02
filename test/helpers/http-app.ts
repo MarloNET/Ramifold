@@ -86,11 +86,13 @@ export async function startTestApp(
     errorReporter,
   });
   const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, agent: agentGateway, errorReporter });
+  const treeEditService = new TreeEditService({ planRegistry });
   const suggestionService = new SuggestionService({
     planRegistry,
     areaStore,
     aiRequestCoordinator,
     suggestionStore: new SuggestionStore(),
+    treeEditService,
     agent: agentGateway,
   });
   const aiDraftStore = new AiDraftStore();
@@ -101,7 +103,7 @@ export async function startTestApp(
     windowHub,
     planService: new PlanService({
       planRegistry,
-      treeEditService: new TreeEditService({ planRegistry }),
+      treeEditService,
       resultService: new ResultService({ planRegistry, aiDraftStore, editLockRegistry }),
       consentService,
       aiRequestCoordinator,
