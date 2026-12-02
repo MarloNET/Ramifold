@@ -52,3 +52,14 @@ export function SuggestionsFailedBanner({ cause }: { cause: CauseCode }) {
   if (cause === "not_authenticated") return <Banner variant="error">{messages["MSG-015.notAuthenticated"]}</Banner>;
   return <Banner variant="error">{messages["MSG-015"](messages[`MSG-015.${cause}`])}</Banner>;
 }
+
+/**
+ * End of a failed summary in the requesting window (TechSpec 2.10 UI-003.error / UI-004.error): error banner MSG-016
+ * with the short text of the cause, also for an empty or unusable summary (`unusable_result`); for `not_authenticated`
+ * with the step to sign in. After Stop no banner. Never "Send again".
+ */
+export function SummaryFailedBanner({ cause }: { cause: CauseCode }) {
+  if (cause === "aborted_by_planner") return null;
+  if (cause === "not_authenticated") return <Banner variant="error">{messages["MSG-016.notAuthenticated"]}</Banner>;
+  return <Banner variant="error">{messages["MSG-016"](messages[`MSG-015.${cause}`])}</Banner>;
+}
