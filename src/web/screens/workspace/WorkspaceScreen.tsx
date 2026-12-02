@@ -8,7 +8,6 @@ import {
   planUnreadableDetailsSchema,
   planViewSchema,
   type DeletionImpactDto,
-  type NodeDetailDto,
   type SuggestionDto,
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
