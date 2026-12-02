@@ -491,7 +491,7 @@ describe("hard abort during an answer (AC-REQ-028-03, DER-47-03; built server)",
     const running = await startRamifold({ folder: projectFolder, env });
     let window: Window | undefined;
     let messageId: unknown;
-    let parts: string[] = [];
+    let parts: string[];
     try {
       instanceIds.set(running.port, ((await (await fetch(`${running.url}/api/instance`)).json()) as { instanceId: string }).instanceId);
       window = await openWindow(running.port);
