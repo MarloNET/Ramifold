@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AgentFindingBanner, Banner, BANNER_ICON, SuggestionsFailedBanner } from "../../src/web/components/Banner";
+import { AgentFindingBanner, Banner, BANNER_ICON, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
 import { messages } from "../../src/web/text/messages";
 
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
@@ -84,5 +84,40 @@ describe("SuggestionsFailedBanner", () => {
 
   it("Stop (aborted_by_planner) shows no banner", () => {
     expect(renderToStaticMarkup(<SuggestionsFailedBanner cause="aborted_by_planner" />)).toBe("");
+  });
+});
+
+// MSG-016 after a failed summary (TechSpec 2.10 UI-003.error / UI-004.error; DER-57-03).
+describe("SummaryFailedBanner", () => {
+  const unescape = (html: string) => html.replaceAll("&quot;", '"');
+
+  it("a cause: error banner with circle-x and MSG-016 with the short text of the cause, without Send again", () => {
+    const html = renderToStaticMarkup(<SummaryFailedBanner cause="provider_error" />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain("The AI request failed. Cause: The AI provider reported an error. Your draft and the saved result are unchanged. Try again.");
+    expect(html).not.toContain("Send again");
+  });
+
+  it("unusable_result: the same error banner with the short text of unusable_result", () => {
+    const html = renderToStaticMarkup(<SummaryFailedBanner cause="unusable_result" />);
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(
+      "The AI request failed. Cause: The AI answer was not in the expected format. Your draft and the saved result are unchanged. Try again.",
+    );
+  });
+
+  it("not_authenticated: MSG-016 with the step to sign in instead of Try again (AC-REQ-004-03)", () => {
+    const html = unescape(renderToStaticMarkup(<SummaryFailedBanner cause="not_authenticated" />));
+    expect(html).toContain(
+      'The AI request failed. Cause: Claude Code is not signed in. Your draft and the saved result are unchanged. Open a terminal, run "claude" and sign in, then try again.',
+    );
+    expect(html).not.toContain("Try again.");
+  });
+
+  it("Stop (aborted_by_planner) shows no banner", () => {
+    expect(renderToStaticMarkup(<SummaryFailedBanner cause="aborted_by_planner" />)).toBe("");
   });
 });

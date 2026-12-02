@@ -60,7 +60,8 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // "Summarize with AI" (TechSpec 2.10): once `ai_request_finished` of this window's summary arrives with `complete`, the
 // node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). Every
 // window marks the tree row of a completed summary with "Draft". Saving the AI draft drops it from the shown node at
-// once; after saving or discarding it the node is loaded again, so the removed draft is gone from it.
+// once; after saving or discarding it the node is loaded again, so the removed draft is gone from it. A failed end
+// shows MSG-016 in the section "Result" of the node until the next summary request or another node; Stop shows nothing.
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
 // `complete` loads the node and shows the panel above the node content, `failed` shows MSG-009 or MSG-015 below the
@@ -86,6 +87,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [ownSuggestRequest, setOwnSuggestRequest] = useState<string | null>(null);
   /** The failed end of this window's last suggestion request (MSG-009, MSG-015). */
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
+  /** The failed end of this window's last summary (MSG-016). */
+  const [summaryFailure, setSummaryFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
   const returnFocusToEditResult = useRef(false);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
@@ -140,9 +143,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
 
-  // A node change hides the banner of a failed suggestion request; its result edit stays in the input store.
+  // A node change hides the banners of a failed suggestion request or summary; its result edit stays in the input store.
   useEffect(() => {
     setSuggestFailure(null);
+    setSummaryFailure(null);
   }, [selectedNodeId]);
 
   useEffect(() => {
@@ -190,10 +194,14 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   };
 
-  /** End of a request of this window: the chat shows the answer, a complete summary opens its AI draft. */
+  /**
+   * End of a request of this window: the chat shows the answer, a complete summary opens its AI draft, a failed one
+   * shows MSG-016 (not for a deleted node, TechSpec 2.6).
+   */
   const requestEnded = (request: OwnRequest, end: AiRequestFinishedEvent | null) => {
     if (request.kind === "chat") reloadNode(request.nodeId);
     else if (end?.outcome === "complete") openAiDraft(request.nodeId);
+    else if (end?.outcome === "failed" && end.reason === null && end.cause !== null) setSummaryFailure({ nodeId: request.nodeId, cause: end.cause });
   };
   const requestEndedRef = useRef(requestEnded);
   requestEndedRef.current = requestEnded;
@@ -421,7 +429,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               editResultRef={editResultRef}
               onEditResult={() => openResultEditor(node.result === null ? "empty" : "saved")}
               onReviewAiDraft={() => openResultEditor("ai_draft")}
-              onSummaryRequested={(requested) => requestStarted(requested.requestId, { kind: "summarize", nodeId: node.node.id })}
+              summaryFailure={summaryFailure?.nodeId === node.node.id ? summaryFailure.cause : null}
+              onSummaryRequested={(requested) => {
+                setSummaryFailure(null);
+                requestStarted(requested.requestId, { kind: "summarize", nodeId: node.node.id });
+              }}
             />
             <ChatSection nodeId={node.node.id} entries={node.chat.entries}>
               <ChatComposer

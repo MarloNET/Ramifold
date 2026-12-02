@@ -50,6 +50,12 @@ export const messages = {
   "MSG-015.aborted_by_planner": "You stopped the request.",
   "MSG-015.external_change": "The project was changed outside Ramifold.",
   "MSG-015.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
+  // MSG-016 after a failed summary with the short text of its cause (the short texts of MSG-015, "Ursachen (CC-12)");
+  // an empty or unusable summary has the short text of `unusable_result`. For `not_authenticated` the step to sign in
+  // replaces "Try again." (H-01, AC-REQ-004-03).
+  "MSG-016": (cause: string) => `The AI request failed. Cause: ${cause} Your draft and the saved result are unchanged. Try again.`,
+  "MSG-016.notAuthenticated":
+    'The AI request failed. Cause: Claude Code is not signed in. Your draft and the saved result are unchanged. Open a terminal, run "claude" and sign in, then try again.',
 
   "ModalDialog.close": "Close",
 
