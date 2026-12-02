@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { AreaStore } from "../../src/server/area/area-store";
+import { ChatFileWithoutNewlineError } from "../../src/server/area/chat-file";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { errnoError } from "../helpers/fault-fs";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
@@ -128,12 +129,39 @@ describe("save_failed (DER-67-02, DER-67-03, DER-67-05)", () => {
     expect((await reports())[0]).toMatchObject({ nodeId: NODE, nodeNumber: "1", detail: "EACCES" });
   });
 
+  it("reports a chat file without any newline once as file_system_error without detail", async () => {
+    await fsp.writeFile(areaPaths(project.dir).consentJson, JSON.stringify({ confirmedAt: "2026-11-24T09:00:00.000Z", noticeVersion: 1 }));
+    vi.spyOn(store, "createChat").mockRejectedValueOnce(new ChatFileWithoutNewlineError("chats/private.jsonl"));
+    app = await startTestApp({ projectFolder: project.dir, areaStore: store });
+    const res = await request(`/api/plans/${PLAN_ID}/nodes/${NODE}/chat/messages`, { text: "private question" });
+    expect(res.json()).toEqual({ error: { code: "save_failed", details: { cause: "file_system_error" } } });
+    expect(app.errorLines).toHaveLength(1);
+    expect(app.errorLines[0]).toMatch(new RegExp(`^\\[ramifold\\] \\d{4}-.* save_failed cause=file_system_error plan=${PLAN_ID} node=1/${NODE}$`));
+    const entries = await reports();
+    expect(entries).toEqual([expect.objectContaining({ kind: "save_failed", cause: "file_system_error", nodeId: NODE })]);
+    expect(entries[0]).not.toHaveProperty("detail");
+  });
+
+  it("a chat question failing with a code that is no errno code is internal_error, not save_failed (N-24)", async () => {
+    await fsp.writeFile(areaPaths(project.dir).consentJson, JSON.stringify({ confirmedAt: "2026-11-24T09:00:00.000Z", noticeVersion: 1 }));
+    vi.spyOn(store, "createChat").mockRejectedValueOnce(Object.assign(new Error("private"), { code: "ERR_INVALID_ARG_VALUE" }));
+    app = await startTestApp({ projectFolder: project.dir, areaStore: store });
+    const res = await request(`/api/plans/${PLAN_ID}/nodes/${NODE}/chat/messages`, { text: "private question" });
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: { code: "internal_error" } });
+    expect(app.errorLines.filter((line) => line.includes("save_failed"))).toEqual([]);
+    expect((await reports()).filter((entry) => entry.kind === "save_failed")).toEqual([]);
+  });
+
   it("treats an unexpected write exception as internal_error without a system message", async () => {
     vi.spyOn(store, "writeNode").mockRejectedValueOnce(new Error("private path and content"));
     app = await startTestApp({ projectFolder: project.dir, areaStore: store });
     const res = await request(`/api/plans/${PLAN_ID}/nodes`, { parentId: NODE, title: "New node", objective: "" });
     expect(res.json()).toEqual({ error: { code: "internal_error" } });
-    expect(app.errorLines).toEqual([]);
+    expect(res.body).not.toContain("private");
+    // Who reports internal_error for a request follows with its own task (TechSpec 2.14, v0.24, N-25).
+    expect(app.errorLines.filter((line) => line.includes("private"))).toEqual([]);
+    expect(app.errorLines.filter((line) => line.includes("save_failed"))).toEqual([]);
   });
 
   it("rejects input above 10 MiB without exposing the input", async () => {
