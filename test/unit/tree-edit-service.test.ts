@@ -11,6 +11,7 @@ import {
 } from "../../src/server/plan/plan-errors";
 import type { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { TreeEditService } from "../../src/server/plan/tree-edit-service";
+import { writeCauseOf } from "../../src/shared/codes";
 
 // TechSpec 2.4 "Verhalten" (Anlegen, REQ-011): a new node is the last child of its parent, with a position key after
 // the last sibling, status open (no result version) and an empty chat (no chat file). Validation with `titleRule`.
@@ -54,7 +55,7 @@ function setup() {
   const planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes"> = {
     getLoaded: async () => expect.unreachable(),
     deleteNodes: async () => expect.unreachable(),
-    writeNode: async (planId, build) => {
+    writeNode: async (planId, _nodeId, build) => {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
       const built = build(plan);
       written.push(built);
@@ -240,7 +241,7 @@ function setupMove(childPositions: [string, string, string] = ["a0", "a1", "a2"]
     getLoaded: async () => expect.unreachable(),
     deleteNodes: async () => expect.unreachable(),
     writeNode: async () => expect.unreachable(),
-    writeNodes: async (planId, build) => {
+    writeNodes: async (planId, _nodeId, build) => {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
       const built = build(plan);
       jobs.push(built);
@@ -460,12 +461,12 @@ function setupDelete(options: { fail?: { afterNodes: number; errno: string } | E
     },
     writeNode: async () => expect.unreachable(),
     writeNodes: async () => expect.unreachable(),
-    deleteNodes: async (planId, select) => {
+    deleteNodes: async (planId, _nodeId, select) => {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
       const fail = options.fail;
       if (fail instanceof Error) throw fail;
       for (const id of select(plan)) {
-        if (fail !== undefined && deleted.length === fail.afterNodes) throw Object.assign(new Error("injected"), { code: fail.errno });
+        if (fail !== undefined && deleted.length === fail.afterNodes) throw new SaveFailedError(writeCauseOf(fail.errno));
         deleted.push(id);
         plan.nodes = plan.nodes.filter((n) => n.id !== id);
       }
@@ -558,12 +559,12 @@ function setupAddChildren(options: { fail?: { afterNodes: number; errno: string 
     },
     writeNode: async () => expect.unreachable(),
     deleteNodes: async () => expect.unreachable(),
-    writeNodes: async (planId, build) => {
+    writeNodes: async (planId, _nodeId, build) => {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
       jobs++;
       for (const built of build(plan)) {
         if (options.fail !== undefined && written.length === options.fail.afterNodes) {
-          throw Object.assign(new Error("injected"), { code: options.fail.errno });
+          throw new SaveFailedError(writeCauseOf(options.fail.errno));
         }
         written.push(built);
         plan.nodes.push(built);

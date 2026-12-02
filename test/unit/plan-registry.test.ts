@@ -165,7 +165,7 @@ describe("PlanRegistry.create (TechSpec 2.3)", () => {
       },
     } as Pick<AreaStore, "listPlanFolders" | "loadPlan" | "createPlan"> as AreaStore;
     const writeQueue = {
-      run: <T>(planId: string, job: () => Promise<T>) => {
+      write: <T>(planId: string, _stamp: null, _subject: () => unknown, job: () => Promise<T>) => {
         queued.push(planId);
         return job();
       },
@@ -239,7 +239,7 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
       },
     } as Pick<AreaStore, "listPlanFolders" | "loadPlan" | "writeNode"> as AreaStore;
     const writeQueue = {
-      write: async <T>(planId: string, jobStamp: PlanStamp, job: (touch: (relPath: string) => void) => Promise<T>) => {
+      write: async <T>(planId: string, jobStamp: PlanStamp, _subject: () => unknown, job: (touch: (relPath: string) => void) => Promise<T>) => {
         log.push(`job:${planId}`);
         const touched: string[] = [];
         try {
@@ -256,7 +256,7 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
   it("builds the node inside the write job of the plan, writes nodes/<nodeId>.json and refreshes its stamp", async () => {
     const { registry, log } = setupWrite();
     const built: string[][] = [];
-    const result = await registry.writeNode(A, (loaded) => {
+    const result = await registry.writeNode(A, nodeId, (loaded) => {
       built.push(loaded.nodes.map((n) => n.id));
       return child;
     });
@@ -267,24 +267,24 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
 
   it("keeps the written node in the loaded plan; writing it again replaces it", async () => {
     const { registry } = setupWrite();
-    await registry.writeNode(A, () => child);
-    await registry.writeNode(A, () => ({ ...child, title: "Reranking" }));
+    await registry.writeNode(A, nodeId, () => child);
+    await registry.writeNode(A, nodeId, () => ({ ...child, title: "Reranking" }));
     const { plan } = await registry.getLoaded(A);
     expect(plan.nodes.map((n) => n.title)).toEqual(["RAG", "Reranking"]);
   });
 
   it("renaming the root also renames the plan (the plan title is the root title, TechSpec 3.1)", async () => {
     const { registry } = setupWrite();
-    await registry.writeNode(A, () => ({ ...root, title: "RAG im Eigenbetrieb" }));
+    await registry.writeNode(A, nodeId, () => ({ ...root, title: "RAG im Eigenbetrieb" }));
     expect((await registry.getLoaded(A)).plan.title).toBe("RAG im Eigenbetrieb");
     expect((await registry.list()).map((item) => item.title)).toEqual(["RAG im Eigenbetrieb"]);
-    await registry.writeNode(A, () => ({ ...child, title: "Reranking" }));
+    await registry.writeNode(A, nodeId, () => ({ ...child, title: "Reranking" }));
     expect((await registry.getLoaded(A)).plan.title).toBe("RAG im Eigenbetrieb");
   });
 
   it("a failed write passes the error on, still refreshes the stamp and leaves the loaded plan unchanged", async () => {
     const { registry, log } = setupWrite({ failWrite: true });
-    await expect(registry.writeNode(A, () => child)).rejects.toMatchObject({ code: "ENOSPC" });
+    await expect(registry.writeNode(A, nodeId, () => child)).rejects.toMatchObject({ code: "save_failed", details: { cause: "disk_full" } });
     expect(log).toContain(`refresh:nodes/${nodeId}.json`);
     expect((await registry.getLoaded(A)).plan.nodes).toEqual([root]);
   });
@@ -292,7 +292,7 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
   it("an error of build writes nothing (e.g. the parent does not exist)", async () => {
     const { registry, log } = setupWrite();
     await expect(
-      registry.writeNode(A, () => {
+      registry.writeNode(A, nodeId, () => {
         throw new PlanNotFoundError(A);
       }),
     ).rejects.toBeInstanceOf(PlanNotFoundError);
@@ -302,10 +302,10 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
   it("writeNodes writes several node files in one write job and keeps them in the loaded plan (TechSpec 2.4, moving)", async () => {
     const { registry, log } = setupWrite();
     const second: NodeFile = { ...child, id: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", title: "Ingestion", position: "a1" };
-    await registry.writeNode(A, () => child);
+    await registry.writeNode(A, nodeId, () => child);
     log.length = 0;
 
-    const result = await registry.writeNodes(A, () => [{ ...child, position: "a2" }, second]);
+    const result = await registry.writeNodes(A, nodeId, () => [{ ...child, position: "a2" }, second]);
 
     expect(log).toEqual([
       `job:${A}`,
@@ -318,7 +318,7 @@ describe("PlanRegistry.writeNode (TechSpec 2.4, 2.12)", () => {
 
   it("writeNodes: a failed write passes the error on, refreshes the touched path and leaves the loaded plan unchanged", async () => {
     const { registry, log } = setupWrite({ failWrite: true });
-    await expect(registry.writeNodes(A, () => [child])).rejects.toMatchObject({ code: "ENOSPC" });
+    await expect(registry.writeNodes(A, nodeId, () => [child])).rejects.toMatchObject({ code: "save_failed", details: { cause: "disk_full" } });
     expect(log).toContain(`refresh:nodes/${nodeId}.json`);
     expect((await registry.getLoaded(A)).plan.nodes).toEqual([root]);
   });
@@ -360,7 +360,7 @@ describe("PlanRegistry.deleteNodes (TechSpec 2.4 \"Löschen\", 2.14)", () => {
       syncPlanFolders: async () => step("sync"),
     } as unknown as AreaStore;
     const writeQueue = {
-      write: async <T>(planId: string, jobStamp: PlanStamp, job: (touch: (relPath: string) => void) => Promise<T>) => {
+      write: async <T>(planId: string, jobStamp: PlanStamp, _subject: () => unknown, job: (touch: (relPath: string) => void) => Promise<T>) => {
         log.push(`job:${planId}`);
         const touched: string[] = [];
         try {
@@ -376,7 +376,7 @@ describe("PlanRegistry.deleteNodes (TechSpec 2.4 \"Löschen\", 2.14)", () => {
 
   it("per node in the given order: chats, results, node file; then the folder sync and the stamp of every touched path", async () => {
     const { registry, log } = setupDelete();
-    const result = await registry.deleteNodes(A, () => [leafId, parentId]);
+    const result = await registry.deleteNodes(A, parentId, () => [leafId, parentId]);
     expect(log).toEqual([
       `job:${A}`,
       "chats?",
@@ -397,7 +397,7 @@ describe("PlanRegistry.deleteNodes (TechSpec 2.4 \"Löschen\", 2.14)", () => {
   it("an error of select deletes nothing", async () => {
     const { registry, log, plan } = setupDelete();
     await expect(
-      registry.deleteNodes(A, () => {
+      registry.deleteNodes(A, parentId, () => {
         throw new PlanNotFoundError(A);
       }),
     ).rejects.toBeInstanceOf(PlanNotFoundError);
@@ -407,7 +407,7 @@ describe("PlanRegistry.deleteNodes (TechSpec 2.4 \"Löschen\", 2.14)", () => {
 
   it("a failure midway passes the error on; the loaded plan keeps exactly what is still on disk", async () => {
     const { registry, log } = setupDelete({ failOn: `node:${parentId}` });
-    await expect(registry.deleteNodes(A, () => [leafId, parentId])).rejects.toMatchObject({ code: "EACCES" });
+    await expect(registry.deleteNodes(A, parentId, () => [leafId, parentId])).rejects.toMatchObject({ code: "save_failed", details: { cause: "no_permission" } });
     expect(log).not.toContain("sync");
     expect(log.at(-1)).toBe(`refresh:chats/c1.jsonl,chats/c2.jsonl,results/${leafId}/v1.json,nodes/${leafId}.json,nodes/${parentId}.json`);
     const { plan } = await registry.getLoaded(A);

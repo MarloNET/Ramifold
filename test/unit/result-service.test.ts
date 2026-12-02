@@ -37,7 +37,7 @@ function setup(state: "writable" | "read_only" = "writable") {
   const written: ResultVersionFile[] = [];
   const planRegistry: Pick<PlanRegistry, "getLoaded" | "writeResultVersion"> = {
     getLoaded: async () => ({ state, plan }) as Awaited<ReturnType<PlanRegistry["getLoaded"]>>,
-    writeResultVersion: async (_planId, build) => {
+    writeResultVersion: async (_planId, _nodeId, build) => {
       const version = build(plan);
       written.push(version);
       plan.results.set(version.nodeId, [...(plan.results.get(version.nodeId) ?? []), version]);

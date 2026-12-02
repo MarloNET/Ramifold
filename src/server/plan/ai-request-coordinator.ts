@@ -1,4 +1,4 @@
-import { CAUSE_CODES, type CauseCode } from "../../shared/codes";
+import { CAUSE_CODES, errnoCodeOf, writeCauseOf, type CauseCode } from "../../shared/codes";
 import type { AiRequestFinishedEvent, AiRequestInfo } from "../../shared/sse-events";
 import type { AgentGateway } from "../agent/agent-gateway";
 import type { AgentRunFile, AgentRunHandle, AgentRunResult, AgentRunSpec, AgentSession } from "../agent/agent-port";
@@ -15,7 +15,6 @@ import {
   NodeNotFoundError,
   PlanReadOnlyError,
   SaveFailedError,
-  writeCauseOf,
 } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTree } from "./tree-model";
@@ -300,8 +299,8 @@ export class AiRequestCoordinator {
       await this.deps.areaStore.writeRunFiles(spec.requestId, files);
     } catch (error) {
       await this.deleteRunFiles(spec.requestId);
-      const errno = (error as NodeJS.ErrnoException | null)?.code;
-      if (typeof errno !== "string" || !errno.startsWith("E")) throw await this.internalError(error);
+      const errno = errnoCodeOf(error);
+      if (errno === null) throw await this.internalError(error);
       const cause = writeCauseOf(errno);
       await this.deps.errorReporter.report({
         kind: "save_failed",

@@ -222,6 +222,14 @@ describe("AiRequestCoordinator.start", () => {
     expect(t.coordinator.running).toBeNull();
   });
 
+  it("a write error with a code that is no errno code (N-24) is not save_failed: files deleted, internal_error", async () => {
+    const t = setup({ writeError: Object.assign(new Error("injected"), { code: "ERR_FS_FILE_TOO_LARGE" }) });
+    await expect(t.coordinator.start(t.order())).rejects.toMatchObject({ code: "ERR_FS_FILE_TOO_LARGE" });
+    expect(t.log.slice(-2)).toEqual(["writeRunFiles", "deleteRunFiles"]);
+    expect(t.reports).toEqual([{ kind: "internal_error", detail: "Error" }]);
+    expect(t.coordinator.running).toBeNull();
+  });
+
   it("a contract violation in start (N-08) deletes the written files, frees the slot and reports internal_error", async () => {
     const t = setup({ runThrows: true });
     await expect(t.coordinator.start(t.order())).rejects.toBeInstanceOf(TypeError);
