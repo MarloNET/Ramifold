@@ -58,8 +58,9 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
 // arrive before the `202` (two connections), so ends of requests are remembered until their `202`.
 // "Summarize with AI" (TechSpec 2.10): once `ai_request_finished` of this window's summary arrives with `complete`, the
-// node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). After
-// saving or discarding the AI draft the node is loaded again, so the removed draft is gone from it.
+// node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). Every
+// window marks the tree row of a completed summary with "Draft". Saving the AI draft drops it from the shown node at
+// once; after saving or discarding it the node is loaded again, so the removed draft is gone from it.
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
 // `complete` loads the node and shows the panel above the node content, `failed` shows MSG-009 or MSG-015 below the
@@ -173,13 +174,12 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   const reloadNodeRef = useRef(reloadNode);
   reloadNodeRef.current = reloadNode;
-  /** Loads the completed draft, marks its tree row, and opens it when this window is editing or still shows the node. */
+  /** Loads the completed draft and opens it when this window is editing or still shows the node. */
   const openAiDraft = (nodeId: string) => {
     api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
       (detail) => {
         const draft = detail.aiDraft;
         if (draft === null) return;
-        planViewStore.aiDraftChanged(planId, nodeId, true);
         const key = resultEditKey(planId, nodeId);
         if (planViewStore.getState().selectedNodeId === nodeId || inputStore.get(key) !== "") {
           inputStore.set(key, JSON.stringify({ text: draft.content, basis: "ai_draft", aiDraftId: draft.draftId, originalText: draft.content } satisfies ResultEdit));
@@ -239,9 +239,22 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const suggestionsEndedRef = useRef(suggestionsEnded);
   suggestionsEndedRef.current = suggestionsEnded;
 
+  /**
+   * A summary completed in any window (TechSpec 2.10 "in jedem Fenster sichtbar"): its node holds an AI draft now, so
+   * the tree row shows "Draft" at once, and the node loads again if this window shows it (info banner).
+   */
+  const summaryEnded = (event: AiRequestFinishedEvent) => {
+    if (event.planId !== planId || event.outcome !== "complete") return;
+    planViewStore.aiDraftChanged(planId, event.nodeId, true);
+    reloadNode(event.nodeId);
+  };
+  const summaryEndedRef = useRef(summaryEnded);
+  summaryEndedRef.current = summaryEnded;
+
   useEffect(
     () =>
       onAiRequestFinished((event) => {
+        if (event.kind === "summarize") summaryEndedRef.current(event);
         if (event.kind !== "suggest") return;
         const { waiting, ended } = suggestRequests.current;
         const nodeId = waiting.get(event.requestId);
@@ -357,7 +370,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             edit={editing!}
             onClose={closeResultEditor}
             onSaved={(saved) => {
-              planViewStore.resultSaved(planId, node.node.id, saved);
+              planViewStore.resultSaved(planId, node.node.id, saved, editing!.aiDraftId);
               closeResultEditor();
               showToast(messages[saved.result.status === "fixed" ? "UI-004.savedAsFixedPlan" : "UI-004.savedAsConcept"]);
             }}

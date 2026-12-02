@@ -57,7 +57,7 @@ export function createPlanViewStore() {
       };
       set({ node, view });
     },
-    /** A summary of this window completed, possibly after the planner selected another node. */
+    /** A summary completed in any window (TechSpec 2.10, 2.16), possibly while another node is selected. */
     aiDraftChanged(planId: string, nodeId: string, hasAiDraft: boolean) {
       if (planId !== state.planId || state.view === null || !state.view.nodes.some((item) => item.id === nodeId)) return;
       set({ view: { ...state.view, nodes: state.view.nodes.map((item) => item.id === nodeId ? { ...item, hasAiDraft } : item) } });
@@ -120,10 +120,21 @@ export function createPlanViewStore() {
     /**
      * A result was saved (UI-004, TechSpec 2.5): the tree of the answer replaces the loaded one, so the tree row shows
      * the new status; the shown node gets the new result and backflow without reloading, so selection and chat stay.
+     * Saving an AI draft consumes it in the instance (TechSpec 2.10): the shown node drops the draft `consumedAiDraftId`
+     * at once, so "Review AI draft" does not show for it while the node loads again; a newer draft stays.
      */
-    resultSaved(planId: string, nodeId: string, saved: Pick<NodeDetailDto, "result" | "backflow"> & { tree: TreeNodeDto[] }) {
+    resultSaved(
+      planId: string,
+      nodeId: string,
+      saved: Pick<NodeDetailDto, "result" | "backflow"> & { tree: TreeNodeDto[] },
+      consumedAiDraftId: string | null,
+    ) {
       if (planId !== state.planId || state.view === null) return;
-      const node = state.node?.node.id === nodeId ? { ...state.node, result: saved.result, backflow: saved.backflow } : state.node;
+      const shown = state.node?.node.id === nodeId ? state.node : null;
+      const node =
+        shown === null
+          ? state.node
+          : { ...shown, result: saved.result, backflow: saved.backflow, aiDraft: shown.aiDraft?.draftId === consumedAiDraftId ? null : shown.aiDraft };
       set({ view: { ...state.view, nodes: saved.tree }, node });
     },
     /**
