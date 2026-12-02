@@ -1,7 +1,14 @@
-import type { RequestSuggestionsResponseDto, SuggestionDto } from "../../shared/api-schemas";
+import type {
+  AcceptSuggestionsRequestDto,
+  AcceptSuggestionsResponseDto,
+  RequestSuggestionsResponseDto,
+  SuggestionDto,
+} from "../../shared/api-schemas";
 import type { CauseCode } from "../../shared/codes";
+import { titleRule } from "../../shared/validation-rules";
 import type { AgentRunResult, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
+import { WriteQueue } from "../area/write-queue";
 import { buildContext, contextFingerprint, contextWithHistory } from "../context/context-builder";
 import { suggestSubItemsTask } from "../context/context-rules";
 import { renderHistory } from "../context/history-renderer";
@@ -9,10 +16,11 @@ import { planSession, type SessionPlanInput } from "../context/session-planner";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat } from "./chat-projection";
 import { contextNodes } from "./chat-service";
-import { NodeNotFoundError } from "./plan-errors";
+import { NodeNotFoundError, PlanReadOnlyError, SaveFailedError, SuggestionNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { parseSuggestions } from "./suggestion-parser";
 import type { SuggestionStore } from "./suggestion-store";
+import type { TreeEditService } from "./tree-edit-service";
 import { buildTree } from "./tree-model";
 
 // Sub-item suggestions (TechSpec 2.9, F-09, REQ-037): requested as an AI request of kind `suggest` over the
@@ -20,18 +28,25 @@ import { buildTree } from "./tree-model";
 // the chat session or a new one-off session (TechSpec 2.8); the task goes only over stdin. Open suggestions of the node
 // are discarded as soon as the server accepts the request (KL-05). At the end the answer is checked by parseSuggestions
 // and kept in SuggestionStore. The session id of the run is discarded: `sessions.json` and the chat file stay unchanged.
-// Accepting and discarding single suggestions follow with their tasks.
+// Accepting creates the nodes with TreeEditService; discarding follows with its task.
 
 /** A suggestion request from its start to its end. */
 type SuggestRun = { planId: string; nodeId: string; ended: boolean };
 
 export class SuggestionService {
+  /**
+   * Accepts of a plan one after another, each up to its last change of the store: the next one checks the final state
+   * (created or still open), also after `save_failed`.
+   */
+  private readonly acceptQueue = new WriteQueue();
+
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "getLoaded">;
       areaStore: Pick<AreaStore, "readSessionEntry">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
-      suggestionStore: Pick<SuggestionStore, "list" | "replace">;
+      suggestionStore: Pick<SuggestionStore, "list" | "replace" | "remove">;
+      treeEditService: Pick<TreeEditService, "addChildren">;
       agent: SessionPlanInput["agent"];
     },
   ) {}
@@ -59,6 +74,46 @@ export class SuggestionService {
     // The end can come before the `202`; it has replaced the list already.
     if (!run.ended) this.deps.suggestionStore.replace(planId, nodeId, []);
     return accepted;
+  }
+
+  /**
+   * POST …/suggestions/accept (TechSpec 2.9 "Übernehmen", REQ-038, REQ-039): all titles are checked first (`titleRule`,
+   * `422` with `items[<i>].title`, nothing created); a read-only plan is `409 plan_read_only`. Then one node per entry
+   * is created as last child of the node in the order of the entries, in one write job; inside it the node must exist
+   * and every suggestion must still be open (`404 suggestion_not_found`, e.g. accepted or discarded in another
+   * window); the same suggestion twice in `items` is `404` before writing. Accepted suggestions leave the store;
+   * after `save_failed` those of the `createdCount` created nodes. Accepts of a plan run one after another.
+   */
+  async accept(planId: string, nodeId: string, items: AcceptSuggestionsRequestDto["items"]): Promise<AcceptSuggestionsResponseDto> {
+    const fields: { field: string; rule: "required" | "max_length" }[] = [];
+    const children = items.map((item, i) => {
+      const title = titleRule(item.title);
+      if (!title.valid) fields.push({ field: `items[${i}].title`, rule: title.rule });
+      return { title: title.valid ? title.value : "", objective: item.objective };
+    });
+    if (fields.length > 0) throw new ValidationFailedError(fields);
+    const runtime = await this.deps.planRegistry.getLoaded(planId);
+    if (runtime.state === "read_only") throw new PlanReadOnlyError(planId, runtime.plan.title);
+    const store = this.deps.suggestionStore;
+    const suggestionIds = items.map((item) => item.suggestionId);
+    // The same suggestion twice would become two nodes; the second entry names a suggestion the first one accepts.
+    if (new Set(suggestionIds).size !== suggestionIds.length) throw new SuggestionNotFoundError(planId, nodeId);
+    // Checked inside the write job, so that the result cannot change before the nodes are written.
+    const checkOpen = () => {
+      const open = new Set(store.list(planId, nodeId).map((suggestion) => suggestion.suggestionId));
+      if (!suggestionIds.every((id) => open.has(id))) throw new SuggestionNotFoundError(planId, nodeId);
+    };
+    return this.acceptQueue.run(planId, async () => {
+      try {
+        const { created, tree } = await this.deps.treeEditService.addChildren(planId, nodeId, children, checkOpen);
+        store.remove(planId, nodeId, suggestionIds);
+        return { created, tree, remaining: store.list(planId, nodeId) };
+      } catch (error) {
+        const createdCount = error instanceof SaveFailedError ? error.details?.createdCount : undefined;
+        if (typeof createdCount === "number") store.remove(planId, nodeId, suggestionIds.slice(0, createdCount));
+        throw error;
+      }
+    });
   }
 
   /**

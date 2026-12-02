@@ -280,3 +280,33 @@ describe("plan view store resultSaved (UI-004 Save as concept, DER-30-04)", () =
     expect(store.getState().view).toBe(view);
   });
 });
+
+describe("plan view store suggestionsAccepted (UI-005 Accept, DER-54-01, DER-54-05)", () => {
+  const open = (id: string) => ({ suggestionId: id, title: id, objective: "" });
+
+  it("replaces the tree, expands the node so the new child is visible, keeps the selection and the rest of the suggestions", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, { ...detail(CHILD, CHILD), suggestions: [open("S1"), open("S2")] });
+    const tree = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(NEW, CHILD, 2, 0)];
+
+    store.suggestionsAccepted(PLAN, CHILD, tree, [open("S2")]);
+
+    const state = store.getState();
+    expect(state.view?.nodes).toBe(tree);
+    expect(state.selectedNodeId).toBe(CHILD);
+    expect(state.expandedIds.has(CHILD)).toBe(true);
+    expect(state.node).toEqual({ ...detail(CHILD, CHILD), suggestions: [open("S2")] });
+  });
+
+  it("no suggestion left: the detail has none (the panel closes); an answer for another plan is ignored", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, { ...detail(CHILD, CHILD), suggestions: [open("S1")] });
+    store.suggestionsAccepted("01JOTHER000000000000000000", CHILD, [], []);
+    expect(store.getState().node?.suggestions).toEqual([open("S1")]);
+
+    store.suggestionsAccepted(PLAN, CHILD, [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(NEW, CHILD, 2, 0)], []);
+    expect(store.getState().node?.suggestions).toBeNull();
+  });
+});
