@@ -85,6 +85,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
   /** The running suggestion request of this window, for "Stop". */
   const [ownSuggestRequest, setOwnSuggestRequest] = useState<string | null>(null);
+  /** The running chat request of this window, for "Stop". */
+  const [ownChatRequest, setOwnChatRequest] = useState<string | null>(null);
   /** The failed end of this window's last suggestion request (MSG-009, MSG-015). */
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   /** The failed end of this window's last summary (MSG-016). */
@@ -199,8 +201,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
    * shows MSG-016 (not for a deleted node, TechSpec 2.6).
    */
   const requestEnded = (request: OwnRequest, end: AiRequestFinishedEvent | null) => {
-    if (request.kind === "chat") reloadNode(request.nodeId);
-    else if (end?.outcome === "complete") openAiDraft(request.nodeId);
+    if (request.kind === "chat") {
+      setOwnChatRequest((current) => (current === end?.requestId ? null : current));
+      reloadNode(request.nodeId);
+    } else if (end?.outcome === "complete") openAiDraft(request.nodeId);
     else if (end?.outcome === "failed" && end.reason === null && end.cause !== null) setSummaryFailure({ nodeId: request.nodeId, cause: end.cause });
   };
   const requestEndedRef = useRef(requestEnded);
@@ -297,6 +301,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   };
 
   const chatMessageSent = (nodeId: string, requestId: string) => {
+    setOwnChatRequest(requestId);
     reloadNode(nodeId);
     requestStarted(requestId, { kind: "chat", nodeId });
   };
@@ -435,7 +440,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                 requestStarted(requested.requestId, { kind: "summarize", nodeId: node.node.id });
               }}
             />
-            <ChatSection nodeId={node.node.id} entries={node.chat.entries}>
+            <ChatSection
+              nodeId={node.node.id}
+              entries={node.chat.entries}
+              onStop={aiRequest !== null && aiRequest.requestId === ownChatRequest ? () => stopAiRequest(aiRequest.requestId) : null}
+            >
               <ChatComposer
                 key={node.node.id}
                 api={api}

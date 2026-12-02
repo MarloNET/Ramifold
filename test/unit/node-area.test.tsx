@@ -245,7 +245,7 @@ describe("ChatMessageView running (DER-44-01)", () => {
   it("the running AI message holds the symbol loader-circle and AI request running in <Nr> <Titel> as status", () => {
     const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer()} running={running} />);
     expect(html).toContain('data-sender="ai"');
-    expect(html).toMatch(/<p class="chat-message__running" role="status"><svg[^>]*data-icon="ai-running"[^>]*>.*<\/svg>AI request running in 2\.2 Embedding-Modell<\/p>/);
+    expect(html).toMatch(/<div class="chat-message__running"><p role="status"><svg[^>]*data-icon="ai-running"[^>]*>.*<\/svg>AI request running in 2\.2 Embedding-Modell<\/p><\/div>/);
     expect(html).not.toContain('class="markdown"');
   });
 
@@ -259,7 +259,7 @@ describe("ChatMessageView running (DER-44-01)", () => {
     windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", seq: 1, text: "Erster ", saved: true });
     windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", seq: 2, text: "Teil", saved: true });
     const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer()} running={live} />);
-    expect(html).toMatch(/<div class="markdown"><p>Erster Teil<\/p><\/div><p class="chat-message__running"/);
+    expect(html).toMatch(/<div class="markdown"><p>Erster Teil<\/p><\/div><div class="chat-message__running"/);
     windowStore.aiRequestFinished({ requestId: live.requestId, planId: live.planId, nodeId: live.nodeId, kind: "chat", outcome: "complete", cause: null, saved: true, reason: null });
   });
 

@@ -44,8 +44,8 @@ export function shownChatEntries(entries: readonly ChatEntryDto[], running: AiRe
   return [...entries, answer];
 }
 
-export function ChatSection(props: { nodeId: string; entries: readonly ChatEntryDto[]; children?: ReactNode }) {
-  const { nodeId, children } = props;
+export function ChatSection(props: { nodeId: string; entries: readonly ChatEntryDto[]; onStop: (() => void) | null; children?: ReactNode }) {
+  const { nodeId, onStop, children } = props;
   const planId = usePlanViewState((s) => s.planId);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const running = aiRequestIn(aiRequest, planId, nodeId);
@@ -82,7 +82,7 @@ export function ChatSection(props: { nodeId: string; entries: readonly ChatEntry
         // Focusable area in the tab order (screen.md UI-003, "Tab-Reihenfolge").
         <div className="chat-log" role="log" aria-live="polite" aria-labelledby="chat-heading" tabIndex={0}>
           {entries.map((entry, index) => (
-            <ChatMessageView key={entry.id ?? `derived-${index}`} entry={entry} running={running} />
+            <ChatMessageView key={entry.id ?? `derived-${index}`} entry={entry} running={running} onStop={onStop} />
           ))}
         </div>
       )}
