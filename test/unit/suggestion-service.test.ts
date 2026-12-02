@@ -429,7 +429,7 @@ describe("SuggestionService.discard", () => {
   });
 
   it("AC-REQ-040-02: discarding all leaves no open suggestion; the tree stays unchanged", async () => {
-    const { service, store, calls, chunking, reranking, caching } = setupAccept();
+    const { service, calls, chunking, reranking, caching } = setupAccept();
     const ids = [chunking.suggestionId, reranking.suggestionId, caching.suggestionId];
     expect(await service.discard(PLAN_ID, NODE, ids)).toEqual({ remaining: [] });
     expect(service.openSuggestions(PLAN_ID, NODE)).toBeNull();

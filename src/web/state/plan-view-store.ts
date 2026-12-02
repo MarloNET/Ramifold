@@ -128,6 +128,14 @@ export function createPlanViewStore() {
       const node = state.node?.node.id === nodeId ? { ...state.node, suggestions: remaining.length === 0 ? null : remaining } : state.node;
       set({ view: { ...state.view, nodes: tree }, expandedIds, node });
     },
+    /**
+     * Suggestions of `nodeId` were discarded (UI-005, TechSpec 2.9): the tree stays as it is; the shown node keeps its
+     * detail with the open rest of the suggestions (null when none is left, which closes the panel).
+     */
+    suggestionsDiscarded(planId: string, nodeId: string, remaining: SuggestionDto[]) {
+      if (planId !== state.planId || state.node?.node.id !== nodeId) return;
+      set({ node: { ...state.node, suggestions: remaining.length === 0 ? null : remaining } });
+    },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });
     },
