@@ -1,4 +1,7 @@
 import type { PlanStamp } from "./plan-stamp";
+import { errnoCodeOf, writeCauseOf } from "../../shared/codes";
+import type { ErrorReporter } from "../observability/error-reporter";
+import { ChatFileWithoutNewlineError } from "./chat-file";
 
 // Jobs per plan one after another (TechSpec 2.0, 2.12, FIND-024): write jobs (compare stamp, write, refresh stamp)
 // and check jobs when opening run in the order they were enqueued; a job ends only after its stamp is refreshed.
@@ -6,6 +9,8 @@ import type { PlanStamp } from "./plan-stamp";
 
 export class WriteQueue {
   private readonly tails = new Map<string, Promise<void>>();
+
+  constructor(private readonly errorReporter?: Pick<ErrorReporter, "report">) {}
 
   run<T>(planId: string, job: () => Promise<T>): Promise<T> {
     const previous = this.tails.get(planId) ?? Promise.resolve();
@@ -26,13 +31,33 @@ export class WriteQueue {
    * `touch`; afterwards the stamp is refreshed for all of them, also if the job fails midway, so that own writes never
    * count as a change from outside. The stamp comparison before writing follows with task #139.
    */
-  write<T>(planId: string, stamp: Pick<PlanStamp, "refresh">, job: (touch: (relPath: string) => void) => Promise<T>): Promise<T> {
+  write<T>(
+    planId: string,
+    stamp: Pick<PlanStamp, "refresh"> | null,
+    subject: () => { nodeId: string; nodeNumber: string | null } | null,
+    job: (touch: (relPath: string) => void) => Promise<T>,
+  ): Promise<T> {
     return this.run(planId, async () => {
       const touched: string[] = [];
       try {
-        return await job((relPath) => touched.push(relPath));
-      } finally {
-        await stamp.refresh(touched);
+        try {
+          return await job((relPath) => touched.push(relPath));
+        } finally {
+          await stamp?.refresh(touched);
+        }
+      } catch (error) {
+        const errno = errnoCodeOf(error);
+        if (errno !== null || error instanceof ChatFileWithoutNewlineError) {
+          const node = subject();
+          const report = {
+            kind: "save_failed",
+            cause: errno === null ? "file_system_error" : writeCauseOf(errno),
+            planId,
+            ...(errno === null ? {} : { detail: errno }),
+          } as const;
+          await this.errorReporter?.report(node === null ? report : { ...report, ...node });
+        }
+        throw error;
       }
     });
   }

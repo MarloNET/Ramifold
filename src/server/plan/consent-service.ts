@@ -1,7 +1,8 @@
 import type { AreaStore } from "../area/area-store";
 import { isoNow, systemClock, type Clock } from "../clock";
 import type { ErrorReporter } from "../observability/error-reporter";
-import { ConsentRequiredError, SaveFailedError, writeCauseOf } from "./plan-errors";
+import { errnoCodeOf, writeCauseOf } from "../../shared/codes";
+import { ConsentRequiredError, SaveFailedError } from "./plan-errors";
 
 /** Version of the data notice text in UI-009; written to `consent.json` (TechSpec 3.2). */
 export const NOTICE_VERSION = 1;
@@ -42,8 +43,8 @@ export class ConsentService {
     try {
       await this.deps.areaStore.writeConsent({ confirmedAt: isoNow(this.clock), noticeVersion: NOTICE_VERSION });
     } catch (error) {
-      const errno = (error as NodeJS.ErrnoException | null)?.code;
-      if (typeof errno !== "string" || !errno.startsWith("E")) throw error;
+      const errno = errnoCodeOf(error);
+      if (errno === null) throw error;
       const cause = writeCauseOf(errno);
       await this.deps.errorReporter.report({ kind: "save_failed", cause, detail: errno });
       throw new SaveFailedError(cause);

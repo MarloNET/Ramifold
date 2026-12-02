@@ -40,7 +40,7 @@ export class ResultService {
     if (!content.valid) throw new ValidationFailedError([{ field: "content", rule: content.rule }]);
     if (this.deps.editLockRegistry.view(planId, nodeId) === "summary_running") throw new ResultLockedError("summary_running");
     const version = { id: newId(), nodeId, status: input.status, content: content.value, createdAt: isoNow(this.clock) };
-    const plan = await this.deps.planRegistry.writeResultVersion(planId, (loaded) => {
+    const plan = await this.deps.planRegistry.writeResultVersion(planId, nodeId, (loaded) => {
       if (!loaded.nodes.some((node) => node.id === nodeId)) throw new NodeNotFoundError(planId, nodeId);
       return version;
     });

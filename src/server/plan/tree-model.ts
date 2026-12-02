@@ -7,6 +7,12 @@ import type { NodeFile, ResultVersionFile } from "../area/file-schemas";
 type TreeSource = { nodes: readonly NodeFile[]; results: ReadonlyMap<string, readonly ResultVersionFile[]> };
 export type TreeNode = Omit<TreeNodeDto, "hasAiDraft">;
 
+/** Node of a write action in the currently loaded tree; absent nodes have no report subject. */
+export function nodeRefOf(plan: TreeSource, nodeId: string): { nodeId: string; nodeNumber: string | null } | null {
+  const node = buildTree(plan).find((candidate) => candidate.id === nodeId);
+  return node === undefined ? null : { nodeId, nodeNumber: node.number };
+}
+
 /** The internal tree without instance-local AI draft state. */
 export function buildTree(plan: TreeSource): TreeNode[] {
   const children = new Map<string | null, NodeFile[]>();

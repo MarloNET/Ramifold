@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentRunResult, AgentRunSpec } from "../../src/server/agent/agent-port";
 import type { ChatEventLine, ChatHeaderLine, NodeFile, SessionEntry } from "../../src/server/area/file-schemas";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
+import { WriteQueue } from "../../src/server/area/write-queue";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
 import { CHAT_TEXT_WRITE_INTERVAL_MS, ChatService } from "../../src/server/plan/chat-service";
@@ -65,7 +66,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
   });
   const service = new ChatService({
     planRegistry,
-    writeQueue: { write: async (_planId, _stamp, job) => job(() => undefined) },
+    writeQueue: new WriteQueue(errorReporter),
     areaStore: {
       createChat: async (_planId, header, lines) => void files.set(header.id, { header, lines: [...lines] }),
       appendChat: async (_planId, chatId, lines) => {

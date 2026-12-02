@@ -1,7 +1,7 @@
 import type { AcceptSuggestionsResponseDto, DeletionImpactDto, TreeNodeDto } from "../../shared/api-schemas";
+import type { WriteCause } from "../../shared/codes";
 import { titleRule } from "../../shared/validation-rules";
 import { isoNow, systemClock, type Clock } from "../clock";
-import { DomainError } from "../domain-error";
 import { newId } from "../ids";
 import type { NodeFile } from "../area/file-schemas";
 import type { LoadedPlan } from "../area/plan-validator";
@@ -11,7 +11,6 @@ import {
   RootNotDeletableError,
   SaveFailedError,
   ValidationFailedError,
-  writeCauseOf,
 } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import type { AiDraftStore } from "./ai-draft-store";
@@ -48,7 +47,7 @@ export class TreeEditService {
     if (!title.valid) throw new ValidationFailedError([{ field: "title", rule: title.rule }]);
     const now = isoNow(this.clock);
     const nodeId = newId();
-    const plan = await this.deps.planRegistry.writeNode(planId, (loaded) => {
+    const plan = await this.deps.planRegistry.writeNode(planId, input.parentId, (loaded) => {
       if (!loaded.nodes.some((node) => node.id === input.parentId)) throw new NodeNotFoundError(planId, input.parentId);
       return {
         id: nodeId,
@@ -79,7 +78,7 @@ export class TreeEditService {
     const now = isoNow(this.clock);
     const nodeIds = children.map(() => newId());
     try {
-      const plan = await this.deps.planRegistry.writeNodes(planId, (loaded) => {
+      const plan = await this.deps.planRegistry.writeNodes(planId, parentId, (loaded) => {
         if (!loaded.nodes.some((node) => node.id === parentId)) throw new NodeNotFoundError(planId, parentId);
         check(loaded);
         const keys = positionKeysBetween(lastChildPosition(loaded, parentId), null, children.length);
@@ -97,12 +96,12 @@ export class TreeEditService {
       const byId = new Map(tree.map((node) => [node.id, node]));
       return { created: nodeIds.map((nodeId) => ({ nodeId, number: byId.get(nodeId)!.number, title: byId.get(nodeId)!.title })), tree };
     } catch (error) {
-      const errno = (error as NodeJS.ErrnoException | null)?.code;
-      if (error instanceof DomainError || typeof errno !== "string" || !errno.startsWith("E")) throw error;
+      // The registry converts a failed write to SaveFailedError; only `createdCount` is added here (TechSpec 2.14, N-22).
+      if (!(error instanceof SaveFailedError)) throw error;
       // The registry keeps each written node in the loaded plan at once.
       const { plan } = await this.deps.planRegistry.getLoaded(planId);
       const createdCount = nodeIds.filter((id) => plan.nodes.some((node) => node.id === id)).length;
-      throw new SaveFailedError(writeCauseOf(errno), { createdCount });
+      throw new SaveFailedError(error.details!.cause as WriteCause, { createdCount });
     }
   }
 
@@ -115,7 +114,7 @@ export class TreeEditService {
     const title = titleRule(input.title);
     if (!title.valid) throw new ValidationFailedError([{ field: "title", rule: title.rule }]);
     const now = isoNow(this.clock);
-    const plan = await this.deps.planRegistry.writeNode(planId, (loaded) => {
+    const plan = await this.deps.planRegistry.writeNode(planId, nodeId, (loaded) => {
       const node = loaded.nodes.find((existing) => existing.id === nodeId);
       if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
       return { ...node, title: title.value, updatedAt: now };
@@ -130,7 +129,7 @@ export class TreeEditService {
    */
   async changeObjective(planId: string, nodeId: string, input: { objective: string }): Promise<{ tree: TreeNodeDto[] }> {
     const now = isoNow(this.clock);
-    const plan = await this.deps.planRegistry.writeNode(planId, (loaded) => {
+    const plan = await this.deps.planRegistry.writeNode(planId, nodeId, (loaded) => {
       const node = loaded.nodes.find((existing) => existing.id === nodeId);
       if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
       return { ...node, objective: input.objective, updatedAt: now };
@@ -151,7 +150,7 @@ export class TreeEditService {
     direction: "up" | "down",
   ): Promise<{ tree: TreeNodeDto[]; position: number }> {
     let position = 0;
-    const plan = await this.deps.planRegistry.writeNodes(planId, (loaded) => {
+    const plan = await this.deps.planRegistry.writeNodes(planId, nodeId, (loaded) => {
       const moved = loaded.nodes.find((node) => node.id === nodeId);
       if (moved === undefined) throw new NodeNotFoundError(planId, nodeId);
       if (moved.parentId === null) throw new MoveNotPossibleError(planId, nodeId);
@@ -203,20 +202,14 @@ export class TreeEditService {
    */
   async deleteSubtree(planId: string, nodeId: string): Promise<{ parentId: string; tree: TreeNodeDto[] }> {
     let parentId = "";
-    try {
-      const plan = await this.deps.planRegistry.deleteNodes(planId, (loaded) => {
-        const node = loaded.nodes.find((existing) => existing.id === nodeId);
-        if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
-        if (node.parentId === null) throw new RootNotDeletableError(planId, nodeId);
-        parentId = node.parentId;
-        return subtreeLeavesFirst(loaded, nodeId);
-      });
-      return { parentId, tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
-    } catch (error) {
-      const errno = (error as NodeJS.ErrnoException | null)?.code;
-      if (error instanceof DomainError || typeof errno !== "string" || !errno.startsWith("E")) throw error;
-      throw new SaveFailedError(writeCauseOf(errno));
-    }
+    const plan = await this.deps.planRegistry.deleteNodes(planId, nodeId, (loaded) => {
+      const node = loaded.nodes.find((existing) => existing.id === nodeId);
+      if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
+      if (node.parentId === null) throw new RootNotDeletableError(planId, nodeId);
+      parentId = node.parentId;
+      return subtreeLeavesFirst(loaded, nodeId);
+    });
+    return { parentId, tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
   }
 }
 

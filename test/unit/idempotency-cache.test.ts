@@ -37,6 +37,16 @@ describe("IdempotencyCache", () => {
     expect(cache.begin("a")).toBeNull();
   });
 
+  it("retains the sent failure response and does not run the action again for the same id", async () => {
+    const cache = new IdempotencyCache();
+    cache.begin("failed-write");
+    const waiting = cache.begin("failed-write");
+    cache.complete("failed-write", response('{"error":{"code":"save_failed"}}', 500));
+    await expect(waiting).resolves.toEqual(response('{"error":{"code":"save_failed"}}', 500));
+    await expect(cache.begin("failed-write")).resolves.toEqual(response('{"error":{"code":"save_failed"}}', 500));
+    expect(cache.begin("retry-with-new-id")).toBeNull();
+  });
+
   it("keeps a response for 10 minutes", async () => {
     let now = 1_000_000;
     const cache = new IdempotencyCache({ now: () => now });

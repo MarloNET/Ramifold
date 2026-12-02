@@ -69,7 +69,7 @@ export async function startTestApp(
     errorLog: new ErrorLog(paths),
   });
   const areaStore = options.areaStore ?? new AreaStore(paths);
-  const writeQueue = new WriteQueue();
+  const writeQueue = new WriteQueue(errorReporter);
   const planRegistry = new PlanRegistry({ areaStore, errorReporter, writeQueue });
   const consentService = new ConsentService({ areaStore, errorReporter });
   const agentGateway = new AgentGateway(new ClaudeCodeAdapter({ command: FAKE_CLAUDE_COMMAND, ...options.agent }), {
