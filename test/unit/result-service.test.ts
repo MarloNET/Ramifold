@@ -90,18 +90,21 @@ describe("ResultService and the AI draft (TechSpec 2.5, 2.10, REQ-073)", () => {
     for (const status of ["concept", "fixed"] as const) {
       const { service, written, aiDraftStore } = setup();
       aiDraftStore.set(PLAN_ID, NODE, DRAFT);
-      await service.saveResult(PLAN_ID, NODE, fromDraft(status, DRAFT.draftId));
+      const answer = await service.saveResult(PLAN_ID, NODE, fromDraft(status, DRAFT.draftId));
       expect(written.at(-1)).toMatchObject({ status, content: "## Draft edited" });
       expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
+      expect(answer.tree.find((item) => item.id === NODE)?.hasAiDraft).toBe(false);
     }
   });
 
   it("saving with another basis or the id of an older draft keeps the current AI draft", async () => {
     const { service, aiDraftStore } = setup();
     aiDraftStore.set(PLAN_ID, NODE, DRAFT);
-    await service.saveResult(PLAN_ID, NODE, { status: "concept", content: "x", basis: "saved", aiDraftId: null });
-    await service.saveResult(PLAN_ID, NODE, fromDraft("concept", "01JDQ7Z8M3A6Y2W4X5V7T9R1D0"));
+    const first = await service.saveResult(PLAN_ID, NODE, { status: "concept", content: "x", basis: "saved", aiDraftId: null });
+    const second = await service.saveResult(PLAN_ID, NODE, fromDraft("concept", "01JDQ7Z8M3A6Y2W4X5V7T9R1D0"));
     expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+    expect(first.tree.find((item) => item.id === NODE)?.hasAiDraft).toBe(true);
+    expect(second.tree.find((item) => item.id === NODE)?.hasAiDraft).toBe(true);
   });
 
   it("while a summary runs for the node, saving is 409 result_locked summary_running and nothing is written", async () => {

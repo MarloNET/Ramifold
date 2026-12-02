@@ -86,7 +86,8 @@ export async function startTestApp(
     errorReporter,
   });
   const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, windowHub, agent: agentGateway, errorReporter });
-  const treeEditService = new TreeEditService({ planRegistry });
+  const aiDraftStore = new AiDraftStore();
+  const treeEditService = new TreeEditService({ planRegistry, aiDraftStore });
   const suggestionService = new SuggestionService({
     planRegistry,
     areaStore,
@@ -95,7 +96,6 @@ export async function startTestApp(
     treeEditService,
     agent: agentGateway,
   });
-  const aiDraftStore = new AiDraftStore();
   const editLockRegistry = new EditLockRegistry();
   const summaryService = new SummaryService({ planRegistry, areaStore, aiRequestCoordinator, agent: agentGateway, aiDraftStore, editLockRegistry });
   const app = createHttpApp({

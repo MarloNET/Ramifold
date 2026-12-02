@@ -315,7 +315,7 @@ test("UI-004 keyboard (DER-30-05): Ctrl/Cmd+S saves as concept without the brows
 
   await editResult(page).click();
   await resultField(page).fill("## Gewählt\nFokus im Baum");
-  await treeRow(page, "1.1 Embedding-Modell, Concept").focus();
+  await treeRow(page, "1.1 Embedding-Modell, Concept, Draft").focus();
   await page.keyboard.press("Control+s");
   expect(await saveShortcutPrevented(page)).toBe(true);
   await expect(resultSection(page).getByText("Fokus im Baum")).toBeVisible();

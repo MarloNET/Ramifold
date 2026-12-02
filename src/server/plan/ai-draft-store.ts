@@ -12,6 +12,12 @@ export class AiDraftStore {
     return this.drafts.get(keyOf(planId, nodeId)) ?? null;
   }
 
+  /** Node IDs with a draft in this plan. */
+  nodeIdsWithDraft(planId: string): ReadonlySet<string> {
+    const prefix = `${planId}/`;
+    return new Set([...this.drafts.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
+  }
+
   /** Sets the draft of the node; an existing one is replaced. */
   set(planId: string, nodeId: string, draft: AiDraft): void {
     this.drafts.set(keyOf(planId, nodeId), draft);

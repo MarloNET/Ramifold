@@ -6,7 +6,7 @@ import type { AiDraftStore } from "./ai-draft-store";
 import type { EditLockRegistry } from "./edit-lock-registry";
 import { NodeNotFoundError, PlanReadOnlyError, ResultLockedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
-import { buildTree } from "./tree-model";
+import { buildTreeDto } from "./tree-model";
 
 // Results of a node (TechSpec 2.5 "Speichern", REQ-042, REQ-073): each save writes a new version file in one job of the
 // plan's WriteQueue; earlier versions stay unchanged, and the latest version is the current result. While a summary
@@ -19,7 +19,7 @@ export class ResultService {
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "getLoaded" | "writeResultVersion">;
-      aiDraftStore: Pick<AiDraftStore, "delete">;
+      aiDraftStore: Pick<AiDraftStore, "delete" | "nodeIdsWithDraft">;
       editLockRegistry: Pick<EditLockRegistry, "view">;
       clock?: Clock;
     },
@@ -48,7 +48,7 @@ export class ResultService {
     return {
       result: { versionId: version.id, status: version.status, content: version.content, savedAt: version.createdAt },
       backflow: [],
-      tree: buildTree(plan),
+      tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)),
     };
   }
 

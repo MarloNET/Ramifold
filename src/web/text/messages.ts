@@ -98,6 +98,8 @@ export const messages = {
   "UI-003.expand": "Expand",
   "UI-003.collapse": "Collapse",
   "UI-003.draft": "Draft",
+  "UI-003.aiDraftNotice": "There is an unsaved AI draft for this node.",
+  "UI-003.reviewAiDraft": "Review AI draft",
   "UI-003.aiRunning": "AI running",
   "UI-003.objective": "Objective",
   "UI-003.noObjective": "No objective.",

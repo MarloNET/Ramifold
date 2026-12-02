@@ -20,22 +20,25 @@ import { messages } from "../../text/messages";
 // after "Continue" (also after `409 consent_required`), "Cancel"/ESC send nothing. While a summary runs for this node,
 // in every window (events `ai_request_started`/`ai_request_finished`) "Edit result" and "Summarize with AI" are
 // `aria-disabled` and the running indicator "AI request running in <number> <title>" (`loader-circle`, `role="status"`)
-// shows below the head. The hint about an unsaved AI draft, the result lock between windows (MSG-011), the replace
-// dialog UI-010, MSG-003 and MSG-016 follow with their tasks.
+// shows below the head. An unedited AI draft has the info banner with "Review AI draft". The result lock between
+// windows (MSG-011), the replace dialog UI-010, MSG-003 and MSG-016 follow with their tasks.
 
 export function ResultSection(props: {
   api: ApiClient;
   planId: string;
   node: { id: string; number: string | null; title: string };
   result: NodeDetailDto["result"];
+  aiDraft: NodeDetailDto["aiDraft"];
+  resultLock: NodeDetailDto["resultLock"];
   backflow: NodeDetailDto["backflow"];
   onEditResult: () => void;
+  onReviewAiDraft: () => void;
   /** After `202` of the summary request. */
   onSummaryRequested: (requested: RequestSummaryResponseDto) => void;
   /** "Edit result", so that the focus can return to it when the editor closes (UI-004 "Discard draft"). */
   editResultRef?: Ref<HTMLButtonElement>;
 }) {
-  const { api, planId, node, result, backflow, onEditResult, onSummaryRequested, editResultRef } = props;
+  const { api, planId, node, result, aiDraft, resultLock, backflow, onEditResult, onReviewAiDraft, onSummaryRequested, editResultRef } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const [dataNotice, setDataNotice] = useState(false);
@@ -67,6 +70,14 @@ export function ResultSection(props: {
   return (
     <section className="node-section" aria-labelledby="result-heading">
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}
+      {aiDraft !== null && resultLock === "free" && (
+        <Banner variant="info">
+          <div className="result-draft-notice">
+            <span>{messages["UI-003.aiDraftNotice"]}</span>
+            <button type="button" className="button" onClick={onReviewAiDraft}>{messages["UI-003.reviewAiDraft"]}</button>
+          </div>
+        </Banner>
+      )}
       <div className="node-section__head">
         <h2 id="result-heading">{messages["UI-003.result"]}</h2>
         <StatusBadge kind={result?.status ?? "open"} />

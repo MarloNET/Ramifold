@@ -79,7 +79,8 @@ const guard = new InstanceGuard({
       errorReporter,
       clock: systemClock,
     });
-    const treeEditService = new TreeEditService({ planRegistry, clock: systemClock });
+    const aiDraftStore = new AiDraftStore();
+    const treeEditService = new TreeEditService({ planRegistry, aiDraftStore, clock: systemClock });
     const suggestionService = new SuggestionService({
       planRegistry,
       areaStore,
@@ -88,7 +89,6 @@ const guard = new InstanceGuard({
       treeEditService,
       agent: agentGateway,
     });
-    const aiDraftStore = new AiDraftStore();
     const editLockRegistry = new EditLockRegistry();
     const summaryService = new SummaryService({
       planRegistry,
