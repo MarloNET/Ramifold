@@ -9,7 +9,7 @@ Slice 0.1, Design-Klarstellung innerhalb REQ-073, keine neuen Screens. Der Plane
 | Deine Vorgabe (Quelle) | Unsere Auslegung | Beispiel |
 |---|---|---|
 | Eine Ergebnisbearbeitung wird nur nach Bestätigung ersetzt, ihr Text bleibt während der Zusammenfassung lesbar und bei Fehler oder Abbruch erhalten (REQ-073, AC-06/-07) | „Summarize with AI“ steht auch im Editor (UI-004). Gibt es etwas Ungespeichertes zu ersetzen, fragt zuerst „Replace the unsaved draft?“; der Editor bleibt dabei offen, nur lesbar. | Der Planer bearbeitet Knoten 2.2 seit zehn Minuten und klickt in der Fußleiste „Summarize with AI“ → Dialog (Fokus auf „Keep my draft“) → „Summarize and replace“ → der Editor bleibt mit seinem Text sichtbar, gesperrt, darüber „AI request running in 2.2 Embedding-Modell. A summary is being created. The draft stays untouched until it arrives.“ mit „Stop“. Bricht die KI ab, steht dort die Fehlermeldung, sein Text ist unverändert und wieder bearbeitbar; kommt die Zusammenfassung, ersetzt sie den Text („AI draft, not saved yet“). |
-| Nur ein ungespeicherter Ergebnisentwurf braucht die Bestätigung (AC-REQ-073-03/-04) | Ist nichts Ungespeichertes da, startet die Anfrage ohne Dialog. | Der Planer öffnet „Edit result“ bei „No result yet“ und klickt bei leerem Feld „Summarize with AI“ → Anfrage startet direkt. Gleiches gilt bei „Edit result“ mit noch unverändertem gespeicherten Text. |
+| Nur ein ungespeicherter Ergebnisentwurf braucht die Bestätigung (AC-REQ-073-03/-04) | Ist nichts Ungespeichertes da, startet die Anfrage ohne Dialog. | Der Planer öffnet „Edit result“ bei „No result yet“ und klickt bei leerem Feld „Summarize with AI“ → Anfrage startet direkt. Gleiches gilt bei „Edit result“ mit noch unverändertem gespeicherten Text, solange der Knoten keinen KI-Entwurf hat; mit KI-Entwurf fragt der Dialog auch dann. |
 | Erneutes Öffnen eines Knotens mit Ergebnisbearbeitung | Der Klick auf den Knoten öffnet wieder den Editor (UI-004) mit dem unveränderten Text, nicht die Ergebnisansicht. | Der Planer wechselt zu Knoten 3 und zurück zu 2.2 („Draft“ im Baum) → Editor mit seinem Text, „Summarize with AI“ in Reichweite. |
 
 ![UI-004 Editor mit „Summarize with AI“](screens/UI-004-result-editor/default.png)
@@ -29,7 +29,7 @@ Slice 0.1, Design-Klarstellung innerhalb REQ-073, keine neuen Screens. Der Plane
 |---|---|---|---|
 | Auslöser als Button in der UI-004-Fußleiste | eigene Ansicht, Menüpunkt, Editor oberhalb des Chats | kein neuer Screen, Aktion dort, wo der Text steht | leicht |
 | Knoten mit Ergebnisbearbeitung öffnet UI-004 | UI-003 mit Hinweis | AC-REQ-073-02: Arbeit geht dort weiter, wo sie verlassen wurde; Auslöser in Reichweite | mittel (siehe Annahme 1) |
-| Dialog UI-010 nur bei Ungespeichertem (KI-Entwurf, geänderter oder eingegebener Text); bei leerem Feld oder unverändertem gespeicherten Text direkt starten | Dialog immer | Dialog würde „unsaved draft“ sagen, obwohl nichts verloren geht; Requirements verlangen ihn nur für Ungespeichertes | leicht |
+| Dialog UI-010 nur bei Ungespeichertem (KI-Entwurf, geänderter oder eingegebener Text); bei leerem Feld oder unverändertem gespeicherten Text ohne KI-Entwurf direkt starten | Dialog immer | Dialog würde „unsaved draft“ sagen, obwohl nichts verloren geht; Requirements verlangen ihn nur für Ungespeichertes | leicht |
 
 ### Bewusst nicht enthalten
 - Kein Chat und keine Knotenaktionen im Editor (siehe Annahme 1). *Beispiel:* Im Editor von 2.2 gibt es kein „Rename“.
