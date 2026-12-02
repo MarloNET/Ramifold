@@ -1,5 +1,6 @@
 # UI-010 – Ergebnisentwurf ersetzen? (Bestätigungsdialog)
 
+- Öffnet nur, wenn etwas Ungespeichertes ersetzt würde: in UI-003 bei KI-Entwurf, in UI-004 bei KI-Entwurf oder bei Ergebnisbearbeitung mit geändertem bzw. eingegebenem Text. Bei leerem Feld oder unverändertem gespeichertem Text in UI-004 startet die Anfrage ohne diesen Dialog (FIND-2, Korrekturrunde 2).
 - Zweck: Vor einer neuen Zusammenfassung bestätigen lassen, dass ein vorhandener Ergebnisentwurf ersetzt werden darf.
 - Flows: FLOW-005 (geöffnet aus UI-003 oder UI-004, seit 0.4.7)
 - Anforderungen: REQ-073 (Regel 2), REQ-041; AC-REQ-073-*
