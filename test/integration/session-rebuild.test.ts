@@ -242,8 +242,9 @@ describe("session lost: rebuilt from the saved chat (REQ-029)", () => {
     expect(runs[0]).toMatchObject({ resumeId: entry.sessionId, forked: false, stdin: "Und für englische Texte?" });
     expect(runs[1]).toMatchObject({ resumeId: null, forked: false, stdin: "Und für englische Texte?" });
     expect(history(runs[1]!.context)).toEqual(conversation(before));
-    // One request: one start and one end in the window.
-    expect(session.events.filter((event) => event.data.requestId === sent.body.requestId).map((event) => event.name)).toEqual([
+    // One request: one start and one end in the window (the live parts `ai_chunk` in between aside).
+    const requestEvents = session.events.filter((event) => event.data.requestId === sent.body.requestId && event.name !== "ai_chunk");
+    expect(requestEvents.map((event) => event.name)).toEqual([
       "ai_request_started",
       "ai_request_finished",
     ]);

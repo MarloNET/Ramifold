@@ -36,7 +36,6 @@ import { titleRule } from "../../shared/validation-rules";
 import type { AiDraftStore } from "./ai-draft-store";
 import type { AiRequestCoordinator } from "./ai-request-coordinator";
 import { computeBackflow } from "./backflow";
-import { projectChat } from "./chat-projection";
 import type { ChatService } from "./chat-service";
 import type { ConsentService } from "./consent-service";
 import type { EditLockRegistry } from "./edit-lock-registry";
@@ -63,7 +62,7 @@ export class PlanService {
       resultService: Pick<ResultService, "saveResult" | "releaseResultLock">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
-      chatService: Pick<ChatService, "sendMessage" | "runningChat" | "previewContext">;
+      chatService: Pick<ChatService, "sendMessage" | "chatView" | "previewContext">;
       suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions" | "accept">;
       summaryService: Pick<SummaryService, "requestSummary">;
       aiDraftStore: Pick<AiDraftStore, "get">;
@@ -182,7 +181,7 @@ export class PlanService {
           ? null
           : { versionId: version.id, status: version.status, content: version.content, savedAt: version.createdAt },
       backflow: computeBackflow(tree, plan.results, nodeId),
-      chat: projectChat(plan.chats.get(nodeId) ?? null, this.deps.chatService.runningChat(planId, nodeId)),
+      chat: this.deps.chatService.chatView(planId, nodeId, plan.chats.get(nodeId) ?? null),
       aiDraft: this.deps.aiDraftStore.get(planId, nodeId),
       suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),
       resultLock: this.deps.editLockRegistry.view(planId, nodeId),

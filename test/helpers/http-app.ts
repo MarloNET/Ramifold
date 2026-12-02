@@ -85,7 +85,7 @@ export async function startTestApp(
     windowHub,
     errorReporter,
   });
-  const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, agent: agentGateway, errorReporter });
+  const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, windowHub, agent: agentGateway, errorReporter });
   const treeEditService = new TreeEditService({ planRegistry });
   const suggestionService = new SuggestionService({
     planRegistry,

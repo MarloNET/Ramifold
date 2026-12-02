@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONNECTED_WAIT_MS, WindowHub, type AgentFindingSource } from "../../src/server/events/window-hub";
-import { connectedEventSchema, type AgentFindingDto } from "../../src/shared/sse-events";
+import { aiChunkEventSchema, connectedEventSchema, type AgentFindingDto } from "../../src/shared/sse-events";
 
 // WindowHub (TechSpec 2.2, 2.6): `connected` carries the finding about Claude Code once the first check is done,
 // at the latest after 3 s with `checking`.
@@ -170,11 +170,33 @@ describe("WindowHub AI request events (TechSpec 2.6)", () => {
     const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: true, agent: checkedAgent({ status: "ok", version: "2.1.300" }) });
     const a = new FakeStream();
     const b = new FakeStream();
-    hub.open(a);
+    const windowA = hub.open(a);
     hub.open(b);
     await vi.waitFor(() => expect([a.written.length, b.written.length]).toEqual([1, 1]));
-    return { hub, a, b };
+    return { hub, a, b, windowA };
   }
+
+  it("REQ-020, CC-07: sends ai_chunk only to the requesting window, each part as its own event in order", async () => {
+    const { hub, a, b, windowA } = await connectedHub();
+    const chunk = (seq: number, text: string) => ({ requestId: INFO.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R8M1", seq, text, saved: true });
+    hub.aiChunk(windowA, chunk(1, "## Simu"));
+    hub.aiChunk(windowA, chunk(2, "lated"));
+    expect(b.written).toHaveLength(1);
+    const events = a.written.slice(1).map((written) => {
+      const [eventLine, dataLine] = written.split("\n");
+      expect(eventLine).toBe("event: ai_chunk");
+      return aiChunkEventSchema.parse(JSON.parse(dataLine!.slice("data: ".length)));
+    });
+    expect(events).toEqual([chunk(1, "## Simu"), chunk(2, "lated")]);
+  });
+
+  it("sends no ai_chunk to a closed or unknown window", async () => {
+    const { hub, a, b, windowA } = await connectedHub();
+    a.emit("close");
+    hub.aiChunk(windowA, { requestId: INFO.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R8M1", seq: 1, text: "x", saved: true });
+    hub.aiChunk("01JDQ7Z8M3A6Y2W4X5V7T9R8ZZ", { requestId: INFO.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R8M1", seq: 1, text: "x", saved: true });
+    expect([a.written.length, b.written.length]).toEqual([1, 1]);
+  });
 
   it("sends ai_request_started and ai_request_finished to all connected windows", async () => {
     const { hub, a, b } = await connectedHub();

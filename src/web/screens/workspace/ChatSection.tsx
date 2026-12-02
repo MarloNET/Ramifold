@@ -9,7 +9,8 @@ import { ChatMessageView } from "./ChatMessageView";
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
 // (`role="log"`, `aria-live="polite"`); empty: "No messages yet.". Opening a node scrolls the node area to the end;
 // new messages keep the end in view unless the planner has scrolled up (DER-23-03): the sent question at once, the
-// answer after the end of the run. Below the history the chat input (ChatComposer).
+// live parts of the running answer as they arrive (task #113), the answer after the end of the run. Below the history
+// the chat input (ChatComposer).
 // Running indicator (TechSpec 2.7 "Laufanzeige", CC-07; task #112): while a chat request of the instance runs in this
 // node (`aiRequest` from `ai_request_started`/`ai_request_finished`), its answer shows "AI request running in <Nr>
 // <Titel>". The requesting window has the running answer from its reload after `202`; a window that loaded the chat
@@ -49,15 +50,18 @@ export function ChatSection(props: { nodeId: string; entries: readonly ChatEntry
   const aiRequest = useWindowState((s) => s.aiRequest);
   const running = aiRequestIn(aiRequest, planId, nodeId);
   const entries = useMemo(() => shownChatEntries(props.entries, running), [props.entries, running]);
+  /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
+  const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));
   const sectionRef = useRef<HTMLElement>(null);
-  const shown = useRef<{ nodeId: string; count: number; atEnd: boolean } | null>(null);
+  const shown = useRef<{ nodeId: string; count: number; liveLength: number; atEnd: boolean } | null>(null);
 
   useLayoutEffect(() => {
     const scroller = scrollContainer(sectionRef.current!);
     const previous = shown.current;
     const opened = previous === null || previous.nodeId !== nodeId;
-    if (opened || (entries.length > previous.count && previous.atEnd)) scroller.scrollTop = scroller.scrollHeight;
-    shown.current = { nodeId, count: entries.length, atEnd: isAtEnd(scroller) };
+    const grown = !opened && (entries.length > previous.count || liveLength > previous.liveLength);
+    if (opened || (grown && previous.atEnd)) scroller.scrollTop = scroller.scrollHeight;
+    shown.current = { nodeId, count: entries.length, liveLength, atEnd: isAtEnd(scroller) };
     // The document scrolls below 1024 px; its scroll events go to the window.
     const target = scroller === document.scrollingElement ? window : scroller;
     const remember = () => {
@@ -65,7 +69,7 @@ export function ChatSection(props: { nodeId: string; entries: readonly ChatEntry
     };
     target.addEventListener("scroll", remember, { passive: true });
     return () => target.removeEventListener("scroll", remember);
-  }, [nodeId, entries]);
+  }, [nodeId, entries, liveLength]);
 
   return (
     <section ref={sectionRef} className="node-section" aria-labelledby="chat-heading">

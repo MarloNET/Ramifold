@@ -4,8 +4,8 @@ import type { ChatEventLine, ChatHeaderLine, NodeFile, SessionEntry } from "../.
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
-import { ChatService } from "../../src/server/plan/chat-service";
-import type { AiRequestFinishedEvent } from "../../src/shared/sse-events";
+import { CHAT_TEXT_WRITE_INTERVAL_MS, ChatService } from "../../src/server/plan/chat-service";
+import type { AiChunkEvent, AiRequestFinishedEvent } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
 
 // ChatService with test doubles (TechSpec 2.7, 2.8, FIND-039): sending appends the question before the run, plans
@@ -42,6 +42,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
   const sessions: Array<{ chatId: string; entry: SessionEntry; slotHeld: boolean }> = [];
   const reports: ErrorReport[] = [];
   const finished: AiRequestFinishedEvent[] = [];
+  const chunks: Array<{ windowId: string; event: AiChunkEvent }> = [];
   const specs: AgentRunSpec[] = [];
   let endRun!: (result: AgentRunResult) => void;
   const planRegistry = { getLoaded: async () => ({ state: "writable" as const, planId: PLAN_ID, plan, stamp: null as never }) };
@@ -76,6 +77,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
       writeSessionEntry: async (chatId, entry) => void sessions.push({ chatId, entry, slotHeld: coordinator.running !== null }),
     },
     aiRequestCoordinator: coordinator,
+    windowHub: { aiChunk: (windowId, event) => void chunks.push({ windowId, event }) },
     agent: { kind: "claude-code", capabilities: { canForkSession: true } },
     errorReporter,
     clock: { now: () => NOW },
@@ -97,7 +99,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
     await vi.waitFor(() => expect(specs).toHaveLength(count + 1));
   };
   const chatLines = () => [...files.values()][0]?.lines ?? [];
-  return { service, coordinator, plan, files, sessions, reports, finished, specs, send, finishRun, endRunAndWaitForNext, chatLines };
+  return { service, coordinator, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines };
 }
 
 const failed = (cause: Extract<AgentRunResult, { outcome: "failed" }>["cause"]): AgentRunResult => ({
@@ -106,6 +108,98 @@ const failed = (cause: Extract<AgentRunResult, { outcome: "failed" }>["cause"]):
   sessionId: null,
   exitCode: 1,
   signal: null,
+});
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("ChatService live parts (TechSpec 2.7 \"Während des Laufs\", REQ-020)", () => {
+  it("AC-REQ-020-01: every text part goes at once as its own ai_chunk to the requesting window, seq from 1", async () => {
+    const t = setup();
+    const { requestId } = await t.send();
+    const spec = t.specs[0]!;
+    spec.onText("## Simu");
+    expect(t.chunks).toHaveLength(1);
+    spec.onText("lated");
+    const answerId = t.service.runningChat(PLAN_ID, NODE)!.aiMessageId;
+    expect(t.chunks).toEqual([
+      { windowId: WINDOW, event: { requestId, messageId: answerId, seq: 1, text: "## Simu", saved: true } },
+      { windowId: WINDOW, event: { requestId, messageId: answerId, seq: 2, text: "lated", saved: true } },
+    ]);
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" });
+    expect(t.chatLines().find((line) => line.t === "ai_start")!.id).toBe(answerId);
+  });
+
+  it("writes the collected parts as one ai_text at the latest 1 s after the oldest unwritten part, the rest at the end", async () => {
+    const t = setup();
+    const { messageId } = await t.send();
+    const spec = t.specs[0]!;
+    const answerLines = () => t.chatLines().filter((line) => line.t !== "planner_message").map(({ at: _at, ...rest }) => rest);
+    spec.onText("A");
+    await sleep(300);
+    spec.onText("B");
+    expect(answerLines()).toEqual([]);
+    await sleep(CHAT_TEXT_WRITE_INTERVAL_MS);
+    const answerId = t.service.runningChat(PLAN_ID, NODE)!.aiMessageId;
+    expect(answerLines()).toEqual([
+      { t: "ai_start", id: answerId, replyTo: messageId, sessionRebuilt: false },
+      { t: "ai_text", id: answerId, text: "AB" },
+    ]);
+    spec.onText("C");
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, ["D"]);
+    expect(answerLines()).toEqual([
+      { t: "ai_start", id: answerId, replyTo: messageId, sessionRebuilt: false },
+      { t: "ai_text", id: answerId, text: "AB" },
+      { t: "ai_text", id: answerId, text: "CD" },
+      { t: "ai_end", id: answerId, status: "complete" },
+    ]);
+    // ai_start carries the time of the first part.
+    expect(t.chatLines().find((line) => line.t === "ai_start")).toMatchObject({ at: NOW.toISOString() });
+  });
+
+  it("while running, the chat of the node shows the running answer without text (CC-07; the window has the live parts)", async () => {
+    const t = setup();
+    await t.send();
+    t.specs[0]!.onText("Teil 1");
+    await sleep(CHAT_TEXT_WRITE_INTERVAL_MS + 100);
+    const view = t.service.chatView(PLAN_ID, NODE, t.plan.chats.get(NODE) ?? null);
+    expect(view.entries.at(-1)).toMatchObject({ kind: "ai", status: "running", text: "" });
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" });
+    expect(t.service.chatView(PLAN_ID, NODE, t.plan.chats.get(NODE) ?? null).entries.at(-1)).toMatchObject({ status: "complete", text: "Teil 1" });
+  });
+
+  it("a failed intermediate write: one save_failed report, later parts with saved: false and not written, the end saved: false", async () => {
+    const t = setup();
+    await t.send();
+    const append = t.service["deps"].areaStore.appendChat;
+    t.service["deps"].areaStore.appendChat = async () => {
+      throw errnoError("EIO");
+    };
+    const spec = t.specs[0]!;
+    spec.onText("A");
+    await sleep(CHAT_TEXT_WRITE_INTERVAL_MS + 100);
+    t.service["deps"].areaStore.appendChat = append;
+    spec.onText("B");
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, [], SESSION);
+    expect(t.chunks.map(({ event }) => event.saved)).toEqual([true, false]);
+    expect(t.chatLines().map((line) => line.t)).toEqual(["planner_message"]);
+    expect(t.reports).toEqual([expect.objectContaining({ kind: "save_failed", cause: "file_system_error", detail: "EIO" })]);
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "complete", saved: false })]);
+    expect(t.sessions).toEqual([]);
+  });
+
+  it("node deleted while parts are written: nothing more written, later parts saved: false, failed with node_deleted", async () => {
+    const t = setup();
+    await t.send();
+    t.plan.nodes = t.plan.nodes.filter((candidate) => candidate.id !== NODE);
+    const spec = t.specs[0]!;
+    spec.onText("A");
+    await sleep(CHAT_TEXT_WRITE_INTERVAL_MS + 100);
+    spec.onText("B");
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" });
+    expect(t.chunks.map(({ event }) => event.saved)).toEqual([true, false]);
+    expect(t.chatLines().map((line) => line.t)).toEqual(["planner_message"]);
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", reason: "node_deleted", saved: false })]);
+  });
 });
 
 describe("ChatService.sendMessage", () => {
