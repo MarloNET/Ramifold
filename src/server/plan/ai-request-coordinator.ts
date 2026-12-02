@@ -31,8 +31,8 @@ export type AiRequestEnd = Pick<AiRequestFinishedEvent, "outcome" | "cause" | "s
 
 /**
  * Context, message for stdin and session of a run, built in step 7 while the slot is held (TechSpec 2.6, 2.8).
- * `fallbackContext` (suggestions, summary): the context with the whole chat for the one new run after a fork ended
- * with `session_unknown`.
+ * `fallbackContext`: the context with the whole chat for the one new run after a fork (suggestions, summary) or a
+ * resumed chat session ended with `session_unknown` (TechSpec 2.7, 2.8).
  */
 export type AiRequestRun = { context: string; message: string; session: AgentSession; fallbackContext?: string };
 
@@ -51,6 +51,8 @@ export type AiRequestOrder = {
   prepare(requestId: string): Promise<AiRequestRun>;
   onText?(text: string): void;
   onSessionId?(sessionId: string): void;
+  /** Called right before the one new run after `session_unknown` starts (chat: the session is rebuilt, TechSpec 2.7). */
+  onFallback?(): void;
   /**
    * End of the request, before the slot is freed: kind-specific saving (chat: answer and session entry, TechSpec
    * 2.7). Without it, or if it throws, the end is derived from the result with `saved: false`.
@@ -212,15 +214,16 @@ export class AiRequestCoordinator {
   }
 
   /**
-   * Waits for the run; a fork that ends with `session_unknown` is followed by exactly one new run under the same
-   * requestId (TechSpec 2.8 "Ablauf bei Vorschlägen und Zusammenfassung"): the context file is written anew with the
-   * whole chat, the settings file and the task on stdin stay the same, and the slot is kept. A fallback run never gets
-   * a further fallback. Stop or the orderly shutdown before the fallback starts, also while its files are written, end
-   * the request as aborted or `instance_stopped` without a second run.
+   * Waits for the run; a fork or a resumed chat session that ends with `session_unknown` is followed by exactly one new
+   * run under the same requestId (TechSpec 2.7 "Ende des Laufs (Chat)", 2.8 "Ablauf bei Vorschlägen und
+   * Zusammenfassung"): the context file is written anew with the whole chat, the settings file and the message on stdin
+   * stay the same, and the slot is kept. A fallback run never gets a further fallback. Stop or the orderly shutdown
+   * before the fallback starts, also while its files are written, end the request as aborted or `instance_stopped`
+   * without a second run.
    */
   private async runToEnd(slot: Slot, order: AiRequestOrder, spec: AgentRunSpec, fallbackContext: string | undefined): Promise<void> {
     let result = await slot.handle!.done;
-    if (result.outcome === "failed" && result.cause === "session_unknown" && spec.session.mode === "fork" && fallbackContext !== undefined) {
+    if (result.outcome === "failed" && result.cause === "session_unknown" && spec.session.mode !== "new" && fallbackContext !== undefined) {
       if (slot.abortRequested) result = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
       else if (this.stopping) result = { ...result, cause: "instance_stopped" };
       else {
@@ -231,6 +234,7 @@ export class AiRequestCoordinator {
         if (written && slot.abortRequested) result = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
         else if (written && this.stopping) result = { ...result, cause: "instance_stopped" };
         else if (written) {
+          order.onFallback?.();
           const handle = await this.run(fallback).catch(() => undefined);
           if (handle !== undefined) {
             slot.handle = handle;

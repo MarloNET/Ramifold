@@ -25,6 +25,7 @@ export const messages = {
   "MSG-002.file_system_error": "A file system error occurred. Details are in the terminal and the error log.",
   "MSG-002.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
   "MSG-004": "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
+  "MSG-008": "Session was rebuilt from the saved chat history.",
   "MSG-009": "The AI returned no usable suggestions. The plan is unchanged. Try again.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces

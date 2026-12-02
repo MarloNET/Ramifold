@@ -172,6 +172,19 @@ describe("ChatMessageView", () => {
     expect(html).toContain("Welche?");
   });
 
+  it("DER-48-01: an answer of a rebuilt session has the system line MSG-008 directly before it, without symbol; other answers have none", () => {
+    const answer = (sessionRebuilt: boolean) =>
+      renderToStaticMarkup(
+        <ChatMessageView
+          entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Antwort", at: null, status: "complete", cause: null, sessionRebuilt, derived: false, resendable: false }}
+        />,
+      );
+    const html = answer(true);
+    expect(html.startsWith('<p class="chat-system-line">Session was rebuilt from the saved chat history.</p><div class="chat-message" data-sender="ai">')).toBe(true);
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="ai-sender"']);
+    expect(answer(false)).not.toContain("chat-system-line");
+  });
+
   it("shows the text as Markdown (AC-REQ-048-01)", () => {
     const html = renderToStaticMarkup(
       <ChatMessageView

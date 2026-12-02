@@ -9,6 +9,8 @@ import { messages } from "../../text/messages";
 // with tasks #109, #116, #98. A derived answer without time shows no time (TechSpec 2.7, MAR-1553).
 // The running answer shows its delivered text and below it the running indicator "AI request running in <Nr> <Titel>"
 // with the symbol `ai-running` (`role="status"`, TechSpec 2.7 "Laufanzeige", DER-44-01); "Stop" follows with #114.
+// An answer of a rebuilt session has the system line MSG-008 directly before it, a quiet text line without symbol
+// (TechSpec 2.7, AL-01).
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -26,21 +28,24 @@ export function formatChatTime(at: string): string {
 export function ChatMessageView({ entry, running = null }: { entry: ChatEntryDto; running?: AiRequestInfo | null }) {
   const sender = entry.kind === "planner" ? "you" : "ai";
   return (
-    <div className="chat-message" data-sender={sender}>
-      <div className="chat-message__head">
-        <span className="chat-message__sender">
-          {sender === "ai" && <Icon name="ai-sender" />}
-          {sender === "ai" ? messages["UI-003.senderAi"] : messages["UI-003.senderYou"]}
-        </span>
-        {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
+    <>
+      {entry.kind === "ai" && entry.sessionRebuilt && <p className="chat-system-line">{messages["MSG-008"]}</p>}
+      <div className="chat-message" data-sender={sender}>
+        <div className="chat-message__head">
+          <span className="chat-message__sender">
+            {sender === "ai" && <Icon name="ai-sender" />}
+            {sender === "ai" ? messages["UI-003.senderAi"] : messages["UI-003.senderYou"]}
+          </span>
+          {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
+        </div>
+        {entry.text !== "" && <MarkdownView text={entry.text} />}
+        {running !== null && entry.kind === "ai" && entry.status === "running" && (
+          <p className="chat-message__running" role="status">
+            <Icon name="ai-running" />
+            {messages["UI-003.aiRequestRunning"](running.nodeNumber, running.nodeTitle)}
+          </p>
+        )}
       </div>
-      {entry.text !== "" && <MarkdownView text={entry.text} />}
-      {running !== null && entry.kind === "ai" && entry.status === "running" && (
-        <p className="chat-message__running" role="status">
-          <Icon name="ai-running" />
-          {messages["UI-003.aiRequestRunning"](running.nodeNumber, running.nodeTitle)}
-        </p>
-      )}
-    </div>
+    </>
   );
 }

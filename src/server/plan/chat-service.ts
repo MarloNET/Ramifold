@@ -1,7 +1,7 @@
 import type { ContextPreviewDto, SendChatMessageRequestDto, SendChatMessageResponseDto } from "../../shared/api-schemas";
 import type { CauseCode } from "../../shared/codes";
 import { nonEmptyTextRule } from "../../shared/validation-rules";
-import type { AgentRunResult, AgentSession } from "../agent/agent-port";
+import type { AgentRunResult } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { ChatFileWithoutNewlineError } from "../area/chat-file";
 import type { ChatEventLine } from "../area/file-schemas";
@@ -11,7 +11,7 @@ import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, contextFingerprint, contextWithHistory, type ContextNode } from "../context/context-builder";
 import type { ChatEntry } from "../context/history-messages";
 import { renderHistory } from "../context/history-renderer";
-import { planSession, sessionEntryAfterChatRun, type ChatRunOutcome } from "../context/session-planner";
+import { planSession, sessionEntryAfterChatRun, type ChatRunOutcome, type SessionPlan } from "../context/session-planner";
 import { newId } from "../ids";
 import type { ErrorReporter } from "../observability/error-reporter";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
@@ -23,8 +23,9 @@ import { buildTree, latestResultVersion } from "./tree-model";
 // Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
 // (the only access to the agent). Step 6 appends the question, step 7 builds the context and plans the session
 // (TechSpec 2.8); at the end the answer and the session entry are saved before the slot is freed (FIND-039). Every
-// write is one job of the plan's WriteQueue. Live parts (`ai_chunk`), resend and the rebuild after `session_unknown`
-// follow with tasks #113, #116 and #118: the answer is written as a whole at the end of the run.
+// write is one job of the plan's WriteQueue. A resumed session that Claude Code no longer knows (`session_unknown`) is
+// rebuilt once with the whole chat (TechSpec 2.7, 2.8, REQ-029). Live parts (`ai_chunk`) and resend follow with tasks
+// #113 and #116: the answer is written as a whole at the end of the run.
 
 /** A chat request from the appended question to its end. */
 type ChatRun = {
@@ -37,6 +38,8 @@ type ChatRun = {
   fingerprint: string;
   historyThroughMessageId: string | null;
   sessionRebuilt: boolean;
+  /** Last message of the history of the one new session after `session_unknown`; null without a resumed session. */
+  rebuildHistoryThroughMessageId: string | null;
   sessionId: string | null;
   /** Text parts of the answer so far. */
   answer: string;
@@ -89,6 +92,7 @@ export class ChatService {
       fingerprint: "",
       historyThroughMessageId: null,
       sessionRebuilt: false,
+      rebuildHistoryThroughMessageId: null,
       sessionId: null,
       answer: "",
       firstTextAt: null,
@@ -110,8 +114,11 @@ export class ChatService {
           run.answer += text;
         },
         onSessionId: (sessionId) => (run.sessionId = sessionId),
+        onFallback: () => this.rebuildSession(run),
         finish: (result) => this.finish(run, result),
       });
+      // No session entry on this machine, but earlier messages: the session was lost (TechSpec 2.8, AC-REQ-029-03).
+      if (run.sessionRebuilt) await this.reportSessionRebuilt(run);
       return { requestId, messageId: run.questionId };
     } catch (error) {
       if (this.current === run) this.current = null;
@@ -154,19 +161,46 @@ export class ChatService {
     const entries = projectChat(plan.chats.get(run.nodeId) ?? null).entries.filter((entry) =>
       entry.kind === "planner" ? entry.id !== run.questionId : entry.replyTo !== run.questionId,
     );
-    const { fingerprint, session, context } = await this.nextContext(run.planId, run.nodeId, entries);
+    const { fingerprint, session, context, rebuild } = await this.nextContext(run.planId, run.nodeId, entries);
     run.fingerprint = fingerprint;
     run.historyThroughMessageId = session.historyThroughMessageId;
     run.sessionRebuilt = session.sessionRebuilt;
-    const agentSession: AgentSession =
-      session.mode === "resume" && session.sessionId !== null ? { mode: "resume", sessionId: session.sessionId } : { mode: "new" };
-    return { context, message: run.text, session: agentSession };
+    if (session.mode === "resume" && session.sessionId !== null && rebuild !== null) {
+      run.rebuildHistoryThroughMessageId = rebuild.session.historyThroughMessageId;
+      return { context, message: run.text, session: { mode: "resume", sessionId: session.sessionId }, fallbackContext: rebuild.context };
+    }
+    return { context, message: run.text, session: { mode: "new" } };
+  }
+
+  /**
+   * Claude Code reported `session_unknown` for the resumed session (TechSpec 2.7 "Ende des Laufs (Chat)"): the one new
+   * run gets all earlier messages; its answer shows MSG-008 and its session is stored. The failed run gave no answer.
+   */
+  private rebuildSession(run: ChatRun): void {
+    run.sessionRebuilt = true;
+    run.historyThroughMessageId = run.rebuildHistoryThroughMessageId;
+    run.sessionId = null;
+    run.answer = "";
+    run.firstTextAt = null;
+    void this.reportSessionRebuilt(run);
+  }
+
+  /** `ai_session_rebuilt` (TechSpec 2.14, REQ-063): one terminal line and one log entry per rebuilt session. */
+  private async reportSessionRebuilt(run: ChatRun): Promise<void> {
+    try {
+      const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
+      const nodeNumber = buildTree(plan).find((node) => node.id === run.nodeId)?.number ?? null;
+      await this.deps.errorReporter.report({ kind: "ai_session_rebuilt", planId: run.planId, nodeId: run.nodeId, nodeNumber });
+    } catch {
+      // Reporting is best effort; the chat goes on.
+    }
   }
 
   /**
    * The context of the next chat message of a node (TechSpec 2.8): base text and fingerprint from the saved plan, the
    * session entry of the chat, and planSession deciding between resume and a new session with history. The only place
-   * that builds it, so the run and GET …/context never differ (AC-REQ-036-01).
+   * that builds it, so the run and GET …/context never differ (AC-REQ-036-01). For a resumed session also the plan and
+   * context of the one new session after `session_unknown` (`rebuild`), else null.
    */
   private async nextContext(planId: string, nodeId: string, entries: readonly ChatEntry[]) {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
@@ -175,8 +209,12 @@ export class ChatService {
     const chat = plan.chats.get(nodeId) ?? null;
     const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
     const fingerprint = contextFingerprint(baseText);
-    const session = planSession({ kind: "chat", fingerprint, entries, sessionEntry, agent: this.deps.agent });
-    return { fingerprint, session, context: contextWithHistory(baseText, renderHistory(session.history)) };
+    const input = { kind: "chat" as const, fingerprint, entries, sessionEntry, agent: this.deps.agent };
+    const withHistory = (plan: SessionPlan) => contextWithHistory(baseText, renderHistory(plan.history));
+    const session = planSession(input);
+    const rebuildSession = session.mode === "resume" ? planSession({ ...input, sessionUnknown: true }) : null;
+    const rebuild = rebuildSession === null ? null : { session: rebuildSession, context: withHistory(rebuildSession) };
+    return { fingerprint, session, context: withHistory(session), rebuild };
   }
 
   /**
@@ -295,7 +333,7 @@ function outcomeOf(run: ChatRun, result: AgentRunResult): { outcome: Exclude<Cha
     case "aborted":
       return { outcome: "aborted", cause: result.cause };
     case "failed": {
-      // `session_unknown` is internal; the rebuild follows with task #118, until then it counts as `unknown`.
+      // `session_unknown` is internal; it reaches the end only if the one new run could not start: `unknown`.
       const cause: CauseCode = result.cause === "session_unknown" ? "unknown" : result.cause;
       if (NOT_SENT_CAUSES.includes(cause) && run.answer === "") return { outcome: "not_sent", cause };
       return { outcome: "incomplete", cause };

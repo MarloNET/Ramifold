@@ -1058,6 +1058,14 @@ code {
   }
 }
 
+/* System line MSG-008: a quiet text line without symbol, centred in the chat (TechSpec 2.7, 2.16, AL-01). */
+.chat-system-line {
+  align-self: center;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 /* Tree (PlanTree, TechSpec 2.16 "Baumzeile") */
 .tree-row {
   position: relative;

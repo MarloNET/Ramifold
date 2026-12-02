@@ -419,7 +419,7 @@ describe("AiRequestCoordinator.stopForShutdown before the process start (DER-42-
   });
 });
 
-describe("AiRequestCoordinator: fallback after session_unknown of a fork (TechSpec 2.8)", () => {
+describe("AiRequestCoordinator: fallback after session_unknown of a fork or a resumed chat session (TechSpec 2.7, 2.8)", () => {
   const SESSION = "11111111-2222-4333-8444-555555555555";
   const forkOrder = (t: ReturnType<typeof setup>, overrides: Partial<AiRequestOrder> = {}) =>
     t.order({
@@ -497,18 +497,48 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork (TechSp
     expect(again.finished).toEqual([expect.objectContaining({ outcome: "incomplete", cause: "unknown" })]);
   });
 
-  it.each([
-    ["another cause of the fork run", { mode: "fork" as const }, failed("usage_limit")],
-    ["session_unknown of a resumed chat session", { mode: "resume" as const }, failed("session_unknown")],
-  ])("no fallback for %s", async (_label, session, result) => {
+  it("no fallback for another cause of the fork run", async () => {
     const t = setup();
-    await t.coordinator.start(
-      forkOrder(t, { prepare: async () => ({ context: "c", message: "m", session: { ...session, sessionId: SESSION }, fallbackContext: "full" }) }),
-    );
-    t.end(result);
+    const onFallback = vi.fn();
+    await t.coordinator.start(forkOrder(t, { onFallback }));
+    t.end(failed("usage_limit"));
     await settle();
     expect(t.runs).toHaveLength(1);
     expect(t.finished).toHaveLength(1);
+    expect(onFallback).not.toHaveBeenCalled();
+  });
+
+  it("a resumed chat session with session_unknown gets the same one new run (TechSpec 2.7); onFallback is called once right before it", async () => {
+    const t = setup();
+    const onFallback = vi.fn(() => expect(t.runs).toHaveLength(1));
+    const { requestId } = await t.coordinator.start(
+      forkOrder(t, {
+        kind: "chat",
+        onFallback,
+        prepare: async () => ({ context: "resume ctx", message: "question", session: { mode: "resume", sessionId: SESSION }, fallbackContext: "full ctx" }),
+      }),
+    );
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(onFallback).toHaveBeenCalledOnce();
+    expect(t.runs).toHaveLength(2);
+    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "question", session: { mode: "new" } });
+    expect(t.started).toHaveLength(1);
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.runs).toHaveLength(2);
+    expect(onFallback).toHaveBeenCalledOnce();
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, kind: "chat", outcome: "incomplete", cause: "unknown" })]);
+  });
+
+  it("onFallback is not called when Stop came before the fallback", async () => {
+    const t = setup();
+    const onFallback = vi.fn();
+    const { requestId } = await t.coordinator.start(forkOrder(t, { onFallback }));
+    const aborted = t.coordinator.abort(requestId);
+    t.end(failed("session_unknown"));
+    await aborted;
+    expect(onFallback).not.toHaveBeenCalled();
   });
 
   it("no fallback without a fallback context", async () => {
