@@ -44,6 +44,7 @@ button,input,textarea{font:inherit;color:inherit}
 .btn.icon{width:var(--ctl-h);padding:0;border-color:transparent;background:transparent;color:var(--text-muted)}
 .btn.icon:hover{background:var(--hover)}
 .btn[aria-disabled=true]{color:var(--text-muted);border-color:var(--divider);background:transparent;cursor:not-allowed;opacity:.85}
+.btn.text[aria-disabled=true]{border-color:transparent;background:transparent;color:var(--text-muted)}
 .btn.primary[aria-disabled=true]{background:var(--hover);color:var(--text-muted);border-color:var(--divider)}
 .header-actions .btn{height:32px;background:var(--header-btn-bg);border-color:var(--header-btn-border);color:var(--header-text)}
 /* layout */
