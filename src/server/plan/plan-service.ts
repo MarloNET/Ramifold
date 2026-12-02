@@ -1,6 +1,7 @@
 import {
   abortAiRequestRequestSchema,
   acceptSuggestionsRequestSchema,
+  discardSuggestionsRequestSchema,
   addNodeRequestSchema,
   confirmConsentRequestSchema,
   createPlanRequestSchema,
@@ -14,6 +15,7 @@ import {
   updateNodeRequestSchema,
   type AbortAiRequestResponseDto,
   type AcceptSuggestionsResponseDto,
+  type DiscardSuggestionsResponseDto,
   type AddNodeResponseDto,
   type ConfirmConsentResponseDto,
   type ConsentDto,
@@ -63,7 +65,7 @@ export class PlanService {
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
       chatService: Pick<ChatService, "sendMessage" | "chatView" | "previewContext">;
-      suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions" | "accept">;
+      suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions" | "accept" | "discard">;
       summaryService: Pick<SummaryService, "requestSummary">;
       aiDraftStore: Pick<AiDraftStore, "get">;
       editLockRegistry: Pick<EditLockRegistry, "view">;
@@ -213,6 +215,14 @@ export class PlanService {
    */
   async acceptSuggestions(planId: string, nodeId: string, body: unknown): Promise<AcceptSuggestionsResponseDto> {
     return this.deps.suggestionService.accept(planId, nodeId, acceptSuggestionsRequestSchema.parse(body).items);
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/suggestions/discard (TechSpec 2.9): checks the body (schema → 400) and
+   * discards the given suggestions of the node; the tree stays unchanged. `200` with the open rest.
+   */
+  async discardSuggestions(planId: string, nodeId: string, body: unknown): Promise<DiscardSuggestionsResponseDto> {
+    return this.deps.suggestionService.discard(planId, nodeId, discardSuggestionsRequestSchema.parse(body).suggestionIds);
   }
 
   /**

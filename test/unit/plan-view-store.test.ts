@@ -310,3 +310,26 @@ describe("plan view store suggestionsAccepted (UI-005 Accept, DER-54-01, DER-54-
     expect(store.getState().node?.suggestions).toBeNull();
   });
 });
+
+describe("plan view store suggestionsDiscarded (UI-005 Discard, DER-56-01, DER-56-02)", () => {
+  const open = (id: string) => ({ suggestionId: id, title: id, objective: "" });
+
+  it("keeps tree, expansion and selection; the detail keeps the rest of the suggestions, none left closes the panel", () => {
+    const tree = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)];
+    const store = loadedStore(tree);
+    store.select(CHILD);
+    store.setNode(PLAN, { ...detail(CHILD, CHILD), suggestions: [open("S1"), open("S2"), open("S3")] });
+    const { view, expandedIds } = store.getState();
+
+    store.suggestionsDiscarded(PLAN, CHILD, [open("S1"), open("S3")]);
+    expect(store.getState()).toMatchObject({ view, expandedIds, selectedNodeId: CHILD, node: { suggestions: [open("S1"), open("S3")] } });
+
+    store.suggestionsDiscarded("01JOTHER000000000000000000", CHILD, []);
+    store.suggestionsDiscarded(PLAN, ROOT, []);
+    expect(store.getState().node?.suggestions).toEqual([open("S1"), open("S3")]);
+
+    store.suggestionsDiscarded(PLAN, CHILD, []);
+    expect(store.getState().node?.suggestions).toBeNull();
+    expect(store.getState().view).toBe(view);
+  });
+});

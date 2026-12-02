@@ -1,6 +1,7 @@
 import type {
   AcceptSuggestionsRequestDto,
   AcceptSuggestionsResponseDto,
+  DiscardSuggestionsResponseDto,
   RequestSuggestionsResponseDto,
   SuggestionDto,
 } from "../../shared/api-schemas";
@@ -28,15 +29,15 @@ import { buildTree } from "./tree-model";
 // the chat session or a new one-off session (TechSpec 2.8); the task goes only over stdin. Open suggestions of the node
 // are discarded as soon as the server accepts the request (KL-05). At the end the answer is checked by parseSuggestions
 // and kept in SuggestionStore. The session id of the run is discarded: `sessions.json` and the chat file stay unchanged.
-// Accepting creates the nodes with TreeEditService; discarding follows with its task.
+// Accepting creates the nodes with TreeEditService; discarding changes only the store.
 
 /** A suggestion request from its start to its end. */
 type SuggestRun = { planId: string; nodeId: string; ended: boolean };
 
 export class SuggestionService {
   /**
-   * Accepts of a plan one after another, each up to its last change of the store: the next one checks the final state
-   * (created or still open), also after `save_failed`.
+   * Accepts and discards of a plan one after another, each up to its last change of the store: the next one checks the
+   * final state (created or still open), also after `save_failed`.
    */
   private readonly acceptQueue = new WriteQueue();
 
@@ -113,6 +114,22 @@ export class SuggestionService {
         if (typeof createdCount === "number") store.remove(planId, nodeId, suggestionIds.slice(0, createdCount));
         throw error;
       }
+    });
+  }
+
+  /**
+   * POST …/suggestions/discard (TechSpec 2.9 "Verwerfen", REQ-040): removes the given suggestions of the node from the
+   * store; the tree stays unchanged. A read-only plan is `409 plan_read_only`. A suggestion gone meanwhile (accepted or
+   * discarded in another window) is ignored. Runs in the queue of the accepts, so it does not change the store while an
+   * accept writes. Answers the open rest.
+   */
+  async discard(planId: string, nodeId: string, suggestionIds: readonly string[]): Promise<DiscardSuggestionsResponseDto> {
+    const runtime = await this.deps.planRegistry.getLoaded(planId);
+    if (runtime.state === "read_only") throw new PlanReadOnlyError(planId, runtime.plan.title);
+    const store = this.deps.suggestionStore;
+    return this.acceptQueue.run(planId, async () => {
+      store.remove(planId, nodeId, suggestionIds);
+      return { remaining: store.list(planId, nodeId) };
     });
   }
 

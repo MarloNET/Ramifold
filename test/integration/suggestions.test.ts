@@ -396,6 +396,9 @@ async function useSuggestions(suggestions: { title: string; objective: string }[
 const acceptSuggestions = (w: Window, items: unknown[], nodeId = ID.n22) =>
   request(w.windowId, "POST", `/api/plans/${PLAN_ID}/nodes/${nodeId}/suggestions/accept`, { items });
 
+const discardSuggestions = (w: Window, body: unknown, nodeId = ID.n22) =>
+  request(w.windowId, "POST", `/api/plans/${PLAN_ID}/nodes/${nodeId}/suggestions/discard`, body);
+
 /** The node files of the plan by file name. */
 async function nodeFiles(): Promise<Record<string, string>> {
   const dir = paths.nodesDir(PLAN_ID);
@@ -530,5 +533,60 @@ describe("Accepting a suggestion (TechSpec 2.9)", () => {
     expect(await nodeFiles()).toEqual(before);
     expect((await openNode(w)).body.suggestions).toEqual(open);
     expect((await acceptSuggestions(w, [item])).status).toBe(201);
+  });
+});
+
+describe("Discarding suggestions (TechSpec 2.9)", () => {
+  beforeEach(() =>
+    useSuggestions([
+      { title: "Chunking", objective: "Texte in Abschnitte teilen." },
+      { title: "Kandidaten vergleichen", objective: "Drei Modelle gegenüberstellen." },
+      { title: "Caching", objective: "" },
+    ]),
+  );
+
+  it("AC-REQ-040-01: discarding B is 200 with A and C still open, in every window; node files and tree unchanged", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const [a, b, c] = await openSuggestionsOf22(w);
+    const files = await nodeFiles();
+    const tree = (await openPlan(w)).body.nodes;
+
+    const discarded = await discardSuggestions(w, { suggestionIds: [b!.suggestionId] });
+
+    expect(discarded).toEqual({ status: 200, body: { remaining: [a, c] } });
+    expect((await openNode(w)).body.suggestions).toEqual([a, c]);
+    expect((await openNode(await openWindow(t.port))).body.suggestions).toEqual([a, c]);
+    expect(await nodeFiles()).toEqual(files);
+    expect((await openPlan(w)).body.nodes).toEqual(tree);
+  });
+
+  it("AC-REQ-040-02: discarding all is 200 with no open suggestion left (suggestions null); node files and tree unchanged", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const open = await openSuggestionsOf22(w);
+    const files = await nodeFiles();
+    const tree = (await openPlan(w)).body.nodes;
+
+    const discarded = await discardSuggestions(w, { suggestionIds: open.map((suggestion) => suggestion.suggestionId) });
+
+    expect(discarded).toEqual({ status: 200, body: { remaining: [] } });
+    expect((await openNode(w)).body.suggestions).toBeNull();
+    expect(await nodeFiles()).toEqual(files);
+    expect((await openPlan(w)).body.nodes).toEqual(tree);
+  });
+
+  it("a suggestion gone meanwhile is ignored; a body without suggestionIds is 400", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const [a, b, c] = await openSuggestionsOf22(w);
+    await discardSuggestions(w, { suggestionIds: [a!.suggestionId] });
+
+    expect(await discardSuggestions(w, { suggestionIds: [a!.suggestionId] })).toEqual({ status: 200, body: { remaining: [b, c] } });
+    expect((await discardSuggestions(w, {})).status).toBe(400);
+    expect((await openNode(w)).body.suggestions).toEqual([b, c]);
   });
 });

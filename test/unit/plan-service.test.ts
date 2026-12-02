@@ -35,6 +35,7 @@ const noSuggestions = {
   requestSuggestions: async () => expect.unreachable(),
   openSuggestions: () => null,
   accept: async () => expect.unreachable(),
+  discard: async () => expect.unreachable(),
 };
 
 describe("PlanService.listPlans", () => {
@@ -592,6 +593,34 @@ describe("PlanService.acceptSuggestions (TechSpec 2.9)", () => {
     const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const body of [{}, { items: [] }, { items: [{ suggestionId: "x", title: "T" }] }, { items: [{ title: "T", objective: "" }] }]) {
       await expect(service.acceptSuggestions(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
+    }
+  });
+});
+
+describe("PlanService.discardSuggestions (TechSpec 2.9)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P1";
+  const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1A1";
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const suggestionId = "01JDQ7Z8M3A6Y2W4X5V7T9R1S1";
+
+  it("passes the suggestion ids to SuggestionService.discard and returns its answer", async () => {
+    const calls: unknown[] = [];
+    const answer = { remaining: [] };
+    const service = new PlanService({
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat,
+      suggestionService: { ...noSuggestions, discard: async (...args) => (calls.push(args), answer) },
+      ...noSummary,
+      planRegistry: unusedRegistry,
+      treeEditService: unusedTreeEdit,
+    });
+    await expect(service.discardSuggestions(planId, nodeId, { suggestionIds: [suggestionId] })).resolves.toBe(answer);
+    expect(calls).toEqual([[planId, nodeId, [suggestionId]]]);
+  });
+
+  it("a body without suggestionIds or with a non-string id is a schema error (400 bad_request)", async () => {
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    for (const body of [{}, { suggestionIds: "x" }, { suggestionIds: [1] }]) {
+      await expect(service.discardSuggestions(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
   });
 });

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefCallback } from "react";
-import { Input, Label, Text, TextArea, TextField } from "react-aria-components";
+import { Button, Input, Label, Text, TextArea, TextField } from "react-aria-components";
 import {
   acceptSuggestionsResponseSchema,
+  discardSuggestionsResponseSchema,
   planReadOnlyDetailsSchema,
   saveFailedDetailsSchema,
   validationFailedDetailsSchema,
@@ -13,6 +14,7 @@ import { titleRule, type ValidationRuleName } from "../../../shared/validation-r
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { Banner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
+import { ModalDialog } from "../../components/ModalDialog";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, suggestionCardKey } from "../../state/input-store";
 import { messages } from "../../text/messages";
@@ -30,7 +32,11 @@ import { messages } from "../../text/messages";
 // MSG-005 in the panel; card and inputs stay. If the node was created all the same (`save_failed` with `createdCount`),
 // tree and suggestions load anew and its card leaves; the banner stays, and with no suggestion left the toast "No
 // suggestions left" shows. A suggestion gone meanwhile (`404 suggestion_not_found`) reloads the node.
-// "Accept all", "Discard", "Discard all" and "Back to node" follow with their tasks.
+// "Discard" per card (text button) and "Discard all" (task #128, REQ-040) change only the open suggestions; the tree
+// stays as it is. "Discard all" asks "Discard all suggestions?" ("Discard" / "Keep", initial focus on the safe "Keep")
+// only if a card was changed; else all cards leave at once. The inputs of discarded cards are dropped. A read-only
+// plan shows MSG-005; the cards stay. empty: after the last card the panel closes with the toast "No suggestions left".
+// "Accept all" and "Back to node" follow with their tasks.
 
 type CardValues = { title: string; objective: string };
 
@@ -50,14 +56,20 @@ export function SuggestionsPanel(props: {
   onStop: (() => void) | null;
   /** `201` of "Accept": new tree and the open rest of the suggestions. */
   onAccepted: (accepted: AcceptSuggestionsResponseDto) => void;
+  /** `200` of "Discard" or "Discard all": the open rest of the suggestions; the tree is unchanged. */
+  onDiscarded: (remaining: SuggestionDto[]) => void;
   /** The suggestion was accepted or discarded meanwhile: load the node anew. */
   onSuggestionGone: () => void;
   /** `save_failed` after nodes were created: load tree and suggestions anew; the open suggestions, null if not loaded. */
   onPartlyAccepted: () => Promise<readonly SuggestionDto[] | null>;
 }) {
-  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onSuggestionGone, onPartlyAccepted } = props;
+  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onDiscarded, onSuggestionGone, onPartlyAccepted } = props;
   /** The suggestion being accepted, or null. */
   const [accepting, setAccepting] = useState<string | null>(null);
+  /** A discard request runs. */
+  const [discarding, setDiscarding] = useState(false);
+  /** The question "Discard all suggestions?" is open. */
+  const [confirmDiscardAll, setConfirmDiscardAll] = useState(false);
   // Guards against a second request before the state update renders (double click).
   const acceptingRef = useRef(false);
   const [titleErrors, setTitleErrors] = useState<ReadonlyMap<string, ValidationRuleName>>(new Map());
@@ -129,6 +141,36 @@ export function SuggestionsPanel(props: {
     }
   };
 
+  /** Discards the given suggestions; `place` is the place of a single discarded card, whose successor gets the focus. */
+  const discard = async (suggestionIds: string[], place: number | null) => {
+    if (acceptingRef.current) return;
+    setError(null);
+    acceptingRef.current = true;
+    setDiscarding(true);
+    try {
+      const { remaining } = await api.post(`/api/plans/${planId}/nodes/${nodeId}/suggestions/discard`, discardSuggestionsResponseSchema, {
+        suggestionIds,
+      });
+      for (const suggestionId of suggestionIds) inputStore.set(suggestionCardKey(planId, nodeId, suggestionId), "");
+      focusPlace.current = place;
+      onDiscarded(remaining);
+      if (remaining.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
+    } catch (failure) {
+      if (!(failure instanceof ApiError) || failure.body === null) return;
+      setError(errorText(failure.body.error.code, failure.body.error.details));
+    } finally {
+      acceptingRef.current = false;
+      setDiscarding(false);
+    }
+  };
+
+  const discardAll = () => {
+    if (suggestions === null || acceptingRef.current) return;
+    const changed = suggestions.some((suggestion) => inputStore.get(suggestionCardKey(planId, nodeId, suggestion.suggestionId)) !== "");
+    if (changed) setConfirmDiscardAll(true);
+    else void discard(suggestions.map((suggestion) => suggestion.suggestionId), null);
+  };
+
   if (running !== null) {
     return (
       <div className="suggestions-running">
@@ -146,10 +188,16 @@ export function SuggestionsPanel(props: {
     );
   }
   if (suggestions === null || suggestions.length === 0) return error === null ? null : <Banner variant="error">{error}</Banner>;
+  const busy = accepting !== null || discarding;
   return (
     <section className="node-section suggestions" aria-labelledby="suggestions-heading">
       <div className="node-section__head">
         <h2 id="suggestions-heading">{messages["UI-005.heading"]}</h2>
+        <div className="suggestions__actions">
+          <button type="button" className="button" aria-disabled={busy || undefined} onClick={() => !busy && discardAll()}>
+            {messages["UI-005.discardAll"]}
+          </button>
+        </div>
       </div>
       <p className="suggestions__hint">{messages["UI-005.count"](suggestions.length)}</p>
       {error !== null && <Banner variant="error">{error}</Banner>}
@@ -165,11 +213,34 @@ export function SuggestionsPanel(props: {
             if (input === null) titleInputs.current.delete(suggestion.suggestionId);
             else titleInputs.current.set(suggestion.suggestionId, input);
           }}
-          busy={accepting !== null}
+          busy={busy}
           accepting={accepting === suggestion.suggestionId}
           onAccept={(values) => void accept(suggestion, values, index)}
+          onDiscard={() => void discard([suggestion.suggestionId], index)}
         />
       ))}
+      {confirmDiscardAll && (
+        <ModalDialog
+          title={messages["UI-005.discardAllTitle"]}
+          onClose={() => setConfirmDiscardAll(false)}
+          footer={
+            <>
+              <Button className="button" onPress={() => setConfirmDiscardAll(false)} autoFocus>
+                {messages["UI-005.keep"]}
+              </Button>
+              <Button
+                className="button button--primary"
+                onPress={() => {
+                  setConfirmDiscardAll(false);
+                  void discard(suggestions.map((suggestion) => suggestion.suggestionId), null);
+                }}
+              >
+                {messages["UI-005.discard"]}
+              </Button>
+            </>
+          }
+        />
+      )}
     </section>
   );
 }
@@ -186,8 +257,9 @@ function SuggestionCard(props: {
   /** This card is being accepted: "Accepting…". */
   accepting: boolean;
   onAccept: (values: CardValues) => void;
+  onDiscard: () => void;
 }) {
-  const { planId, nodeId, suggestion, position, titleError, titleInputRef, busy, accepting, onAccept } = props;
+  const { planId, nodeId, suggestion, position, titleError, titleInputRef, busy, accepting, onAccept, onDiscard } = props;
   const key = suggestionCardKey(planId, nodeId, suggestion.suggestionId);
   const stored = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
   const values: CardValues = stored === "" ? { title: suggestion.title, objective: suggestion.objective } : (JSON.parse(stored) as CardValues);
@@ -212,6 +284,9 @@ function SuggestionCard(props: {
         <TextArea rows={2} />
       </TextField>
       <div className="suggestion-card__actions">
+        <button type="button" className="button button--danger-text" aria-disabled={busy || undefined} onClick={() => !busy && onDiscard()}>
+          {messages["UI-005.discard"]}
+        </button>
         {/* A plain button like in UI-006: React Aria's `isPending` does not set `aria-busy`. */}
         <button
           type="button"
@@ -229,7 +304,7 @@ function SuggestionCard(props: {
   );
 }
 
-/** Text of the banner after a failed accept: MSG-005 for a read-only plan, MSG-004 for a deleted node, else MSG-002. */
+/** Text of the banner after a failed accept or discard: MSG-005 for a read-only plan, MSG-004 for a deleted node, else MSG-002. */
 function errorText(code: string, details: unknown): string {
   if (code === "plan_read_only") {
     const planTitle = planReadOnlyDetailsSchema.safeParse(details).data?.planTitle;

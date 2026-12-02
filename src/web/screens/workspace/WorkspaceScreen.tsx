@@ -370,6 +370,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               running={aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null}
               onStop={aiRequest !== null && aiRequest.requestId === ownSuggestRequest ? () => stopAiRequest(aiRequest.requestId) : null}
               onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
+              onDiscarded={(remaining) => planViewStore.suggestionsDiscarded(planId, node.node.id, remaining)}
               onSuggestionGone={() => reloadNode(node.node.id)}
               onPartlyAccepted={() => reloadAfterPartialAccept(node.node.id)}
             />

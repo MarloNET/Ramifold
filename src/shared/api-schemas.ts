@@ -241,6 +241,14 @@ export const acceptSuggestionsResponseSchema = z.object({
 });
 export type AcceptSuggestionsResponseDto = z.infer<typeof acceptSuggestionsResponseSchema>;
 
+/** POST /api/plans/:planId/nodes/:nodeId/suggestions/discard: the suggestions to discard; unknown ones are ignored. */
+export const discardSuggestionsRequestSchema = z.object({ suggestionIds: z.array(z.string()) });
+export type DiscardSuggestionsRequestDto = z.infer<typeof discardSuggestionsRequestSchema>;
+
+/** `200` of POST …/suggestions/discard: the open rest of the suggestions of the node. */
+export const discardSuggestionsResponseSchema = z.object({ remaining: z.array(suggestionSchema) });
+export type DiscardSuggestionsResponseDto = z.infer<typeof discardSuggestionsResponseSchema>;
+
 // F-08 (show context, TechSpec 2.8)
 
 /** GET /api/plans/:planId/nodes/:nodeId/context: the context file of the next chat message of the node (REQ-036). */

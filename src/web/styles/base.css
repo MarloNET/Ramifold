@@ -1337,6 +1337,13 @@ code {
   justify-content: flex-end;
   gap: 8px;
 }
+.suggestions__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.suggestions__actions .button[aria-disabled="true"],
 .suggestion-card__actions .button[aria-disabled="true"]:not([data-pending]) {
   opacity: 0.6;
   cursor: not-allowed;

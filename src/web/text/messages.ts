@@ -163,6 +163,10 @@ export const messages = {
   "UI-005.titleTooLong": "The title can be at most 200 characters.",
   "UI-005.added": (number: string | null, title: string) => (number === null ? `Added ${title}` : `Added ${number} ${title}`),
   "UI-005.noSuggestionsLeft": "No suggestions left",
+  "UI-005.discard": "Discard",
+  "UI-005.discardAll": "Discard all",
+  "UI-005.discardAllTitle": "Discard all suggestions?",
+  "UI-005.keep": "Keep",
 
   "UI-006.addChildTitle": (number: string | null, title: string) =>
     number === null ? `Add child to ${title}` : `Add child to ${number} ${title}`,

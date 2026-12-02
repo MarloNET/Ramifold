@@ -118,10 +118,15 @@ test("AC-REQ-037-01, DER-53-01 (UI-005.default): three suggestions with title an
   await expect(panel(page).getByRole("heading", { name: "Suggested sub-items" })).toBeVisible({ timeout: 10_000 });
   await expect(panel(page)).toContainText("3 suggestions from the AI. Nothing is added to the plan until you accept.");
   await expectDemoCards(page);
-  // Tab order per card: title, objective, then "Accept" (task #126; "Discard" follows with its task).
-  await titleField(page, 1).focus();
+  // Tab order (screen.md): the head action "Discard all" before the cards; per card title, objective, "Discard",
+  // "Accept" (tasks #126, #128).
+  await panel(page).getByRole("button", { name: "Discard all" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(titleField(page, 1)).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(objectiveField(page, 1)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(card(page, 1).getByRole("button", { name: "Discard", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(card(page, 1).getByRole("button", { name: "Accept" })).toBeFocused();
   await page.keyboard.press("Tab");
