@@ -117,6 +117,7 @@ export async function startTestApp(
       aiDraftStore,
       editLockRegistry,
     }),
+    errorReporter,
     webRoot,
   });
   await app.listen({ host: "127.0.0.1", port: 0 });

@@ -168,6 +168,14 @@ describe("ErrorReporter – no content text (K3)", () => {
     expect(entries).toEqual([{ at: AT, kind: "save_failed", cause: "disk_full", planId: PLAN, nodeId: NODE, nodeNumber: "2.1" }]);
   });
 
+  it("accepts only an errno code (ERRNO_CODE, N-24) as detail of save_failed", async () => {
+    const { entries, reporter } = setup();
+    for (const detail of ["ENOSPC", "ELOOP", "ERR_INVALID_ARG_VALUE", "EAI_AGAIN", "enospc"]) {
+      await reporter.report({ kind: "save_failed", cause: "file_system_error", planId: PLAN, detail });
+    }
+    expect(entries.map((e) => e.detail)).toEqual(["ENOSPC", "ELOOP", undefined, undefined, undefined]);
+  });
+
   it("accepts a path inside the area as detail of plan_unreadable, but no path outside", async () => {
     const { entries, reporter } = setup();
     await reporter.report({ kind: "plan_unreadable", cause: "damaged", planId: PLAN, detail: `.ramifold/plans/${PLAN}/plan.json` });

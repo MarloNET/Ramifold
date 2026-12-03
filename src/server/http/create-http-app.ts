@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { WindowHub } from "../events/window-hub";
+import { errorClassOf, type ErrorReporter } from "../observability/error-reporter";
 import type { PlanService } from "../plan/plan-service";
 import { BODY_LIMIT_BYTES, errorBody, toHttpError } from "./http-error-mapper";
 import { IdempotencyCache, registerIdempotency } from "./idempotency-cache";
@@ -23,6 +24,8 @@ export type HttpAppDeps = {
   instance: InstanceDeps;
   windowHub: WindowHub;
   planService: PlanService;
+  /** Reports `internal_error` for every `500 internal_error` answer (TechSpec 2.14, v0.24, N-25). */
+  errorReporter: Pick<ErrorReporter, "report">;
   /** Folder of the web-ui build (dist/web). */
   webRoot: string;
 };
@@ -42,8 +45,11 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
   );
   // After requestGuard: rejected requests never reach the cache (TechSpec 2.0 "Idempotenz").
   registerIdempotency(app, new IdempotencyCache());
-  app.setErrorHandler((error, _request, reply) => {
+  // The only place that reports an unexpected error ending in an answer: once per request, before the answer is sent
+  // (TechSpec 2.14 "Wer `internal_error` meldet", v0.24, N-25). A repetition is answered by IdempotencyCache before.
+  app.setErrorHandler(async (error, _request, reply) => {
     const { statusCode, body } = toHttpError(error);
+    if (body.error.code === "internal_error") await deps.errorReporter.report({ kind: "internal_error", detail: errorClassOf(error) });
     return reply.code(statusCode).send(body);
   });
   // Unknown route under /api (TechSpec 2.0, v0.11, N-01): runs after requestGuard; no terminal line, no log entry.

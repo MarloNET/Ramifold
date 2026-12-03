@@ -159,9 +159,10 @@ describe("save_failed (DER-67-02, DER-67-03, DER-67-05)", () => {
     const res = await request(`/api/plans/${PLAN_ID}/nodes`, { parentId: NODE, title: "New node", objective: "" });
     expect(res.json()).toEqual({ error: { code: "internal_error" } });
     expect(res.body).not.toContain("private");
-    // Who reports internal_error for a request follows with its own task (TechSpec 2.14, v0.24, N-25).
-    expect(app.errorLines.filter((line) => line.includes("private"))).toEqual([]);
-    expect(app.errorLines.filter((line) => line.includes("save_failed"))).toEqual([]);
+    // The error handler of createHttpApp reports it exactly once with the error class (TechSpec 2.14, v0.24, N-25).
+    expect(app.errorLines).toHaveLength(1);
+    expect(app.errorLines[0]).toMatch(/^\[ramifold\] \d{4}-\S+ internal_error Error$/);
+    expect(app.errorLines[0]).not.toContain("private");
   });
 
   it("rejects input above 10 MiB without exposing the input", async () => {
