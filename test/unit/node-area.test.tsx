@@ -8,6 +8,7 @@ import { NodeHeader } from "../../src/web/screens/workspace/NodeHeader";
 import type { ApiClient } from "../../src/web/api/api-client";
 import { ResultSection } from "../../src/web/screens/workspace/ResultSection";
 import { windowStore } from "../../src/web/state/window-store";
+import { messages } from "../../src/web/text/messages";
 
 // Display units of the node area of UI-003 (task #78): NodeHeader, ResultSection, ChatMessageView; the running
 // indicator in the chat (task #112).
@@ -118,6 +119,39 @@ describe("ResultSection", () => {
     expect(html).toContain(`data-icon="${icon}"`);
     expect(html).toContain("Hybride Suche");
     expect(html).not.toContain("No result yet.");
+  });
+});
+
+describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
+  const result = { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "## Embedding", savedAt: "2026-11-24T10:00:00.000Z" };
+
+  it("DER-62-01: other_window shows MSG-011 with Check again, the lock note, and Edit result and Summarize with AI aria-disabled and described by the note", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="other_window" />);
+    expect(html).toContain(messages["MSG-011"]);
+    expect(html).toContain("Check again");
+    const note = /<span class="result-lock-note" id="([^"]+)"><svg[^>]*data-icon="locked"[^>]*>[\s\S]*?being edited in another window<\/span>/.exec(html);
+    expect(note).not.toBeNull();
+    for (const action of ["Edit result", "Summarize with AI"]) {
+      expect(html).toMatch(new RegExp(`<button type="button" class="button"[^>]*aria-disabled="true" aria-describedby="${note![1]}">[\\s\\S]*?${action}</button>`));
+    }
+    // The saved result stays readable; the MSG-011 banner comes before the head of the section.
+    expect(html).toContain("Embedding");
+    expect(html.indexOf(messages["MSG-011"])).toBeLessThan(html.indexOf('id="result-heading"'));
+  });
+
+  it.each(["free", "mine"] as const)("%s shows no MSG-011, no lock note, and both actions are active", (resultLock) => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock={resultLock} />);
+    expect(html).not.toContain(messages["MSG-011"]);
+    expect(html).not.toContain("being edited in another window");
+    expect(html).not.toContain("aria-disabled");
+  });
+
+  it("DER-62-04: summary_running disables Edit result and Summarize with AI without MSG-011", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="summary_running" />);
+    expect(html).not.toContain(messages["MSG-011"]);
+    expect(html.match(/aria-disabled="true"/g)).toHaveLength(2);
+    expect(html).toMatch(/aria-disabled="true">[\s\S]*?Edit result<\/button>/);
+    expect(html).toMatch(/aria-disabled="true">[\s\S]*?Summarize with AI<\/button>/);
   });
 });
 

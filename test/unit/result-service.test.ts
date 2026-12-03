@@ -15,6 +15,8 @@ const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
 const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R1N0";
 const NODE = "01JDQ7Z8M3A6Y2W4X5V7T9R1N1";
 const at = "2026-11-30T09:42:00.000Z";
+const WINDOW_A = "01JDQ7Z8M3A6Y2W4X5V7T9RWA0";
+const WINDOW_B = "01JDQ7Z8M3A6Y2W4X5V7T9RWB0";
 const node = (id: string, parentId: string | null, position: string): NodeFile => ({
   id,
   parentId,
@@ -57,7 +59,7 @@ describe("ResultService.saveResult", () => {
     const { service, written } = setup();
     const text = "  ## Ziel\nHybrid-Suche\n";
 
-    const answer = await service.saveResult(PLAN_ID, NODE, concept(text));
+    const answer = await service.saveResult(PLAN_ID, NODE, WINDOW_A, concept(text));
 
     expect(written).toEqual([{ id: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/), nodeId: NODE, status: "concept", content: text, createdAt: at }]);
     expect(answer.result).toEqual({ versionId: written[0]!.id, status: "concept", content: text, savedAt: at });
@@ -68,7 +70,7 @@ describe("ResultService.saveResult", () => {
   it("rejects an empty or blank text with 422 {field: content, rule: required} before the write job", async () => {
     const { service, written } = setup();
     for (const content of ["", "  \n\t"]) {
-      const error = await service.saveResult(PLAN_ID, NODE, concept(content)).catch((e: unknown) => e);
+      const error = await service.saveResult(PLAN_ID, NODE, WINDOW_A, concept(content)).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ValidationFailedError);
       expect((error as ValidationFailedError).details).toEqual({ fields: [{ field: "content", rule: "required" }] });
     }
@@ -77,7 +79,7 @@ describe("ResultService.saveResult", () => {
 
   it("an unknown node is 404 node_not_found inside the write job; nothing is written", async () => {
     const { service, written } = setup();
-    await expect(service.saveResult(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N9", concept("x"))).rejects.toBeInstanceOf(NodeNotFoundError);
+    await expect(service.saveResult(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N9", WINDOW_A, concept("x"))).rejects.toBeInstanceOf(NodeNotFoundError);
     expect(written).toEqual([]);
   });
 });
@@ -90,7 +92,7 @@ describe("ResultService and the AI draft (TechSpec 2.5, 2.10, REQ-073)", () => {
     for (const status of ["concept", "fixed"] as const) {
       const { service, written, aiDraftStore } = setup();
       aiDraftStore.set(PLAN_ID, NODE, DRAFT);
-      const answer = await service.saveResult(PLAN_ID, NODE, fromDraft(status, DRAFT.draftId));
+      const answer = await service.saveResult(PLAN_ID, NODE, WINDOW_A, fromDraft(status, DRAFT.draftId));
       expect(written.at(-1)).toMatchObject({ status, content: "## Draft edited" });
       expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
       expect(answer.tree.find((item) => item.id === NODE)?.hasAiDraft).toBe(false);
@@ -100,8 +102,8 @@ describe("ResultService and the AI draft (TechSpec 2.5, 2.10, REQ-073)", () => {
   it("saving with another basis or the id of an older draft keeps the current AI draft", async () => {
     const { service, aiDraftStore } = setup();
     aiDraftStore.set(PLAN_ID, NODE, DRAFT);
-    const first = await service.saveResult(PLAN_ID, NODE, { status: "concept", content: "x", basis: "saved", aiDraftId: null });
-    const second = await service.saveResult(PLAN_ID, NODE, fromDraft("concept", "01JDQ7Z8M3A6Y2W4X5V7T9R1D0"));
+    const first = await service.saveResult(PLAN_ID, NODE, WINDOW_A, { status: "concept", content: "x", basis: "saved", aiDraftId: null });
+    const second = await service.saveResult(PLAN_ID, NODE, WINDOW_A, fromDraft("concept", "01JDQ7Z8M3A6Y2W4X5V7T9R1D0"));
     expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
     expect(first.tree.find((item) => item.id === NODE)?.hasAiDraft).toBe(true);
     expect(second.tree.find((item) => item.id === NODE)?.hasAiDraft).toBe(true);
@@ -110,9 +112,31 @@ describe("ResultService and the AI draft (TechSpec 2.5, 2.10, REQ-073)", () => {
   it("while a summary runs for the node, saving is 409 result_locked summary_running and nothing is written", async () => {
     const { service, written, editLockRegistry } = setup();
     editLockRegistry.setSummaryRunning(PLAN_ID, NODE);
-    const error = await service.saveResult(PLAN_ID, NODE, concept("x")).catch((e: unknown) => e);
+    const error = await service.saveResult(PLAN_ID, NODE, WINDOW_A, concept("x")).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ResultLockedError);
     expect((error as ResultLockedError).details).toEqual({ reason: "summary_running" });
+    expect(written).toEqual([]);
+  });
+
+  it("DER-62-03: while another window holds the lock, saving is 409 result_locked other_window and nothing is written; the holder saves", async () => {
+    const { service, written, editLockRegistry } = setup();
+    editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_A);
+    const error = await service.saveResult(PLAN_ID, NODE, WINDOW_B, concept("x")).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ResultLockedError);
+    expect((error as ResultLockedError).details).toEqual({ reason: "other_window" });
+    expect(written).toEqual([]);
+    await service.saveResult(PLAN_ID, NODE, WINDOW_A, concept("x"));
+    expect(written).toHaveLength(1);
+  });
+
+  it("DER-62-04: summary_running takes precedence over other_window when saving, also for the holder", async () => {
+    const { service, written, editLockRegistry } = setup();
+    editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_A);
+    editLockRegistry.setSummaryRunning(PLAN_ID, NODE);
+    for (const window of [WINDOW_A, WINDOW_B]) {
+      const error = await service.saveResult(PLAN_ID, NODE, window, concept("x")).catch((e: unknown) => e);
+      expect((error as ResultLockedError).details).toEqual({ reason: "summary_running" });
+    }
     expect(written).toEqual([]);
   });
 
@@ -133,5 +157,40 @@ describe("ResultService and the AI draft (TechSpec 2.5, 2.10, REQ-073)", () => {
     await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: null })).resolves.toBeUndefined();
     await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: DRAFT.draftId })).rejects.toBeInstanceOf(PlanReadOnlyError);
     expect(readOnly.aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+  });
+});
+
+describe("ResultService result lock (TechSpec 2.5, REQ-071)", () => {
+  it("DER-62-01: acquireResultLock gives the window mine; another window then sees other_window and cannot take it", async () => {
+    const { service } = setup();
+    await expect(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A)).resolves.toEqual({ resultLock: "mine" });
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_A)).resolves.toEqual({ resultLock: "mine" });
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_B)).resolves.toEqual({ resultLock: "other_window" });
+    const error = await service.acquireResultLock(PLAN_ID, NODE, WINDOW_B).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ResultLockedError);
+    expect((error as ResultLockedError).details).toEqual({ reason: "other_window" });
+  });
+
+  it("DER-62-04: while a summary runs, taking the lock is 409 result_locked summary_running, also over a held lock", async () => {
+    const { service, editLockRegistry } = setup();
+    editLockRegistry.setSummaryRunning(PLAN_ID, NODE);
+    const first = await service.acquireResultLock(PLAN_ID, NODE, WINDOW_A).catch((e: unknown) => e);
+    expect((first as ResultLockedError).details).toEqual({ reason: "summary_running" });
+    editLockRegistry.clearSummaryRunning(PLAN_ID, NODE);
+    await service.acquireResultLock(PLAN_ID, NODE, WINDOW_A);
+    editLockRegistry.setSummaryRunning(PLAN_ID, NODE);
+    const second = await service.acquireResultLock(PLAN_ID, NODE, WINDOW_B).catch((e: unknown) => e);
+    expect((second as ResultLockedError).details).toEqual({ reason: "summary_running" });
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_B)).resolves.toEqual({ resultLock: "summary_running" });
+  });
+
+  it("unknown node is 404 for taking and checking; taking it in a read-only plan is 409 plan_read_only", async () => {
+    const { service } = setup();
+    const unknown = "01JDQ7Z8M3A6Y2W4X5V7T9R1N9";
+    await expect(service.acquireResultLock(PLAN_ID, unknown, WINDOW_A)).rejects.toBeInstanceOf(NodeNotFoundError);
+    await expect(service.resultLock(PLAN_ID, unknown, WINDOW_A)).rejects.toBeInstanceOf(NodeNotFoundError);
+    const readOnly = setup("read_only");
+    await expect(readOnly.service.acquireResultLock(PLAN_ID, NODE, WINDOW_A)).rejects.toBeInstanceOf(PlanReadOnlyError);
+    await expect(readOnly.service.resultLock(PLAN_ID, NODE, WINDOW_A)).resolves.toEqual({ resultLock: "free" });
   });
 });
