@@ -46,7 +46,7 @@ Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Er
 | kein Ergebnis | circle-dashed | status-none | „No result yet“ |
 | Concept | circle-dot | status-concept | „Concept“ |
 | Fixed plan (auch Schaltfläche „Save as fixed plan“, UI-004: dieselbe Bedeutung, Ergebnis wird „Fixed plan“) | circle-check | status-fixed (Schaltfläche: on-primary) | „Fixed plan“ (Schaltfläche: Text steht daneben) |
-| KI läuft: Markierung „AI running“ im Baum, Laufanzeige „AI request running in <Nr> <Titel>“ (Chat; geöffneter Knoten in anderen Fenstern) | loader-circle (mit Text) | info | Text steht daneben (im Baum: im zugänglichen Namen der Zeile) |
+| KI läuft: Markierung „AI running“ im Baum, Laufanzeige „AI request running in <Nr> <Titel>“ (Chat; geöffneter Knoten in anderen Fenstern; Laufanzeige-Banner in UI-004 `disabled`: Info-Fläche, Symbol in `info-text`, mit „Stop“) | loader-circle (mit Text) | info | Text steht daneben (im Baum: im zugänglichen Namen der Zeile) |
 | Info: Info-Banner (MSG-011, Rückfluss-Hinweis, Hinweis „There is an unsaved AI draft for this node.“, „AI draft, not saved yet“ in UI-004) | info | info-text (Textfarbe des Banners) | – (Text steht daneben) |
 | Fehlerzustand: **jedes Fehlerbanner** (MSG-001, -002, -004, -005, -013, -015, -016; auch im Dialog: UI-002, -006, -007, -009; Liste nicht ladbar in UI-001), Fehlerdialog UI-011, Fehlertext „The context could not be loaded.“ (UI-008), Validierungsfehler am Feld, Marken an Nachrichten „incomplete“, „not sent“ und „not saved“ (MSG-012) | circle-x | error (Banner und Marken: error-text) | Text steht daneben (nennt die Art) |
 | **Warnbanner** (MSG-003, MSG-007, MSG-009) | triangle-alert | warning-text (Textfarbe des Banners) | Text steht daneben |
