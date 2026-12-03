@@ -226,7 +226,7 @@ async function fourMessages(computer: Computer): Promise<{ entries: Entry[]; ent
 }
 
 describe("session lost: rebuilt from the saved chat (REQ-029)", () => {
-  it("AC-REQ-029-01/-02, DER-48-01: session_unknown_then_ok → one new session with the 4 earlier messages, the answer appears with sessionRebuilt, the 4 messages unchanged, one ai_session_rebuilt", async () => {
+  it("AC-REQ-029-01/-02, AC-REQ-036-03, DER-48-01: session_unknown_then_ok → one new session with the 4 earlier messages, the answer appears with sessionRebuilt, the context preview retains the history", async () => {
     const pc = await laptop();
     const { entries: before, entry } = await fourMessages(pc);
     // A new record folder: the shipped scenario counts its requests from 1 there.
@@ -262,6 +262,14 @@ describe("session lost: rebuilt from the saved chat (REQ-029)", () => {
     const rebuilt = (await sessionEntry(pc))!;
     expect(rebuilt.sessionId).not.toBe(entry.sessionId);
     expect(rebuilt).toMatchObject({ historyThroughMessageId: before[3]!.id, knownThroughMessageId: after[5]!.id });
+
+    // AC-REQ-036-03: after rebuilding, the next context still carries the four messages handed to the new session.
+    const preview = await session.request("GET", `${nodeUrl}/context`);
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ sessionMode: "resume", includesHistory: true });
+    expect(preview.body.text).toContain("<previous-conversation>");
+    expect(preview.body.text).toContain("</previous-conversation>");
+    expect(history(preview.body.text as string)).toEqual(conversation(before));
 
     // The next message resumes the new session without MSG-008.
     await chat(session, "Danke.");
