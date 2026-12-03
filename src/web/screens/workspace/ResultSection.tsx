@@ -1,7 +1,7 @@
 import { useRef, useState, type Ref } from "react";
 import { requestSummaryResponseSchema, type NodeDetailDto, type RequestSummaryResponseDto } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
-import { ApiError, type ApiClient } from "../../api/api-client";
+import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { Banner, SummaryFailedBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
@@ -28,8 +28,9 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // with "Review AI draft". If the node has an AI draft or this window edits its result (`inputStore`), "Summarize with
 // AI" first opens the replace dialog UI-010; "Keep my draft"/ESC send nothing, "Summarize and replace" sends the
 // request with `replaceConfirmed: true` (after UI-009 if needed). `409 replace_confirmation_required` (an AI draft this
-// window does not know yet, TechSpec 2.10) opens UI-010 as well. The result lock between windows (MSG-011) and
-// MSG-003 follow with their tasks.
+// window does not know yet, TechSpec 2.10) opens UI-010 as well. A failed write of the summary request
+// (`500 save_failed`, an unexpected error) shows MSG-002 above the node head (`windowStore.saveFailure`, TechSpec 2.0);
+// "Summarize with AI" again is the retry. The result lock between windows (MSG-011) and MSG-003 follow with their tasks.
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -82,6 +83,7 @@ export function ResultSection(props: {
       return;
     }
     requestingRef.current = true;
+    windowStore.setSaveFailure(null);
     try {
       onSummaryRequested(
         await api.post(`/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed }),
@@ -94,6 +96,8 @@ export function ResultSection(props: {
       } else if (code === "replace_confirmation_required") {
         setReplaceDialog(true);
       }
+      const cause = saveFailureCauseOf(error);
+      if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
     } finally {
       requestingRef.current = false;
     }

@@ -8,7 +8,8 @@ import {
   type TreeNodeDto,
 } from "../../../shared/api-schemas";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
-import { ApiError, type ApiClient } from "../../api/api-client";
+import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
@@ -22,7 +23,9 @@ import { messages } from "../../text/messages";
 // shows the same way, and the node keeps its title (AC-REQ-012-02). Ctrl/Cmd+Enter submits like the primary button.
 // While the request runs, the button shows "Saving…", the fields are locked and closing is ignored. On success the
 // caller closes the dialog and shows the toast. Cancel, "x" and ESC close without change; React Aria returns the focus
-// to the node action. The errors in the dialog (MSG-002, -004, -005, read-only, server-down) follow with their tasks.
+// to the node action. A failed save shows MSG-002 with its cause in the dialog (UI-006.error, TechSpec 2.0): the dialog
+// stays open with the inputs, and the primary button again is the retry. MSG-004, MSG-005, read-only and server-down
+// follow with their tasks.
 
 const TITLE_ERROR = {
   required: messages["UI-006.titleRequired"],
@@ -63,6 +66,7 @@ export function NodeFormDialog(props: {
   const [objective, setObjective] = useState(kind === "edit-objective" ? node.objective : "");
   const [titleError, setTitleError] = useState<ValidationRuleName | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
   // Guards against a second submit before the state update renders (double click).
   const savingRef = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -95,6 +99,7 @@ export function NodeFormDialog(props: {
       }
     }
     setTitleError(null);
+    setSaveFailure(null);
     savingRef.current = true;
     setSaving(true);
     try {
@@ -107,6 +112,7 @@ export function NodeFormDialog(props: {
         : undefined;
       const titleField = fields?.find((field) => field.field === "title");
       if (titleField !== undefined) showTitleError(titleField.rule);
+      setSaveFailure(saveFailureCauseOf(error));
     }
   };
 
@@ -122,6 +128,7 @@ export function NodeFormDialog(props: {
       title={DIALOG_TITLE[kind](node.number, node.title)}
       showClose
       onClose={() => !savingRef.current && onClose()}
+      banner={saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />}
       footer={
         <>
           <Button className="button" onPress={() => !savingRef.current && onClose()}>

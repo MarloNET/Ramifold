@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AgentFindingBanner, Banner, BANNER_ICON, ChatIncompleteBanner, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
+import { AgentFindingBanner, Banner, BANNER_ICON, ChatIncompleteBanner, SaveFailedBanner, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
 import { messages } from "../../src/web/text/messages";
 
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
@@ -133,5 +133,23 @@ describe("SummaryFailedBanner", () => {
 
   it("Stop (aborted_by_planner) shows no banner", () => {
     expect(renderToStaticMarkup(<SummaryFailedBanner cause="aborted_by_planner" />)).toBe("");
+  });
+});
+
+// MSG-002 after a failed write (TechSpec 2.0, 2.16; DER-67-01, DER-67-06): error banner with circle-x and the short
+// text of the cause; `unknown` for an unexpected error.
+describe("SaveFailedBanner", () => {
+  it.each([
+    ["no_permission", "Ramifold has no permission to write to the project folder."],
+    ["read_only_file_system", "The project folder is on a read-only file system."],
+    ["disk_full", "The disk is full."],
+    ["file_system_error", "A file system error occurred. Details are in the terminal and the error log."],
+    ["unknown", "An unknown error occurred. Details are in the terminal and the error log."],
+  ] as const)("shows MSG-002 with the short text of %s as an error alert with circle-x", (cause, shortText) => {
+    const html = renderToStaticMarkup(<SaveFailedBanner cause={cause} />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(`Your change was not saved. Cause: ${shortText} Your input is still here; you can try again.`);
   });
 });
