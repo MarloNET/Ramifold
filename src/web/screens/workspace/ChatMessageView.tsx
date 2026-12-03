@@ -2,7 +2,6 @@ import type { ChatEntryDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
-import { StatusBadge } from "../../components/StatusBadge";
 import { useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
@@ -46,7 +45,12 @@ export function ChatMessageView({ entry, running = null, onStop = null }: { entr
           {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
         </div>
         {text !== "" && <MarkdownView text={text} />}
-        {entry.kind === "ai" && entry.status === "aborted" && <StatusBadge kind="aborted" />}
+        {entry.kind === "ai" && entry.status === "aborted" && (
+          <span className="status-badge" data-kind="aborted">
+            <Icon name="aborted" size="compact" />
+            {messages["StatusBadge.aborted"]} – {messages["MSG-015.aborted_by_planner"]}
+          </span>
+        )}
         {isRunning && (
           <div className="chat-message__running">
             <p role="status">

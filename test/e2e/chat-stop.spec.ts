@@ -34,7 +34,7 @@ async function open(page: import("@playwright/test").Page) {
 
 async function expectAccessible(page: import("@playwright/test").Page) {
   const result = await new AxeBuilder({ page }).analyze();
-  expect(result.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
+  expect(result.violations).toEqual([]);
 }
 
 async function processesWith(requestId: string): Promise<string[]> {
@@ -64,6 +64,7 @@ test("UI-003.running and UI-003.aborted: Stop keeps the shown part, marks it abo
   expect(await processesWith(requestId)).toHaveLength(1);
   await answer.getByRole("button", { name: "Stop" }).click();
   await expect(answer).toContainText("aborted");
+  await expect(answer.locator('[data-kind="aborted"]')).toContainText("You stopped the request.");
   await expect(answer.locator('[data-icon="aborted"]')).toBeVisible();
   await expect(answer).toContainText(shownPart!);
   await expect(answer.getByRole("button", { name: "Stop" })).toHaveCount(0);
