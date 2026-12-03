@@ -1,6 +1,6 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
-import { ApiError, type ApiClient } from "../../api/api-client";
+import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
@@ -16,7 +16,9 @@ import { ContextPanel } from "./ContextPanel";
 // emptied. On every error the text stays in the field. "Suggest sub-items" (TechSpec 2.9, 2.11) needs no text: the
 // same data notice first, then POST …/suggestions/request; on `202` the card inputs of the node are deleted without a
 // question (KL-05). "Show context" opens the side panel UI-008 (ContextPanel); it loads the context anew on every
-// opening. Error banners and MSG-003 follow with their tasks.
+// opening. A failed write of "Send" or "Suggest sub-items" (`500 save_failed`, an unexpected error) shows MSG-002 above
+// the node head (`windowStore.saveFailure`, TechSpec 2.0); the text stays, and sending again is the retry. Other error
+// banners and MSG-003 follow with their tasks.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
 type PendingAction = "send" | "suggest";
@@ -55,6 +57,7 @@ export function ChatComposer(props: {
       return;
     }
     sendingRef.current = true;
+    windowStore.setSaveFailure(null);
     try {
       const sent = await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/messages`, sendChatMessageResponseSchema, { text: message });
       // Only what was sent is removed; text typed meanwhile stays.
@@ -65,6 +68,7 @@ export function ChatComposer(props: {
         windowStore.setConsentConfirmed(false);
         setDataNotice("send");
       }
+      saveFailed(error);
     } finally {
       sendingRef.current = false;
     }
@@ -77,6 +81,7 @@ export function ChatComposer(props: {
       return;
     }
     sendingRef.current = true;
+    windowStore.setSaveFailure(null);
     try {
       const { requestId } = await api.post(`/api/plans/${planId}/nodes/${nodeId}/suggestions/request`, requestSuggestionsResponseSchema, {});
       inputStore.deletePrefix(suggestionCardsPrefix(planId, nodeId));
@@ -86,9 +91,15 @@ export function ChatComposer(props: {
         windowStore.setConsentConfirmed(false);
         setDataNotice("suggest");
       }
+      saveFailed(error);
     } finally {
       sendingRef.current = false;
     }
+  };
+
+  const saveFailed = (error: unknown) => {
+    const cause = saveFailureCauseOf(error);
+    if (cause !== null) windowStore.setSaveFailure({ planId, nodeId, cause });
   };
 
   return (
@@ -149,6 +160,7 @@ export function ChatComposer(props: {
   );
 }
 
-function isConsentRequired(error: unknown): boolean {
+/** `409 consent_required`: the data notice is not confirmed (any more); also used by "Send again" in ChatSection. */
+export function isConsentRequired(error: unknown): boolean {
   return error instanceof ApiError && error.body?.error.code === "consent_required";
 }

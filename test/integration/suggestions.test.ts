@@ -536,6 +536,60 @@ describe("Accepting a suggestion (TechSpec 2.9)", () => {
   });
 });
 
+// Accepting all suggestions at once (TechSpec 2.9 "Übernehmen", task #127): AC-REQ-039-01, DER-55-01, DER-55-02.
+describe("Accepting all suggestions (TechSpec 2.9)", () => {
+  beforeEach(() =>
+    useSuggestions([
+      { title: "A", objective: "Erster Vorschlag." },
+      { title: "B", objective: "Zweiter Vorschlag." },
+      { title: "C", objective: "" },
+    ]),
+  );
+
+  it("AC-REQ-039-01, DER-55-02: all entries become the last children in their order with status open and empty chat; none stays open", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const open = await openSuggestionsOf22(w);
+
+    const accepted = await acceptSuggestions(w, open.map(({ suggestionId, title, objective }) => ({ suggestionId, title, objective })));
+
+    expect(accepted.status).toBe(201);
+    const created = accepted.body.created as { nodeId: string; number: string; title: string }[];
+    expect(created.map(({ number, title }) => ({ number, title }))).toEqual([
+      { number: "2.2.1", title: "A" },
+      { number: "2.2.2", title: "B" },
+      { number: "2.2.3", title: "C" },
+    ]);
+    expect(accepted.body.remaining).toEqual([]);
+    const tree = accepted.body.tree as { id: string; parentId: string | null; number: string; resultStatus: string }[];
+    expect(tree.filter((node) => node.parentId === ID.n22).map((node) => [node.number, node.resultStatus])).toEqual([
+      ["2.2.1", "open"],
+      ["2.2.2", "open"],
+      ["2.2.3", "open"],
+    ]);
+    for (const { nodeId } of created) expect((await openNode(w, nodeId)).body).toMatchObject({ result: null, chat: { entries: [] } });
+    expect((await openNode(w)).body.suggestions).toBeNull();
+  });
+
+  it("DER-55-01: one invalid title is 422 with its items[<i>].title; nothing is created and all suggestions stay open", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const open = await openSuggestionsOf22(w);
+    const before = await nodeFiles();
+
+    const items = open.map(({ suggestionId, title, objective }, i) => ({ suggestionId, title: i === 1 ? " " : title, objective }));
+    expect(await acceptSuggestions(w, items)).toEqual({
+      status: 422,
+      body: { error: { code: "validation_failed", details: { fields: [{ field: "items[1].title", rule: "required" }] } } },
+    });
+
+    expect(await nodeFiles()).toEqual(before);
+    expect((await openNode(w)).body.suggestions).toEqual(open);
+  });
+});
+
 describe("Discarding suggestions (TechSpec 2.9)", () => {
   beforeEach(() =>
     useSuggestions([

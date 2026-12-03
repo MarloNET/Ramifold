@@ -9,8 +9,8 @@ import {
   type SaveResultResponseDto,
 } from "../../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../../shared/validation-rules";
-import { ApiError, type ApiClient } from "../../api/api-client";
-import { Banner } from "../../components/Banner";
+import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { Banner, SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { ModalDialog } from "../../components/ModalDialog";
@@ -30,8 +30,10 @@ import { messages } from "../../text/messages";
 // Opened with an AI draft (TechSpec 2.5, 2.10, REQ-073): the field starts with the draft, the banner says "AI draft, not
 // saved yet", saving sends `basis: "ai_draft"` with the `aiDraftId` (the server removes the draft), and "Discard draft"
 // removes the draft in the instance with `DELETE …/result-lock {discardAiDraftId}` before the editor closes (after the
-// question only if the text was changed). Result lock, window-local drafts (`inputStore`), the state during a summary
-// (UI-004.disabled) and the error banners (MSG-002, -004, -005, -013) follow with their tasks.
+// question only if the text was changed). A failed save shows MSG-002 with its cause at the top of the editor
+// (UI-004.error, TechSpec 2.0): the editor stays open, the text stays editable in the field and in the window's
+// `inputStore`, and saving again is the retry. Result lock, the state during a summary (UI-004.disabled) and the error
+// banners MSG-004, -005, -013 follow with their tasks.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -51,6 +53,7 @@ export function ResultEditor(props: {
   const [preview, setPreview] = useState(edit.text);
   const [required, setRequired] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // Guards against a second save before the state update renders (double click, Ctrl+S held).
   const savingRef = useRef(false);
@@ -74,6 +77,7 @@ export function ResultEditor(props: {
       return;
     }
     setRequired(false);
+    setSaveFailure(null);
     savingRef.current = true;
     setSaving(true);
     try {
@@ -87,6 +91,7 @@ export function ResultEditor(props: {
           ? validationFailedDetailsSchema.safeParse(error.body.error.details).data?.fields
           : undefined;
       if (fields?.some((f) => f.field === "content")) showRequired();
+      setSaveFailure(saveFailureCauseOf(error));
     }
   };
 
@@ -122,6 +127,7 @@ export function ResultEditor(props: {
 
   return (
     <section className="result-editor" aria-labelledby="result-editor-heading">
+      {saveFailure !== null && <SaveFailedBanner cause={saveFailure} />}
       <header className="node-header">
         <h1 id="result-editor-heading" className="node-header__title">
           {node.number !== null && <span className="node-header__number">{node.number} </span>}

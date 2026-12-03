@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { CauseCode } from "../../shared/codes";
+import type { SaveFailureCause } from "../api/api-client";
 import type { AgentFindingDto } from "../../shared/sse-events";
 import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
@@ -42,6 +43,14 @@ export function AgentFindingBanner({ status }: { status: AgentFindingDto["status
 }
 
 /**
+ * MSG-007 in the requesting window after a chat answer ended `incomplete` (TechSpec 2.7 UI-003.error): warning banner
+ * with the short text of the cause; the message is kept and can be sent again.
+ */
+export function ChatIncompleteBanner({ cause }: { cause: CauseCode }) {
+  return <Banner variant="warn">{messages["MSG-007"](messages[`MSG-015.${cause}`])}</Banner>;
+}
+
+/**
  * End of a failed suggestion request in the requesting window (TechSpec 2.9 UI-005.error): no usable list → warning
  * banner MSG-009; another cause → error banner MSG-015 with the short text of the cause (for `not_authenticated` with
  * the step to sign in); after Stop no banner. Never "Send again".
@@ -62,4 +71,13 @@ export function SummaryFailedBanner({ cause }: { cause: CauseCode }) {
   if (cause === "aborted_by_planner") return null;
   if (cause === "not_authenticated") return <Banner variant="error">{messages["MSG-016.notAuthenticated"]}</Banner>;
   return <Banner variant="error">{messages["MSG-016"](messages[`MSG-015.${cause}`])}</Banner>;
+}
+
+/**
+ * MSG-002 after a failed write (TechSpec 2.0, 2.16): error banner with the short text of the cause ("Ursachen beim
+ * Speichern", KL-01; `unknown` for an unexpected error, KL-04). In the dialogs UI-002, UI-006, UI-007, above the node head
+ * of UI-003 and at the top of UI-004; the input stays, and sending again is the retry.
+ */
+export function SaveFailedBanner({ cause }: { cause: SaveFailureCause }) {
+  return <Banner variant="error">{messages["MSG-002"](messages[`MSG-002.${cause}`])}</Banner>;
 }

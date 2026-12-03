@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AgentFindingBanner, Banner, BANNER_ICON, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
+import { AgentFindingBanner, Banner, BANNER_ICON, ChatIncompleteBanner, SaveFailedBanner, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
 import { messages } from "../../src/web/text/messages";
 
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
@@ -53,6 +53,20 @@ describe("AgentFindingBanner", () => {
     expect(messages["MSG-001.tooOld"]).toBe(
       'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.',
     );
+  });
+});
+
+// MSG-007 after a chat answer ended incomplete (TechSpec 2.7 UI-003.error; DER-47-01).
+describe("ChatIncompleteBanner", () => {
+  it.each([
+    ["network", "There is no connection to the AI provider."],
+    ["usage_limit", "The usage limit of the AI provider was reached."],
+    ["provider_error", "The AI provider reported an error."],
+  ] as const)("%s: warning banner (role alert, triangle-alert) with MSG-007 and the short text of the cause", (cause, text) => {
+    const html = renderToStaticMarkup(<ChatIncompleteBanner cause={cause} />).replaceAll("&quot;", '"');
+    expect(html).toContain('data-variant="warn" role="alert"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="warning"']);
+    expect(html).toContain(`The AI answer is incomplete. Cause: ${text} Your message is kept; use "Send again" to ask again.`);
   });
 });
 
@@ -119,5 +133,23 @@ describe("SummaryFailedBanner", () => {
 
   it("Stop (aborted_by_planner) shows no banner", () => {
     expect(renderToStaticMarkup(<SummaryFailedBanner cause="aborted_by_planner" />)).toBe("");
+  });
+});
+
+// MSG-002 after a failed write (TechSpec 2.0, 2.16; DER-67-01, DER-67-06): error banner with circle-x and the short
+// text of the cause; `unknown` for an unexpected error.
+describe("SaveFailedBanner", () => {
+  it.each([
+    ["no_permission", "Ramifold has no permission to write to the project folder."],
+    ["read_only_file_system", "The project folder is on a read-only file system."],
+    ["disk_full", "The disk is full."],
+    ["file_system_error", "A file system error occurred. Details are in the terminal and the error log."],
+    ["unknown", "An unknown error occurred. Details are in the terminal and the error log."],
+  ] as const)("shows MSG-002 with the short text of %s as an error alert with circle-x", (cause, shortText) => {
+    const html = renderToStaticMarkup(<SaveFailedBanner cause={cause} />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(`Your change was not saved. Cause: ${shortText} Your input is still here; you can try again.`);
   });
 });

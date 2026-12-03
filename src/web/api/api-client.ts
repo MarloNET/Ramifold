@@ -1,9 +1,11 @@
 import type { z } from "zod";
-import { errorBodySchema, type ErrorBodyDto } from "../../shared/api-schemas";
+import { errorBodySchema, saveFailedDetailsSchema, type ErrorBodyDto } from "../../shared/api-schemas";
+import type { WriteCause } from "../../shared/codes";
 import type { WindowStore } from "../state/window-store";
 
 // fetch with instance, window and request id headers (TechSpec 2.0, 2.2). Network errors and
-// `409 instance_mismatch` switch the window to server-down.
+// `409 instance_mismatch` switch the window to server-down. Every call gets a new request id, so "Retry" after MSG-002
+// (sending again) is a new request that the IdempotencyCache never answers with the stored failure (TechSpec 2.0).
 
 export class ApiError extends Error {
   constructor(
@@ -76,4 +78,20 @@ export class ApiClient {
     }
     return schema.parse(json);
   }
+}
+
+/** The cause in MSG-002: a cause of `500 save_failed` or `unknown` for an unexpected error (TechSpec 2.0, KL-04). */
+export type SaveFailureCause = WriteCause | "unknown";
+
+/**
+ * The cause of MSG-002 for an error answer (TechSpec 2.0 "Fehlerkörper"): `500 save_failed` with its cause; `500
+ * internal_error` (any `500`), `413 payload_too_large` and the programming errors `400 bad_request` and `404
+ * route_not_found` with `unknown`. Null for every other answer (their own messages) and for a network error.
+ */
+export function saveFailureCauseOf(error: unknown): SaveFailureCause | null {
+  if (!(error instanceof ApiError)) return null;
+  const code = error.body?.error.code;
+  if (code === "save_failed") return saveFailedDetailsSchema.safeParse(error.body?.error.details).data?.cause ?? "unknown";
+  if (error.status === 500 || error.status === 413 || code === "bad_request" || code === "route_not_found") return "unknown";
+  return null;
 }

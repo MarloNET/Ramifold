@@ -2,12 +2,11 @@ import { useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import {
   deleteNodeResponseSchema,
-  saveFailedDetailsSchema,
   type DeleteNodeResponseDto,
   type DeletionImpactDto,
 } from "../../../shared/api-schemas";
-import { ApiError, type ApiClient } from "../../api/api-client";
-import { Banner } from "../../components/Banner";
+import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { Banner, SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
@@ -17,11 +16,14 @@ import { messages } from "../../text/messages";
 // numbers of the subtree from `deletion-impact` as a list (rows with 0 stay, singular and plural). The initial focus is
 // on "Cancel"; Cancel and ESC close without deleting, and React Aria returns the focus to "Delete" in the node header.
 // "Delete permanently" sends DELETE; while it runs, the button shows "Deleting…", both buttons are disabled and ESC is
-// ignored. On success the caller closes the dialog. A failure shows a banner in the dialog (UI-007.error): `404` MSG-004,
-// `500 save_failed` MSG-002 with its cause, any other error answer MSG-002 with `unknown`; the head stays unchanged.
-// MSG-005 (read-only) and the states read-only and server-down follow with their tasks.
+// ignored. On success the caller closes the dialog. A failed delete shows MSG-002 with its cause in the dialog
+// (UI-007.error, TechSpec 2.0), `404 node_not_found` shows MSG-004; the dialog stays open with its head unchanged, and
+// "Delete permanently" again is the retry. MSG-005, read-only and server-down follow with their tasks.
 
 export type DeleteNodeTarget = { id: string; number: string | null; title: string };
+
+/** The banner of UI-007.error: MSG-004 for a node that no longer exists, otherwise MSG-002 with its cause. */
+type DeleteFailure = { kind: "node-not-found" } | { kind: "save-failed"; cause: SaveFailureCause };
 
 export function DeleteNodeDialog(props: {
   api: ApiClient;
@@ -33,7 +35,7 @@ export function DeleteNodeDialog(props: {
 }) {
   const { api, planId, node, impact, onClose, onDeleted } = props;
   const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<DeleteFailure | null>(null);
   // Guards against a second request before the state update renders (double click).
   const deletingRef = useRef(false);
   const descriptionId = useId();
@@ -44,13 +46,13 @@ export function DeleteNodeDialog(props: {
     if (deletingRef.current) return;
     deletingRef.current = true;
     setDeleting(true);
-    setError(null);
+    setFailure(null);
     try {
       onDeleted(await api.request("DELETE", `/api/plans/${planId}/nodes/${node.id}`, deleteNodeResponseSchema, {}));
-    } catch (failure) {
+    } catch (error) {
       deletingRef.current = false;
       setDeleting(false);
-      setError(errorText(failure));
+      setFailure(deleteFailureOf(error));
     }
   };
 
@@ -60,7 +62,13 @@ export function DeleteNodeDialog(props: {
       headIcon={{ icon: "warning", tone: "error" }}
       describedBy={descriptionId}
       onClose={close}
-      banner={error === null ? undefined : <Banner variant="error">{error}</Banner>}
+      banner={
+        failure === null ? undefined : failure.kind === "node-not-found" ? (
+          <Banner variant="error">{messages["MSG-004"]}</Banner>
+        ) : (
+          <SaveFailedBanner cause={failure.cause} />
+        )
+      }
       footer={
         <>
           <Button className="button" autoFocus aria-disabled={deleting || undefined} onPress={close}>
@@ -93,11 +101,9 @@ export function DeleteNodeDialog(props: {
   );
 }
 
-/** Text of the banner in UI-007.error; null without an error answer (network error: the window shows server-down). */
-function errorText(failure: unknown): string | null {
-  if (!(failure instanceof ApiError) || failure.body === null) return null;
-  const { code, details } = failure.body.error;
-  if (code === "node_not_found") return messages["MSG-004"];
-  const cause = code === "save_failed" ? saveFailedDetailsSchema.safeParse(details).data?.cause : undefined;
-  return messages["MSG-002"](messages[`MSG-002.${cause ?? "unknown"}`]);
+/** The banner of UI-007.error; null for an answer without MSG-004 or MSG-002 (for example a network error or MSG-005). */
+function deleteFailureOf(error: unknown): DeleteFailure | null {
+  if (error instanceof ApiError && error.body?.error.code === "node_not_found") return { kind: "node-not-found" };
+  const cause = saveFailureCauseOf(error);
+  return cause === null ? null : { kind: "save-failed", cause };
 }

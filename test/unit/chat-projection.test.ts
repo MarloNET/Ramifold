@@ -3,8 +3,10 @@ import type { ChatEventLine } from "../../src/server/area/file-schemas";
 import { validatePlanTree, type LoadedChat } from "../../src/server/area/plan-validator";
 import { projectChat } from "../../src/server/plan/chat-projection";
 import { chatViewSchema } from "../../src/shared/api-schemas";
+import type { CauseCode } from "../../src/shared/codes";
 
-// projectChat (TechSpec 2.7 "Projektion") without a running AI request (MAR-1553, task #78) and with one (task #109).
+// projectChat (TechSpec 2.7 "Projektion") without a running AI request (MAR-1553, task #78), with one (task #109) and
+// with the ends and resends of task #116.
 
 const CHAT = "01JDQ7Z8M3A6Y2W4X5V7T9R5C0";
 const NODE = "01JDQ7Z8M3A6Y2W4X5V7T9R5N0";
@@ -26,7 +28,7 @@ const start = (id: string, replyTo: string, minute: number, sessionRebuilt = fal
   at: at(minute),
 });
 const text = (id: string, value: string): ChatEventLine => ({ t: "ai_text", id, text: value });
-const end = (id: string, status: "complete" | "incomplete" | "aborted", minute: number, cause?: "timeout" | "aborted_by_planner"): ChatEventLine =>
+const end = (id: string, status: "complete" | "incomplete" | "aborted", minute: number, cause?: CauseCode): ChatEventLine =>
   cause === undefined ? { t: "ai_end", id, status, at: at(minute) } : { t: "ai_end", id, status, cause, at: at(minute) };
 
 const project = (loaded: LoadedChat | null) => chatViewSchema.parse(projectChat(loaded));
@@ -66,6 +68,25 @@ describe("projectChat", () => {
   ] as const)("answer with ai_end %s keeps status and cause; resendable only when incomplete", (status, cause, resendable) => {
     const [, answer] = project(chat(question(Q1, 1), start(A1, Q1, 2), text(A1, "Teil"), end(A1, status, 3, cause))).entries;
     expect(answer).toMatchObject({ kind: "ai", id: A1, text: "Teil", status, cause, resendable });
+  });
+
+  it.each(["network", "usage_limit", "provider_error", "agent_exited", "agent_protocol", "timeout", "instance_stopped", "unknown"] as const)(
+    "incomplete with cause %s: delivered parts stay, the cause is kept, the answer is the latest entry and resendable",
+    (cause) => {
+      const view = project(chat(question(Q1, 1), start(A1, Q1, 2), text(A1, "Teil 1 "), text(A1, "Teil 2"), end(A1, "incomplete", 3, cause)));
+      expect(view.entries[0]).toMatchObject({ kind: "planner", id: Q1, status: "sent", resendable: false });
+      expect(view.entries[1]).toMatchObject({ kind: "ai", id: A1, text: "Teil 1 Teil 2", status: "incomplete", cause, derived: false, resendable: true });
+    },
+  );
+
+  it("incomplete before the first text part (e.g. usage_limit): an answer without text with its cause", () => {
+    const [, answer] = project(chat(question(Q1, 1), start(A1, Q1, 2), end(A1, "incomplete", 2, "usage_limit"))).entries;
+    expect(answer).toMatchObject({ id: A1, text: "", status: "incomplete", cause: "usage_limit", resendable: true });
+  });
+
+  it("an incomplete answer that is no longer the latest entry is not resendable", () => {
+    const view = project(chat(question(Q1, 1), start(A1, Q1, 2), end(A1, "incomplete", 3, "network"), question(Q2, 4), start(A2, Q2, 5), end(A2, "complete", 6)));
+    expect(view.entries.map((e) => e.resendable)).toEqual([false, false, false, false]);
   });
 
   it("answer without ai_end (Ramifold stopped hard): incomplete with instance_stopped and its text", () => {
@@ -177,6 +198,32 @@ describe("projectChat with a running request (task #109)", () => {
     const view = running([question(Q1, 1), start(A1, Q1, 2), text(A1, "BGE-M3")], Q1, A1);
     expect(view.entries).toHaveLength(2);
     expect(view.entries[1]).toMatchObject({ id: A1, status: "running", cause: null, text: "BGE-M3", derived: false, resendable: false });
+  });
+
+  it("Send again after incomplete, before ai_start: the running answer follows below the incomplete one, nothing resendable", () => {
+    const view = running([question(Q1, 1), start(A1, Q1, 2), text(A1, "halb"), end(A1, "incomplete", 3, "network")], Q1, A2);
+    expect(view.entries.map((e) => [e.id, e.kind === "ai" ? e.status : e.status])).toEqual([
+      [Q1, "sent"],
+      [A1, "incomplete"],
+      [null, "running"],
+    ]);
+    expect(view.entries.filter((e) => e.resendable)).toEqual([]);
+  });
+
+  it("Send again after incomplete, after ai_start: the new answer follows below the incomplete one", () => {
+    const view = running([question(Q1, 1), start(A1, Q1, 2), end(A1, "incomplete", 3, "network"), start(A2, Q1, 4), text(A2, "neu")], Q1, A2);
+    expect(view.entries.map((e) => e.id)).toEqual([Q1, A1, A2]);
+    expect(view.entries[2]).toMatchObject({ status: "running", text: "neu", derived: false });
+  });
+
+  it("Send again of a not_sent question: the question stays one entry, the running answer follows it", () => {
+    const notSent: ChatEventLine = { t: "planner_status", id: Q1, status: "not_sent", cause: "not_authenticated", at: at(2) };
+    const view = running([question(Q1, 1), notSent], Q1, A1);
+    expect(view.entries.map((e) => [e.id, e.status])).toEqual([
+      [Q1, "not_sent"],
+      [null, "running"],
+    ]);
+    expect(view.entries.filter((e) => e.resendable)).toEqual([]);
   });
 
   it("an answer without ai_end of another request stays incomplete with instance_stopped; resendable only the newest entry, never running", () => {

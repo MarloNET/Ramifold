@@ -64,6 +64,16 @@ export class MoveNotPossibleError extends DomainError {
   }
 }
 
+/**
+ * `409 not_resendable`: "Send again" only for a question whose latest chat entry is the question with `not_sent` or an
+ * `incomplete` answer to it (TechSpec 2.7); not with a correct UI.
+ */
+export class NotResendableError extends DomainError {
+  constructor(planId: string, nodeId: string, messageId: string) {
+    super("not_resendable", { planId, nodeId, messageId });
+  }
+}
+
 /** `409 plan_read_only`: the plan was changed from outside and is read-only until the restart (TechSpec 2.0, 2.12). */
 export class PlanReadOnlyError extends DomainError {
   constructor(planId: string, planTitle: string) {

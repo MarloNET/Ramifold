@@ -2,7 +2,8 @@ import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
 
 // Pills and marks (TechSpec 2.16 "Pillen und Marken"): the status pill of a result and the state marks at messages,
-// each with symbol and text; symbol and colors depend only on the kind.
+// each with symbol and text; symbol and colors depend only on the kind. A mark at a message can carry the short text
+// of its cause after a dash ("incomplete – The AI provider reported an error.", UI-003.error).
 
 export type StatusBadgeKind = "open" | "concept" | "fixed" | "not_sent" | "incomplete" | "not_saved" | "aborted";
 
@@ -26,11 +27,11 @@ const TEXT: Record<StatusBadgeKind, string> = {
   aborted: messages["StatusBadge.aborted"],
 };
 
-export function StatusBadge({ kind }: { kind: StatusBadgeKind }) {
+export function StatusBadge({ kind, cause = null }: { kind: StatusBadgeKind; cause?: string | null }) {
   return (
     <span className="status-badge" data-kind={kind}>
       <Icon name={STATUS_BADGE_ICON[kind]} size="compact" />
-      {TEXT[kind]}
+      {cause === null ? TEXT[kind] : `${TEXT[kind]} – ${cause}`}
     </span>
   );
 }

@@ -1,14 +1,16 @@
 import { useRef, useState, type Ref } from "react";
 import { requestSummaryResponseSchema, type NodeDetailDto, type RequestSummaryResponseDto } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
-import { ApiError, type ApiClient } from "../../api/api-client";
+import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { Banner, SummaryFailedBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { StatusBadge } from "../../components/StatusBadge";
+import { inputStore } from "../../state/input-store";
 import { useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 
 // Section "Result" of UI-003 (TechSpec 2.5 "Zustandsabbildung", 2.10): status pill with symbol and word, the actions
 // "Edit result" (`pencil`, opens UI-004) and "Summarize with AI" (`sparkles`), and the content of the current version;
@@ -23,8 +25,12 @@ import { messages } from "../../text/messages";
 // `aria-disabled` and the running indicator "AI request running in <number> <title>" (`loader-circle`, `role="status"`)
 // shows below the head. After a failed summary of this window the error banner MSG-016 shows at the top of the section
 // (UI-003.error; after Stop none); the saved result below stays as it was. An unedited AI draft has the info banner
-// with "Review AI draft". The result lock between windows (MSG-011), the replace dialog UI-010 and MSG-003 follow with
-// their tasks.
+// with "Review AI draft". If the node has an AI draft or this window edits its result (`inputStore`), "Summarize with
+// AI" first opens the replace dialog UI-010; "Keep my draft"/ESC send nothing, "Summarize and replace" sends the
+// request with `replaceConfirmed: true` (after UI-009 if needed). `409 replace_confirmation_required` (an AI draft this
+// window does not know yet, TechSpec 2.10) opens UI-010 as well. A failed write of the summary request
+// (`500 save_failed`, an unexpected error) shows MSG-002 above the node head (`windowStore.saveFailure`, TechSpec 2.0);
+// "Summarize with AI" again is the retry. The result lock between windows (MSG-011) and MSG-003 follow with their tasks.
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -59,27 +65,39 @@ export function ResultSection(props: {
   } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
-  const [dataNotice, setDataNotice] = useState(false);
+  // UI-009 open, with the replace confirmation to send after "Continue"; null while closed.
+  const [dataNotice, setDataNotice] = useState<{ replaceConfirmed: boolean } | null>(null);
+  const [replaceDialog, setReplaceDialog] = useState(false);
   // Guards against a second request before the answer to the first (double click).
   const requestingRef = useRef(false);
   const summaryRunning = aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id;
 
-  const summarize = async (confirmed = consentConfirmed !== false) => {
+  const summarize = async ({ replaceConfirmed = false, consent = consentConfirmed !== false } = {}) => {
     if (windowStore.getState().aiRequest !== null || requestingRef.current) return;
-    if (!confirmed) {
-      setDataNotice(true);
+    if (!replaceConfirmed && (aiDraft !== null || inputStore.hasResultEdit(planId, node.id))) {
+      setReplaceDialog(true);
+      return;
+    }
+    if (!consent) {
+      setDataNotice({ replaceConfirmed });
       return;
     }
     requestingRef.current = true;
+    windowStore.setSaveFailure(null);
     try {
       onSummaryRequested(
-        await api.post(`/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed: false }),
+        await api.post(`/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed }),
       );
     } catch (error) {
-      if (error instanceof ApiError && error.body?.error.code === "consent_required") {
+      const code = error instanceof ApiError ? error.body?.error.code : undefined;
+      if (code === "consent_required") {
         windowStore.setConsentConfirmed(false);
-        setDataNotice(true);
+        setDataNotice({ replaceConfirmed });
+      } else if (code === "replace_confirmation_required") {
+        setReplaceDialog(true);
       }
+      const cause = saveFailureCauseOf(error);
+      if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
     } finally {
       requestingRef.current = false;
     }
@@ -130,15 +148,25 @@ export function ResultSection(props: {
           <MarkdownView text={result.content} />
         </div>
       )}
-      {dataNotice && (
+      {replaceDialog && (
+        <ReplaceDraftDialog
+          node={node}
+          onKeep={() => setReplaceDialog(false)}
+          onReplace={() => {
+            setReplaceDialog(false);
+            void summarize({ replaceConfirmed: true });
+          }}
+        />
+      )}
+      {dataNotice !== null && (
         <DataNoticeDialog
           api={api}
           mode="confirm"
-          onClose={() => setDataNotice(false)}
+          onClose={() => setDataNotice(null)}
           onConfirmed={() => {
             windowStore.setConsentConfirmed(true);
-            setDataNotice(false);
-            void summarize(true);
+            setDataNotice(null);
+            void summarize({ replaceConfirmed: dataNotice.replaceConfirmed, consent: true });
           }}
         />
       )}

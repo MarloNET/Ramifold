@@ -12,11 +12,11 @@ import {
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import type { AiRequestFinishedEvent } from "../../../shared/sse-events";
-import { ApiError, type ApiClient } from "../../api/api-client";
+import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { onAiRequestFinished } from "../../api/event-stream-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
-import { AgentFindingBanner, SuggestionsFailedBanner } from "../../components/Banner";
+import { AgentFindingBanner, ChatIncompleteBanner, SaveFailedBanner, SuggestionsFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
@@ -56,7 +56,9 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // or discarding the focus returns to "Edit result".
 // "Send" in the chat (TechSpec 2.7): after `202` the node is loaded anew, so the question shows at once; once
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
-// arrive before the `202` (two connections), so ends of requests are remembered until their `202`.
+// arrive before the `202` (two connections), so ends of requests are remembered until their `202`. An answer of this
+// window that ends `incomplete` shows the warning banner MSG-007 with its cause in the banner area until another node is
+// selected or a chat message is sent (again); "Send again" works like "Send" (task #116).
 // "Summarize with AI" (TechSpec 2.10): once `ai_request_finished` of this window's summary arrives with `complete`, the
 // node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). Every
 // window marks the tree row of a completed summary with "Draft". Saving the AI draft drops it from the shown node at
@@ -67,7 +69,10 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // `complete` loads the node and shows the panel above the node content, `failed` shows MSG-009 or MSG-015 below the
 // objective, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Accept" on a card
 // (task #126) takes the tree and the open rest of the suggestions from the `201`; the node stays selected.
-// Error messages outside the dialogs (MSG-002, -004, -005) follow with their tasks.
+// A failed write of a node action in UI-003 ("Move up"/"Move down" here, "Send", "Suggest sub-items" and "Summarize
+// with AI" in their sections) shows MSG-002 with its cause above the node head (`windowStore.saveFailure`, UI-003.error,
+// TechSpec 2.0, 2.4) until the next attempt or another node. Error messages MSG-004 and MSG-005 outside the dialogs
+// follow with their tasks.
 
 /** A request of this window, remembered until its end. */
 type OwnRequest = { kind: "chat" | "summarize"; nodeId: string };
@@ -91,6 +96,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   /** The failed end of this window's last summary (MSG-016). */
   const [summaryFailure, setSummaryFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
+  /** The incomplete end of this window's last chat answer (MSG-007). */
+  const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
   const returnFocusToEditResult = useRef(false);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
@@ -100,6 +107,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
   const aiRequest = useWindowState((s) => s.aiRequest);
+  const saveFailure = useWindowState((s) => s.saveFailure);
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
   const editKey = node === null ? null : resultEditKey(planId, node.node.id);
@@ -145,10 +153,13 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
 
-  // A node change hides the banners of a failed suggestion request or summary; its result edit stays in the input store.
+  // A node change hides the banners of a failed suggestion request, summary or write; its result edit stays in the input
+  // store.
   useEffect(() => {
     setSuggestFailure(null);
     setSummaryFailure(null);
+    setChatIncomplete(null);
+    windowStore.setSaveFailure(null);
   }, [selectedNodeId]);
 
   useEffect(() => {
@@ -204,6 +215,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     if (request.kind === "chat") {
       setOwnChatRequest((current) => (current === end?.requestId ? null : current));
       reloadNode(request.nodeId);
+      if (end?.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId: request.nodeId, cause: end.cause });
     } else if (end?.outcome === "complete") openAiDraft(request.nodeId);
     else if (end?.outcome === "failed" && end.reason === null && end.cause !== null) setSummaryFailure({ nodeId: request.nodeId, cause: end.cause });
   };
@@ -302,6 +314,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
 
   const chatMessageSent = (nodeId: string, requestId: string) => {
     setOwnChatRequest(requestId);
+    setChatIncomplete(null);
     reloadNode(nodeId);
     requestStarted(requestId, { kind: "chat", nodeId });
   };
@@ -327,12 +340,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   };
 
   const moveNode = (nodeId: string, direction: "up" | "down") => {
+    windowStore.setSaveFailure(null);
     api.post(`/api/plans/${planId}/nodes/${nodeId}/move`, moveNodeResponseSchema, { direction }).then(
       (moved) => {
         planViewStore.nodeMoved(planId, moved.tree, nodeId);
         showToast(messages["UI-003.movedToPosition"](moved.position));
       },
-      () => undefined,
+      (error: unknown) => {
+        const cause = saveFailureCauseOf(error);
+        if (cause !== null) windowStore.setSaveFailure({ planId, nodeId, cause });
+      },
     );
   };
 
@@ -390,6 +407,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           />
         ) : (
           <>
+            {saveFailure?.planId === planId && saveFailure.nodeId === node.node.id && <SaveFailedBanner cause={saveFailure.cause} />}
             <NodeHeader
               number={node.node.number}
               title={node.node.title}
@@ -423,6 +441,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
             {suggestFailure?.nodeId === node.node.id && <SuggestionsFailedBanner cause={suggestFailure.cause} />}
+            {chatIncomplete?.nodeId === node.node.id && <ChatIncompleteBanner cause={chatIncomplete.cause} />}
             <ResultSection
               api={api}
               planId={planId}
@@ -441,9 +460,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               }}
             />
             <ChatSection
+              api={api}
               nodeId={node.node.id}
               entries={node.chat.entries}
               onStop={aiRequest !== null && aiRequest.requestId === ownChatRequest ? () => stopAiRequest(aiRequest.requestId) : null}
+              onSentAgain={(sent) => chatMessageSent(node.node.id, sent.requestId)}
             >
               <ChatComposer
                 key={node.node.id}

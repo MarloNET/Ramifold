@@ -1,12 +1,17 @@
 import { useSyncExternalStore } from "react";
 import type { InstanceInfoDto } from "../../shared/api-schemas";
+import type { SaveFailureCause } from "../api/api-client";
 import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEvent } from "../../shared/sse-events";
 
 // State of this window (TechSpec 2.2): connection, instance, the data of `connected`, the running AI request of the
 // instance (TechSpec 2.6), the live parts of the chat answer this window requested (TechSpec 2.7) and the confirmation
-// of the data notice (TechSpec 2.11). Read-only follows with its feature.
+// of the data notice (TechSpec 2.11) and the failed write of a node action in UI-003 (MSG-002, TechSpec 2.0, 2.4).
+// Read-only follows with its feature.
 
 export type Connection = "connecting" | "connected" | "server_down";
+
+/** A failed write of this window in UI-003 (move, send, suggest, summarize), shown as MSG-002 above the node head. */
+export type SaveFailure = { planId: string; nodeId: string; cause: SaveFailureCause };
 
 /** The text parts of the running chat answer from `ai_chunk` (only the requesting window gets them, CC-07). */
 export type LiveAnswer = { requestId: string; messageId: string; seq: number; text: string; saved: boolean };
@@ -23,6 +28,8 @@ export type WindowState = {
   liveAnswer: LiveAnswer | null;
   /** From GET /api/consent after `connected`; null until it has loaded (TechSpec 2.11). */
   consentConfirmed: boolean | null;
+  /** The last failed write of a node action in UI-003; null without one or once the next attempt starts. */
+  saveFailure: SaveFailure | null;
 };
 
 type Listener = () => void;
@@ -38,6 +45,7 @@ export function createWindowStore() {
     lastFinished: null,
     liveAnswer: null,
     consentConfirmed: null,
+    saveFailure: null,
   };
   const listeners = new Set<Listener>();
   const set = (next: Partial<WindowState>) => {
@@ -78,6 +86,9 @@ export function createWindowStore() {
     },
     setConsentConfirmed(consentConfirmed: boolean) {
       set({ consentConfirmed });
+    },
+    setSaveFailure(saveFailure: SaveFailure | null) {
+      set({ saveFailure });
     },
     /** Final for this window: no reconnect, no further requests (CC-11). */
     setServerDown() {
