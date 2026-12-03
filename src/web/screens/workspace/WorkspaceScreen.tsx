@@ -90,6 +90,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
   /** The running suggestion request of this window, for "Stop". */
   const [ownSuggestRequest, setOwnSuggestRequest] = useState<string | null>(null);
+  /** The running chat request of this window, for "Stop". */
+  const [ownChatRequest, setOwnChatRequest] = useState<string | null>(null);
   /** The failed end of this window's last suggestion request (MSG-009, MSG-015). */
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   /** The failed end of this window's last summary (MSG-016). */
@@ -211,6 +213,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
    */
   const requestEnded = (request: OwnRequest, end: AiRequestFinishedEvent | null) => {
     if (request.kind === "chat") {
+      setOwnChatRequest((current) => (current === end?.requestId ? null : current));
       reloadNode(request.nodeId);
       if (end?.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId: request.nodeId, cause: end.cause });
     } else if (end?.outcome === "complete") openAiDraft(request.nodeId);
@@ -310,6 +313,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   };
 
   const chatMessageSent = (nodeId: string, requestId: string) => {
+    setOwnChatRequest(requestId);
     setChatIncomplete(null);
     reloadNode(nodeId);
     requestStarted(requestId, { kind: "chat", nodeId });
@@ -459,6 +463,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               api={api}
               nodeId={node.node.id}
               entries={node.chat.entries}
+              onStop={aiRequest !== null && aiRequest.requestId === ownChatRequest ? () => stopAiRequest(aiRequest.requestId) : null}
               onSentAgain={(sent) => chatMessageSent(node.node.id, sent.requestId)}
             >
               <ChatComposer

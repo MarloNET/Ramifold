@@ -12,9 +12,10 @@ import { messages } from "../../text/messages";
 // answer without text shows no text body (DER-47-01). The latest entry, if `resendable` (an `incomplete` answer or a
 // question `not_sent`), offers "Send again", which sends its question again (TechSpec 2.7, DER-47-02). The mark "not
 // sent" follows with task #98.
+// A stopped answer keeps its text with the "aborted" mark and cause (REQ-021).
 // The running answer shows the text delivered so far and below it the running indicator "AI request running in <Nr>
-// <Titel>" with the symbol `ai-running` (`role="status"`, TechSpec 2.7 "Laufanzeige", DER-44-01); "Stop" follows with
-// #114. The delivered text are the live parts from `ai_chunk` that only the requesting window gets (REQ-020, CC-07);
+// <Titel>" with the symbol `ai-running` (`role="status"`, TechSpec 2.7 "Laufanzeige", DER-44-01) and "Stop" only in
+// the requesting window. The delivered text are the live parts from `ai_chunk` (REQ-020, CC-07);
 // other windows show the indicator alone.
 // An answer of a rebuilt session has the system line MSG-008 directly before it, a quiet text line without symbol
 // (TechSpec 2.7, AL-01).
@@ -35,10 +36,11 @@ export function formatChatTime(at: string): string {
 export function ChatMessageView(props: {
   entry: ChatEntryDto;
   running?: AiRequestInfo | null;
+  onStop?: (() => void) | null;
   /** "Send again" with the id of the question to send again. */
   onSendAgain?: (messageId: string) => void;
 }) {
-  const { entry, running = null, onSendAgain } = props;
+  const { entry, running = null, onStop = null, onSendAgain } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
   const isRunning = running !== null && entry.kind === "ai" && entry.status === "running";
@@ -55,11 +57,24 @@ export function ChatMessageView(props: {
           {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
         </div>
         {text !== "" && <MarkdownView text={text} />}
-        {isRunning && (
-          <p className="chat-message__running" role="status">
-            <Icon name="ai-running" />
-            {messages["UI-003.aiRequestRunning"](running.nodeNumber, running.nodeTitle)}
+        {entry.kind === "ai" && entry.status === "aborted" && (
+          <p className="chat-message__mark">
+            <StatusBadge kind="aborted" cause={messages["MSG-015.aborted_by_planner"]} />
           </p>
+        )}
+        {isRunning && (
+          <div className="chat-message__running">
+            <p role="status">
+              <Icon name="ai-running" />
+              {messages["UI-003.aiRequestRunning"](running.nodeNumber, running.nodeTitle)}
+            </p>
+            {onStop !== null && (
+              <button type="button" className="button" onClick={onStop}>
+                <Icon name="stop" />
+                {messages["UI-003.stop"]}
+              </button>
+            )}
+          </div>
         )}
         {entry.kind === "ai" && entry.status === "incomplete" && (
           <p className="chat-message__mark">
