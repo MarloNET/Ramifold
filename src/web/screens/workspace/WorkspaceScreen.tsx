@@ -32,7 +32,7 @@ import { ObjectiveSection } from "./ObjectiveSection";
 import { PlanTree } from "./PlanTree";
 import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
-import { SuggestionsPanel } from "./SuggestionsPanel";
+import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 
 // UI-003 workspace, layout (TechSpec 2.3, 2.16, 4.3): plan column with the tree and the node area. Opening loads
 // GET /api/plans/:planId: "Loading plan…" in the tree, node area empty; then the root is selected and all nodes are
@@ -68,7 +68,9 @@ import { SuggestionsPanel } from "./SuggestionsPanel";
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
 // `complete` loads the node and shows the panel above the node content, `failed` shows MSG-009 or MSG-015 below the
 // objective, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Accept" on a card
-// (task #126) takes the tree and the open rest of the suggestions from the `201`; the node stays selected.
+// (task #126) takes the tree and the open rest of the suggestions from the `201`; the node stays selected. Opening the
+// node again shows its open suggestions (task #125); "Back to node" in the node head hides the panel of this window
+// until "Show suggestions (n)", another node or a new suggestion request.
 // A failed write of a node action in UI-003 ("Move up"/"Move down" here, "Send", "Suggest sub-items" and "Summarize
 // with AI" in their sections) shows MSG-002 with its cause above the node head (`windowStore.saveFailure`, UI-003.error,
 // TechSpec 2.0, 2.4) until the next attempt or another node. Error messages MSG-004 and MSG-005 outside the dialogs
@@ -92,6 +94,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [ownSuggestRequest, setOwnSuggestRequest] = useState<string | null>(null);
   /** The failed end of this window's last suggestion request (MSG-009, MSG-015). */
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
+  /** The node whose suggestions panel this window hid with "Back to node", or null. */
+  const [suggestionsHiddenFor, setSuggestionsHiddenFor] = useState<string | null>(null);
   /** The failed end of this window's last summary (MSG-016). */
   const [summaryFailure, setSummaryFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   /** The incomplete end of this window's last chat answer (MSG-007). */
@@ -108,6 +112,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const saveFailure = useWindowState((s) => s.saveFailure);
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
+  const suggestRunning =
+    node !== null && aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null;
+  /** Open suggestions the panel can show: "Back to node" / "Show suggestions (n)" only while there are some. */
+  const suggestionCount = suggestRunning === null ? (node?.suggestions?.length ?? 0) : 0;
+  const suggestionsHidden = suggestionCount > 0 && suggestionsHiddenFor === node?.node.id;
   const editKey = node === null ? null : resultEditKey(planId, node.node.id);
   const editJson = editKey === null ? "" : inputStore.get(editKey);
   const editing: ResultEdit | null = editJson === "" ? null : JSON.parse(editJson) as ResultEdit;
@@ -152,9 +161,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   }, [api, connected, planId, loaded, selectedNodeId]);
 
   // A node change hides the banners of a failed suggestion request, summary or write; its result edit stays in the input
-  // store.
+  // store. The suggestions panel of the next node shows again.
   useEffect(() => {
     setSuggestFailure(null);
+    setSuggestionsHiddenFor(null);
     setSummaryFailure(null);
     setChatIncomplete(null);
     windowStore.setSaveFailure(null);
@@ -290,6 +300,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
 
   const suggestionsRequested = (nodeId: string, requestId: string) => {
     setSuggestFailure(null);
+    // The new suggestions open the panel (TechSpec 2.9 UI-005.default).
+    setSuggestionsHiddenFor(null);
     reloadNode(nodeId);
     const { waiting, ended } = suggestRequests.current;
     const event = ended.get(requestId);
@@ -420,20 +432,31 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                     }
               }
               onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
+              titleAction={
+                suggestionCount > 0 && (
+                  <SuggestionsToggle
+                    count={suggestionCount}
+                    hidden={suggestionsHidden}
+                    onToggle={() => setSuggestionsHiddenFor(suggestionsHidden ? null : node.node.id)}
+                  />
+                )
+              }
             />
-            <SuggestionsPanel
-              key={node.node.id}
-              api={api}
-              planId={planId}
-              nodeId={node.node.id}
-              suggestions={node.suggestions}
-              running={aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null}
-              onStop={aiRequest !== null && aiRequest.requestId === ownSuggestRequest ? () => stopAiRequest(aiRequest.requestId) : null}
-              onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
-              onDiscarded={(remaining) => planViewStore.suggestionsDiscarded(planId, node.node.id, remaining)}
-              onSuggestionGone={() => reloadNode(node.node.id)}
-              onPartlyAccepted={() => reloadAfterPartialAccept(node.node.id)}
-            />
+            {!suggestionsHidden && (
+              <SuggestionsPanel
+                key={node.node.id}
+                api={api}
+                planId={planId}
+                nodeId={node.node.id}
+                suggestions={node.suggestions}
+                running={suggestRunning}
+                onStop={aiRequest !== null && aiRequest.requestId === ownSuggestRequest ? () => stopAiRequest(aiRequest.requestId) : null}
+                onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
+                onDiscarded={(remaining) => planViewStore.suggestionsDiscarded(planId, node.node.id, remaining)}
+                onSuggestionGone={() => reloadNode(node.node.id)}
+                onPartlyAccepted={() => reloadAfterPartialAccept(node.node.id)}
+              />
+            )}
             <ObjectiveSection objective={node.node.objective} />
             <AgentFindingBanner status={agentStatus} />
             {suggestFailure?.nodeId === node.node.id && <SuggestionsFailedBanner cause={suggestFailure.cause} />}
