@@ -108,7 +108,7 @@ async function failOnce(page: Page, url: string, method: string, status: number,
 }
 
 // The browser logs the failed answers as console errors.
-test.use({ expectedConsoleErrors: [/status of (500|413)/] });
+test.use({ expectedConsoleErrors: [/status of (500|413|409)/] });
 
 test.beforeEach(async ({ project }) => {
   await seedPlan(project.dir);
@@ -291,6 +291,33 @@ test("UI-007.error (DER-67-01, DER-67-04): Delete permanently in the read-only a
   await expect(dialog).toHaveCount(0);
   await expect(toast(page, "Node deleted")).toBeVisible();
   await expect(treeRow(page, "2 Retrieval, No result yet")).toHaveCount(0);
+});
+
+test("UI-007.error (DER-67-06): Delete permanently with 500 internal_error → MSG-002 with the cause unknown; 409 plan_read_only shows no MSG-002", async ({
+  page,
+}) => {
+  const nodeUrl = `**/api/plans/${PLAN.planId}/nodes/${ID.n2}`;
+  await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  const deletePermanently = dialog.getByRole("button", { name: "Delete permanently" });
+
+  await failOnce(page, nodeUrl, "DELETE", 500, { code: "internal_error" });
+  await deletePermanently.click();
+  await expectMsg002(dialog.getByRole("alert"), UNKNOWN);
+  await expect(treeRow(page, "2 Retrieval, No result yet")).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // MSG-005 (read-only plan) follows with its task; MSG-002 must not stand in for it (TechSpec 2.0).
+  await page.unrouteAll();
+  await failOnce(page, nodeUrl, "DELETE", 409, { code: "plan_read_only" });
+  const answer = page.waitForResponse((response) => response.request().method() === "DELETE");
+  await deletePermanently.click();
+  expect((await answer).status()).toBe(409);
+  await expect(deletePermanently).not.toHaveAttribute("aria-busy", "true");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(treeRow(page, "2 Retrieval, No result yet")).toBeVisible();
 });
 
 test("UI-003.error (DER-67-01, DER-67-04): Move up in the read-only area → MSG-002 above the node head; the retry moves the node and the banner goes", async ({
