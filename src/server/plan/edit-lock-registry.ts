@@ -21,6 +21,11 @@ export class EditLockRegistry {
   view(planId: string, nodeId: string): ResultLockView {
     return this.summaries.has(keyOf(planId, nodeId)) ? "summary_running" : "free";
   }
+
+  /** Drops the locks of deleted nodes (TechSpec 2.4 "Löschen" (3), 2.5 "held → free: Knoten gelöscht", DER-28-06). */
+  discardNodes(planId: string, nodeIds: Iterable<string>): void {
+    for (const nodeId of nodeIds) this.summaries.delete(keyOf(planId, nodeId));
+  }
 }
 
 function keyOf(planId: string, nodeId: string): string {

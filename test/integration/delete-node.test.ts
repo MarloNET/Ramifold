@@ -283,3 +283,109 @@ describe("DELETE /api/plans/:planId/nodes/:nodeId", () => {
     ]);
   });
 });
+
+// TechSpec 2.4 "Löschen" (1) and (3), 2.6, 2.7 "Knoten gelöscht" (task #87): a running AI request in the subtree is
+// ended with `reason: "node_deleted"` and its answer is written nowhere; the runtime data of the subtree is dropped.
+
+const sessionEntry = (sessionId: string) => ({
+  agent: "claude-code",
+  sessionId,
+  contextFingerprint: "a".repeat(64),
+  historyThroughMessageId: null,
+  knownThroughMessageId: "01JDQ7Z8M3A6Y2W4X5V7T9R8M1",
+  updatedAt: "2026-11-04T09:05:00.000Z",
+});
+const sessionsFile = () => path.join(projectFolder, ".ramifold", "local", "sessions.json");
+const readSessions = async () => (JSON.parse(await fsp.readFile(sessionsFile(), "utf8")) as { sessions: Record<string, unknown> }).sessions;
+const draft = (content: string) => ({ draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R8D1", content, createdAt: "2026-11-04T10:00:00.000Z" });
+
+describe("DELETE /api/plans/:planId/nodes/:nodeId – runtime data and running AI request (task #87)", () => {
+  it("DER-28-06: drafts, suggestions, locks and session entries of all subtree nodes are dropped; those of other nodes stay", async () => {
+    await fsp.mkdir(path.dirname(sessionsFile()), { recursive: true });
+    const sessions = {
+      [CHAT.n1]: sessionEntry("s-n1"),
+      [CHAT.n2]: sessionEntry("s-n2"),
+      [CHAT.chunking]: sessionEntry("s-chunking"),
+      [CHAT.embedding]: sessionEntry("s-embedding"),
+      [CHAT.embeddingOther]: sessionEntry("s-embedding-other"),
+    };
+    await fsp.writeFile(sessionsFile(), JSON.stringify({ sessions }));
+    t = await startTestApp({ projectFolder });
+    for (const nodeId of [ID.n1, ID.chunking, ID.reranking]) t.aiDraftStore.set(PLAN_ID, nodeId, draft(`draft ${nodeId}`));
+    for (const nodeId of [ID.n1, ID.n2, ID.embedding]) t.suggestionStore.replace(PLAN_ID, nodeId, [{ title: "Vorschlag", objective: "" }]);
+    for (const nodeId of [ID.n3, ID.embedding]) t.editLockRegistry.setSummaryRunning(PLAN_ID, nodeId);
+    const n1Suggestions = t.suggestionStore.list(PLAN_ID, ID.n1);
+
+    expect((await remove(t, ID.n2)).statusCode).toBe(200);
+
+    const subtree = [ID.n2, ID.chunking, ID.embedding, ID.reranking];
+    for (const nodeId of subtree) {
+      expect(t.aiDraftStore.get(PLAN_ID, nodeId)).toBeNull();
+      expect(t.suggestionStore.list(PLAN_ID, nodeId)).toEqual([]);
+      expect(t.editLockRegistry.view(PLAN_ID, nodeId)).toBe("free");
+    }
+    expect(t.aiDraftStore.get(PLAN_ID, ID.n1)).toEqual(draft(`draft ${ID.n1}`));
+    expect(t.suggestionStore.list(PLAN_ID, ID.n1)).toEqual(n1Suggestions);
+    expect(t.editLockRegistry.view(PLAN_ID, ID.n3)).toBe("summary_running");
+    // All chats of the subtree, also the second chat of Embedding-Modell; node 1 keeps its entry unchanged.
+    expect(await readSessions()).toEqual({ [CHAT.n1]: sessionEntry("s-n1") });
+  });
+
+  it("deleting a node without session entries leaves sessions.json unchanged", async () => {
+    await fsp.mkdir(path.dirname(sessionsFile()), { recursive: true });
+    await fsp.writeFile(sessionsFile(), JSON.stringify({ sessions: { [CHAT.n1]: sessionEntry("s-n1") } }));
+    const before = await fsp.readFile(sessionsFile(), "utf8");
+    t = await startTestApp({ projectFolder });
+    expect((await remove(t, ID.reranking)).statusCode).toBe(200);
+    expect(await fsp.readFile(sessionsFile(), "utf8")).toBe(before);
+  });
+
+  it("AC-REQ-015-05: a chat answer running in 2.1 is ended when 2 is deleted; it is in no chat file and no node, failed with node_deleted", async () => {
+    const local = path.join(projectFolder, ".ramifold", "local");
+    await fsp.mkdir(path.join(local, "tmp"), { recursive: true });
+    await fsp.writeFile(path.join(local, "consent.json"), JSON.stringify({ confirmedAt: "2026-11-24T09:00:00.000Z", noticeVersion: 1 }));
+    vi.stubEnv("RAMIFOLD_FAKE_SCENARIO_FILE", "");
+    vi.stubEnv("RAMIFOLD_FAKE_SCENARIO", "slow_10s");
+    try {
+      t = await startTestApp({ projectFolder });
+      const app = t;
+      const finished = vi.spyOn(app.windowHub, "aiRequestFinished");
+      const sent = await app.app.inject({
+        method: "POST",
+        url: `/api/plans/${PLAN_ID}/nodes/${ID.chunking}/chat/messages`,
+        headers: headersOf(app),
+        payload: JSON.stringify({ text: "Wie groß sollen die Chunks sein?" }),
+      });
+      expect(sent.statusCode).toBe(202);
+      const { requestId } = sent.json() as { requestId: string };
+      const chunkingChat = path.join(projectFolder, planDir(), "chats", `${CHAT.chunking}.jsonl`);
+      // The first parts of the answer are already in the chat file of 2.1 before the deletion.
+      await vi.waitFor(async () => expect(await fsp.readFile(chunkingChat, "utf8")).toContain('"t":"ai_text"'), { timeout: 8_000, interval: 50 });
+
+      const started = Date.now();
+      const res = await remove(app, ID.n2);
+      expect(res.statusCode).toBe(200);
+      // The process was ended, not waited for (slow_10s would take 10 s).
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(app.aiRequestCoordinator.running).toBeNull();
+      expect(finished.mock.calls.map(([event]) => event)).toEqual([
+        { requestId, planId: PLAN_ID, nodeId: ID.chunking, kind: "chat", outcome: "failed", cause: null, saved: false, reason: "node_deleted" },
+      ]);
+      // The answer is in no chat file and in no node.
+      const chats = await fsp.readdir(path.join(projectFolder, planDir(), "chats"));
+      for (const name of chats) {
+        expect(await fsp.readFile(path.join(projectFolder, planDir(), "chats", name), "utf8")).not.toContain("Simulated");
+      }
+      for (const node of await loadTree(app)) {
+        const detail = await get(app, `/api/plans/${PLAN_ID}/nodes/${node.id}`);
+        expect(detail.body).not.toContain("Simulated");
+      }
+      // No session entry, no run files, no error report (TechSpec 2.6 "Ende jeder Anfrage").
+      await expect(fsp.access(path.join(local, "sessions.json"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await fsp.readdir(path.join(local, "tmp"))).toEqual([]);
+      expect(app.errorLines.filter((line) => line.includes("ai_request_failed"))).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 20_000);
+});

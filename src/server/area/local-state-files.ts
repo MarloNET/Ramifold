@@ -64,6 +64,19 @@ export class LocalStateFiles {
   }
 
   /**
+   * Removes the session entries of the given chats (TechSpec 2.4 "Löschen" (3), DER-28-06), other entries stay
+   * unchanged. Without such an entry nothing is written. Written atomically: if writing fails, the previous file stays
+   * and the error is passed on. `local/` as a link rejects with `ELOOP` (N-06).
+   */
+  async deleteSessions(chatIds: readonly string[]): Promise<void> {
+    const sessions = await this.readSessions();
+    const rest = Object.fromEntries(Object.entries(sessions).filter(([chatId]) => !chatIds.includes(chatId)));
+    if (Object.keys(rest).length === Object.keys(sessions).length) return;
+    await assertNoSymlink(this.paths.root, "local");
+    await writeJsonFileAtomic(this.paths.sessionsJson, { sessions: rest }, this.fs);
+  }
+
+  /**
    * Writes the files of a run to `local/tmp/<name>` (TechSpec 2.6 N-07), each with `writeFileAtomic`; done when all
    * are saved. Checks the request id (ULID) and every name (`<requestId>.<extension>`) before anything is written; a
    * link at `local/` or `local/tmp/` rejects like a write error with `ELOOP` (N-06). A failed write is passed on; files

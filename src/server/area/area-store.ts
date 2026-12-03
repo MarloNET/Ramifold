@@ -64,6 +64,11 @@ export class AreaStore {
     return this.localState.writeSession(chatId, entry);
   }
 
+  /** Removes the session entries of the chats of deleted nodes (TechSpec 2.4 "Löschen" (3)); other entries stay. */
+  deleteSessionEntries(chatIds: readonly string[]): Promise<void> {
+    return this.localState.deleteSessions(chatIds);
+  }
+
   /** Writes the files of a run to `local/tmp/` before the agent starts (TechSpec 2.6 N-07); a failed write is passed on. */
   writeRunFiles(requestId: string, files: readonly RunFile[]): Promise<void> {
     return this.localState.writeRunFiles(requestId, files);

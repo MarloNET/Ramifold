@@ -12,8 +12,12 @@ import {
   SaveFailedError,
   ValidationFailedError,
 } from "./plan-errors";
+import type { AreaStore } from "../area/area-store";
 import type { PlanRegistry } from "./plan-registry";
 import type { AiDraftStore } from "./ai-draft-store";
+import type { AiRequestCoordinator } from "./ai-request-coordinator";
+import type { EditLockRegistry } from "./edit-lock-registry";
+import type { SuggestionStore } from "./suggestion-store";
 import { positionKeyBetween, positionKeysBetween } from "./position-keys";
 import { buildTree, buildTreeDto, latestResultVersion } from "./tree-model";
 
@@ -27,7 +31,11 @@ export class TreeEditService {
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes">;
-      aiDraftStore: Pick<AiDraftStore, "nodeIdsWithDraft">;
+      aiDraftStore: Pick<AiDraftStore, "nodeIdsWithDraft" | "discardNodes">;
+      suggestionStore: Pick<SuggestionStore, "discardNodes">;
+      editLockRegistry: Pick<EditLockRegistry, "discardNodes">;
+      aiRequestCoordinator: Pick<AiRequestCoordinator, "endForDeletion">;
+      areaStore: Pick<AreaStore, "deleteSessionEntries">;
       clock?: Clock;
     },
   ) {
@@ -197,19 +205,60 @@ export class TreeEditService {
    * (`404 node_not_found`) and must not be the root (`409 root_not_deletable`); then the files go from the leaves,
    * per node chats, results and node file, and the folders are synced. A failed file operation is `500 save_failed`
    * with its cause; the nodes deleted before stay deleted, so the tree stays valid. Answers with the parent, which the
-   * window selects, and the whole new tree. Ending a running AI request and dropping the runtime data of the subtree
-   * follow with task #87.
+   * window selects, and the whole new tree.
+   *
+   * An AI request running for a node of the subtree is ended first with `reason: "node_deleted"`; its end waits for the
+   * deletion, so its answer is written to no node and no chat file (AC-REQ-015-05). Once it has ended, the runtime data
+   * of every deleted node is dropped, also after a failure midway: AI draft, open suggestions, locks and the session
+   * entries of its chats in `local/sessions.json` (DER-28-06). Dropping session entries is best effort (TechSpec 2.14:
+   * a failed write of `sessions.json` is not reported); an entry left behind belongs to no chat.
    */
   async deleteSubtree(planId: string, nodeId: string): Promise<{ parentId: string; tree: TreeNodeDto[] }> {
+    const runtime = await this.deps.planRegistry.getLoaded(planId);
+    const target = runtime.plan.nodes.find((node) => node.id === nodeId);
+    // Only a deletion that can start ends the request: not for an unknown node, the root or a read-only plan.
+    const affected =
+      runtime.state === "writable" && target !== undefined && target.parentId !== null
+        ? new Set(subtreeLeavesFirst(runtime.plan, nodeId))
+        : new Set<string>();
+    let filesDeleted!: () => void;
+    const deleted = new Promise<void>((resolve) => (filesDeleted = resolve));
+    const requestEnded = this.deps.aiRequestCoordinator.endForDeletion(planId, affected, deleted);
+    const deletedNodes: string[] = [];
+    const deletedChats: string[] = [];
     let parentId = "";
-    const plan = await this.deps.planRegistry.deleteNodes(planId, nodeId, (loaded) => {
-      const node = loaded.nodes.find((existing) => existing.id === nodeId);
-      if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
-      if (node.parentId === null) throw new RootNotDeletableError(planId, nodeId);
-      parentId = node.parentId;
-      return subtreeLeavesFirst(loaded, nodeId);
-    });
+    let plan: LoadedPlan;
+    try {
+      plan = await this.deps.planRegistry.deleteNodes(
+        planId,
+        nodeId,
+        (loaded) => {
+          const node = loaded.nodes.find((existing) => existing.id === nodeId);
+          if (node === undefined) throw new NodeNotFoundError(planId, nodeId);
+          if (node.parentId === null) throw new RootNotDeletableError(planId, nodeId);
+          parentId = node.parentId;
+          return subtreeLeavesFirst(loaded, nodeId);
+        },
+        (deletedId, chatIds) => {
+          deletedNodes.push(deletedId);
+          deletedChats.push(...chatIds);
+        },
+      );
+    } finally {
+      filesDeleted();
+      await requestEnded;
+      await this.discardRuntimeData(planId, deletedNodes, deletedChats);
+    }
     return { parentId, tree: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
+  }
+
+  /** TechSpec 2.4 "Löschen" (3): runtime data of deleted nodes; data of other nodes stays unchanged. */
+  private async discardRuntimeData(planId: string, nodeIds: readonly string[], chatIds: readonly string[]): Promise<void> {
+    if (nodeIds.length === 0) return;
+    this.deps.aiDraftStore.discardNodes(planId, nodeIds);
+    this.deps.suggestionStore.discardNodes(planId, nodeIds);
+    this.deps.editLockRegistry.discardNodes(planId, nodeIds);
+    if (chatIds.length > 0) await this.deps.areaStore.deleteSessionEntries(chatIds).catch(() => undefined);
   }
 }
 

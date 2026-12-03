@@ -65,4 +65,13 @@ describe("SuggestionStore", () => {
     store.remove(PLAN, N2, [a!.suggestionId]);
     expect(store.list(PLAN, N2)).toEqual([]);
   });
+
+  it("discardNodes drops the suggestions of the given nodes only (TechSpec 2.4 \"Löschen\" (3))", () => {
+    const store = new SuggestionStore();
+    store.replace(PLAN, N1, [{ title: "A", objective: "" }]);
+    store.replace(PLAN, N2, [{ title: "B", objective: "" }]);
+    store.discardNodes(PLAN, [N1]);
+    expect(store.list(PLAN, N1)).toEqual([]);
+    expect(store.list(PLAN, N2).map((suggestion) => suggestion.title)).toEqual(["B"]);
+  });
 });
