@@ -32,6 +32,8 @@ export const messages = {
   "MSG-007": (cause: string) => `The AI answer is incomplete. Cause: ${cause} Your message is kept; use "Send again" to ask again.`,
   "MSG-008": "Session was rebuilt from the saved chat history.",
   "MSG-009": "The AI returned no usable suggestions. The plan is unchanged. Try again.",
+  "MSG-011":
+    "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
   // "Try again." (H-01, AC-REQ-004-03). The short texts `MSG-015.<code>` are also the causes of MSG-007 and of the marks
@@ -139,6 +141,8 @@ export const messages = {
   "UI-003.nodeDeleted": "Node deleted",
   "UI-003.editResult": "Edit result",
   "UI-003.summarizeWithAi": "Summarize with AI",
+  "UI-003.beingEditedInAnotherWindow": "being edited in another window",
+  "UI-003.checkAgain": "Check again",
   "UI-003.backflow": (children: readonly { number: string; title: string }[]) => {
     const names = children.map((child) => `${child.number} ${child.title}`).join(", ");
     return children.length === 1
