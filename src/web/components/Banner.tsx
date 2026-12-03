@@ -74,6 +74,24 @@ export function SummaryFailedBanner({ cause }: { cause: CauseCode }) {
 }
 
 /**
+ * MSG-011 in UI-003.permission (TechSpec 2.5, REQ-071): info banner while the result is being edited in another
+ * window, with "Check again" (`check-again`), which checks the lock anew without reloading.
+ */
+export function ResultLockedBanner({ onCheckAgain }: { onCheckAgain: () => void }) {
+  return (
+    <Banner variant="info">
+      <div className="banner__with-action">
+        <span>{messages["MSG-011"]}</span>
+        <button type="button" className="button" onClick={onCheckAgain}>
+          <Icon name="check-again" />
+          {messages["UI-003.checkAgain"]}
+        </button>
+      </div>
+    </Banner>
+  );
+}
+
+/**
  * MSG-002 after a failed write (TechSpec 2.0, 2.16): error banner with the short text of the cause ("Ursachen beim
  * Speichern", KL-01; `unknown` for an unexpected error, KL-04). In the dialogs UI-002, UI-006, UI-007, above the node head
  * of UI-003 and at the top of UI-004; the input stays, and sending again is the retry.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ErrorBodyDto } from "../../src/shared/api-schemas";
-import { ApiError, saveFailureCauseOf } from "../../src/web/api/api-client";
+import { ApiError, resultLockedReasonOf, saveFailureCauseOf } from "../../src/web/api/api-client";
 
 // The cause of MSG-002 from an error answer (TechSpec 2.0 "Fehlerkörper"; DER-67-01, DER-67-06): `500 save_failed` with
 // its cause, unexpected errors (`500 internal_error`, `413 payload_too_large`, `400 bad_request`, `404 route_not_found`)
@@ -39,5 +39,21 @@ describe("saveFailureCauseOf", () => {
     ["no error", null],
   ])("%s is no MSG-002", (_name, error) => {
     expect(saveFailureCauseOf(error)).toBeNull();
+  });
+});
+
+// The reason of `409 result_locked` (TechSpec 2.0, 2.5; DER-62-03, DER-62-04).
+describe("resultLockedReasonOf", () => {
+  it.each(["other_window", "summary_running"] as const)("409 result_locked with reason %s is that reason", (reason) => {
+    expect(resultLockedReasonOf(apiError(409, "result_locked", { reason }))).toBe(reason);
+  });
+
+  it.each([
+    ["409 result_locked without a valid reason", apiError(409, "result_locked", { reason: "other" })],
+    ["409 plan_read_only", apiError(409, "plan_read_only", { planId: "p", planTitle: "t" })],
+    ["500 save_failed", apiError(500, "save_failed", { cause: "disk_full" })],
+    ["a network error", new TypeError("fetch failed")],
+  ])("%s is null", (_name, error) => {
+    expect(resultLockedReasonOf(error)).toBeNull();
   });
 });
