@@ -171,6 +171,8 @@ export const messages = {
   "UI-005.objectiveLabel": "Objective",
   "UI-005.accept": "Accept",
   "UI-005.accepting": "Accepting…",
+  "UI-005.acceptAll": "Accept all",
+  "UI-005.fixTitlesToAcceptAll": "Fix the titles marked above to accept all.",
   "UI-005.titleRequired": "A title is required.",
   "UI-005.titleTooLong": "The title can be at most 200 characters.",
   "UI-005.added": (number: string | null, title: string) => (number === null ? `Added ${title}` : `Added ${number} ${title}`),

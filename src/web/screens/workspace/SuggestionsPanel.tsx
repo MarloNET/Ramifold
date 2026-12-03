@@ -36,9 +36,21 @@ import { messages } from "../../text/messages";
 // stays as it is. "Discard all" asks "Discard all suggestions?" ("Discard" / "Keep", initial focus on the safe "Keep")
 // only if a card was changed; else all cards leave at once. The inputs of discarded cards are dropped. A read-only
 // plan shows MSG-005; the cards stay. empty: after the last card the panel closes with the toast "No suggestions left".
-// "Accept all" and "Back to node" follow with their tasks.
+// "Accept all" (task #127, REQ-039, the primary button): checks all titles first; with one invalid nothing is accepted,
+// every invalid title shows its error, the focus goes to the first invalid field and the message "Fix the titles marked
+// above to accept all." shows below the cards (A-UX-09); a server `422` the same way. Else one request with all cards in
+// the order of the suggestions; the nodes become the last children, and with no suggestion left the panel closes with
+// the toast "No suggestions left". While it runs the button shows "Accepting…" and the buttons of the panel are
+// disabled. A failed save and a suggestion gone meanwhile are handled as for "Accept".
+// "Back to node" follows with its task.
 
 type CardValues = { title: string; objective: string };
+type AcceptEntry = { suggestion: SuggestionDto; values: CardValues };
+
+/** The fields of a card: its window-local input (`stored`, JSON) or else the suggestion. */
+function cardValues(suggestion: SuggestionDto, stored: string): CardValues {
+  return stored === "" ? { title: suggestion.title, objective: suggestion.objective } : (JSON.parse(stored) as CardValues);
+}
 
 const TITLE_ERROR = {
   required: messages["UI-005.titleRequired"],
@@ -66,6 +78,10 @@ export function SuggestionsPanel(props: {
   const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onDiscarded, onSuggestionGone, onPartlyAccepted } = props;
   /** The suggestion being accepted, or null. */
   const [accepting, setAccepting] = useState<string | null>(null);
+  /** An "Accept all" request runs. */
+  const [acceptingAll, setAcceptingAll] = useState(false);
+  /** "Accept all" found an invalid title: "Fix the titles marked above to accept all." */
+  const [fixTitles, setFixTitles] = useState(false);
   /** A discard request runs. */
   const [discarding, setDiscarding] = useState(false);
   /** The question "Discard all suggestions?" is open. */
@@ -86,49 +102,71 @@ export function SuggestionsPanel(props: {
     if (next !== undefined) titleInputs.current.get(next.suggestionId)?.focus();
   }, [suggestions]);
 
-  const showTitleError = (suggestionId: string, rule: ValidationRuleName | null) => {
+  /**
+   * Shows or clears the title error of the given cards (null: valid) and focuses the first invalid title of them.
+   * Returns true if one was invalid.
+   */
+  const showTitleErrors = (checked: readonly (readonly [suggestionId: string, rule: ValidationRuleName | null])[]): boolean => {
     setTitleErrors((current) => {
       const next = new Map(current);
-      if (rule === null) next.delete(suggestionId);
-      else next.set(suggestionId, rule);
+      for (const [suggestionId, rule] of checked) {
+        if (rule === null) next.delete(suggestionId);
+        else next.set(suggestionId, rule);
+      }
       return next;
     });
-    if (rule !== null) titleInputs.current.get(suggestionId)?.focus();
+    const firstInvalid = checked.find(([, rule]) => rule !== null);
+    if (firstInvalid !== undefined) titleInputs.current.get(firstInvalid[0])?.focus();
+    return firstInvalid !== undefined;
   };
 
-  const accept = async (suggestion: SuggestionDto, values: CardValues, place: number) => {
-    if (acceptingRef.current) return;
-    const checked = titleRule(values.title);
-    if (!checked.valid) {
-      showTitleError(suggestion.suggestionId, checked.rule);
-      return;
-    }
-    showTitleError(suggestion.suggestionId, null);
+  /** Checks the titles of the entries on the client (`titleRule`); shows the errors. Returns true if all are valid. */
+  const checkTitles = (entries: readonly AcceptEntry[]): boolean =>
+    !showTitleErrors(entries.map(({ suggestion, values }) => {
+      const checked = titleRule(values.title);
+      return [suggestion.suggestionId, checked.valid ? null : checked.rule] as const;
+    }));
+
+  /**
+   * Sends the entries in their order to `accept`. `place` is the place of a single accepted card, whose successor gets
+   * the focus; null for "Accept all".
+   */
+  const submit = async (entries: readonly AcceptEntry[], place: number | null) => {
+    const all = place === null;
     setError(null);
+    setFixTitles(false);
     acceptingRef.current = true;
-    setAccepting(suggestion.suggestionId);
+    if (all) setAcceptingAll(true);
+    else setAccepting(entries[0]?.suggestion.suggestionId ?? null);
+    const clearInputs = (accepted: readonly AcceptEntry[]) => {
+      for (const { suggestion } of accepted) inputStore.set(suggestionCardKey(planId, nodeId, suggestion.suggestionId), "");
+    };
     try {
       const accepted = await api.post(`/api/plans/${planId}/nodes/${nodeId}/suggestions/accept`, acceptSuggestionsResponseSchema, {
-        items: [{ suggestionId: suggestion.suggestionId, title: values.title, objective: values.objective }],
+        items: entries.map(({ suggestion, values }) => ({ suggestionId: suggestion.suggestionId, title: values.title, objective: values.objective })),
       });
-      inputStore.set(suggestionCardKey(planId, nodeId, suggestion.suggestionId), "");
+      clearInputs(entries);
       focusPlace.current = place;
       onAccepted(accepted);
       const [created] = accepted.created;
-      if (created !== undefined) showToast(messages["UI-005.added"](created.number, created.title));
+      if (!all && created !== undefined) showToast(messages["UI-005.added"](created.number, created.title));
       if (accepted.remaining.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
     } catch (failure) {
       if (!(failure instanceof ApiError) || failure.body === null) return;
       const { code, details } = failure.body.error;
       if (code === "validation_failed") {
-        const rule = validationFailedDetailsSchema.safeParse(details).data?.fields.find((field) => field.field === "items[0].title")?.rule;
-        if (rule !== undefined) showTitleError(suggestion.suggestionId, rule);
+        const fields = validationFailedDetailsSchema.safeParse(details).data?.fields ?? [];
+        const invalid = showTitleErrors(
+          entries.map(({ suggestion }, i) => [suggestion.suggestionId, fields.find((field) => field.field === `items[${i}].title`)?.rule ?? null] as const),
+        );
+        if (all && invalid) setFixTitles(true);
       } else if (code === "suggestion_not_found") {
         onSuggestionGone();
       } else {
-        // The node may be created although the save failed (e.g. its stamp afterwards); its suggestion is gone then.
-        if (code === "save_failed" && (saveFailedDetailsSchema.safeParse(details).data?.createdCount ?? 0) > 0) {
-          inputStore.set(suggestionCardKey(planId, nodeId, suggestion.suggestionId), "");
+        // The first nodes may be created although the save failed (e.g. a stamp afterwards); their suggestions are gone.
+        const createdCount = code === "save_failed" ? (saveFailedDetailsSchema.safeParse(details).data?.createdCount ?? 0) : 0;
+        if (createdCount > 0) {
+          clearInputs(entries.slice(0, createdCount));
           void onPartlyAccepted().then((remaining) => {
             if (remaining?.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
           });
@@ -138,13 +176,31 @@ export function SuggestionsPanel(props: {
     } finally {
       acceptingRef.current = false;
       setAccepting(null);
+      setAcceptingAll(false);
     }
+  };
+
+  const accept = (suggestion: SuggestionDto, values: CardValues, place: number) => {
+    if (acceptingRef.current) return;
+    const entries = [{ suggestion, values }];
+    if (checkTitles(entries)) void submit(entries, place);
+  };
+
+  const acceptAll = () => {
+    if (suggestions === null || acceptingRef.current) return;
+    const entries = suggestions.map((suggestion) => ({
+      suggestion,
+      values: cardValues(suggestion, inputStore.get(suggestionCardKey(planId, nodeId, suggestion.suggestionId))),
+    }));
+    if (checkTitles(entries)) void submit(entries, null);
+    else setFixTitles(true);
   };
 
   /** Discards the given suggestions; `place` is the place of a single discarded card, whose successor gets the focus. */
   const discard = async (suggestionIds: string[], place: number | null) => {
     if (acceptingRef.current) return;
     setError(null);
+    setFixTitles(false);
     acceptingRef.current = true;
     setDiscarding(true);
     try {
@@ -188,7 +244,7 @@ export function SuggestionsPanel(props: {
     );
   }
   if (suggestions === null || suggestions.length === 0) return error === null ? null : <Banner variant="error">{error}</Banner>;
-  const busy = accepting !== null || discarding;
+  const busy = accepting !== null || acceptingAll || discarding;
   return (
     <section className="node-section suggestions" aria-labelledby="suggestions-heading">
       <div className="node-section__head">
@@ -196,6 +252,17 @@ export function SuggestionsPanel(props: {
         <div className="suggestions__actions">
           <button type="button" className="button" aria-disabled={busy || undefined} onClick={() => !busy && discardAll()}>
             {messages["UI-005.discardAll"]}
+          </button>
+          <button
+            type="button"
+            className="button button--primary"
+            aria-disabled={busy || undefined}
+            aria-busy={acceptingAll || undefined}
+            data-pending={acceptingAll || undefined}
+            onClick={() => !busy && acceptAll()}
+          >
+            {!acceptingAll && <Icon name="accept" />}
+            {acceptingAll ? messages["UI-005.accepting"] : messages["UI-005.acceptAll"]}
           </button>
         </div>
       </div>
@@ -219,6 +286,7 @@ export function SuggestionsPanel(props: {
           onDiscard={() => void discard([suggestion.suggestionId], index)}
         />
       ))}
+      {fixTitles && <Banner variant="error">{messages["UI-005.fixTitlesToAcceptAll"]}</Banner>}
       {confirmDiscardAll && (
         <ModalDialog
           title={messages["UI-005.discardAllTitle"]}
@@ -262,7 +330,7 @@ function SuggestionCard(props: {
   const { planId, nodeId, suggestion, position, titleError, titleInputRef, busy, accepting, onAccept, onDiscard } = props;
   const key = suggestionCardKey(planId, nodeId, suggestion.suggestionId);
   const stored = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
-  const values: CardValues = stored === "" ? { title: suggestion.title, objective: suggestion.objective } : (JSON.parse(stored) as CardValues);
+  const values = cardValues(suggestion, stored);
   // Only a change is an input of the window; back at the suggestion's text there is nothing left to keep.
   const update = (next: CardValues) =>
     inputStore.set(key, next.title === suggestion.title && next.objective === suggestion.objective ? "" : JSON.stringify(next));
