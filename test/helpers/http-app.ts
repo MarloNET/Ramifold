@@ -39,6 +39,9 @@ export type TestApp = {
   aiRequestCoordinator: AiRequestCoordinator;
   areaStore: AreaStore;
   planRegistry: PlanRegistry;
+  aiDraftStore: AiDraftStore;
+  suggestionStore: SuggestionStore;
+  editLockRegistry: EditLockRegistry;
   projectFolder: string;
   /** `[ramifold]` error lines that would go to stderr. */
   errorLines: string[];
@@ -87,16 +90,17 @@ export async function startTestApp(
   });
   const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, windowHub, agent: agentGateway, errorReporter });
   const aiDraftStore = new AiDraftStore();
-  const treeEditService = new TreeEditService({ planRegistry, aiDraftStore });
+  const suggestionStore = new SuggestionStore();
+  const editLockRegistry = new EditLockRegistry();
+  const treeEditService = new TreeEditService({ planRegistry, aiDraftStore, suggestionStore, editLockRegistry, aiRequestCoordinator, areaStore });
   const suggestionService = new SuggestionService({
     planRegistry,
     areaStore,
     aiRequestCoordinator,
-    suggestionStore: new SuggestionStore(),
+    suggestionStore,
     treeEditService,
     agent: agentGateway,
   });
-  const editLockRegistry = new EditLockRegistry();
   const summaryService = new SummaryService({ planRegistry, areaStore, aiRequestCoordinator, agent: agentGateway, aiDraftStore, editLockRegistry });
   const app = createHttpApp({
     instance: { instanceId: TEST_INSTANCE_ID, projectFolder, simulated, ramifoldVersion: "0.0.0-dev" },
@@ -125,6 +129,9 @@ export async function startTestApp(
     aiRequestCoordinator,
     areaStore,
     planRegistry,
+    aiDraftStore,
+    suggestionStore,
+    editLockRegistry,
     projectFolder,
     errorLines,
     close: async () => {

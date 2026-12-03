@@ -143,9 +143,15 @@ export class PlanRegistry {
    * returns the node ids in the order to delete, leaves first (an error of `select` deletes nothing). Per node all chat
    * files with its `nodeId`, the folder `results/<nodeId>/` and then `nodes/<nodeId>.json` are removed, and each step
    * is taken over into the loaded plan at once; at the end the folders are synced. A failure midway passes the error
-   * on; the loaded plan then matches the files, and with leaves first it is still a valid tree. Returns the loaded plan.
+   * on; the loaded plan then matches the files, and with leaves first it is still a valid tree. `onDeleted` gets each
+   * node once its node file is deleted, with the ids of its deleted chats. Returns the loaded plan.
    */
-  async deleteNodes(planId: string, nodeId: string, select: (plan: LoadedPlan) => string[]): Promise<LoadedPlan> {
+  async deleteNodes(
+    planId: string,
+    nodeId: string,
+    select: (plan: LoadedPlan) => string[],
+    onDeleted: (nodeId: string, chatIds: string[]) => void = () => undefined,
+  ): Promise<LoadedPlan> {
     const runtime = await this.getLoaded(planId);
     const { plan } = runtime;
     const { areaStore } = this.deps;
@@ -164,6 +170,7 @@ export class PlanRegistry {
         touch(`nodes/${nodeId}.json`);
         await areaStore.deleteNodeFile(planId, nodeId);
         plan.nodes = plan.nodes.filter((node) => node.id !== nodeId);
+        onDeleted(nodeId, (chatFiles.get(nodeId) ?? []).map((name) => name.slice(0, -".jsonl".length)));
       }
       await areaStore.syncPlanFolders(planId);
       return plan;

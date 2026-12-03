@@ -70,10 +70,15 @@ type Slot = {
   ended: Promise<void> | null;
   /** Resolves once the start attempt of steps 4 to 7 has ended, however (TechSpec 2.6, v0.20, N-18). */
   attempt: Promise<void>;
+  /** Set when a subtree with the node is deleted: settles once its files are deleted (TechSpec 2.4 "Löschen" (1)). */
+  deletion: Promise<void> | null;
 };
 
 /** The answer to a request caught by the orderly shutdown: neither fulfilled nor rejected (TechSpec 2.6, N-18). */
 const NO_ANSWER = new Promise<never>(() => undefined);
+
+/** The end of a request whose node was deleted (TechSpec 2.4 "Löschen" (1), 2.7 "Knoten gelöscht"). */
+const NODE_DELETED: AiRequestEnd = { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
 
 /** Causes that end a request without an entry in the error report (TechSpec 2.6 "Ende jeder Anfrage", 2.14). */
 const UNREPORTED_CAUSES: readonly CauseCode[] = ["aborted_by_planner", "external_change"];
@@ -142,6 +147,7 @@ export class AiRequestCoordinator {
       abortRequested: false,
       ended: null,
       attempt,
+      deletion: null,
     };
     this.slot = slot;
     let spec!: AgentRunSpec;
@@ -196,6 +202,27 @@ export class AiRequestCoordinator {
   }
 
   /**
+   * Deleting a subtree (TechSpec 2.4 "Löschen" (1), AC-REQ-015-05): a request running for a node of `nodeIds` in the
+   * plan ends with `reason: "node_deleted"`. A start attempt of steps 4 to 7 is waited for; then the process is ended
+   * (SIGTERM, after 3 s SIGKILL) and no fallback run starts. The end of the request waits until `deleted` has settled,
+   * so the kind service finds the node deleted and writes nothing more. Resolves once the request has ended and the
+   * slot is free; at once without such a request.
+   */
+  async endForDeletion(planId: string, nodeIds: ReadonlySet<string>, deleted: Promise<unknown>): Promise<void> {
+    const slot = this.slot;
+    if (slot === null || slot.info.planId !== planId || !nodeIds.has(slot.info.nodeId)) return;
+    slot.deletion = deleted.then(
+      () => undefined,
+      () => undefined,
+    );
+    slot.abortRequested = true;
+    if (slot.ended === null) await slot.attempt;
+    if (slot.handle === null || slot.ended === null) return;
+    slot.handle.abort("planner");
+    await slot.ended;
+  }
+
+  /**
    * Hook of the orderly shutdown (TechSpec 2.1, 2.6 "Beenden während einer KI-Anfrage", REQ-028): sets `stopping`
    * before any await, waits for a start attempt of steps 4 to 7 (it ends at the check point or with its own outcome),
    * then a running request ends with `instance_stopped`, its kind service saves as usual, the slot is freed and the run
@@ -242,6 +269,8 @@ export class AiRequestCoordinator {
         }
       }
     }
+    // A deletion of the node: its files go first, so the kind service writes nothing more (TechSpec 2.4 "Löschen").
+    if (slot.deletion !== null) await slot.deletion;
     await this.end(slot, order, result);
   }
 
@@ -336,6 +365,7 @@ export class AiRequestCoordinator {
     } catch {
       end = endOf(result);
     }
+    if (slot.deletion !== null && (await this.nodeDeleted(slot.info))) end = NODE_DELETED;
     if (this.slot === slot) this.slot = null;
     const { info } = slot;
     await this.deleteRunFiles(info.requestId);
@@ -357,6 +387,16 @@ export class AiRequestCoordinator {
       requestKind: info.kind,
       detail: result.outcome === "failed" ? processDetail(result) : undefined,
     });
+  }
+
+  /** The node of the request is no longer in its loaded plan; an unreadable plan counts as not deleted. */
+  private async nodeDeleted(info: AiRequestInfo): Promise<boolean> {
+    try {
+      const { plan } = await this.deps.planRegistry.getLoaded(info.planId);
+      return !plan.nodes.some((node) => node.id === info.nodeId);
+    } catch {
+      return false;
+    }
   }
 
   /** Deleting is best effort: a failure is ignored, `clearTempDir` removes what stays at the next start. */

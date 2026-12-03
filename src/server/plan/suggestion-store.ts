@@ -31,6 +31,11 @@ export class SuggestionStore {
     if (rest.length === 0) this.byNode.delete(key(planId, nodeId));
     else this.byNode.set(key(planId, nodeId), rest);
   }
+
+  /** Drops the open suggestions of deleted nodes (TechSpec 2.4 "Löschen" (3), DER-28-06); other nodes keep theirs. */
+  discardNodes(planId: string, nodeIds: Iterable<string>): void {
+    for (const nodeId of nodeIds) this.byNode.delete(key(planId, nodeId));
+  }
 }
 
 function key(planId: string, nodeId: string): string {
