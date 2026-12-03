@@ -42,7 +42,9 @@ import { messages } from "../../text/messages";
 // the order of the suggestions; the nodes become the last children, and with no suggestion left the panel closes with
 // the toast "No suggestions left". While it runs the button shows "Accepting…" and the buttons of the panel are
 // disabled. A failed save and a suggestion gone meanwhile are handled as for "Accept".
-// "Back to node" follows with its task.
+// "Back to node" (task #125, `SuggestionsToggle`): a text button next to the node title while the node has open
+// suggestions and no suggestion request runs for it; it hides the panel and then reads "Show suggestions (n)", which
+// shows it again. Hiding discards nothing: the suggestions stay in the instance and changed cards in the inputStore.
 
 type CardValues = { title: string; objective: string };
 type AcceptEntry = { suggestion: SuggestionDto; values: CardValues };
@@ -310,6 +312,16 @@ export function SuggestionsPanel(props: {
         />
       )}
     </section>
+  );
+}
+
+/** "Back to node" while the panel shows, "Show suggestions (n)" while it is hidden (UI-005 Aktionen). */
+export function SuggestionsToggle(props: { count: number; hidden: boolean; onToggle: () => void }) {
+  const { count, hidden, onToggle } = props;
+  return (
+    <Button className="button button--text node-header__suggestions" onPress={onToggle}>
+      {hidden ? messages["UI-005.showSuggestions"](count) : messages["UI-005.backToNode"]}
+    </Button>
   );
 }
 

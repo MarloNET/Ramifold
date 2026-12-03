@@ -181,6 +181,8 @@ export const messages = {
   "UI-005.discardAll": "Discard all",
   "UI-005.discardAllTitle": "Discard all suggestions?",
   "UI-005.keep": "Keep",
+  "UI-005.backToNode": "Back to node",
+  "UI-005.showSuggestions": (n: number) => `Show suggestions (${n})`,
 
   "UI-006.addChildTitle": (number: string | null, title: string) =>
     number === null ? `Add child to ${title}` : `Add child to ${number} ${title}`,

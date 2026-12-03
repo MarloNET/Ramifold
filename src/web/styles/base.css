@@ -730,6 +730,12 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* "Back to node" / "Show suggestions (n)" right next to the title (UI-005) */
+.node-header__suggestions {
+  flex: none;
+  white-space: nowrap;
+}
+
 /* Icon row of the node actions (TechSpec 2.16): 32 × 32, symbol text-muted, wraps below 1024 px */
 .node-header__actions {
   display: flex;
