@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentFinding, AgentRunFile, AgentRunResult, AgentRunSpec, AbortReason } from "../../src/server/agent/agent-port";
 import type { NodeFile } from "../../src/server/area/file-schemas";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
-import { AiRequestCoordinator, type AiRequestOrder } from "../../src/server/plan/ai-request-coordinator";
+import { AiRequestCoordinator, type AiRequestEnd, type AiRequestOrder } from "../../src/server/plan/ai-request-coordinator";
 import { ConsentRequiredError, NodeNotFoundError } from "../../src/server/plan/plan-errors";
 import type { AiRequestFinishedEvent, AiRequestInfo } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
@@ -126,7 +126,9 @@ function setup(options: Options = {}) {
     ...overrides,
   });
   const end = (result: AgentRunResult) => endRun(result);
-  return { coordinator, order, log, reports, started, finished, aborts, deleted, end, runs, written };
+  /** Removes a node from the loaded plan, as the deletion of its subtree does (TechSpec 2.4 "Löschen" (2)). */
+  const deleteNode = (nodeId: string) => (plan.nodes = plan.nodes.filter((n) => n.id !== nodeId));
+  return { coordinator, order, log, reports, started, finished, aborts, deleted, end, runs, written, deleteNode };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -614,5 +616,91 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork or a re
     expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "aborted", cause: "aborted_by_planner" })]);
     expect(t.coordinator.running).toBeNull();
     expect(t.deleted).toEqual([requestId]);
+  });
+});
+
+describe("AiRequestCoordinator.endForDeletion (TechSpec 2.4 \"Löschen\" (1), AC-REQ-015-05)", () => {
+  it("ends a request in the subtree at once; its end waits for the deletion and is failed with reason node_deleted", async () => {
+    const t = setup();
+    const finish = vi.fn(async (): Promise<AiRequestEnd> => ({ outcome: "aborted", cause: "aborted_by_planner", saved: false, reason: null }));
+    const { requestId } = await t.coordinator.start(t.order({ finish }));
+    const deletion = gate();
+    const ended = t.coordinator.endForDeletion(PLAN_ID, new Set([N1]), deletion.promise);
+    expect(t.aborts).toEqual(["planner"]);
+    t.end({ outcome: "aborted", cause: "aborted_by_planner", sessionId: null });
+    expect(await settled(ended)).toBe(false);
+    expect(finish).not.toHaveBeenCalled();
+    t.deleteNode(N1);
+    deletion.open();
+    await ended;
+    expect(finish).toHaveBeenCalledOnce();
+    expect(t.coordinator.running).toBeNull();
+    expect(t.deleted).toEqual([requestId]);
+    expect(t.finished).toEqual([
+      { requestId, planId: PLAN_ID, nodeId: N1, kind: "chat", outcome: "failed", cause: null, saved: false, reason: "node_deleted" },
+    ]);
+    expect(t.reports).toEqual([]);
+  });
+
+  it.each([
+    ["a node outside the subtree", PLAN_ID, [N2]],
+    ["another plan", "01JDQ7Z8M3A6Y2W4X5V7T9R7P9", [N1]],
+    ["no node (unknown node, root, read-only plan)", PLAN_ID, []],
+  ])("a request for %s keeps running; resolves at once", async (_label, planId, nodeIds) => {
+    const t = setup();
+    await t.coordinator.start(t.order());
+    await t.coordinator.endForDeletion(planId, new Set(nodeIds), gate().promise);
+    expect(t.aborts).toEqual([]);
+    expect(t.coordinator.running).not.toBeNull();
+  });
+
+  it("resolves at once without a running request", async () => {
+    const t = setup();
+    await t.coordinator.endForDeletion(PLAN_ID, new Set([N1]), gate().promise);
+    expect(t.aborts).toEqual([]);
+  });
+
+  it("waits for a start attempt in steps 4 to 7 and then ends its run", async () => {
+    const consent = gate();
+    const t = setup({ consentGate: consent.promise });
+    const started = t.coordinator.start(t.order({ finish: undefined }));
+    await settle();
+    const ended = t.coordinator.endForDeletion(PLAN_ID, new Set([N1]), Promise.resolve());
+    expect(t.aborts).toEqual([]);
+    consent.open();
+    await started;
+    await settle();
+    expect(t.aborts).toEqual(["planner"]);
+    t.deleteNode(N1);
+    t.end({ outcome: "aborted", cause: "aborted_by_planner", sessionId: null });
+    await ended;
+    expect(t.finished[0]).toMatchObject({ outcome: "failed", reason: "node_deleted" });
+  });
+
+  it("starts no fallback run after session_unknown", async () => {
+    const t = setup();
+    await t.coordinator.start(
+      t.order({
+        kind: "suggest",
+        finish: undefined,
+        prepare: async () => ({ context: "fork", message: "task", session: { mode: "fork", sessionId: "s1" }, fallbackContext: "full" }),
+      }),
+    );
+    const ended = t.coordinator.endForDeletion(PLAN_ID, new Set([N1]), Promise.resolve());
+    t.deleteNode(N1);
+    t.end(failed("session_unknown"));
+    await ended;
+    expect(t.runs).toHaveLength(1);
+    expect(t.finished[0]).toMatchObject({ outcome: "failed", cause: null, reason: "node_deleted" });
+    expect(t.reports).toEqual([]);
+  });
+
+  it("a deletion that failed before the node keeps the end of the kind service", async () => {
+    const t = setup();
+    await t.coordinator.start(t.order({ finish: undefined }));
+    const ended = t.coordinator.endForDeletion(PLAN_ID, new Set([N1]), Promise.reject(new Error("save_failed")));
+    t.end({ outcome: "aborted", cause: "aborted_by_planner", sessionId: null });
+    await ended;
+    expect(t.finished[0]).toMatchObject({ outcome: "aborted", cause: "aborted_by_planner", reason: null });
   });
 });

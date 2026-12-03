@@ -80,16 +80,25 @@ const guard = new InstanceGuard({
       clock: systemClock,
     });
     const aiDraftStore = new AiDraftStore();
-    const treeEditService = new TreeEditService({ planRegistry, aiDraftStore, clock: systemClock });
+    const suggestionStore = new SuggestionStore();
+    const editLockRegistry = new EditLockRegistry();
+    const treeEditService = new TreeEditService({
+      planRegistry,
+      aiDraftStore,
+      suggestionStore,
+      editLockRegistry,
+      aiRequestCoordinator,
+      areaStore,
+      clock: systemClock,
+    });
     const suggestionService = new SuggestionService({
       planRegistry,
       areaStore,
       aiRequestCoordinator,
-      suggestionStore: new SuggestionStore(),
+      suggestionStore,
       treeEditService,
       agent: agentGateway,
     });
-    const editLockRegistry = new EditLockRegistry();
     const summaryService = new SummaryService({
       planRegistry,
       areaStore,

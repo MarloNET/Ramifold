@@ -5,6 +5,7 @@ import {
   MoveNotPossibleError,
   NodeNotFoundError,
   PlanNotFoundError,
+  PlanReadOnlyError,
   RootNotDeletableError,
   SaveFailedError,
   ValidationFailedError,
@@ -34,6 +35,17 @@ const ID = {
   n21: "01JDQ7Z8M3A6Y2W4X5V7T9R1N3",
   n22: "01JDQ7Z8M3A6Y2W4X5V7T9R1N4",
 };
+
+/** Runtime dependencies without effect, for tests that delete nothing. */
+function noRuntime() {
+  return {
+    aiDraftStore: { nodeIdsWithDraft: () => new Set<string>(), discardNodes: () => undefined },
+    suggestionStore: { discardNodes: () => undefined },
+    editLockRegistry: { discardNodes: () => undefined },
+    aiRequestCoordinator: { endForDeletion: async () => undefined },
+    areaStore: { deleteSessionEntries: async () => undefined },
+  };
+}
 
 function setup() {
   const plan = {
@@ -66,7 +78,7 @@ function setup() {
     },
     writeNodes: async () => expect.unreachable(),
   };
-  const service = new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } });
+  const service = new TreeEditService({ planRegistry, ...noRuntime(), clock: { now: () => new Date(at) } });
   return { service, written, plan };
 }
 
@@ -249,7 +261,7 @@ function setupMove(childPositions: [string, string, string] = ["a0", "a1", "a2"]
       return plan;
     },
   };
-  const service = new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } });
+  const service = new TreeEditService({ planRegistry, ...noRuntime(), clock: { now: () => new Date(at) } });
   return { service, jobs, plan };
 }
 
@@ -425,7 +437,40 @@ const answerStart = {
 } as LoadedChat["events"][number];
 const otherLine = { t: "future_line", id: "01JDQ7Z8M3A6Y2W4X5V7T9R3M3" } as unknown as LoadedChat["events"][number];
 
-function setupDelete(options: { fail?: { afterNodes: number; errno: string } | Error } = {}) {
+/**
+ * Runtime dependencies of the deletion (TechSpec 2.4 "Löschen" (1) and (3)) that record their calls in `log`, in the
+ * order they happen; `endForDeletion` waits for `deleted` before it reports the request as ended.
+ */
+function recordingRuntime() {
+  const log: string[] = [];
+  const ended: { nodeIds: string[] }[] = [];
+  const deps = {
+    aiDraftStore: {
+      nodeIdsWithDraft: () => new Set<string>(),
+      discardNodes: (planId: string, nodeIds: Iterable<string>) => void log.push(`drafts ${planId} ${[...nodeIds].join(",")}`),
+    },
+    suggestionStore: {
+      discardNodes: (planId: string, nodeIds: Iterable<string>) => void log.push(`suggestions ${planId} ${[...nodeIds].join(",")}`),
+    },
+    editLockRegistry: {
+      discardNodes: (planId: string, nodeIds: Iterable<string>) => void log.push(`locks ${planId} ${[...nodeIds].join(",")}`),
+    },
+    aiRequestCoordinator: {
+      endForDeletion: async (planId: string, nodeIds: ReadonlySet<string>, deleted: Promise<unknown>) => {
+        ended.push({ nodeIds: [...nodeIds] });
+        log.push(`end request ${planId}`);
+        await deleted;
+        log.push("request ended");
+      },
+    },
+    areaStore: {
+      deleteSessionEntries: async (chatIds: readonly string[]) => void log.push(`sessions ${chatIds.join(",")}`),
+    },
+  };
+  return { deps, log, ended };
+}
+
+function setupDelete(options: { fail?: { afterNodes: number; errno: string } | Error; state?: "writable" | "read_only" } = {}) {
   const plan = {
     planId: PLAN_ID,
     title: "Eigenes produktives RAG",
@@ -454,26 +499,33 @@ function setupDelete(options: { fail?: { afterNodes: number; errno: string } | E
     ]),
   } as LoadedPlan;
   const deleted: string[] = [];
+  const runtime = recordingRuntime();
   const planRegistry: Pick<PlanRegistry, "getLoaded" | "writeNode" | "writeNodes" | "deleteNodes"> = {
     getLoaded: async (planId) => {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
-      return { state: "writable", planId, plan, stamp: {} } as Awaited<ReturnType<PlanRegistry["getLoaded"]>>;
+      return { state: options.state ?? "writable", planId, plan, stamp: {} } as Awaited<ReturnType<PlanRegistry["getLoaded"]>>;
     },
     writeNode: async () => expect.unreachable(),
     writeNodes: async () => expect.unreachable(),
-    deleteNodes: async (planId, _nodeId, select) => {
+    deleteNodes: async (planId, _nodeId, select, onDeleted) => {
       if (planId !== PLAN_ID) throw new PlanNotFoundError(planId);
+      // A read-only plan rejects the write job before anything is deleted (TechSpec 2.12).
+      if (options.state === "read_only") throw new PlanReadOnlyError(planId, plan.title);
       const fail = options.fail;
       if (fail instanceof Error) throw fail;
       for (const id of select(plan)) {
         if (fail !== undefined && deleted.length === fail.afterNodes) throw new SaveFailedError(writeCauseOf(fail.errno));
         deleted.push(id);
+        runtime.log.push(`deleted ${id}`);
+        const chat = plan.chats.get(id);
+        plan.chats.delete(id);
         plan.nodes = plan.nodes.filter((n) => n.id !== id);
+        onDeleted?.(id, chat === undefined ? [] : [chat.chatId]);
       }
       return plan;
     },
   };
-  return { service: new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } }), deleted, plan };
+  return { service: new TreeEditService({ planRegistry, ...runtime.deps, clock: { now: () => new Date(at) } }), deleted, plan, runtime };
 }
 
 describe("TreeEditService.deletionImpact", () => {
@@ -543,6 +595,48 @@ describe("TreeEditService.deleteSubtree", () => {
     const { service } = setupDelete({ fail: unexpected });
     await expect(service.deleteSubtree(PLAN_ID, DEL.n2)).rejects.toBe(unexpected);
   });
+
+  it("AC-REQ-015-05: a request in the subtree is ended first; it ends only after the files are deleted", async () => {
+    const { service, runtime } = setupDelete();
+    await service.deleteSubtree(PLAN_ID, DEL.n2);
+    expect(runtime.ended).toEqual([{ nodeIds: [DEL.chunking, DEL.quantization, DEL.embedding, DEL.reranking, DEL.n2] }]);
+    const log = runtime.log;
+    expect(log[0]).toBe(`end request ${PLAN_ID}`);
+    expect(log.indexOf("request ended")).toBe(log.indexOf(`deleted ${DEL.n2}`) + 1);
+  });
+
+  it("DER-28-06: drops drafts, suggestions, locks and session entries of all deleted nodes, after the request has ended", async () => {
+    const { service, runtime } = setupDelete();
+    await service.deleteSubtree(PLAN_ID, DEL.n2);
+    const nodes = [DEL.chunking, DEL.quantization, DEL.embedding, DEL.reranking, DEL.n2].join(",");
+    expect(runtime.log.slice(runtime.log.indexOf("request ended"))).toEqual([
+      "request ended",
+      `drafts ${PLAN_ID} ${nodes}`,
+      `suggestions ${PLAN_ID} ${nodes}`,
+      `locks ${PLAN_ID} ${nodes}`,
+      // Only nodes with a chat have session entries; node 1 keeps its chat and entry.
+      `sessions ${[DEL.chunking, DEL.embedding, DEL.n2].map((id) => `C${id.slice(1)}`).join(",")}`,
+    ]);
+  });
+
+  it("DER-28-06: after a failure midway only the runtime data of the nodes deleted before is dropped", async () => {
+    const { service, runtime } = setupDelete({ fail: { afterNodes: 2, errno: "EIO" } });
+    await expect(service.deleteSubtree(PLAN_ID, DEL.n2)).rejects.toBeInstanceOf(SaveFailedError);
+    expect(runtime.log).toContain("request ended");
+    expect(runtime.log).toContain(`drafts ${PLAN_ID} ${DEL.chunking},${DEL.quantization}`);
+    expect(runtime.log).toContain(`sessions C${DEL.chunking.slice(1)}`);
+  });
+
+  it.each([
+    ["the root", DEL.root, {}],
+    ["an unknown node", "01JDQ7Z8M3A6Y2W4X5V7T9R3Z9", {}],
+    ["a read-only plan", DEL.n2, { state: "read_only" as const }],
+  ])("%s ends no request and drops no runtime data", async (_name, nodeId, options) => {
+    const { service, runtime } = setupDelete(options);
+    await service.deleteSubtree(PLAN_ID, nodeId).catch(() => undefined);
+    expect(runtime.ended).toEqual([{ nodeIds: [] }]);
+    expect(runtime.log.filter((line) => /^(drafts|suggestions|locks|sessions) /.test(line))).toEqual([]);
+  });
 });
 
 // TechSpec 2.9 "Übernehmen" (REQ-038, REQ-039): accepted suggestions become nodes behind the existing children, in one
@@ -572,7 +666,7 @@ function setupAddChildren(options: { fail?: { afterNodes: number; errno: string 
       return plan;
     },
   };
-  const service = new TreeEditService({ planRegistry, aiDraftStore: { nodeIdsWithDraft: () => new Set<string>() }, clock: { now: () => new Date(at) } });
+  const service = new TreeEditService({ planRegistry, ...noRuntime(), clock: { now: () => new Date(at) } });
   return { service, written, plan, jobs: () => jobs };
 }
 

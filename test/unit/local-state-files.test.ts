@@ -106,6 +106,38 @@ describe("LocalStateFiles sessions.json", () => {
   });
 });
 
+describe("LocalStateFiles.deleteSessions (TechSpec 2.4 \"Löschen\" (3), DER-28-06)", () => {
+  it("removes the entries of the given chats and keeps other entries byte-equal in content, also invalid ones", async () => {
+    const other = { ...ENTRY, sessionId: "other", futureField: 1 };
+    const invalid = { sessionId: "-bad" };
+    await writeRaw({ sessions: { [CHAT]: ENTRY, [OTHER_CHAT]: other, "01JDZ0000000000000000CHAT3": invalid } });
+    await new LocalStateFiles(paths).deleteSessions([CHAT, "01JDZ0000000000000000CHAT9"]);
+    expect(JSON.parse(await readRaw())).toEqual({ sessions: { [OTHER_CHAT]: other, "01JDZ0000000000000000CHAT3": invalid } });
+  });
+
+  it("writes nothing without such an entry or without sessions.json", async () => {
+    await new LocalStateFiles(paths).deleteSessions([CHAT]);
+    await expect(fsp.access(paths.sessionsJson)).rejects.toMatchObject({ code: "ENOENT" });
+    await writeRaw({ sessions: { [OTHER_CHAT]: ENTRY } });
+    const { fs } = faultFs({ failAtStep: 1 });
+    await new LocalStateFiles(paths, fs).deleteSessions([CHAT]);
+  });
+
+  it("writes atomically: a failure keeps the previous file and throws", async () => {
+    await writeRaw({ sessions: { [CHAT]: ENTRY, [OTHER_CHAT]: ENTRY } });
+    const before = await readRaw();
+    const { fs } = faultFs({ failAtStep: 1 });
+    await expect(new LocalStateFiles(paths, fs).deleteSessions([CHAT])).rejects.toBeInstanceOf(InjectedFault);
+    expect(await readRaw()).toBe(before);
+  });
+
+  it("AreaStore.deleteSessionEntries removes them through LocalStateFiles", async () => {
+    await writeRaw({ sessions: { [CHAT]: ENTRY, [OTHER_CHAT]: ENTRY } });
+    await new AreaStore(paths).deleteSessionEntries([CHAT]);
+    expect(JSON.parse(await readRaw())).toEqual({ sessions: { [OTHER_CHAT]: ENTRY } });
+  });
+});
+
 describe("AreaStore session entries", () => {
   it("reads and writes session entries through LocalStateFiles", async () => {
     const store = new AreaStore(paths);
