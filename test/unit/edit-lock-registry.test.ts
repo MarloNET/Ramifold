@@ -51,6 +51,16 @@ describe("EditLockRegistry", () => {
     expect(registry.view(PLAN, NODE, B)).toBe("other_window");
   });
 
+  it("deleting a node drops its lock and summary flag; other nodes keep theirs (TechSpec 2.5 held → free)", () => {
+    const registry = new EditLockRegistry();
+    registry.acquire(PLAN, NODE, A);
+    registry.acquire(PLAN, OTHER_NODE, A);
+    registry.setSummaryRunning(PLAN, NODE);
+    registry.discardNodes(PLAN, [NODE]);
+    expect(registry.view(PLAN, NODE, B)).toBe("free");
+    expect(registry.view(PLAN, OTHER_NODE, B)).toBe("other_window");
+  });
+
   it("locks belong to the instance: a new registry (restart) is empty", () => {
     new EditLockRegistry().acquire(PLAN, NODE, A);
     expect(new EditLockRegistry().view(PLAN, NODE, B)).toBe("free");

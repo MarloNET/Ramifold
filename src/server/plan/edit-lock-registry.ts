@@ -2,9 +2,9 @@
 // to the instance and are empty after a restart. One lock per result (key `planId/nodeId`) with the `windowId` of the
 // window that took it with "Edit result" or "Review AI draft" (states `free`, `held`, `releasing`). Independent of it,
 // the flag `summaryRunning`: while a summary runs for a node, its result is `summary_running` for every window, and
-// that takes precedence over the lock of a window. Reading never waits for the WriteQueue. Releasing a held lock (after
-// saving, discarding, deleting the node and after the end of the window's SSE stream, `releasing`) follows with task
-// #137.
+// that takes precedence over the lock of a window. Reading never waits for the WriteQueue. Deleting a node drops its
+// lock; releasing a held lock after saving, discarding and after the end of the window's SSE stream (`releasing`)
+// follows with task #137.
 
 export type ResultLockView = "free" | "mine" | "other_window" | "summary_running";
 
@@ -49,7 +49,10 @@ export class EditLockRegistry {
 
   /** Drops the locks of deleted nodes (TechSpec 2.4 "Löschen" (3), 2.5 "held → free: Knoten gelöscht", DER-28-06). */
   discardNodes(planId: string, nodeIds: Iterable<string>): void {
-    for (const nodeId of nodeIds) this.summaries.delete(keyOf(planId, nodeId));
+    for (const nodeId of nodeIds) {
+      this.summaries.delete(keyOf(planId, nodeId));
+      this.locks.delete(keyOf(planId, nodeId));
+    }
   }
 }
 
