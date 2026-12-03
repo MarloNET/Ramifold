@@ -447,6 +447,45 @@ describe("ChatService: session rebuilt from the saved chat (TechSpec 2.7, 2.8, R
   });
 });
 
+describe("ChatService: context from the saved tree on every request (TechSpec 2.8 fingerprint, REQ-035)", () => {
+  const NEW_SESSION = "9d2e4f60-1a3b-4c5d-8e7f-0a1b2c3d4e5f";
+  const CONCEPT_A = "Konzept A: reine Vektorsuche";
+  const CONCEPT_B = "Konzept B: hybride Suche aus BM25 und Vektorsuche";
+  const version = (id: string, content: string, createdAt: string) => ({ id, nodeId: ROOT, status: "concept" as const, content, createdAt });
+
+  it("AC-REQ-035-01: running session with 3 messages, the ancestor's result changes from concept A to B → the next message gets B in a new session with all earlier messages", async () => {
+    const t = setup();
+    t.plan.results.set(ROOT, [version("01JDQ7Z8M3A6Y2W4X5V7T9R8VA", CONCEPT_A, "2026-11-24T09:00:00.000Z")]);
+    // 3 messages: F1, its answer A1, and F2 that was not sent (not signed in); the session knows the chat.
+    await t.send("F1");
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A1" }, ["A1"], SESSION);
+    await t.send("F2");
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.chatLines().filter((line) => line.t === "planner_message" || line.t === "ai_start")).toHaveLength(3);
+    expect(t.specs[1]).toMatchObject({ message: "F2", session: { mode: "resume", sessionId: SESSION } });
+    expect(t.specs[1]!.context).toContain(CONCEPT_A);
+    expect(await t.service.previewContext(PLAN_ID, NODE)).toMatchObject({ sessionMode: "resume" });
+
+    t.plan.results.set(ROOT, [...t.plan.results.get(ROOT)!, version("01JDQ7Z8M3A6Y2W4X5V7T9R8VB", CONCEPT_B, "2026-11-24T09:50:00.000Z")]);
+    await t.send("F3");
+
+    const spec = t.specs.at(-1)!;
+    expect(spec).toMatchObject({ message: "F3", session: { mode: "new" } });
+    expect(spec.context).toContain(`<ancestor number="" title="RAG">\n<objective>objective of RAG</objective>\n<result status="concept, not fixed yet">${CONCEPT_B}</result>`);
+    expect(spec.context).not.toContain(CONCEPT_A);
+    // The whole earlier chat as history; F2 was not sent, so it is not part of it (TechSpec 2.8 "Maßgebliche Nachrichten").
+    expect([...spec.context.matchAll(/<message from="(planner|ai)"[^>]*>([^<]*)<\/message>/g)].map(([, from, text]) => `${from}:${text}`)).toEqual([
+      "planner:F1",
+      "ai:A1",
+    ]);
+    await t.finishRun({ outcome: "complete", sessionId: NEW_SESSION, resultText: "A3" }, ["A3"], NEW_SESSION);
+    expect(t.chatLines().at(-3)).toMatchObject({ t: "ai_start", sessionRebuilt: false });
+    expect(t.sessions.at(-1)!.entry).toMatchObject({ sessionId: NEW_SESSION });
+    expect(t.sessions.at(-1)!.entry.contextFingerprint).not.toBe(t.sessions[0]!.entry.contextFingerprint);
+    expect(t.reports.map((report) => report.kind)).not.toContain("ai_session_rebuilt");
+  });
+});
+
 describe("ChatService.resendMessage (TechSpec 2.7 \"Erneut senden\", task #116)", () => {
   const resend = (t: ReturnType<typeof setup>, messageId: string) => t.service.resendMessage(PLAN_ID, NODE, WINDOW, { messageId });
   const withoutAt = (lines: ChatEventLine[]) => lines.map(({ at: _at, ...rest }) => rest);
