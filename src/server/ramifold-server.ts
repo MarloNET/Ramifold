@@ -124,6 +124,7 @@ const guard = new InstanceGuard({
         aiDraftStore,
         editLockRegistry,
       }),
+      errorReporter,
       webRoot,
     });
     return {

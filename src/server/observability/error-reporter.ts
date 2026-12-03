@@ -1,5 +1,6 @@
 import {
   CAUSE_CODES,
+  ERRNO_CODE,
   STARTUP_FAILURE_CAUSES,
   UNREADABLE_CAUSES,
   WRITE_CAUSES,
@@ -59,10 +60,15 @@ const CAUSES: Record<ReportKind, readonly string[]> = {
 const DETAIL: Record<ReportKind, RegExp | null> = {
   ai_request_failed: /^(?:exit=\d{1,3}|signal=SIG[A-Z0-9]{1,12})$/,
   ai_session_rebuilt: null,
-  save_failed: /^E[A-Z0-9]{1,15}$/,
+  save_failed: ERRNO_CODE,
   plan_unreadable: /^\.ramifold(?:\/(?!\.\.?(?:\/|$))[A-Za-z0-9._-]{1,128}){1,8}$/,
   internal_error: /^[A-Za-z_$][\w$]{0,99}$/,
 };
+
+/** `detail` of `internal_error`: the error class, `Error` for a value that is no Error; never the message text (TechSpec 2.14, N-25). */
+export function errorClassOf(error: unknown): string {
+  return error instanceof Error ? error.constructor.name : "Error";
+}
 
 export class ErrorReporter {
   constructor(

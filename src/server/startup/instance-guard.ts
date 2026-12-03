@@ -1,11 +1,11 @@
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { StartupFailureCause } from "../../shared/codes";
+import { errnoCodeOf, type StartupFailureCause } from "../../shared/codes";
 import type { StartOptions } from "../cli/parse-start-args";
 import type { FolderProblem, TerminalOutput } from "../cli/terminal-output";
 import type { AreaCheck } from "../area/area-initializer";
 import { inspectProjectFolder } from "../area/area-store";
-import type { ErrorReporter } from "../observability/error-reporter";
+import { errorClassOf, type ErrorReporter } from "../observability/error-reporter";
 import type { InstanceLock, LockReading } from "./instance-lock";
 import type { RunningInstanceProbe } from "./running-instance-probe";
 
@@ -194,7 +194,7 @@ export class InstanceGuard {
     try {
       return await action();
     } catch (error) {
-      if (!hasErrnoCode(error)) throw error;
+      if (errnoCodeOf(error) === null) throw error;
       this.deps.terminal.folderProblem(path.join(projectFolder, ".ramifold"), "not_writable");
       throw new StartAborted("folder_not_writable");
     }
@@ -208,11 +208,7 @@ function lockExistsError(): NodeJS.ErrnoException {
   return error;
 }
 
-function hasErrnoCode(error: unknown): error is NodeJS.ErrnoException & { code: string } {
-  return error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string";
-}
-
+/** `<code>` of TERM-013: the errno code (TechSpec 2.0, v0.24, N-24), else the error class; never a message text. */
 function errorCode(error: unknown): string {
-  if (hasErrnoCode(error)) return error.code;
-  return error instanceof Error ? error.constructor.name : "Error";
+  return errnoCodeOf(error) ?? errorClassOf(error);
 }
