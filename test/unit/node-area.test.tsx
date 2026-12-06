@@ -156,6 +156,13 @@ describe("ResultSection with Markdown", () => {
 });
 
 describe("ChatMessageView", () => {
+  it("shows the cause beside the aborted mark of a stopped AI answer", () => {
+    const html = renderToStaticMarkup(
+      <ChatMessageView entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Partial answer", at: null, status: "aborted", cause: "aborted_by_planner", sessionRebuilt: false, derived: false, resendable: false }} />,
+    );
+    expect(html).toMatch(/data-kind="aborted"[^>]*>.*aborted.*You stopped the request\.<\/span>/);
+  });
+
   it("formats the time in local time like Nov 24, 10:42", () => {
     expect(formatChatTime(new Date(2026, 10, 24, 10, 42).toISOString())).toBe("Nov 24, 10:42");
   });
@@ -293,7 +300,7 @@ describe("ChatMessageView running (DER-44-01)", () => {
   it("the running AI message holds the symbol loader-circle and AI request running in <Nr> <Titel> as status", () => {
     const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer()} running={running} />);
     expect(html).toContain('data-sender="ai"');
-    expect(html).toMatch(/<p class="chat-message__running" role="status"><svg[^>]*data-icon="ai-running"[^>]*>.*<\/svg>AI request running in 2\.2 Embedding-Modell<\/p>/);
+    expect(html).toMatch(/<div class="chat-message__running"><p role="status"><svg[^>]*data-icon="ai-running"[^>]*>.*<\/svg>AI request running in 2\.2 Embedding-Modell<\/p><\/div>/);
     expect(html).not.toContain('class="markdown"');
   });
 
@@ -307,7 +314,7 @@ describe("ChatMessageView running (DER-44-01)", () => {
     windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", seq: 1, text: "Erster ", saved: true });
     windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", seq: 2, text: "Teil", saved: true });
     const html = renderToStaticMarkup(<ChatMessageView entry={runningAnswer()} running={live} />);
-    expect(html).toMatch(/<div class="markdown"><p>Erster Teil<\/p><\/div><p class="chat-message__running"/);
+    expect(html).toMatch(/<div class="markdown"><p>Erster Teil<\/p><\/div><div class="chat-message__running"/);
     windowStore.aiRequestFinished({ requestId: live.requestId, planId: live.planId, nodeId: live.nodeId, kind: "chat", outcome: "complete", cause: null, saved: true, reason: null });
   });
 

@@ -217,26 +217,29 @@ describe("AiRequestCoordinator.start", () => {
     expect(t.started).toEqual([]);
   });
 
-  it("a rejected file name (no errno) is a contract violation: 500 internal_error", async () => {
-    const t = setup({ writeError: new Error("Invalid run file name") });
-    await expect(t.coordinator.start(t.order())).rejects.toThrow("Invalid run file name");
-    expect(t.reports).toEqual([{ kind: "internal_error", detail: "Error" }]);
-    expect(t.coordinator.running).toBeNull();
-  });
-
-  it("a write error with a code that is no errno code (N-24) is not save_failed: files deleted, internal_error", async () => {
-    const t = setup({ writeError: Object.assign(new Error("injected"), { code: "ERR_FS_FILE_TOO_LARGE" }) });
-    await expect(t.coordinator.start(t.order())).rejects.toMatchObject({ code: "ERR_FS_FILE_TOO_LARGE" });
+  it("a rejected file name (no errno) is a contract violation: the error is passed on unchanged, not reported (N-25)", async () => {
+    const error = new Error("Invalid run file name");
+    const t = setup({ writeError: error });
+    await expect(t.coordinator.start(t.order())).rejects.toBe(error);
     expect(t.log.slice(-2)).toEqual(["writeRunFiles", "deleteRunFiles"]);
-    expect(t.reports).toEqual([{ kind: "internal_error", detail: "Error" }]);
+    expect(t.reports).toEqual([]);
     expect(t.coordinator.running).toBeNull();
   });
 
-  it("a contract violation in start (N-08) deletes the written files, frees the slot and reports internal_error", async () => {
+  it("a write error with a code that is no errno code (N-24) is not save_failed: files deleted, passed on unreported (N-25)", async () => {
+    const error = Object.assign(new Error("injected"), { code: "ERR_FS_FILE_TOO_LARGE" });
+    const t = setup({ writeError: error });
+    await expect(t.coordinator.start(t.order())).rejects.toBe(error);
+    expect(t.log.slice(-2)).toEqual(["writeRunFiles", "deleteRunFiles"]);
+    expect(t.reports).toEqual([]);
+    expect(t.coordinator.running).toBeNull();
+  });
+
+  it("a contract violation in start (N-08) deletes the written files, frees the slot and passes the error on unreported (N-25)", async () => {
     const t = setup({ runThrows: true });
     await expect(t.coordinator.start(t.order())).rejects.toBeInstanceOf(TypeError);
     expect(t.log.slice(-2)).toEqual(["run", "deleteRunFiles"]);
-    expect(t.reports).toEqual([{ kind: "internal_error", detail: "TypeError" }]);
+    expect(t.reports).toEqual([]);
     expect(t.coordinator.running).toBeNull();
     expect(t.started).toEqual([]);
   });
@@ -600,6 +603,17 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork or a re
     expect(t.reports[0]).toMatchObject({ kind: "save_failed", cause: "disk_full", detail: "ENOSPC" });
     expect(t.coordinator.running).toBeNull();
     expect(t.deleted).toContain(requestId);
+  });
+
+  it("a contract violation of the fallback run ends no HTTP response: the coordinator reports internal_error once itself", async () => {
+    const t = setup({ writeError: Object.assign(new Error("private"), { code: "ERR_INVALID_ARG_VALUE" }), writeErrorAfter: 1 });
+    const { requestId } = await t.coordinator.start(forkOrder(t));
+    t.end(failed("session_unknown"));
+    await settle();
+    expect(t.runs).toHaveLength(1);
+    expect(t.finished).toEqual([expect.objectContaining({ requestId, outcome: "incomplete", cause: "unknown" })]);
+    expect(t.reports.filter((r) => r.kind === "internal_error")).toEqual([{ kind: "internal_error", detail: "Error" }]);
+    expect(t.coordinator.running).toBeNull();
   });
 
   it("Stop while the fallback files are written starts no second run; the request ends as aborted and the files are deleted", async () => {

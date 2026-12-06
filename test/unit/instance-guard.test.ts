@@ -446,6 +446,16 @@ describe("InstanceGuard – step 5, file system error while checking the area (D
     },
   );
 
+  it("a code that is no errno code (ERR_INVALID_ARG_VALUE) from checkArea is TERM-013, not TERM-002 (N-24)", async () => {
+    const error = Object.assign(new TypeError("private"), { code: "ERR_INVALID_ARG_VALUE" });
+    const { out, events, start } = setup({ areaCheckError: error });
+    await expect(start({})).resolves.toEqual({ status: "aborted" });
+    expect(out.stderr).toBe(
+      "Cannot start: an unexpected error occurred (TypeError). Details are in the error log if Ramifold could write it.\n",
+    );
+    expect(events).toEqual(["readLock", "checkArea", "stderr", `record ${project.dir} unexpected`]);
+  });
+
   it("reports an error without errno code from checkArea as TERM-013 (unexpected)", async () => {
     const { out, events, start } = setup({ areaCheckError: new RangeError("boom") });
     await expect(start({})).resolves.toEqual({ status: "aborted" });

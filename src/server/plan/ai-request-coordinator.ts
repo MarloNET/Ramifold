@@ -1,12 +1,12 @@
 import { CAUSE_CODES, errnoCodeOf, writeCauseOf, type CauseCode } from "../../shared/codes";
 import type { AiRequestFinishedEvent, AiRequestInfo } from "../../shared/sse-events";
 import type { AgentGateway } from "../agent/agent-gateway";
-import type { AgentRunFile, AgentRunHandle, AgentRunResult, AgentRunSpec, AgentSession } from "../agent/agent-port";
+import type { AgentRunHandle, AgentRunResult, AgentRunSpec, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { isoNow, systemClock, type Clock } from "../clock";
 import type { WindowHub } from "../events/window-hub";
 import { newId } from "../ids";
-import type { ErrorReporter } from "../observability/error-reporter";
+import { errorClassOf, type ErrorReporter } from "../observability/error-reporter";
 import type { ConsentService } from "./consent-service";
 import {
   AgentUnavailableError,
@@ -254,14 +254,17 @@ export class AiRequestCoordinator {
       else if (this.stopping) result = { ...result, cause: "instance_stopped" };
       else {
         const fallback: AgentRunSpec = { ...spec, context: fallbackContext, session: { mode: "new" } };
-        // A failed write or contract violation is reported there; the request then ends as `unknown`.
-        const written = await this.writeRunFiles(slot.info, fallback).then(() => true, () => false);
+        // A failed write is reported there; the request then ends as `unknown`.
+        const written = await this.writeRunFiles(slot.info, fallback).then(
+          () => true,
+          async (error: unknown) => (await this.reportUnanswered(error), false),
+        );
         // Stop or the orderly shutdown may arrive while the files are written; checked right before the start.
         if (written && slot.abortRequested) result = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
         else if (written && this.stopping) result = { ...result, cause: "instance_stopped" };
         else if (written) {
           order.onFallback?.();
-          const handle = await this.run(fallback).catch(() => undefined);
+          const handle = await this.run(fallback).catch(async (error: unknown) => void (await this.reportUnanswered(error)));
           if (handle !== undefined) {
             slot.handle = handle;
             result = await handle.done;
@@ -318,18 +321,14 @@ export class AiRequestCoordinator {
 
   /** The run files from the adapter, written by LocalStateFiles; on failure the files written so far are deleted. */
   private async writeRunFiles(info: AiRequestInfo, spec: AgentRunSpec): Promise<void> {
-    let files: AgentRunFile[];
-    try {
-      files = this.deps.agentGateway.runFiles(spec);
-    } catch (error) {
-      throw await this.internalError(error);
-    }
+    // A contract violation is passed on unchanged; nothing is written yet.
+    const files = this.deps.agentGateway.runFiles(spec);
     try {
       await this.deps.areaStore.writeRunFiles(spec.requestId, files);
     } catch (error) {
       await this.deleteRunFiles(spec.requestId);
       const errno = errnoCodeOf(error);
-      if (errno === null) throw await this.internalError(error);
+      if (errno === null) throw error;
       const cause = writeCauseOf(errno);
       await this.deps.errorReporter.report({
         kind: "save_failed",
@@ -349,7 +348,7 @@ export class AiRequestCoordinator {
       return this.deps.agentGateway.run(spec);
     } catch (error) {
       await this.deleteRunFiles(spec.requestId);
-      throw await this.internalError(error);
+      throw error;
     }
   }
 
@@ -404,11 +403,13 @@ export class AiRequestCoordinator {
     await this.deps.areaStore.deleteRunFiles(requestId).catch(() => undefined);
   }
 
-  /** Reports `internal_error` with the error class (never the message) and returns the error for `500 internal_error`. */
-  private async internalError(error: unknown): Promise<unknown> {
-    const detail = error instanceof Error ? error.constructor.name : "Error";
-    await this.deps.errorReporter.report({ kind: "internal_error", detail });
-    return error;
+  /**
+   * An error of the fallback run ends in no HTTP answer, so the error handler of createHttpApp never sees it: an
+   * unexpected error is reported here once, a `save_failed` was reported already (TechSpec 2.14, N-22, N-25).
+   */
+  private async reportUnanswered(error: unknown): Promise<void> {
+    if (error instanceof SaveFailedError) return;
+    await this.deps.errorReporter.report({ kind: "internal_error", detail: errorClassOf(error) });
   }
 }
 

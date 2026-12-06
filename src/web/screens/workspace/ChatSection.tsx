@@ -54,11 +54,12 @@ export function ChatSection(props: {
   api: ApiClient;
   nodeId: string;
   entries: readonly ChatEntryDto[];
+  onStop: (() => void) | null;
   /** After `202` of "Send again": the request runs. */
   onSentAgain: (sent: SendChatMessageResponseDto) => void;
   children?: ReactNode;
 }) {
-  const { api, nodeId, onSentAgain, children } = props;
+  const { api, nodeId, onStop, onSentAgain, children } = props;
   const planId = usePlanViewState((s) => s.planId);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   /** The question whose "Send again" waits for the data notice (TechSpec 2.11: the window remembers the action). */
@@ -123,6 +124,7 @@ export function ChatSection(props: {
               key={entry.id ?? `derived-${index}`}
               entry={entry}
               running={running}
+              onStop={onStop}
               onSendAgain={(messageId) => void sendAgain(messageId)}
             />
           ))}

@@ -369,6 +369,20 @@ describe("Requesting sub-item suggestions (TechSpec 2.9)", () => {
     expect(second.map((s) => s.suggestionId)).not.toEqual(first.map((s) => s.suggestionId));
   });
 
+  it("AC-REQ-037-03 (task #125): the three open suggestions of a node stay after opening another node and the node again, in every window", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    await suggestRound(w, ID.n2);
+    const open = titlesOf((await openNode(w, ID.n2)).body.suggestions);
+    expect(open.map(({ title, objective }) => ({ title, objective }))).toEqual(DEMO_SUGGESTIONS);
+
+    expect((await openNode(w, ID.n1)).body.suggestions).toBeNull();
+    expect((await openNode(w, ID.n2)).body.suggestions).toEqual(open);
+    const other = await openWindow(t.port);
+    expect((await openNode(other, ID.n2)).body.suggestions).toEqual(open);
+  });
+
   it("the body must be {}; preconditions as for all AI requests (409 consent_required)", async () => {
     await seed();
     t = await startTestApp({ projectFolder });

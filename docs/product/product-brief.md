@@ -1,20 +1,26 @@
 # Product Brief – Ramifold
 
-Version: v0.2 | Status: Approved | Verantwortlich: Product Discovery | Datum: 2026-11-24
+Version: v0.3 | Status: Approved | Verantwortlich: Product Discovery | Datum: 2026-12-03
 Recherche: product-research v0.2 (unverändert, `docs/product/product-research.md`)
-Grundlage: freigegebener Brief v0.1 (`docs/product/product-brief.md`, Commit 5f86a91), Prototyp-Ergebnis MAR-1349 (Branch `prototype/ramifold-planungsbaum`, Commit `673649c`), Owner-Auswertung MAR-1352 (Fragekarten fc7f16bb und f60985d1)
+Grundlage: freigegebener Brief v0.2 (`docs/product/product-brief.md`, Commit af886be), Brainstorming mit dem Owner MAR-1869 (Fragekarten 5633ed63, 2a137858, 31b88d94, e690e5ff, 6441b951, bdb98ad4, 1324fb9e, 38f48f10, ff3c1cf2), Zusammenfassung MAR-1944
 
 Kennzeichnung: **[Owner]** = vom Owner entschieden; **[Vorschlag]** = Vorschlag von Product Discovery, wird mit der Freigabe des Briefs bestätigt; **[offen]** = noch zu klären.
 
-**Änderungen gegenüber v0.1:** Validierungsauftrag (Abschnitt 9) ersetzt durch den Vorschlag für Slice 0.1. Produktbild erweitert um Verweise auf andere Knoten, Material am Knoten, mehrere Chats pro Knoten und Änderungsvorschläge der KI (Abschnitte 5 und 6). Neue Leitplanke „KI ändert nichts ohne Bestätigung“; offene Fragen aus dem Prototyp entschieden oder zugeordnet (Abschnitte 7 und 13). Empfehlung jetzt „Bauen“.
+**Änderungen gegenüber v0.2** (Ergebnis des Brainstormings MAR-1869; Slice 0.1 bleibt unverändert):
+- **Leitbild für das Planen** ergänzt: oben grob anfangen, unten Details ausarbeiten, oben nachziehen (Abschnitt 5).
+- **Kontextregeln geändert:** jeder Knoten kennt die Gliederung des ganzen Baums; Konzepte der Kinder fließen als „vorläufig“ in die Chats des Elternknotens; Konzepte als Quelle einer Abhängigkeit fließen als „vorläufig“ mit (Abschnitt 5).
+- **Abhängigkeiten:** Hauptweg ist der KI-Vorschlag quer durch den Baum, den der Planer bestätigt; von Hand geht auch (Abschnitte 5 und 6, UC-06).
+- **KI ändert auf Zuruf** vorgezogen von „später“ nach 0.2; die Leitplanke „KI ändert nichts ohne Bestätigung“ bleibt unverändert und ist präzisiert (Abschnitte 5, 6 und 7, UC-12).
+- **Abgleich nach oben** ab 0.3: Auch der direkte Elternknoten bekommt Vorher/Nachher (Abschnitte 5 und 6, UC-07).
+- **Roadmap neu sortiert:** 0.2 Verweise, Gliederung, KI ändert auf Zuruf; 0.2b Abhängigkeiten; Verschieben und Dazwischen-Einfügen nach „später“ (Abschnitte 8, 9, 12 und 13).
 
-**Änderung in Revision 2 (Owner-Wunsch: Slice 0.1 so klein wie möglich, so umfangreich wie nötig):** Aus Slice 0.1 gestrichen sind Material am Knoten, mehrere Chats pro Knoten, Verweise auf andere Knoten, Änderungsvorschläge der KI, Verschieben und Dazwischen-Einfügen sowie die Ordnerwahl in der Oberfläche [Owner, Fragekarte f60985d1]. Verweise und Verschieben/Einfügen gehen in 0.2, der Rest später (Abschnitte 8, 9 und 13). Das Produktbild bleibt vollständig; bei den betroffenen Objekten steht jetzt, ab wann sie kommen.
+Änderungen v0.1 → v0.2: siehe Brief v0.2 (Commit af886be).
 
 ## 1. Produktvision und Wertversprechen
 
-Ramifold ist ein Open-Source-Werkzeug, mit dem Entwickler größere Software-Vorhaben **Ebene für Ebene mit einer KI planen**. Jeder Punkt im Plan hat eigene Chats. Zwischen den Punkten fließen nur **Ergebnisse** (Auftrag, Konzept, festgelegter Plan), nie die Gespräche. Am Ende liegt ein konsistenter Plan als Dateien im Repo und dient Coding-Agenten oder Tickets als Vorgabe.
+Ramifold ist ein Open-Source-Werkzeug, mit dem Entwickler größere Software-Vorhaben **Ebene für Ebene mit einer KI planen**. Jeder Punkt im Plan hat eigene Chats. Zwischen den Punkten fließen nur **Ergebnisse** (Auftrag, Konzept, festgelegter Plan) und die **Gliederung** des Baums, nie die Gespräche. Am Ende liegt ein konsistenter Plan als Dateien im Repo und dient Coding-Agenten oder Tickets als Vorgabe.
 
-**Wertversprechen:** Wer heute ein mehrstufiges Vorhaben mit einer KI plant, muss zwischen einem langen, verwässerten Chat und dem ständigen Neu-Erklären in neuen Chats wählen und am Ende alles von Hand zusammenführen. Ramifold nimmt beides ab: Jeder Chat bleibt bei seinem Thema, kennt automatisch die Entscheidungen darüber, kann gezielt auf Ergebnisse anderer Punkte verweisen, und festgelegte Pläne fließen von selbst zurück nach oben. Die KI im Knoten arbeitet über den Coding-Agenten des Nutzers und behält dessen Tools und Skills (z. B. Web-Recherche, Codebasis lesen).
+**Wertversprechen:** Wer heute ein mehrstufiges Vorhaben mit einer KI plant, muss zwischen einem langen, verwässerten Chat und dem ständigen Neu-Erklären in neuen Chats wählen und am Ende alles von Hand zusammenführen. Ramifold nimmt beides ab: Jeder Chat bleibt bei seinem Thema, kennt automatisch die Entscheidungen darüber und den Aufbau des ganzen Plans, kann gezielt auf Ergebnisse anderer Punkte verweisen, und festgelegte Pläne fließen von selbst zurück nach oben. Die KI im Knoten arbeitet über den Coding-Agenten des Nutzers und behält dessen Tools und Skills (z. B. Web-Recherche, Codebasis lesen).
 
 Langfristig: allgemeiner Planungskern mit austauschbaren Profilen; Software ist das erste und vorerst einzige Profil.
 
@@ -44,7 +50,7 @@ Unverändert gegenüber v0.1 (Details und Quellen: `product-research` v0.2). Am 
 |---|---|
 | GOAL-01 | Ein Entwickler plant ein mehrstufiges Vorhaben, ohne Kontext neu erklären oder Ergebnisse von Hand zusammenführen zu müssen. |
 | GOAL-02 | Jeder Planungspunkt trennt Brainstorming (Chat) von Entscheidung (festgelegter Plan); der Gesamtplan ist nachvollziehbar. |
-| GOAL-03 | Der Plan bleibt bei Änderungen konsistent: Betroffene Punkte werden erkannt und abgeglichen. |
+| GOAL-03 | Der Plan bleibt bei Änderungen konsistent: Betroffene Punkte werden erkannt und abgeglichen, nach unten, quer und eine Ebene nach oben. *(geändert: Richtungen ergänzt)* |
 | GOAL-04 | Der fertige Plan fließt ohne Medienbruch in die Umsetzung (Dateien im Repo, Coding-Agent, Tickets). |
 | GOAL-05 | Die KI im Knoten kann die Tools und Skills nutzen, die der Nutzer aus seinem Coding-Agenten kennt (z. B. Web-Recherche). |
 | GOAL-06 | Der Nutzer behält die Kontrolle über seine Daten und seinen Plan: Open Source, lokal, keine Ramifold-Cloud, keine Änderung ohne seine Bestätigung. |
@@ -53,109 +59,98 @@ Unverändert gegenüber v0.1 (Details und Quellen: `product-research` v0.2). Am 
 
 ## 5. Produktbild
 
+**Leitbild für das Planen (neu) [Owner]:** oben grob anfangen (top-down: Ziel, grobe Aufteilung, Rahmen), unten die Details ausarbeiten (bottom-up: Kosten, Machbarkeit, Haken), dann oben nachziehen. Die Kontextregeln unten sind auf dieses Hin und Her ausgelegt.
+
 **Rollen:**
 - **Planer** (der Nutzer): legt Vorhaben an, baut den Baum, führt die Chats, legt Pläne fest, entscheidet über jede Änderung.
-- **KI im Knoten:** führt die Chats eines Knotens, schlägt Unterpunkte, Zusammenfassungen und Änderungen am Ergebnis vor, prüft Auswirkungen von Änderungen. Läuft zuerst über den Coding-Agenten des Nutzers [Owner], später auch über einen eigenen API-Key.
+- **KI im Knoten:** führt die Chats eines Knotens, schlägt Unterpunkte, Abhängigkeiten und Zusammenfassungen vor, ändert Konzept und Planentwurf auf Zuruf (mit Bestätigung), prüft Auswirkungen von Änderungen. Läuft zuerst über den Coding-Agenten des Nutzers [Owner], später auch über einen eigenen API-Key.
 - **Coding-Agent als Leser** (später): liest den festgelegten Plan beim Umsetzen.
 
 **Fachbegriffe und Objekte:**
 - **Vorhaben:** Wurzel eines Baums; gehört zu genau einem **Projektordner** (Repo) und nutzt ein Profil. In 0.1 wird der Ordner beim Start angegeben; Auswahl in der Oberfläche später.
-- **Knoten:** Punkt im Baum mit Titel und **Auftrag**. Hat genau einen Elternknoten (außer der Wurzel) und beliebig viele Kinder. Die **Nummer** (2, 2.1, 2.1.3) zeigt die aktuelle Position und ändert sich beim Verschieben oder Einfügen (ab 0.2); Verweise und Abhängigkeiten zeigen auf den Knoten selbst, nicht auf die Nummer. [Vorschlag]
+- **Knoten:** Punkt im Baum mit Titel, **Auftrag** und **Status** (offen, Konzept, Plan). Hat genau einen Elternknoten (außer der Wurzel) und beliebig viele Kinder. Die **Nummer** (2, 2.1, 2.1.3) zeigt die aktuelle Position und ändert sich beim Verschieben oder Einfügen (später); Verweise und Abhängigkeiten hängen am Knoten selbst, nicht an seiner Nummer [Owner].
+- **Gliederung (neu) [Owner; ab 0.2]:** der ganze Baum mit Nummer, Titel und Status jedes Knotens. Jeder Knoten kennt sie, z. B. weiß 2.1.3, was Knoten 4 ist.
 - **Chat:** gehört zu genau einem Knoten; ein Knoten hat **einen oder mehrere Chats** [Owner-Idee, Vorschlag; in 0.1 genau einen Chat, mehrere später]. Jeder Chat bekommt den aktuellen Kontext des Knotens (siehe Kontextregeln). Chats werden nie an andere Knoten oder andere Chats weitergegeben.
-- **Ergebnis:** gehört zu einem Knoten; ist **Konzept** (grob) oder **festgelegter Plan**. Jede Änderung erzeugt eine neue **Version**; alte Versionen bleiben erhalten.
+- **Ergebnis:** gehört zu einem Knoten; ist **Konzept** (grob, „vorläufig“) oder **festgelegter Plan**. Jede Änderung erzeugt eine neue **Version**; alte Versionen bleiben erhalten. Festlegen kann nur der Planer [Owner].
 - **Material** [Owner-Idee, Vorschlag; später]: Datei (Dokument, Bild), die an einen Knoten gehängt ist, z. B. eine Skizze oder ein eigenes Zusatzdokument. Liegt im Projektordner (verknüpft oder beim Anhängen dorthin kopiert) und gehört zum Kontext des Knotens.
-- **Verweis** [Owner-Idee, Vorschlag; ab 0.2]: Der Planer nennt im Chat einen anderen Knoten (z. B. `#2.3.1`); die KI bekommt dann dessen Auftrag und aktuelles Ergebnis. Einmalig und ausdrücklich; keine Abhängigkeit, keine Benachrichtigung.
-- **Änderungsvorschlag** [Owner-Idee, Vorschlag; später]: Die KI schlägt auf Wunsch aus dem Chat eine Änderung am Ergebnis vor; sie wird erst übernommen, wenn der Planer bestätigt.
-- **Abhängigkeit:** „Knoten A braucht das Ergebnis von Knoten X“, quer im Baum; keine Kreise; solange X nicht festgelegt ist, zeigt A „wartet auf X“. Deckt auch den Fall der Owner-Idee „Knoten geben Infos an andere Knoten“ ab (z. B. „Budget“ braucht das Ergebnis von „Transport“). [Vorschlag]
-- **Benachrichtigung:** entsteht, wenn sich ein Ergebnis ändert; geht an alle Nachkommen und an die direkten Abnehmer über Abhängigkeiten. Zeigt Vorher und Nachher; Bewertung „betroffen / teilweise / nicht betroffen“.
+- **Verweis** [Owner; ab 0.2]: Der Planer nennt im Chat einen anderen Knoten (z. B. `#2.3.1`); die KI bekommt dann dessen Auftrag und aktuelles Ergebnis. Einmalig und ausdrücklich; keine Abhängigkeit, keine Benachrichtigung.
+- **Änderung auf Zuruf (geändert, vorher „Änderungsvorschlag … später“) [Owner; ab 0.2]:** Der Planer bittet im Chat um eine Änderung, z. B. „ergänze im Konzept die Kosten“. Die KI ändert Konzept oder Planentwurf des eigenen Knotens gezielt und zeigt Vorher/Nachher; übernommen wird erst per Klick des Planers.
+- **Abhängigkeit (geändert) [Owner; ab 0.2b]:** „Knoten A braucht das Ergebnis von Knoten X“, quer im Baum; keine Kreise. **Hauptweg ist der KI-Vorschlag:** Die KI schlägt Abhängigkeiten quer durch den ganzen Baum vor, wenn sie Unterpunkte vorschlägt, und auf Knopfdruck, nicht automatisch beim Festlegen. Vorschläge kommen mit Begründung; der Planer übernimmt oder lehnt ab, Abgelehntes bleibt einsehbar und lässt sich zurückholen. Von Hand anlegen geht auch. Solange X nicht festgelegt ist, zeigt A „wartet auf X“; das ist eine Anzeige, keine Sperre.
+- **Benachrichtigung (geändert):** entsteht, wenn sich ein festgelegter Plan ändert; geht an alle Nachkommen, an die direkten Abnehmer über Abhängigkeiten und, neu, an den **direkten Elternknoten** [Owner; ab 0.3]. Zeigt Vorher und Nachher; die KI schätzt ein (betroffen / teilweise / nicht betroffen, beim Elternknoten: Widerspruch zum Rahmen ja oder nein); der Planer entscheidet. Nach oben nur eine Ebene pro Schritt: Weiter oben kommt die Änderung erst an, wenn der Elternknoten neu festgelegt wird [Owner].
 - **Profil:** System-Prompts, Planformat, Bezeichnungen der Ebenen und Exportziele (Software: Epic, Feature, Task).
 - **Export:** der Plan als Markdown bzw. Ordnerstruktur im Repo, später als Tickets und für Coding-Agenten lesbar.
 
 **Kontextregeln (Kern des Produkts):**
+- **Gliederung (neu) [Owner; ab 0.2]:** Jeder Knoten bekommt die Gliederung des ganzen Baums (Nummer, Titel, Status); keine Ergebnisse, keine Chats, keine Aufträge anderer Knoten außer denen der Vorfahren und Geschwister.
 - **Nach unten:** Ein Knoten bekommt Auftrag und Ergebnis aller Vorfahren sowie Titel und Auftrag seiner Geschwister; Material der Vorfahren nur als Verweis (Name, Ort), den die KI bei Bedarf liest. [Vorschlag für Material]
 - **Im Knoten:** Jeder Chat bekommt Auftrag, aktuelles Ergebnis und Material des eigenen Knotens. [Vorschlag]
-- **Nach oben:** Festgelegte Pläne der Kinder fließen in Chats und nächste Zusammenfassung des Elternknotens.
-- **Quer:** Über einen Verweis nur auf ausdrücklichen Wunsch, über eine Abhängigkeit nur das Ergebnis von X; nie Chats.
+- **Nach oben (geändert):** Festgelegte Pläne der Kinder fließen in Chats und nächste Zusammenfassung des Elternknotens. Konzepte der Kinder fließen, als „vorläufig“ markiert, nur in die Chats des Elternknotens, nicht in seine Zusammenfassung [Owner; ab 0.2b]. Legt der Planer den Elternknoten fest, während Kinder nur Konzepte haben, kommt ein Hinweis, keine Sperre.
+- **Quer:** Über einen Verweis nur auf ausdrücklichen Wunsch, über eine Abhängigkeit das Ergebnis von X; nie Chats. **Neu [Owner; ab 0.2b]:** Hat X nur ein Konzept, fließt es als „vorläufig“ mit; beim Festlegen von A kommt ein Hinweis (keine Sperre), und der Plan von A bleibt markiert, bis X festgelegt ist.
 
-**Kernablauf:** Projektordner wählen, Vorhaben anlegen und grob besprechen → KI schlägt Unterpunkte mit Auftrag vor → Baum nach Bedarf umbauen (einfügen, verschieben, einklappen) → Unterpunkt öffnen; seine Chats kennen den Kontext von oben, Material und Verweise ergänzen ihn → Plan zusammenfassen lassen oder Änderung vorschlagen lassen, prüfen, festlegen → Plan fließt nach oben → bei Änderungen werden Betroffene benachrichtigt und abgeglichen → Export in die Umsetzung.
+**Kernablauf:** Projektordner wählen, Vorhaben anlegen und grob besprechen → KI schlägt Unterpunkte mit Auftrag und mögliche Abhängigkeiten vor → Unterpunkt öffnen; seine Chats kennen den Kontext von oben und die Gliederung, Verweise ergänzen ihn → Konzept im Chat erarbeiten und die KI auf Zuruf ändern lassen → Plan prüfen und festlegen → Plan fließt nach oben; der Elternknoten wird bei Bedarf nachgezogen → bei Änderungen werden Betroffene benachrichtigt und abgeglichen → Export in die Umsetzung.
 
-**Beispiel:** Vorhaben „Eigenes produktives RAG“. Kinder: 1 Datenquellen und Ingestion, 2 Retrieval (2.1 Chunking, 2.2 Embedding-Modell, 2.3 Reranking), 3 Evaluation, 4 Betrieb und Kosten. An 1 hängt eine Skizze der Datenquellen. Im Chat von 2.2 recherchiert die KI Embedding-Modelle im Web und kennt dabei Auftrag und Ergebnis von 2 und der Wurzel. Der Planer schreibt „passt das zu `#1`?“, und die KI bezieht den Plan von 1 ein. Ein zweiter Chat in 2.2 vergleicht nur die Kosten. Auf Wunsch schlägt die KI eine Änderung am Konzept von 2.2 vor; der Planer bestätigt sie. Später schiebt er zwischen 2 und 2.3 einen Knoten „Hybrid Search“ ein. 4 hängt von 2 ab (ab 0.2) und zeigt „wartet auf 2“.
+**Beispiel:** Vorhaben „Eigenes produktives RAG“. Kinder: 1 Datenquellen und Ingestion, 2 Retrieval (2.1 Chunking, 2.2 Embedding-Modell, 2.3 Reranking), 3 Evaluation, 4 Betrieb und Kosten. Beim Vorschlagen der Unterpunkte schlägt die KI vor: „4 braucht 2, weil die Kosten vom Embedding-Modell abhängen“; der Planer übernimmt, 4 zeigt „wartet auf 2“. Im Chat von 2.2 recherchiert die KI Embedding-Modelle im Web; sie kennt Auftrag und Ergebnis von 2 und der Wurzel und aus der Gliederung, dass es „4 Betrieb und Kosten“ gibt. Der Planer schreibt „passt das zu `#1`?“, und die KI bezieht den Plan von 1 ein. Danach: „ergänze im Konzept die Kosten pro Monat“; die KI zeigt Vorher/Nachher, der Planer übernimmt per Klick und legt 2.2 fest. Knoten 2 bekommt Vorher/Nachher; die KI meldet: „passt nicht zum Budgetrahmen von 2“, der Planer zieht 2 nach (ab 0.3).
 
 ## 6. Zentrale Use Cases
 
 - **UC-01** Projektordner angeben, Vorhaben anlegen und grob mit der KI besprechen.
 - **UC-02** Unterpunkte von der KI ableiten lassen, jeweils mit Auftrag; Unterpunkte anpassen.
-- **UC-03** Einen Unterpunkt öffnen und vertiefen (später auch in mehreren Chats); jeder Chat kennt Auftrag und Ergebnisse von oben.
+- **UC-03** Einen Unterpunkt öffnen und vertiefen (später auch in mehreren Chats); jeder Chat kennt Auftrag und Ergebnisse von oben und (ab 0.2) die Gliederung des ganzen Baums.
 - **UC-04** Im Knoten-Chat Tools und Skills nutzen (z. B. Web-Recherche, Codebasis lesen).
 - **UC-05** Plan zusammenfassen lassen, prüfen, festlegen; der Plan fließt in den Elternknoten zurück.
-- **UC-06** Abhängigkeit zwischen Knoten setzen; sehen, worauf ein Punkt wartet.
-- **UC-07** Auf eine Änderung reagieren: Vorher/Nachher sehen, KI-Einschätzung, klären oder als erledigt markieren.
+- **UC-06 (geändert, 0.2b)** Abhängigkeiten von der KI vorschlagen lassen (beim Vorschlagen von Unterpunkten und auf Knopfdruck, quer durch den Baum), übernehmen oder ablehnen und Abgelehntes zurückholen; Abhängigkeiten auch von Hand anlegen; sehen, worauf ein Punkt wartet und ob er auf einem Konzept aufbaut.
+- **UC-07 (geändert, 0.3)** Auf eine Änderung reagieren: Vorher/Nachher sehen, KI-Einschätzung, klären oder als erledigt markieren; auch als Elternknoten, wenn ein Kind neu festgelegt wurde.
 - **UC-08** Den Plan exportieren bzw. im Repo ablegen und einem Coding-Agenten oder Tickets als Vorgabe geben.
-- **UC-09 (neu)** Den Baum umbauen: Knoten ein- und ausklappen (0.1), dazwischen einfügen und verschieben (0.2).
-- **UC-10 (neu, später)** Material (Dokument, Bild) an einen Knoten hängen, damit die KI es kennt.
-- **UC-11 (neu, 0.2)** Im Chat auf einen anderen Knoten verweisen (z. B. `#2.3.1`), damit die KI dessen Ergebnis einbezieht.
-- **UC-12 (neu, später)** Die KI aus dem Chat heraus eine Änderung am Ergebnis vorschlagen lassen und sie bestätigen oder verwerfen.
+- **UC-09** Den Baum umbauen: Knoten ein- und ausklappen (0.1), dazwischen einfügen und verschieben (geändert: später).
+- **UC-10 (später)** Material (Dokument, Bild) an einen Knoten hängen, damit die KI es kennt.
+- **UC-11 (0.2)** Im Chat auf einen anderen Knoten verweisen (z. B. `#2.3.1`), damit die KI dessen Ergebnis einbezieht.
+- **UC-12 (geändert, 0.2)** Die KI im Chat bitten, Konzept oder Planentwurf des Knotens gezielt zu ändern; Vorher/Nachher sehen und per Klick übernehmen oder verwerfen.
 
 ## 7. Produktweite Leitplanken
 
 - **Mandanten:** Einzelnutzer-Werkzeug, keine Mandanten, keine Benutzerkonten. [bestätigt mit v0.1]
 - **Betrieb und Daten:** läuft lokal; Plan, Ergebnisse, Chats und Material liegen im Projektordner des Nutzers; Ramifold betreibt keinen Server und speichert nichts zentral. [Owner]
-- **KI ändert nichts ohne Bestätigung (neu):** Die KI im Knoten liest (Projektordner, Web), verändert aber weder Plan noch Dateien des Projekts ohne ausdrückliche Bestätigung des Planers. [Owner: „sollte vorher immer abgefragt werden“] Wie die KI Änderungen technisch vorschlägt (z. B. MCP oder Dateizugriff), entscheidet der Software Architect.
+- **KI ändert nichts ohne Bestätigung (unverändert, präzisiert):** Die KI im Knoten liest (Projektordner, Web), verändert aber weder Plan noch Dateien des Projekts ohne ausdrückliche Bestätigung des Planers. [Owner] Präzisierung [Owner, MAR-1869]: Änderungen auf Zuruf werden als Vorher/Nachher gezeigt und erst per Klick übernommen; Abhängigkeiten der KI sind Vorschläge, bis der Planer sie übernimmt; **Festlegen bleibt immer beim Planer**. Wie die KI Änderungen technisch einbringt (z. B. MCP oder Dateizugriff), entscheidet der Software Architect.
 - **KI-Anbindung:** zuerst über den Coding-Agenten des Nutzers, damit Tools und Skills erhalten bleiben [Owner]; in Slice 0.1 nur Claude Code, weitere Coding-Agenten später [Vorschlag]; eigener API-Key später [Owner].
 - **Nutzungsbedingungen:** Die Anbindung muss den aktuellen Bedingungen der Anbieter entsprechen; keine Abhängigkeit von einer Grauzone. Der Prototyp nutzt `claude -p` mit dem Abo-Login des Owners; ob das für ein veröffentlichtes Werkzeug zulässig ist, prüft der Software Architect in Gate „Wie“ von Slice 0.1 anhand von Primärquellen. Ist es nicht zulässig, braucht 0.1 den API-Key-Weg als Anbindung.
 - **Personenbezogene Daten:** Ramifold verarbeitet bewusst keine; Inhalte gehen an den KI-Anbieter des Nutzers. Nötig: klarer Hinweis darauf, keine Zugangsdaten im Repo.
-- **Chats im Git-Repo [Vorschlag, entscheidet offene Frage 1 aus v0.1]:** Plan, Ergebnisse und Export werden mit dem Repo versioniert; Chats standardmäßig nicht (Ramifold schließt sie per Voreinstellung aus), der Nutzer kann sie bewusst einschließen. Grund: Chats können Unfertiges oder Vertrauliches enthalten und wären im Repo dauerhaft, ggf. öffentlich.
-- **Plattformen [Vorschlag]:** Desktop-Rechner, Bedienung im Browser am PC, kein Smartphone. Slice 0.1 unterstützt Linux und macOS; Windows ist Ziel für ein späteres Release (der Prototyp ist dort ungetestet).
-- **Sprachen [Vorschlag, entscheidet offene Frage 2 aus v0.1]:** Oberfläche Englisch (Open-Source-Community); die KI antwortet in der Sprache des Nutzers. Weitere Oberflächensprachen später.
+- **Chats im Git-Repo [bestätigt mit v0.2]:** Plan, Ergebnisse und Export werden mit dem Repo versioniert; Chats standardmäßig nicht (Ramifold schließt sie per Voreinstellung aus), der Nutzer kann sie bewusst einschließen.
+- **Plattformen [bestätigt mit v0.2]:** Desktop-Rechner, Bedienung im Browser am PC, kein Smartphone. Slice 0.1 unterstützt Linux und macOS; Windows ist Ziel für ein späteres Release.
+- **Sprachen [bestätigt mit v0.2]:** Oberfläche Englisch (Open-Source-Community); die KI antwortet in der Sprache des Nutzers. Weitere Oberflächensprachen später.
 - **Lizenz:** Open Source [Owner]; **[offen]** welche Lizenz, Entscheidung des Owners vor der ersten Veröffentlichung.
 - **Recht:** voraussichtlich kein Hochrisiko-System nach EU AI Act (keine Rechtsprüfung).
 - **Budget und Zeit:** **[offen]**; die Zeit des Owners ist knapp [Owner].
 
 ## 8. Release-Roadmap
 
-Vorgeschlagene Produktschritte, keine Termine. Zuschnitt späterer Slices schlägt der Product Owner jeweils vor.
+Vorgeschlagene Produktschritte, keine Termine. Das ist die Richtung, kein endgültiger Zuschnitt: Den genauen Zuschnitt jedes Slice schlägt der Product Owner vor (für 0.2 nach der Abnahme von 0.1), der Owner bestätigt ihn mit Gate „Was“.
 
 | Release | Nutzerziel |
 |---|---|
-| 0.1 | Ein Entwickler plant ein Vorhaben als Baum mit einem Chat pro Knoten über Claude Code, legt Pläne fest und gibt den Gesamtplan als Dateien an seinen Coding-Agenten weiter. |
-| 0.2 | Er bildet Abhängigkeiten quer im Baum ab (z. B. „Budget“ braucht „Transport“), sieht, worauf ein Punkt wartet, und das Ergebnis fließt dem abhängigen Punkt zu; er verweist im Chat auf andere Knoten und baut den Baum um (verschieben, dazwischen einfügen), ohne Chats zu verlieren. |
-| 0.3 | Er ändert einen Plan und wird bei allen betroffenen Punkten mit Vorher/Nachher und KI-Einschätzung zum Abgleich geführt. |
+| 0.1 | Ein Entwickler plant ein Vorhaben als Baum mit einem Chat pro Knoten über Claude Code, legt Pläne fest und gibt den Gesamtplan als Dateien an seinen Coding-Agenten weiter. *(unverändert)* |
+| 0.2 *(geändert)* | Jeder Knoten kennt den Aufbau des ganzen Plans; der Planer verweist im Chat auf andere Knoten (`#2.3.1`) und lässt die KI Konzept und Planentwurf auf Zuruf ändern, statt sie von Hand nachzuziehen. [Owner] |
+| 0.2b *(neu)* | Die KI schlägt Abhängigkeiten quer durch den Baum vor; der Planer sieht, worauf ein Punkt wartet, und Ergebnisse (auch vorläufige Konzepte) fließen dem abhängigen Punkt und dem Elternknoten zu. [Owner] |
+| 0.3 *(erweitert)* | Er ändert einen Plan und wird bei allen betroffenen Punkten, einschließlich des direkten Elternknotens, mit Vorher/Nachher und KI-Einschätzung zum Abgleich geführt. [Owner] |
 | 0.4 | Sein Coding-Agent liest den Plan beim Umsetzen direkt, und er erzeugt daraus Tickets oder Spec-Tool-Formate. |
-| später (Zuschnitt durch den Product Owner) | Er vertieft einen Knoten komfortabler: mehrere Chats pro Knoten, Material (Dokumente, Bilder) am Knoten, Änderungsvorschläge der KI am Ergebnis mit Bestätigung, Projektordner in der Oberfläche wählen. |
 | 0.5 | Ein Entwickler ohne Coding-Agent plant mit eigenem API-Key, auch vollständig lokal; weitere Coding-Agenten und Windows. |
+| später (Zuschnitt durch den Product Owner) *(geändert)* | Er baut den Baum um (verschieben, dazwischen einfügen), ohne Chats zu verlieren [Owner], und vertieft einen Knoten komfortabler: mehrere Chats pro Knoten, Material am Knoten, Projektordner in der Oberfläche wählen. |
 | später | Weitere Profile (z. B. Forschungsprojekt, Event), auch aus der Community. |
 
-## 9. Vorschlag erster Slice
+Vorbehalt [Owner]: Ist „KI ändert auf Zuruf“ über Claude Code nicht machbar (Prüfung durch den Software Architect), rutscht es von 0.2 nach 0.2b.
 
-**Ergebnis des Prototyps:** Der Owner hat den Prototyp abgeschlossen getestet und bewertet die fünf Erfolgskriterien insgesamt als erfüllt („hat ganz gut alles gepasst“) [Owner]. Aus dem echten Gebrauch kamen elf Ideen; sie sind unten 0.1 oder einem späteren Release zugeordnet. Auf Wunsch des Owners ist 0.1 auf den Kern geschnitten: so klein wie möglich, so umfangreich wie nötig [Owner]. Der Prototyp-Code wird nicht übernommen.
+## 9. Slice 0.1 und nächster Slice
 
-**Slice 0.1 – Nutzerziel:** Der Owner plant sein Vorhaben „Eigenes produktives RAG“ und ein zweites echtes Vorhaben vollständig in Ramifold und gibt den exportierten Plan an Claude Code weiter, ohne Kontext neu zu erklären oder von Hand zusammenzuführen.
+**Slice 0.1:** unverändert wie im freigegebenen Brief v0.2 (Nutzerziel, enthaltene Abläufe, Fundament); er ist in Umsetzung und wird durch diese Revision nicht geändert. Angepasst sind nur die Verweise in „Bewusst noch nicht enthalten“:
+- Verweise auf andere Knoten (`#2.3.1`), Gliederung für alle Knoten, KI ändert Konzept und Planentwurf auf Zuruf → 0.2 [Owner].
+- Abhängigkeiten und vorläufige Konzepte nach oben und quer → 0.2b [Owner].
+- Versionen anzeigen, Benachrichtigungen, Änderungsabgleich (auch nach oben) → 0.3 (Versionen werden schon gespeichert).
+- Knoten verschieben und dazwischen einfügen → später [Owner]. Folge: Wer den Baum grundlegend umbaut, legt Knoten neu an; deren Chats gehen dabei verloren. Das gilt jetzt länger als in v0.2 geplant.
+- Mehrere Chats pro Knoten, Material am Knoten, Projektordner in der Oberfläche wählen → später. Strukturierte Rückfragen der KI („Question Tool“) → später nach Machbarkeitsprüfung.
+- KI ändert Ergebnisse anderer Knoten oder Dateien des Projekts; Coding-Agent liest den Plan per MCP; Tickets und Spec-Formate → 0.3/0.4 (wie in v0.2). API-Key, weitere Coding-Agenten, Windows → 0.5.
 
-**Enthaltene Abläufe:**
-- Projektordner beim Start angeben (wie im Prototyp); Vorhaben anlegen; Baum anzeigen, navigieren, Knoten ein- und ausklappen.
-- Baum bearbeiten: Knoten anlegen, umbenennen, Auftrag ändern, auf derselben Ebene sortieren, löschen (mit Warnung, dass Chat und Ergebnis des Knotens und seiner Kinder mitgelöscht werden).
-- Ein Chat pro Knoten über Claude Code mit dessen Tools (mindestens Web-Recherche, Projektordner lesen).
-- KI schlägt Unterpunkte mit Auftrag vor; übernehmen, ändern, verwerfen.
-- Kontextregeln nach unten, im Knoten und nach oben (Abschnitt 5, ohne Material und Verweise); Anzeige, was die KI bekommt.
-- Konzept und festgelegter Plan: KI fasst zusammen, der Planer prüft, bearbeitet und legt fest; Rückfluss in den Elternknoten mit Hinweis, wenn ein Kind neu festgelegt wurde.
-- **Markdown** in Chats und Ergebnissen sauber dargestellt.
-- Export des ganzen Baums als Markdown-Dokument bzw. Dateien im Projektordner.
+**Nächster Slice (0.2):** Nutzerziel und Richtung wie in der Roadmap (Abschnitt 8). Den genauen Zuschnitt schlägt der Product Owner nach der Abnahme von 0.1 vor, unter Berücksichtigung dessen, was dem Owner bei der Abnahme am meisten fehlte; dieser Brief legt ihn nicht fest.
 
-Ein- und Ausklappen und die Markdown-Darstellung bleiben in 0.1, weil sie wenig Aufwand machen und ein größerer Baum ohne sie schwer lesbar ist.
-
-**Fundament, das das Nutzerziel braucht:**
-- Fachliche Basis: Vorhaben, Knoten mit stabiler Identität, Chat, Ergebnis (Konzept/Plan); Ablage so, dass Verschieben, Verweise, Abhängigkeiten, Versionen, Benachrichtigungen, mehrere Chats und Material später ohne Umbau folgen können.
-- Rollen und Zugang: ein lokaler Nutzer, kein Konto; nur lokal erreichbar.
-- Fehlerfälle: Claude Code fehlt oder nicht angemeldet; Projektordner fehlt oder ist nicht beschreibbar; Antwort bricht ab; Session des Coding-Agenten verloren (Chat bleibt erhalten); versehentliches Löschen eines Knotens mit Kindern.
-- Querschnitt: Hinweis, dass Inhalte an den KI-Anbieter gehen; Chats per Voreinstellung nicht im Repo; KI ändert nichts ohne Bestätigung; Prüfung der Nutzungsbedingungen (Abschnitt 7); Installation und Start mit einem Befehl, auf Linux und macOS.
-
-**Bewusst noch nicht enthalten:**
-- Abhängigkeiten und Infos zwischen Knoten (Owner-Idee „Transport → Budget“), Verweise auf andere Knoten (`#2.3.1`), Knoten verschieben und dazwischen einfügen → 0.2 [Owner]. Folge für 0.1: Wer den Baum grundlegend umbaut, muss Knoten neu anlegen; deren Chats gehen dabei verloren.
-- Mehrere Chats pro Knoten, Material am Knoten, Änderungsvorschläge der KI am Ergebnis, Projektordner in der Oberfläche wählen → später, Zuschnitt durch den Product Owner [Owner].
-- Versionen anzeigen, Benachrichtigungen, Änderungsabgleich → 0.3 (Versionen werden aber schon gespeichert).
-- Strukturierte Rückfragen der KI mit auswählbaren Antworten (Owner-Idee „Question Tool“) → später; der Software Architect prüft in Gate „Wie“, ob das über Claude Code ohne Terminal möglich ist; danach ordnet der Product Owner es einem Slice zu.
-- KI ändert Ergebnisse anderer Knoten oder Dateien des Projekts; Coding-Agent liest den Plan per MCP; Tickets und Spec-Formate → 0.3/0.4.
-- API-Key-Anbindung, weitere Coding-Agenten, Windows → 0.5; Profile → später; Design-Feinschliff über eine klare, gut lesbare Oberfläche hinaus.
+**Hinweise an Gate „Was“ von 0.2 und 0.2b (Details, nicht Teil des Briefs):** Sammelliste der Abhängigkeitsvorschläge mit Begründung; Bereich „Abgelehnt“ mit Rückgängig; Hinweis „Baum seit letzter Prüfung geändert“ am Knopf; Warnungen beim Festlegen auf vorläufiger Grundlage; Verhalten beim Löschen beteiligter Knoten (Abhängigkeiten, Vorschläge, Verweise); Darstellung von Status und „vorläufig“ in der Gliederung und am Plan.
 
 ## 10. Prozessstufe
 
@@ -163,9 +158,11 @@ Ein- und Ausklappen und die Markdown-Darstellung bleiben in 0.1, weil sie wenig 
 
 ## 11. Erfolgskriterien
 
-- **Validierung (Prototyp):** erfüllt laut Bewertung des Owners (Abschnitt 9).
+- **Validierung (Prototyp):** erfüllt laut Bewertung des Owners (Brief v0.2).
 - **Nach Release 0.1:** Der Owner plant mindestens zwei echte Vorhaben mit Ramifold und gibt den Plan direkt an Claude Code weiter, ohne manuelles Zusammenführen (GOAL-01, GOAL-04); er nutzt dabei mindestens einmal Web-Recherche im Knoten (GOAL-05) und legt jedes Ergebnis selbst fest (GOAL-06).
-- **Nach Release 0.3:** Bei einer Änderung erkennt die KI-Einschätzung die betroffenen Punkte so, dass der Owner keinen betroffenen Punkt selbst suchen muss (GOAL-03).
+- **Nach Release 0.2 (neu) [Vorschlag]:** Der Owner passt Konzepte überwiegend auf Zuruf an, statt sie von Hand zu ändern, und übernimmt keine Änderung ohne Vorher/Nachher (GOAL-01, GOAL-06).
+- **Nach Release 0.2b (neu) [Vorschlag]:** Der Owner übernimmt Abhängigkeiten überwiegend aus KI-Vorschlägen und erkennt jederzeit, welche Pläne auf einem bloßen Konzept aufbauen (GOAL-02, GOAL-03).
+- **Nach Release 0.3:** Bei einer Änderung erkennt die KI-Einschätzung die betroffenen Punkte, einschließlich eines Widerspruchs zum Elternknoten, so, dass der Owner keinen betroffenen Punkt selbst suchen muss (GOAL-03).
 - **Nach Veröffentlichung:** Rückmeldungen externer Entwickler bestätigen den Nutzen über den Owner hinaus. [Zielwerte offen]
 
 ## 12. Riskanteste Annahmen und Validierung
@@ -174,33 +171,36 @@ Ein- und Ausklappen und die Markdown-Darstellung bleiben in 0.1, weil sie wenig 
 |---|---|---|
 | Planen im Baum bleibt im Alltag besser als der Plan-Modus, bei vertretbarem Aufwand. | Der Prototyp ist laut Owner bestanden, der Direktvergleich wurde aber nicht einzeln begründet. | Erfolgskriterium nach 0.1 (zwei echte Vorhaben); bei der Abnahme von 0.1 den Vergleich zum Plan-Modus ausdrücklich abfragen. |
 | Die Anbindung über `claude -p` mit Abo-Login ist für ein veröffentlichtes Werkzeug erlaubt und stabil. | Sonst fehlt in 0.1 die Anbindung; die Bedingungen haben sich 2026 mehrfach geändert. | Software Architect prüft Primärquellen in Gate „Wie“ von 0.1; API-Key-Weg als Rückfallebene. |
-| Der schlanke Slice 0.1 (ein Chat pro Knoten, kein Verschieben, keine Verweise) reicht, um echte Vorhaben durchzuplanen. | Fehlt zu viel, nutzt der Owner 0.1 nicht im Alltag; ohne Verschieben gehen beim Umbau des Baums Chats verloren. | Abnahme von 0.1 am echten Vorhaben; der Owner nennt, was am meisten fehlte; das bestimmt den Zuschnitt von 0.2. |
+| Ohne Verschieben und Dazwischen-Einfügen bis „später“ lassen sich echte Vorhaben durchplanen. *(geändert)* | Beim Umbau des Baums gehen Chats verloren; das bleibt jetzt länger so. | Abnahme von 0.1 am echten Vorhaben: Der Owner nennt, was am meisten fehlte. Fehlt der Umbau stark, kann der Product Owner ihn vorziehen; das braucht keine neue Brief-Revision. |
+| Die KI kann Konzepte auf Zuruf über Claude Code gezielt ändern, ohne die Bestätigung zu umgehen. *(neu)* | Kern von 0.2 und Voraussetzung, dass die Leitplanke „KI ändert nichts ohne Bestätigung“ hält. | Software Architect prüft die Machbarkeit in Gate „Wie“ von 0.2; sonst rutscht der Punkt nach 0.2b [Owner]. |
+| KI-Vorschläge für Abhängigkeiten quer durch den Baum sind überwiegend brauchbar. *(neu)* | Zu viele unpassende Vorschläge machen den Hauptweg zur Last; der Owner hat bewusst den ganzen Baum gewählt. | Erfolgskriterium nach 0.2b; bei der Abnahme fragen, wie viele Vorschläge übernommen wurden. |
 | Die Differenzierung hält gegenüber Hamster und Spec-Kit-Extensions. | Ohne sie fehlt ein Grund für Ramifold. | Hands-on-Test von Hamster und der Spec-Kit-Extension „Epic“ vor der Veröffentlichung von 0.1. |
 | Andere Entwickler haben denselben Schmerz. | Ohne sie bleibt Ramifold ein Werkzeug für eine Person. | Nach 0.1: Veröffentlichung, 3–5 Gespräche oder Erfahrungsberichte. |
 
 ## 13. Entscheidungen, weitere Annahmen, Risiken und offene Fragen
 
-**Entscheidungen des Owners:** alle aus v0.1 (Name Ramifold; Zielgruppe einzelne Entwickler mit Coding-Agenten; Tools und Skills im Knoten; Anbindung zuerst über den Coding-Agenten; Open Source, lokal); neu: Prototyp-Test abgeschlossen, Kriterien insgesamt erfüllt; KI-Änderungen am Konzept nur nach Rückfrage; Slice 0.1 so klein wie möglich, die sechs gestrichenen Punkte kommen später.
+**Entscheidungen des Owners:** alle aus v0.1 und v0.2; neu aus MAR-1869: Leitbild top-down/bottom-up/nachziehen; Abhängigkeiten per KI-Vorschlag quer durch den Baum (beim Vorschlagen von Unterpunkten und auf Knopfdruck), von Hand als Ergänzung, abgelehnte Vorschläge zurückholbar, Wartet-Anzeige ohne Sperre; Konzept als Quelle fließt „vorläufig“ mit und bleibt markiert; Konzepte der Kinder nur in die Chats des Elternknotens (Mittelweg); Abgleich nach oben nur zum direkten Elternknoten (0.3); Gliederung mit Nummer, Titel, Status für alle Knoten; KI ändert auf Zuruf mit Vorher/Nachher und Übernahme per Klick, Festlegen bleibt beim Planer; Roadmap-Richtung 0.2 / 0.2b / 0.3 / später; Brief-Revision jetzt.
 
-**Owner-Ideen aus dem Test und ihre Zuordnung [Vorschlag, gekürzt nach Owner-Entscheidung f60985d1]:** Ein- und Ausklappen → 0.1; Markdown gut dargestellt → 0.1; Verweise auf Knoten → 0.2; Knoten verschieben und dazwischen einfügen → 0.2; Infos zwischen Knoten → 0.2 als Abhängigkeit; mehrere Chats pro Knoten → später; Material/Anhänge am Knoten → später; Projektordner wählen und Dokumente verlinken → später; KI ändert das Konzept nach Bestätigung → später; Question Tool → später nach Machbarkeitsprüfung.
+**Weitere Annahmen:** Die Gliederung bleibt auch bei großen Bäumen klein genug, um sie jedem Chat mitzugeben (nur Nummer, Titel, Status). Weicht ein festgelegter Plan von dem Konzept ab, auf dem ein abhängiger Plan aufbaut, gilt das ab 0.3 als Änderung mit Vorher/Nachher [im Brainstorming besprochen, Detail für Gate „Was“].
 
-**Weitere Annahmen:** „hat ganz gut alles gepasst“ gilt für alle fünf Kriterien einschließlich Direktvergleich und Aufwand; mit der Freigabe dieses Briefs bestätigt der Owner diese Lesart.
+**Risiken:** 0.2 und 0.2b bringen mehr KI-Aufrufe (Abhängigkeitssuche, Änderungen auf Zuruf) und damit mehr Tokens beim Nutzer; die Suche läuft deshalb nur auf Knopfdruck und beim Vorschlagen von Unterpunkten, nicht im Hintergrund [Owner].
 
 **Offene Fragen und Zuordnung:**
 1. Nutzungsbedingungen von `claude -p` mit Abo-Login → Software Architect, Gate „Wie“ Slice 0.1.
-2. Technischer Weg für Änderungsvorschläge der KI (MCP, Dateizugriff) und für strukturierte Rückfragen → Software Architect, wenn diese Funktionen einem Slice zugeordnet werden.
+2. *(geändert)* Machbarkeit und technischer Weg für „KI ändert auf Zuruf“ über Claude Code (MCP, Dateizugriff) → Software Architect, Gate „Wie“ von 0.2; ist es nicht machbar, rutscht es nach 0.2b [Owner]. Strukturierte Rückfragen der KI → Software Architect, wenn sie einem Slice zugeordnet werden.
 3. Windows-Unterstützung (nativ oder über WSL) → Software Architect, spätestens für 0.5.
 4. Open-Source-Lizenz → Owner, vor der ersten Veröffentlichung.
 5. Budget oder Zeitrahmen → Owner, offen.
+6. *(neu)* Genauer Zuschnitt von 0.2 und 0.2b → Product Owner nach der Abnahme von 0.1; Details der Abhängigkeitsvorschläge und des Löschverhaltens → Gate „Was“ (Abschnitt 9).
 
 ## 14. Empfehlung
 
-**Bauen.** Der Owner hat den Prototyp an seinem echten Vorhaben getestet, bewertet die Erfolgskriterien als erfüllt und hat beim Benutzen konkrete Verbesserungen gesammelt; das spricht für echten Gebrauch statt Liegenlassen. Slice 0.1 baut auf dem bestätigten Kern auf (Baum, Chat pro Knoten über Claude Code, Kontextregeln, Festlegen mit Rückfluss, Export) und ergänzt nur Ein- und Ausklappen und eine saubere Markdown-Darstellung. Verweise, Verschieben und Abhängigkeiten folgen in 0.2, Änderungsabgleich und weitere Anbindungen in eigenen Slices, Komfortfunktionen wie mehrere Chats und Material später. Vorbehalt: Ist die Anbindung über den Abo-Login nicht zulässig, braucht 0.1 den API-Key-Weg; das klärt der Software Architect zu Beginn von Gate „Wie“.
+**Bauen** (unverändert). Die Revision ändert nicht die Richtung, sondern schärft den Kern: Die Kontextregeln unterstützen jetzt das Hin und Her zwischen grobem Rahmen und Details, das der Owner als sein Vorgehen bestätigt hat. Die Reihenfolge folgt seiner Priorität: zuerst, dass Knoten einander kennen und die KI Konzepte auf Zuruf pflegt (0.2), dann Abhängigkeiten (0.2b), dann der Abgleich einschließlich des Elternknotens (0.3). Slice 0.1 läuft unverändert weiter. Vorbehalte: Die Machbarkeit von „KI ändert auf Zuruf“ klärt der Software Architect; dass Verschieben später kommt, prüft die Abnahme von 0.1.
 
 ## 15. Product-Brief-Bestätigung
 
 Status: Approved
 Entscheidung: Approved
 Bestätigt durch: local-board (Owner)
-Datum: 2026-11-24
-Referenz: MAR-1352, Freigabekarte b59fd0e5, product-brief Revision 2 (3d96968f-dc40-49a1-b332-629737f17265)
+Datum: 2026-12-03
+Referenz: MAR-1948, Freigabekarte d09e7d82, product-brief Revision 1 (04c26e2f-4d49-4bf4-b4ad-67643bbd1a05)

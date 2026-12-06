@@ -730,6 +730,12 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* "Back to node" / "Show suggestions (n)" right next to the title (UI-005) */
+.node-header__suggestions {
+  flex: none;
+  white-space: nowrap;
+}
+
 /* Icon row of the node actions (TechSpec 2.16): 32 × 32, symbol text-muted, wraps below 1024 px */
 .node-header__actions {
   display: flex;
@@ -1051,13 +1057,21 @@ code {
 .chat-message__running {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   margin: 8px 0 0;
   color: var(--text-muted);
   font-size: 0.92rem;
 }
 
-.chat-message__running .icon {
+.chat-message__running p {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.chat-message__running p .icon {
   color: var(--info);
 }
 

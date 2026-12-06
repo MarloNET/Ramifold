@@ -425,7 +425,7 @@ describe("K6: files of a run (TechSpec 2.6, N-07, N-08)", () => {
     window.close();
   });
 
-  it("a contract violation of the adapter (invalid session id) answers 500 internal_error: slot free, no process, no files, one internal_error entry", async () => {
+  it("a contract violation of the adapter (invalid session id) answers 500 internal_error: slot free, no process, no files, no own report (N-25)", async () => {
     t = await startTestApp({ projectFolder });
     const window = await openWindow(t);
     const bad = order({ prepare: async () => ({ context: "x", message: "y", session: { mode: "resume", sessionId: "-bad" } }) });
@@ -436,7 +436,9 @@ describe("K6: files of a run (TechSpec 2.6, N-07, N-08)", () => {
     expect(t.aiRequestCoordinator.running).toBeNull();
     expect(await records()).toEqual([]);
     expect(await tmpFiles()).toEqual([]);
-    expect(await errorLogEntries()).toEqual([expect.objectContaining({ kind: "internal_error", detail: "Error" })]);
+    // The error handler of createHttpApp reports it (TechSpec 2.14, v0.24, N-25); see internal-error.test.ts.
+    expect(await errorLogEntries()).toEqual([]);
+    expect(t.errorLines).toEqual([]);
     expect(aiEvents(window.events)).toEqual([]);
     window.close();
   });
