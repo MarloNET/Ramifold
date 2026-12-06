@@ -367,3 +367,74 @@ test.describe("with scenario slow_10s", () => {
     await a.page.context().close();
   });
 });
+
+test.describe("with a summary that fails after 10 seconds", () => {
+  test.use({
+    ramifoldEnv: async ({ project }, use) => {
+      const scenarioFile = path.join(project.dir, "scenario.json");
+      const failing = [{ type: "init" }, { type: "reply", parts: 10, partMs: 1000, stopAfter: 10 }, { type: "error", message: "Connection error: fetch failed" }];
+      await fsp.writeFile(scenarioFile, JSON.stringify({ requests: [], default: { actions: failing } }));
+      await use({ RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record"), RAMIFOLD_FAKE_SCENARIO_FILE: scenarioFile });
+    },
+  });
+
+  test("FIND-251-01 (TechSpec 2.10 Ende): windows that opened the node during the summary have Edit result and Summarize with AI active again once it failed", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await seed(project.dir);
+    const a = await secondWindow(browser, baseURL!);
+    await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
+    await summarize(a.page).click();
+
+    // B opens the node while the summary runs (summary_running in the node detail); A changes the node and comes back.
+    await openNode(page, "2 Retrieval, Concept, AI running", "2 Retrieval");
+    await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    await openNode(a.page, "2 Retrieval, Concept, AI running", "2 Retrieval");
+    for (const window of [a.page, page]) {
+      for (const action of [editResult(window), summarize(window)]) await expect(action).toHaveAttribute("aria-disabled", "true");
+    }
+
+    await expect(a.page.getByRole("alert").filter({ hasText: "The AI request failed." })).toBeVisible({ timeout: 20_000 });
+    for (const window of [a.page, page]) {
+      await expect(window.getByRole("status").filter({ hasText: "AI request running" })).toHaveCount(0);
+      for (const action of [editResult(window), summarize(window)]) await expect(action).not.toHaveAttribute("aria-disabled", "true");
+      await expect(lockBanner(window)).toHaveCount(0);
+    }
+    // The result is editable again: B takes the lock and UI-004 opens with the saved concept.
+    await editResult(page).click();
+    await expect(resultField(page)).toHaveValue(CONCEPT_2);
+    await expectNoAxeViolations(page);
+    await a.page.context().close();
+  });
+});
+
+test.describe("with an unexpected error while taking the lock", () => {
+  test.use({ expectedConsoleErrors: [/status of 500/] });
+
+  test("FIND-251-02 (TechSpec 2.0): 500 internal_error on POST result-lock shows MSG-002 with cause unknown; UI-004 does not open", async ({ page, project }) => {
+    await seed(project.dir);
+    await openEmbedding(page);
+    await page.route("**/result-lock", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal_error" } }) })
+        : route.fallback(),
+    );
+
+    await editResult(page).click();
+    await expect(page.getByRole("alert")).toHaveText(
+      "Your change was not saved. Cause: An unknown error occurred. Details are in the terminal and the error log. Your input is still here; you can try again.",
+    );
+    await expect(resultField(page)).toHaveCount(0);
+    await expect(lockBanner(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+
+    // "Edit result" again is the retry: once the lock can be taken, UI-004 opens and MSG-002 goes.
+    await page.unroute("**/result-lock");
+    await editResult(page).click();
+    await expect(resultField(page)).toHaveValue(CONCEPT_22);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+});

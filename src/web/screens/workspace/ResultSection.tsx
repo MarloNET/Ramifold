@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import {
   requestSummaryResponseSchema,
   resultLockResponseSchema,
@@ -44,8 +44,11 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // with "being edited in another window", and "Edit result" and "Summarize with AI" `aria-disabled` and described by that
 // text; the saved result stays readable, title and objective stay editable (A-UX-05). There is no live update: only
 // "Check again" (`GET …/result-lock`) or opening the node again changes the view; once the lock is free, the banner goes
-// and both actions are active, and the focus moves to "Edit result". `summary_running` (also as `409 result_locked`)
-// disables both like the running summary. MSG-003 follows with its task.
+// and both actions are active, and the focus moves to "Edit result". Only the running summary itself (`aiRequest`, live
+// in every window) disables both: `summary_running` from the node detail or a `409 result_locked` is a view from
+// during the request, so once no summary of the node runs any more the section checks the lock anew (TechSpec 2.10
+// "Ende": unchanged and editable again after a failed or stopped summary). An unexpected error while taking the lock
+// shows MSG-002 like a failed write (TechSpec 2.0). MSG-003 follows with its task.
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -90,8 +93,7 @@ export function ResultSection(props: {
   const [checkedLock, setCheckedLock] = useState<{ basedOn: ResultLockDto; resultLock: ResultLockDto } | null>(null);
   const lock = checkedLock !== null && checkedLock.basedOn === resultLock ? checkedLock.resultLock : resultLock;
   const otherWindow = lock === "other_window";
-  const summaryRunning =
-    (aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id) || lock === "summary_running";
+  const summaryRunning = aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id;
   const editDisabled = summaryRunning || otherWindow;
   const lockNoteId = useId();
   const editResultButton = useRef<HTMLButtonElement | null>(null);
@@ -101,15 +103,34 @@ export function ResultSection(props: {
     if (reason !== null) setCheckedLock({ basedOn: resultLock, resultLock: reason });
   };
 
+  // `summary_running` seen while no summary of the node runs (any more): the request ended, so the view is stale.
+  const staleSummaryLock = lock === "summary_running" && !summaryRunning;
+  useEffect(() => {
+    if (!staleSummaryLock) return;
+    let current = true;
+    api.get(lockUrl, resultLockResponseSchema).then(
+      ({ resultLock: checked }) => current && setCheckedLock({ basedOn: resultLock, resultLock: checked }),
+      () => {
+        // The actions stay active; taking the lock asks the server again.
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [staleSummaryLock, api, lockUrl, resultLock]);
+
   /** "Edit result" and "Review AI draft": UI-004 opens only once this window holds the lock (TechSpec 2.5). */
   const openWithLock = async (open: () => void) => {
     if (requestingRef.current) return;
     requestingRef.current = true;
+    windowStore.setSaveFailure(null);
     try {
       await api.post(lockUrl, resultLockResponseSchema, {});
       open();
     } catch (error) {
       checkLocked(error);
+      const cause = saveFailureCauseOf(error);
+      if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
     } finally {
       requestingRef.current = false;
     }
@@ -122,7 +143,8 @@ export function ResultSection(props: {
     try {
       const { resultLock: checked } = await api.get(lockUrl, resultLockResponseSchema);
       setCheckedLock({ basedOn: resultLock, resultLock: checked });
-      if (checked !== "other_window" && checked !== "summary_running") editResultButton.current?.focus();
+      // The banner with the focused "Check again" goes unless the lock is still held by another window.
+      if (checked !== "other_window") editResultButton.current?.focus();
     } catch {
       // The banner stays; the next "Check again" tries again.
     } finally {

@@ -146,12 +146,26 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
     expect(html).not.toContain("aria-disabled");
   });
 
-  it("DER-62-04: summary_running disables Edit result and Summarize with AI without MSG-011", () => {
+  const running = { requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId: NODE.id, nodeNumber: "2", nodeTitle: "Retrieval", kind: "summarize" as const };
+
+  it("DER-62-04: summary_running while the summary runs disables Edit result and Summarize with AI without MSG-011", () => {
+    windowStore.aiRequestStarted(running);
+    try {
+      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="summary_running" />);
+      expect(html).not.toContain(messages["MSG-011"]);
+      expect(html.match(/aria-disabled="true"/g)).toHaveLength(2);
+      expect(html).toMatch(/aria-disabled="true">[\s\S]*?Edit result<\/button>/);
+      expect(html).toMatch(/aria-disabled="true">[\s\S]*?Summarize with AI<\/button>/);
+    } finally {
+      windowStore.aiRequestFinished({ requestId: running.requestId, planId: PLAN_ID, nodeId: NODE.id, kind: "summarize", outcome: "failed", cause: "network", saved: false, reason: null });
+    }
+  });
+
+  it("FIND-251-01: summary_running from the node detail no longer disables the actions once no summary of the node runs (TechSpec 2.10 Ende)", () => {
     const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="summary_running" />);
+    expect(html).not.toContain("aria-disabled");
+    expect(html).not.toContain("AI request running");
     expect(html).not.toContain(messages["MSG-011"]);
-    expect(html.match(/aria-disabled="true"/g)).toHaveLength(2);
-    expect(html).toMatch(/aria-disabled="true">[\s\S]*?Edit result<\/button>/);
-    expect(html).toMatch(/aria-disabled="true">[\s\S]*?Summarize with AI<\/button>/);
   });
 });
 
