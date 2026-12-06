@@ -99,6 +99,16 @@ describe("SuggestionsFailedBanner", () => {
   it("Stop (aborted_by_planner) shows no banner", () => {
     expect(renderToStaticMarkup(<SuggestionsFailedBanner cause="aborted_by_planner" />)).toBe("");
   });
+
+  it("unknown after an error of the saving at the end (DER-67-08, N-26): MSG-015 with the short text of unknown", () => {
+    const html = renderToStaticMarkup(<SuggestionsFailedBanner cause="unknown" />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(
+      "The AI request failed. Cause: An unknown error occurred. Details are in the terminal and the error log. The plan is unchanged. Try again.",
+    );
+  });
 });
 
 // MSG-016 after a failed summary (TechSpec 2.10 UI-003.error / UI-004.error; DER-57-03).
@@ -133,6 +143,16 @@ describe("SummaryFailedBanner", () => {
 
   it("Stop (aborted_by_planner) shows no banner", () => {
     expect(renderToStaticMarkup(<SummaryFailedBanner cause="aborted_by_planner" />)).toBe("");
+  });
+
+  it("unknown after an error of the saving at the end (DER-67-08, N-26): MSG-016 with the short text of unknown", () => {
+    const html = renderToStaticMarkup(<SummaryFailedBanner cause="unknown" />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(
+      "The AI request failed. Cause: An unknown error occurred. Details are in the terminal and the error log. Your draft and the saved result are unchanged. Try again.",
+    );
   });
 });
 
