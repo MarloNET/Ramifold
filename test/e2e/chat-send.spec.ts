@@ -355,6 +355,28 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await expectNoAxeViolations(page);
   });
 
+  test("(1b) content growing below the end is not scrolling up: the sent question keeps the history at the end (#262)", async ({ page, project }) => {
+    await seed(project.dir, { history: 6 });
+    await openNode(page, "2.2 Embedding-Modell, No result yet", "2.2 Embedding-Modell");
+    await expect.poll(() => atEnd(page)).toBe(true);
+    // The race seen in CI: "Stop" (after `202`) grows the running answer by 10 px without a new message, and the scroll
+    // event of the previous scroll to the end comes only after that. Here: 20 px more below the end, then the event.
+    await nodeArea(page).evaluate((e) => {
+      const below = document.createElement("div");
+      below.style.height = "20px";
+      e.append(below);
+      e.dispatchEvent(new Event("scroll"));
+    });
+    await message(page).fill(QUESTION);
+    await sendButton(page).click();
+    await expect(chatMessages(page)).toHaveCount(14);
+    await expect(chatMessages(page).nth(12)).toContainText(QUESTION);
+    await expect.poll(() => atEnd(page)).toBe(true);
+    await expect(chatMessages(page).last()).toBeInViewport();
+    await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
+    await expect.poll(() => atEnd(page)).toBe(true);
+  });
+
   test("(2) scrolled up: the arriving answer leaves the scroll position unchanged", async ({ page, project }) => {
     await seed(project.dir, { history: 6 });
     await openNode(page, "2.2 Embedding-Modell, No result yet", "2.2 Embedding-Modell");
