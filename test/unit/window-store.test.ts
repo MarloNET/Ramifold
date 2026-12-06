@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AiRequestInfo } from "../../src/shared/sse-events";
 import { aiRequestIn, createWindowStore } from "../../src/web/state/window-store";
 
@@ -37,5 +37,72 @@ describe("windowStore saveFailure", () => {
     expect(store.getState().saveFailure).toEqual(failure);
     store.setSaveFailure(null);
     expect(store.getState().saveFailure).toBeNull();
+  });
+});
+
+describe("windowStore own AI requests", () => {
+  const { requestId, planId, nodeId } = request;
+  const kinds = ["chat", "suggest", "summarize"] as const;
+
+  it.each(kinds)("delivers the end of an accepted %s request once and clears ownership", (kind) => {
+    const store = createWindowStore();
+    const ended = vi.fn();
+    const own = { kind, planId, nodeId };
+    const end = { requestId, ...own, outcome: "complete", saved: true, cause: null, reason: null } as const;
+    store.onOwnRequestEnded(ended);
+
+    store.aiRequestStarted({ ...request, kind });
+    expect(store.isOwnRequest(requestId)).toBe(false);
+    store.ownRequestStarted(requestId, own);
+    expect(store.isOwnRequest(requestId)).toBe(true);
+    expect(store.isOwnRequest("other-request")).toBe(false);
+    expect(ended).not.toHaveBeenCalled();
+
+    store.aiRequestFinished(end);
+    expect(store.isOwnRequest(requestId)).toBe(false);
+    expect(ended).toHaveBeenCalledExactlyOnceWith({ requestId, ...own }, end);
+  });
+
+  it.each(kinds)("matches an early %s end by ID even after another request ends", (kind) => {
+    const store = createWindowStore();
+    const ended = vi.fn();
+    const own = { kind, planId, nodeId };
+    const end = { requestId, ...own, outcome: "aborted", saved: true, cause: null, reason: null } as const;
+    store.onOwnRequestEnded(ended);
+
+    store.aiRequestFinished(end);
+    store.aiRequestFinished({ ...end, requestId: "other-request" });
+    expect(ended).not.toHaveBeenCalled();
+
+    store.ownRequestStarted(requestId, own);
+    expect(store.isOwnRequest(requestId)).toBe(false);
+    expect(ended).toHaveBeenCalledExactlyOnceWith({ requestId, ...own }, end);
+  });
+
+  it("reports an accepted summary before its start event and only for its plan and node", () => {
+    const store = createWindowStore();
+    const own = { kind: "summarize", planId, nodeId } as const;
+
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(false);
+    store.ownRequestStarted(requestId, own);
+    expect(store.getState().aiRequest).toBeNull();
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(true);
+    expect(store.summaryRunningIn("other-plan", nodeId)).toBe(false);
+    expect(store.summaryRunningIn(planId, "other-node")).toBe(false);
+
+    store.aiRequestStarted({ ...request, kind: "summarize" });
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(true);
+    store.aiRequestFinished({ requestId, ...own, outcome: "complete", saved: true, cause: null, reason: null });
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(false);
+  });
+
+  it("reports an instance summary from another window without attributing ownership", () => {
+    const store = createWindowStore();
+    store.ownRequestStarted(requestId, { kind: "chat", planId, nodeId });
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(false);
+
+    store.aiRequestStarted({ ...request, requestId: "other-request", kind: "summarize" });
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(true);
+    expect(store.isOwnRequest("other-request")).toBe(false);
   });
 });

@@ -33,6 +33,9 @@ export type WindowState = {
 };
 
 type Listener = () => void;
+type OwnRequestTarget = Pick<AiRequestInfo, "kind" | "planId" | "nodeId">;
+type OwnRequest = OwnRequestTarget & { requestId: string };
+type OwnRequestEndedListener = (request: OwnRequest, end: AiRequestFinishedEvent) => void;
 
 export type WindowStore = ReturnType<typeof createWindowStore>;
 
@@ -48,9 +51,19 @@ export function createWindowStore() {
     saveFailure: null,
   };
   const listeners = new Set<Listener>();
+  const ownRequests = new Map<string, OwnRequest>();
+  // The stream broadcasts all ends. Only the HTTP response identifies a request as this window's.
+  const unclaimedEnds = new Map<string, AiRequestFinishedEvent>();
+  const ownRequestEndedListeners = new Set<OwnRequestEndedListener>();
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
   const set = (next: Partial<WindowState>) => {
     state = { ...state, ...next };
-    for (const listener of listeners) listener();
+    notify();
+  };
+  const notifyOwnRequestEnded = (request: OwnRequest, end: AiRequestFinishedEvent) => {
+    for (const listener of ownRequestEndedListeners) listener(request, end);
   };
   return {
     getState: () => state,
@@ -65,12 +78,39 @@ export function createWindowStore() {
     aiRequestStarted(aiRequest: AiRequestInfo) {
       set({ aiRequest });
     },
+    ownRequestStarted(requestId: string, target: OwnRequestTarget) {
+      const request = { requestId, ...target };
+      const end = unclaimedEnds.get(requestId);
+      if (end !== undefined) {
+        unclaimedEnds.delete(requestId);
+        notifyOwnRequestEnded(request, end);
+      } else {
+        ownRequests.set(requestId, request);
+        notify();
+      }
+    },
+    onOwnRequestEnded(listener: OwnRequestEndedListener) {
+      ownRequestEndedListeners.add(listener);
+      return () => void ownRequestEndedListeners.delete(listener);
+    },
+    isOwnRequest(requestId: string) {
+      return ownRequests.has(requestId);
+    },
+    summaryRunningIn(planId: string, nodeId: string) {
+      const matches = (request: OwnRequestTarget) =>
+        request.kind === "summarize" && request.planId === planId && request.nodeId === nodeId;
+      return (state.aiRequest !== null && matches(state.aiRequest)) || [...ownRequests.values()].some(matches);
+    },
     aiRequestFinished(event: AiRequestFinishedEvent) {
+      const request = ownRequests.get(event.requestId);
+      if (request === undefined) unclaimedEnds.set(event.requestId, event);
+      else ownRequests.delete(event.requestId);
       set({
         ...(state.aiRequest?.requestId === event.requestId ? { aiRequest: null } : {}),
         ...(state.liveAnswer?.requestId === event.requestId ? { liveAnswer: null } : {}),
         lastFinished: event,
       });
+      if (request !== undefined) notifyOwnRequestEnded(request, event);
     },
     /** A text part of the running chat answer (TechSpec 2.7): appended in `seq` order; parts of a new request start anew. */
     aiChunk(event: AiChunkEvent) {

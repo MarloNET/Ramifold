@@ -1,5 +1,5 @@
 import { useRef, useState, type Ref } from "react";
-import { requestSummaryResponseSchema, type NodeDetailDto, type RequestSummaryResponseDto } from "../../../shared/api-schemas";
+import { requestSummaryResponseSchema, type NodeDetailDto } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { Banner, SummaryFailedBanner } from "../../components/Banner";
@@ -43,7 +43,7 @@ export function ResultSection(props: {
   onEditResult: () => void;
   onReviewAiDraft: () => void;
   /** After `202` of the summary request. */
-  onSummaryRequested: (requested: RequestSummaryResponseDto) => void;
+  onSummaryRequested: () => void;
   /** "Edit result", so that the focus can return to it when the editor closes (UI-004 "Discard draft"). */
   editResultRef?: Ref<HTMLButtonElement>;
   /** The cause of this window's last failed summary of the node (MSG-016), null without one. */
@@ -85,9 +85,11 @@ export function ResultSection(props: {
     requestingRef.current = true;
     windowStore.setSaveFailure(null);
     try {
-      onSummaryRequested(
-        await api.post(`/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed }),
+      const { requestId } = await api.post(
+        `/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed },
       );
+      onSummaryRequested();
+      windowStore.ownRequestStarted(requestId, { kind: "summarize", planId, nodeId: node.id });
     } catch (error) {
       const code = error instanceof ApiError ? error.body?.error.code : undefined;
       if (code === "consent_required") {
