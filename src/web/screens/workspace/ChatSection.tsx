@@ -84,7 +84,7 @@ export function ChatSection(props: {
     if (toEnd) scroller.scrollTop = scroller.scrollHeight;
     // Content that grows below without a new message (e.g. "Stop" after `202`) moves the end away, but the planner has
     // not scrolled up: "at the end" stays as it was (issue #262).
-    shown.current = { nodeId, count: entries.length, liveLength, atEnd: toEnd || previous!.atEnd, top: scroller.scrollTop };
+    shown.current = { nodeId, count: entries.length, liveLength, atEnd: toEnd || previous!.atEnd || isAtEnd(scroller), top: scroller.scrollTop };
     // The document scrolls below 1024 px; its scroll events go to the window.
     const target = scroller === document.scrollingElement ? window : scroller;
     // Only scrolling up leaves the end; a scroll event that comes after such growth (scrollTop unchanged) does not.
