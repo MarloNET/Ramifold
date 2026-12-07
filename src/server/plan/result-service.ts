@@ -66,6 +66,8 @@ export class ResultService {
   async saveResult(planId: string, nodeId: string, windowId: string, input: SaveResultRequestDto): Promise<SaveResultResponseDto> {
     const content = nonEmptyTextRule(input.content);
     if (!content.valid) throw new ValidationFailedError([{ field: "content", rule: content.rule }]);
+    const runtime = await this.deps.planRegistry.getLoaded(planId);
+    if (!runtime.plan.nodes.some((node) => node.id === nodeId)) throw new NodeNotFoundError(planId, nodeId);
     const resultLock = this.deps.editLockRegistry.view(planId, nodeId, windowId);
     if (resultLock === "other_window" || resultLock === "summary_running") throw new ResultLockedError(resultLock);
     const version = { id: newId(), nodeId, status: input.status, content: content.value, createdAt: isoNow(this.clock) };
