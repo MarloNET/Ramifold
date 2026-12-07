@@ -128,6 +128,19 @@ describe("WindowHub", () => {
     expect(hub.isOpen(second)).toBe(true);
   });
 
+  it("DER-62-05: reports windowClosed with the window id to the lock registry once its stream ended, once per window", () => {
+    const closed: string[] = [];
+    const editLockRegistry = { windowClosed: (windowId: string) => void closed.push(windowId) };
+    const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent: pendingAgent(), editLockRegistry });
+    const a = new FakeStream();
+    const first = hub.open(a);
+    hub.open(new FakeStream());
+    expect(closed).toEqual([]);
+    a.emit("close");
+    a.emit("close");
+    expect(closed).toEqual([first]);
+  });
+
   it("writes a ping comment every 5 s until the stream closes", async () => {
     vi.useFakeTimers();
     const hub = new WindowHub({ instanceId: INSTANCE_ID, simulated: false, agent: checkedAgent({ status: "ok", version: "2.1.300" }) });

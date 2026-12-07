@@ -163,10 +163,10 @@ export class PlanService {
 
   /**
    * DELETE /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): checks the body (schema → 400) and ends the
-   * edit; with `discardAiDraftId` the AI draft it started from is removed.
+   * edit of window `windowId`, which frees its lock; with `discardAiDraftId` the AI draft it started from is removed.
    */
-  async releaseResultLock(planId: string, nodeId: string, body: unknown): Promise<ReleaseResultLockResponseDto> {
-    await this.deps.resultService.releaseResultLock(planId, nodeId, releaseResultLockRequestSchema.parse(body));
+  async releaseResultLock(planId: string, nodeId: string, windowId: string, body: unknown): Promise<ReleaseResultLockResponseDto> {
+    await this.deps.resultService.releaseResultLock(planId, nodeId, windowId, releaseResultLockRequestSchema.parse(body));
     return {};
   }
 

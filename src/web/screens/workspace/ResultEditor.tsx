@@ -30,10 +30,12 @@ import { messages } from "../../text/messages";
 // Opened with an AI draft (TechSpec 2.5, 2.10, REQ-073): the field starts with the draft, the banner says "AI draft, not
 // saved yet", saving sends `basis: "ai_draft"` with the `aiDraftId` (the server removes the draft), and "Discard draft"
 // removes the draft in the instance with `DELETE …/result-lock {discardAiDraftId}` before the editor closes (after the
-// question only if the text was changed). A failed save shows MSG-002 with its cause at the top of the editor
+// question only if the text was changed). "Discard draft" always ends the edit with `DELETE …/result-lock`
+// (`discardAiDraftId: null` without an AI draft), and the server frees the lock of the window; so does a successful
+// save (TechSpec 2.5, DER-62-05). A failed save shows MSG-002 with its cause at the top of the editor
 // (UI-004.error, TechSpec 2.0): the editor stays open, the text stays editable in the field and in the window's
-// `inputStore`, and saving again is the retry. Result lock, the state during a summary (UI-004.disabled) and the error
-// banners MSG-004, -005, -013 follow with their tasks.
+// `inputStore`, and saving again is the retry. The state during a summary (UI-004.disabled) and the error banners
+// MSG-004, -005, -013 follow with their tasks.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -95,12 +97,11 @@ export function ResultEditor(props: {
     }
   };
 
-  /** Ends the edit; an AI draft is removed in the instance first. */
+  /** Ends the edit in the instance first, which frees the lock of this window and removes an AI draft it started from. */
   const close = async () => {
-    if (basis === "ai_draft" && aiDraftId !== null) {
-      const url = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
-      if (!(await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId: aiDraftId }).then(() => true, () => false))) return;
-    }
+    const url = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
+    const discardAiDraftId = basis === "ai_draft" ? aiDraftId : null;
+    if (!(await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId }).then(() => true, () => false))) return;
     onClose();
   };
 

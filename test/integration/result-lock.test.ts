@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
+import { RESULT_LOCK_RELEASE_DELAY_MS } from "../../src/server/plan/edit-lock-registry";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
 
@@ -84,7 +85,7 @@ function openWindow(port: number): Promise<Window> {
 }
 
 /** A request with the headers of the window (TechSpec 2.0). */
-async function request(window: Window, method: "GET" | "POST" | "PATCH", url: string, body?: unknown) {
+async function request(window: Window, method: "GET" | "POST" | "PATCH" | "DELETE", url: string, body?: unknown) {
   const response = await fetch(`http://127.0.0.1:${t!.port}${url}`, {
     method,
     headers: {
@@ -168,5 +169,57 @@ describe("result lock between windows (TechSpec 2.5, REQ-071)", () => {
     expect((await request(a, "POST", lockUrl(ID.n22), { windowId: a.windowId })).status).toBe(400);
     expect((await openNode(a, ID.n22)).resultLock).toBe("free");
     a.close();
+  });
+});
+
+describe("releasing the result lock (TechSpec 2.5 Freigabe, DER-62-05)", () => {
+  it("AC-REQ-071-06, DER-62-05: after window A saved, window B opens the node, sees the saved concept and takes the lock", async () => {
+    const [a, b] = [await openWindow(t!.port), await openWindow(t!.port)];
+    await request(a, "POST", lockUrl(ID.n22), {});
+    expect((await request(a, "POST", `${nodeUrl(ID.n22)}/results`, save)).status).toBe(201);
+    expect(await openNode(b, ID.n22)).toMatchObject({ resultLock: "free", result: { content: save.content } });
+    expect((await openNode(a, ID.n22)).resultLock).toBe("free");
+    expect(await request(b, "POST", lockUrl(ID.n22), {})).toEqual({ status: 200, body: { resultLock: "mine" } });
+    a.close();
+    b.close();
+  });
+
+  it("DER-62-05: DELETE …/result-lock of the holder frees the lock; from another window it leaves the lock with the holder", async () => {
+    const [a, b] = [await openWindow(t!.port), await openWindow(t!.port)];
+    await request(a, "POST", lockUrl(ID.n22), {});
+    expect(await request(b, "DELETE", lockUrl(ID.n22), { discardAiDraftId: null })).toEqual({ status: 200, body: {} });
+    expect((await openNode(b, ID.n22)).resultLock).toBe("other_window");
+    expect(await request(a, "DELETE", lockUrl(ID.n22), { discardAiDraftId: null })).toEqual({ status: 200, body: {} });
+    expect((await openNode(b, ID.n22)).resultLock).toBe("free");
+    expect(await request(b, "POST", lockUrl(ID.n22), {})).toEqual({ status: 200, body: { resultLock: "mine" } });
+    a.close();
+    b.close();
+  });
+
+  it("DER-62-05: deleting the node frees its lock", async () => {
+    const [a, b] = [await openWindow(t!.port), await openWindow(t!.port)];
+    await request(a, "POST", lockUrl(ID.n22), {});
+    expect((await request(b, "DELETE", nodeUrl(ID.n22), {})).status).toBe(200);
+    expect(t!.editLockRegistry.view(PLAN_ID, ID.n22, b.windowId)).toBe("free");
+    a.close();
+    b.close();
+  });
+
+  it("AC-REQ-071-07, DER-62-05: once window A is closed without saving, its lock is free about 2 s later (at most 15 s)", async () => {
+    const [a, b] = [await openWindow(t!.port), await openWindow(t!.port)];
+    await request(a, "POST", lockUrl(ID.n22), {});
+    a.close();
+    const closedAt = Date.now();
+    expect((await openNode(b, ID.n22)).resultLock).toBe("other_window");
+    await vi.waitFor(async () => expect((await request(b, "GET", lockUrl(ID.n22))).body).toEqual({ resultLock: "free" }), {
+      timeout: 15_000,
+      interval: 100,
+    });
+    const releasedAfter = Date.now() - closedAt;
+    expect(releasedAfter).toBeGreaterThanOrEqual(RESULT_LOCK_RELEASE_DELAY_MS - 100);
+    expect(releasedAfter).toBeLessThanOrEqual(15_000);
+    expect(await openNode(b, ID.n22)).toMatchObject({ resultLock: "free", result: { content: CONCEPT_22 } });
+    expect(await request(b, "POST", lockUrl(ID.n22), {})).toEqual({ status: 200, body: { resultLock: "mine" } });
+    b.close();
   });
 });
