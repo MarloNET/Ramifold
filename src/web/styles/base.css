@@ -115,6 +115,12 @@ textarea {
   color: var(--info);
 }
 
+/* "Read-only" in the header of UI-003 (DESIGN.md: `lock` in text-muted). */
+.mark--read-only {
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
 /* Buttons */
 .button {
   display: inline-flex;
@@ -611,6 +617,15 @@ code {
 
 .banner__text {
   flex: 1;
+}
+
+/* MSG-005: the line "Affected: …" below the text. */
+.banner__line {
+  margin: 0;
+}
+
+.banner__line + .banner__line {
+  margin-top: 6px;
 }
 
 .result-draft-notice {

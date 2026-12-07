@@ -5,6 +5,7 @@ import {
   Banner,
   BANNER_ICON,
   ChatIncompleteBanner,
+  ReadOnlyBanner,
   ResultLockedBanner,
   SaveFailedBanner,
   SuggestionsFailedBanner,
@@ -193,5 +194,27 @@ describe("ResultLockedBanner", () => {
       "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
     );
     expect(html).toMatch(/<button type="button" class="button"><svg[^>]*data-icon="check-again"[^>]*>[\s\S]*Check again<\/button>/);
+  });
+});
+
+// MSG-005 in the state "read-only" (TechSpec 2.12, 2.16; task #140): error banner (`role="alert"`, `circle-x`) with the
+// title of the plan, and "Affected: <number> <title>" when the rejected action was about a node.
+describe("ReadOnlyBanner", () => {
+  const text = messages["MSG-005"]("Eigenes produktives RAG");
+
+  it("shows MSG-005 with the title of the plan as an error banner", () => {
+    const html = renderToStaticMarkup(<ReadOnlyBanner planTitle="Eigenes produktives RAG" affected={null} />);
+    expect(html).toContain('role="alert"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(text.replaceAll('"', "&quot;"));
+    expect(html).not.toContain("Affected");
+  });
+
+  it.each([
+    [{ number: "2", title: "Retrieval" }, "Affected: 2 Retrieval"],
+    [{ number: null, title: "Eigenes produktives RAG" }, "Affected: Eigenes produktives RAG"],
+  ])("names the node of the rejected action %o", (affected, line) => {
+    const html = renderToStaticMarkup(<ReadOnlyBanner planTitle="Eigenes produktives RAG" affected={affected} />);
+    expect(html).toContain(line);
   });
 });
