@@ -12,7 +12,7 @@ import type { AreaStore } from "../area/area-store";
 import { ChatFileWithoutNewlineError } from "../area/chat-file";
 import type { ChatEventLine } from "../area/file-schemas";
 import type { LoadedChat, LoadedPlan } from "../area/plan-validator";
-import type { WriteQueue } from "../area/write-queue";
+import { ExternalChangeError, type WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, contextFingerprint, contextWithHistory, type ContextNode } from "../context/context-builder";
 import type { ChatEntry } from "../context/history-messages";
@@ -23,7 +23,7 @@ import type { WindowHub } from "../events/window-hub";
 import type { ErrorReporter } from "../observability/error-reporter";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat, type RunningChat } from "./chat-projection";
-import { NodeNotFoundError, NotResendableError, SaveFailedError, ValidationFailedError } from "./plan-errors";
+import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
@@ -84,7 +84,7 @@ export class ChatService {
 
   constructor(
     private readonly deps: {
-      planRegistry: Pick<PlanRegistry, "getLoaded">;
+      planRegistry: Pick<PlanRegistry, "getLoaded" | "markReadOnly">;
       /** The write queue shared with PlanRegistry, so chat writes and other writes of a plan run one after another. */
       writeQueue: Pick<WriteQueue, "write">;
       areaStore: Pick<AreaStore, "createChat" | "appendChat" | "readSessionEntry" | "writeSessionEntry">;
@@ -388,8 +388,12 @@ export class ChatService {
     }
   }
 
-  /** A failed write of the answer: WriteQueue reported `save_failed`; an error without errno is `internal_error` with its class (TechSpec 2.14, CR-214-04). */
+  /**
+   * A failed write of the answer: WriteQueue reported `save_failed`; an error without errno is `internal_error` with its
+   * class (TechSpec 2.14, CR-214-04). A write refused for a read-only plan is reported nowhere (REQ-063).
+   */
   private async reportWriteFailure(run: ChatRun, error: unknown): Promise<void> {
+    if (error instanceof PlanReadOnlyError) return;
     if (this.saveFailed(error) === error) {
       const detail = error instanceof Error ? error.constructor.name : "Error";
       await this.deps.errorReporter.report({ kind: "internal_error", detail }).catch(() => undefined);
@@ -415,12 +419,17 @@ export class ChatService {
   /**
    * One write job of the plan's WriteQueue: the node must still exist (else null, nothing written); the first lines of a
    * node create its chat file, later ones are appended to the chat of the node (TechSpec 2.14: earliest `createdAt`,
-   * then smallest `chatId`). The loaded plan takes the lines over after the write. Returns the chat id.
+   * then smallest `chatId`). The loaded plan takes the lines over after the write. Returns the chat id. A read-only plan
+   * and a stamp deviating from the files (the plan becomes read-only) are `PlanReadOnlyError` with nothing written
+   * (TechSpec 2.12).
    */
   private async writeChat(run: ChatRun, build: () => ChatEventLine[]): Promise<string | null> {
     const runtime = await this.deps.planRegistry.getLoaded(run.planId);
     const { plan } = runtime;
-    return this.deps.writeQueue.write(run.planId, runtime.stamp, () => nodeRefOf(plan, run.nodeId), async (touch) => {
+    const readOnly = () => new PlanReadOnlyError(run.planId, plan.title);
+    if (runtime.state === "read_only") throw readOnly();
+    const written = this.deps.writeQueue.write(run.planId, runtime.stamp, () => nodeRefOf(plan, run.nodeId), async (touch) => {
+      if (runtime.state === "read_only") throw readOnly();
       if (!plan.nodes.some((node) => node.id === run.nodeId)) return null;
       const lines = build();
       const chat = plan.chats.get(run.nodeId);
@@ -435,6 +444,11 @@ export class ChatService {
       await this.deps.areaStore.appendChat(run.planId, chat.chatId, lines);
       chat.events.push(...lines);
       return chat.chatId;
+    });
+    return written.catch((error: unknown) => {
+      if (!(error instanceof ExternalChangeError)) throw error;
+      this.deps.planRegistry.markReadOnly(run.planId);
+      throw readOnly();
     });
   }
 

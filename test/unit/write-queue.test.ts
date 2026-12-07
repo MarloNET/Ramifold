@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { ChatFileWithoutNewlineError } from "../../src/server/area/chat-file";
 import { PlanStamp } from "../../src/server/area/plan-stamp";
-import { WriteQueue } from "../../src/server/area/write-queue";
+import { ExternalChangeError, WriteQueue } from "../../src/server/area/write-queue";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { NodeNotFoundError } from "../../src/server/plan/plan-errors";
 import { errnoError } from "../helpers/fault-fs";
@@ -129,6 +129,68 @@ describe("WriteQueue.write (TechSpec 2.12 \"Schreibauftrag\")", () => {
     else await expect(job).resolves.toBe("done");
     await expect(check).resolves.toBe(true);
     expect(stamp.paths()).toEqual(["nodes/N.json", "plan.json"]);
+  });
+
+  it.each([
+    ["finishes", false],
+    ["fails midway", true],
+  ])(
+    "DER-63-04: a check enqueued while the write job holds between writing and refreshing runs afterwards and finds no deviation; the next write job passes the comparison (write job %s)",
+    async (_name, fails) => {
+      const queue = new WriteQueue(noReports);
+      const stamp = await PlanStamp.capture(areaPaths(project.dir), "P");
+      const written = hold();
+      const proceed = hold();
+      const job = queue.write("P", stamp, () => null, async (touch) => {
+        touch("nodes/A.json");
+        await fsp.mkdir(path.join(planDir, "nodes"));
+        await fsp.writeFile(path.join(planDir, "nodes", "A.json"), "{}\n");
+        touch("nodes/B.json");
+        await fsp.writeFile(path.join(planDir, "nodes", "B.json"), "{}\n");
+        written.release();
+        await proceed.released;
+        if (fails) throw new Error("EIO");
+      });
+      await written.released;
+      const check = queue.run("P", () => stamp.matchesDisk());
+      proceed.release();
+      await job.catch(() => undefined);
+      await expect(check).resolves.toBe(true);
+      await expect(queue.write("P", stamp, () => null, async () => "next")).resolves.toBe("next");
+    },
+  );
+
+  it("DER-63-03: a stamp deviating from the files fails the job with ExternalChangeError before the job runs; nothing is written, refreshed or reported", async () => {
+    const reports: ErrorReport[] = [];
+    const queue = new WriteQueue({ report: async (report) => void reports.push(report) });
+    const stamp = await PlanStamp.capture(areaPaths(project.dir), "P");
+    await fsp.writeFile(path.join(planDir, "plan.json"), '{"changed": true}\n');
+    let ran = false;
+    const error = await queue
+      .write("P", stamp, () => null, async (touch) => {
+        ran = true;
+        touch("plan.json");
+      })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ExternalChangeError);
+    expect(error).toMatchObject({ planId: "P" });
+    expect(ran).toBe(false);
+    expect(reports).toEqual([]);
+    // The stamp was not refreshed: the deviation stays.
+    await expect(stamp.matchesDisk()).resolves.toBe(false);
+  });
+
+  it("a change only to PLAN.md or a temp file is no deviation", async () => {
+    const queue = new WriteQueue(noReports);
+    const stamp = await PlanStamp.capture(areaPaths(project.dir), "P");
+    await fsp.writeFile(path.join(planDir, "PLAN.md"), "# Export\n");
+    await fsp.writeFile(path.join(planDir, "plan.json.tmp-0a1b2c3d"), "{}");
+    await expect(queue.write("P", stamp, () => null, async () => "written")).resolves.toBe("written");
+  });
+
+  it("a plan created without a stamp (null) is not compared", async () => {
+    const queue = new WriteQueue(noReports);
+    await expect(queue.write("P", null, () => null, async () => "created")).resolves.toBe("created");
   });
 });
 

@@ -66,7 +66,7 @@ function setup(options: Options = {}) {
     planRegistry: {
       getLoaded: async () => {
         log.push("plan");
-        return { state: options.state ?? "writable", planId: PLAN_ID, plan, stamp: null as never };
+        return { state: options.state ?? "writable", planId: PLAN_ID, plan, stamp: null as never, detectedAt: null };
       },
     },
     consentService: {

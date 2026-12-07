@@ -57,7 +57,7 @@ describe("PlanService.listPlans", () => {
         unreadable: { cause: "damaged", location: ".ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1P1/plan.json" },
       },
     ];
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, treeEditService: unusedTreeEdit, planRegistry: { list: async () => plans, getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() } });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, treeEditService: unusedTreeEdit, planRegistry: { list: async () => plans, getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() } });
     await expect(service.listPlans()).resolves.toEqual({ plans });
   });
 });
@@ -88,9 +88,9 @@ describe("PlanService.openPlan", () => {
     } as LoadedPlan;
     const getLoaded = async (id: string) => {
       expect(id).toBe(planId);
-      return { state: "writable" as const, planId, plan, stamp: {} as PlanStamp };
+      return { state: "writable" as const, planId, plan, stamp: {} as PlanStamp, detectedAt: null };
     };
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, treeEditService: unusedTreeEdit, planRegistry: { list: async () => [], getLoaded, create: async () => expect.unreachable() } });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, treeEditService: unusedTreeEdit, planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: getLoaded, create: async () => expect.unreachable() } });
 
     const view = await service.openPlan(planId);
 
@@ -118,17 +118,17 @@ describe("PlanService.openPlan", () => {
       chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
       aiDraftStore: { get: () => null, nodeIdsWithDraft: () => new Set([childId]) },
       treeEditService: unusedTreeEdit,
-      planRegistry: { list: async () => [], getLoaded: async () => ({ state: "writable" as const, planId, plan, stamp: {} as PlanStamp }), create: async () => expect.unreachable() },
+      planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: async () => ({ state: "writable" as const, planId, plan, stamp: {} as PlanStamp, detectedAt: null }), create: async () => expect.unreachable() },
     });
     expect((await service.openPlan(planId)).nodes.map((item) => item.hasAiDraft)).toEqual([false, true]);
   });
 
-  it("passes on the errors of getLoaded (404 plan_not_found, 409 plan_unreadable)", async () => {
+  it("passes on the errors of getChecked (404 plan_not_found, 409 plan_unreadable)", async () => {
     const error = new PlanUnreadableError({ title: "X", cause: "git_conflict", location: "l" });
     const service = new PlanService({
       resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
       treeEditService: unusedTreeEdit,
-      planRegistry: { list: async () => [], getLoaded: async () => Promise.reject(error), create: async () => expect.unreachable() },
+      planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: async () => Promise.reject(error), create: async () => expect.unreachable() },
     });
     await expect(service.openPlan(planId)).rejects.toBe(error);
   });
@@ -145,6 +145,7 @@ describe("PlanService.createPlan (TechSpec 2.3)", () => {
       planRegistry: {
         list: async () => expect.unreachable(),
         getLoaded: async () => expect.unreachable(),
+        getChecked: async () => expect.unreachable(),
         create: async (input) => {
           created.push(input);
           return ids;
@@ -244,9 +245,10 @@ describe("PlanService.openNode", () => {
     planRegistry: {
       list: async () => [],
       create: async () => expect.unreachable(),
-      getLoaded: async (id: string) => {
+      getLoaded: async () => expect.unreachable(),
+      getChecked: async (id: string) => {
         expect(id).toBe(planId);
-        return { state: "writable" as const, planId, plan, stamp: {} as PlanStamp };
+        return { state: "writable" as const, planId, plan, stamp: {} as PlanStamp, detectedAt: null };
       },
     },
   });
@@ -292,7 +294,8 @@ describe("PlanService.openNode", () => {
       planRegistry: {
         list: async () => [],
         create: async () => expect.unreachable(),
-        getLoaded: async () => ({ state: "writable" as const, planId, plan: withParentResult, stamp: {} as PlanStamp }),
+        getLoaded: async () => expect.unreachable(),
+        getChecked: async () => ({ state: "writable" as const, planId, plan: withParentResult, stamp: {} as PlanStamp, detectedAt: null }),
       },
     });
     const parent = nodeDetailSchema.parse(await backflowService.openNode(planId, childId, WINDOW));
@@ -314,12 +317,12 @@ describe("PlanService.openNode", () => {
     expect(error).toMatchObject({ code: "node_not_found", details: { planId, nodeId: unknown } });
   });
 
-  it("passes on the errors of getLoaded (404 plan_not_found, 409 plan_unreadable)", async () => {
+  it("passes on the errors of getChecked (404 plan_not_found, 409 plan_unreadable)", async () => {
     const error = new PlanUnreadableError({ title: "X", cause: "git_conflict", location: "l" });
     const failing = new PlanService({
       resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
       treeEditService: unusedTreeEdit,
-      planRegistry: { list: async () => [], getLoaded: async () => Promise.reject(error), create: async () => expect.unreachable() },
+      planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: async () => Promise.reject(error), create: async () => expect.unreachable() },
     });
     await expect(failing.openNode(planId, rootId, WINDOW)).rejects.toBe(error);
   });
@@ -327,7 +330,7 @@ describe("PlanService.openNode", () => {
 
 describe("PlanService.addNode (TechSpec 2.4)", () => {
   const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
-  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
 
   it("passes the checked body to TreeEditService.addChild and returns its answer", async () => {
     const calls: unknown[] = [];
@@ -353,7 +356,7 @@ describe("PlanService.addNode (TechSpec 2.4)", () => {
 describe("PlanService.updateNode (TechSpec 2.4)", () => {
   const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
   const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N4";
-  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
 
   it("passes {title} to TreeEditService.rename and returns its answer", async () => {
     const calls: unknown[] = [];
@@ -391,7 +394,7 @@ describe("PlanService.updateNode (TechSpec 2.4)", () => {
 describe("PlanService.moveNode (TechSpec 2.4)", () => {
   const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
   const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N5";
-  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
 
   it("passes the direction to TreeEditService.moveSibling and returns its answer", async () => {
     const calls: unknown[] = [];
@@ -420,7 +423,7 @@ describe("PlanService.moveNode (TechSpec 2.4)", () => {
 describe("PlanService.getDeletionImpact and deleteNode (TechSpec 2.4)", () => {
   const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
   const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N5";
-  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
 
   it("getDeletionImpact passes on to TreeEditService.deletionImpact and returns its answer", async () => {
     const answer = { nodeCount: 4, chatCount: 3, fixedPlanCount: 1 };
@@ -457,7 +460,7 @@ describe("PlanService.getDeletionImpact and deleteNode (TechSpec 2.4)", () => {
 describe("PlanService.saveResult (TechSpec 2.5)", () => {
   const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
   const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N5";
-  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
   const body = { status: "concept", content: "## Ziel\nHybrid-Suche", basis: "empty", aiDraftId: null };
 
   it("passes the checked body to ResultService.saveResult and returns its answer", async () => {
@@ -506,6 +509,7 @@ describe("PlanService consent (TechSpec 2.11)", () => {
   const unusedRegistry = {
     list: async () => expect.unreachable(),
     getLoaded: async () => expect.unreachable(),
+    getChecked: async () => expect.unreachable(),
     create: async () => expect.unreachable(),
   };
 
@@ -545,6 +549,7 @@ describe("PlanService abortAiRequest (TechSpec 2.6)", () => {
   const unusedRegistry = {
     list: async () => expect.unreachable(),
     getLoaded: async () => expect.unreachable(),
+    getChecked: async () => expect.unreachable(),
     create: async () => expect.unreachable(),
   };
   const serviceWith = (abort: (requestId: string) => Promise<void>) =>
@@ -575,7 +580,7 @@ describe("PlanService.requestSuggestions (TechSpec 2.9)", () => {
   const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
   const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N4";
   const windowId = "01JDQ7Z8M3A6Y2W4X5V7T9R1W1";
-  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
 
   it("passes plan, node and window to SuggestionService for the body {}; any other body is a schema error", async () => {
     const calls: unknown[] = [];
@@ -599,7 +604,7 @@ describe("PlanService previewContext (TechSpec 2.8)", () => {
     const preview = { text: "<ramifold-context version=\"1\">…</ramifold-context>", sessionMode: "new" as const, includesHistory: false };
     const calls: string[][] = [];
     const service = new PlanService({
-      planRegistry: { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() },
+      planRegistry: { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() },
       treeEditService: unusedTreeEdit,
       resultService: unusedResults,
       consentService: unusedConsent,
@@ -616,7 +621,7 @@ describe("PlanService previewContext (TechSpec 2.8)", () => {
 describe("PlanService.acceptSuggestions (TechSpec 2.9)", () => {
   const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
   const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N2";
-  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
   const item = { suggestionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1S1", title: "Chunking-Strategie", objective: "" };
 
   it("passes the checked entries to SuggestionService.accept and returns its answer", async () => {
@@ -644,7 +649,7 @@ describe("PlanService.acceptSuggestions (TechSpec 2.9)", () => {
 describe("PlanService.discardSuggestions (TechSpec 2.9)", () => {
   const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P1";
   const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1A1";
-  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
   const suggestionId = "01JDQ7Z8M3A6Y2W4X5V7T9R1S1";
 
   it("passes the suggestion ids to SuggestionService.discard and returns its answer", async () => {
