@@ -1,5 +1,5 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
-import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
+import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema } from "../../../shared/api-schemas";
 import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
@@ -31,9 +31,9 @@ export function ChatComposer(props: {
   nodeNumber: string | null;
   nodeTitle: string;
   /** After `202`: the request runs, the question is saved. */
-  onSent: (sent: SendChatMessageResponseDto) => void;
+  onSent: () => void;
   /** After `202` of "Suggest sub-items": the request runs, the earlier suggestions of the node are gone. */
-  onSuggested: (requestId: string) => void;
+  onSuggested: () => void;
 }) {
   const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested } = props;
   const key = chatInputKey(planId, nodeId);
@@ -59,10 +59,11 @@ export function ChatComposer(props: {
     sendingRef.current = true;
     windowStore.setSaveFailure(null);
     try {
-      const sent = await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/messages`, sendChatMessageResponseSchema, { text: message });
+      const { requestId } = await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/messages`, sendChatMessageResponseSchema, { text: message });
       // Only what was sent is removed; text typed meanwhile stays.
       if (inputStore.get(key) === message) update("");
-      onSent(sent);
+      onSent();
+      windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId });
     } catch (error) {
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
@@ -85,7 +86,8 @@ export function ChatComposer(props: {
     try {
       const { requestId } = await api.post(`/api/plans/${planId}/nodes/${nodeId}/suggestions/request`, requestSuggestionsResponseSchema, {});
       inputStore.deletePrefix(suggestionCardsPrefix(planId, nodeId));
-      onSuggested(requestId);
+      onSuggested();
+      windowStore.ownRequestStarted(requestId, { kind: "suggest", planId, nodeId });
     } catch (error) {
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);

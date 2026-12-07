@@ -76,9 +76,6 @@ import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 // TechSpec 2.0, 2.4) until the next attempt or another node. Error messages MSG-004 and MSG-005 outside the dialogs
 // follow with their tasks.
 
-/** A request of this window, remembered until its end. */
-type OwnRequest = { kind: "chat" | "summarize"; nodeId: string };
-
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
   unreadablePlan: planUnreadableDetailsSchema.extend({ planId: z.string() }),
@@ -90,10 +87,6 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [planColumnOpen, setPlanColumnOpen] = useState(true);
   const [nodeForm, setNodeForm] = useState<NodeFormMode | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
-  /** The running suggestion request of this window, for "Stop". */
-  const [ownSuggestRequest, setOwnSuggestRequest] = useState<string | null>(null);
-  /** The running chat request of this window, for "Stop". */
-  const [ownChatRequest, setOwnChatRequest] = useState<string | null>(null);
   /** The failed end of this window's last suggestion request (MSG-009, MSG-015). */
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   /** The node whose suggestions panel this window hid with "Back to node", or null. */
@@ -111,6 +104,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
   const aiRequest = useWindowState((s) => s.aiRequest);
+  const ownsRunningRequest = useWindowState((s) => s.aiRequest !== null && windowStore.isOwnRequest(s.aiRequest.requestId));
   const saveFailure = useWindowState((s) => s.saveFailure);
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
@@ -199,8 +193,6 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       },
       () => null,
     );
-  const reloadNodeRef = useRef(reloadNode);
-  reloadNodeRef.current = reloadNode;
   /** Loads the completed draft and opens it when this window is editing or still shows the node. */
   const openAiDraft = (nodeId: string) => {
     api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
@@ -217,61 +209,24 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   };
 
-  /**
-   * End of a request of this window: the chat shows the answer, a complete summary opens its AI draft, a failed one
-   * shows MSG-016 (not for a deleted node, TechSpec 2.6).
-   */
-  const requestEnded = (request: OwnRequest, end: AiRequestFinishedEvent | null) => {
+  const requestEnded: Parameters<typeof windowStore.onOwnRequestEnded>[0] = (request, end) => {
+    if (request.planId !== planId) return;
+    const { nodeId } = request;
     if (request.kind === "chat") {
-      setOwnChatRequest((current) => (current === end?.requestId ? null : current));
-      reloadNode(request.nodeId);
-      if (end?.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId: request.nodeId, cause: end.cause });
-    } else if (end?.outcome === "complete") openAiDraft(request.nodeId);
-    else if (end?.outcome === "failed" && end.reason === null && end.cause !== null) setSummaryFailure({ nodeId: request.nodeId, cause: end.cause });
+      reloadNode(nodeId);
+      if (end.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId, cause: end.cause });
+    } else if (request.kind === "suggest") {
+      if (end.outcome === "complete") reloadNode(nodeId);
+      else if (end.outcome === "failed" && end.reason === null && end.cause !== null) setSuggestFailure({ nodeId, cause: end.cause });
+    } else if (end.outcome === "complete") {
+      openAiDraft(nodeId);
+    } else if (end.outcome === "failed" && end.reason === null && end.cause !== null) {
+      setSummaryFailure({ nodeId, cause: end.cause });
+    }
   };
   const requestEndedRef = useRef(requestEnded);
   requestEndedRef.current = requestEnded;
-  /** Requests of this window waiting for their end, and ended requests whose `202` has not arrived yet. */
-  const ownRequests = useRef({ waiting: new Map<string, OwnRequest>(), ended: new Map<string, AiRequestFinishedEvent | null>() });
-
-  useEffect(() => {
-    let previous = windowStore.getState().aiRequest;
-    const unsubscribe = windowStore.subscribe(() => {
-      const { aiRequest: current, lastFinished } = windowStore.getState();
-      if (previous !== null && previous.requestId !== current?.requestId) {
-        const end = lastFinished?.requestId === previous.requestId ? lastFinished : null;
-        const { waiting, ended } = ownRequests.current;
-        const request = waiting.get(previous.requestId);
-        if (request === undefined) ended.set(previous.requestId, end);
-        else {
-          waiting.delete(previous.requestId);
-          requestEndedRef.current(request, end);
-        }
-      }
-      previous = current;
-    });
-    return () => void unsubscribe();
-  }, []);
-
-  /** After the `202` of a request of this window. */
-  const requestStarted = (requestId: string, request: OwnRequest) => {
-    const { waiting, ended } = ownRequests.current;
-    if (ended.has(requestId)) {
-      const end = ended.get(requestId)!;
-      ended.delete(requestId);
-      requestEnded(request, end);
-    } else waiting.set(requestId, request);
-  };
-
-  /** Suggestion requests of this window waiting for their end, and ends whose `202` has not arrived yet. */
-  const suggestRequests = useRef({ waiting: new Map<string, string>(), ended: new Map<string, AiRequestFinishedEvent>() });
-  const suggestionsEnded = (nodeId: string, event: AiRequestFinishedEvent) => {
-    setOwnSuggestRequest((current) => (current === event.requestId ? null : current));
-    if (event.outcome === "complete") reloadNodeRef.current(nodeId);
-    else if (event.outcome === "failed" && event.reason === null && event.cause !== null) setSuggestFailure({ nodeId, cause: event.cause });
-  };
-  const suggestionsEndedRef = useRef(suggestionsEnded);
-  suggestionsEndedRef.current = suggestionsEnded;
+  useEffect(() => windowStore.onOwnRequestEnded((request, end) => requestEndedRef.current(request, end)), []);
 
   /**
    * A summary completed in any window (TechSpec 2.10 "in jedem Fenster sichtbar"): its node holds an AI draft now, so
@@ -289,32 +244,15 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     () =>
       onAiRequestFinished((event) => {
         if (event.kind === "summarize") summaryEndedRef.current(event);
-        if (event.kind !== "suggest") return;
-        const { waiting, ended } = suggestRequests.current;
-        const nodeId = waiting.get(event.requestId);
-        if (nodeId === undefined) ended.set(event.requestId, event);
-        else {
-          waiting.delete(event.requestId);
-          suggestionsEndedRef.current(nodeId, event);
-        }
       }),
     [],
   );
 
-  const suggestionsRequested = (nodeId: string, requestId: string) => {
+  const suggestionsRequested = (nodeId: string) => {
     setSuggestFailure(null);
     // The new suggestions open the panel (TechSpec 2.9 UI-005.default).
     setSuggestionsHiddenFor(null);
     reloadNode(nodeId);
-    const { waiting, ended } = suggestRequests.current;
-    const event = ended.get(requestId);
-    if (event === undefined) {
-      waiting.set(requestId, nodeId);
-      setOwnSuggestRequest(requestId);
-    } else {
-      ended.delete(requestId);
-      suggestionsEnded(nodeId, event);
-    }
   };
 
   const stopAiRequest = (requestId: string) => {
@@ -324,11 +262,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     );
   };
 
-  const chatMessageSent = (nodeId: string, requestId: string) => {
-    setOwnChatRequest(requestId);
+  const chatMessageSent = (nodeId: string) => {
     setChatIncomplete(null);
     reloadNode(nodeId);
-    requestStarted(requestId, { kind: "chat", nodeId });
   };
 
   const closeResultEditor = () => {
@@ -454,7 +390,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                 nodeId={node.node.id}
                 suggestions={node.suggestions}
                 running={suggestRunning}
-                onStop={aiRequest !== null && aiRequest.requestId === ownSuggestRequest ? () => stopAiRequest(aiRequest.requestId) : null}
+                onStop={ownsRunningRequest && aiRequest?.kind === "suggest" ? () => stopAiRequest(aiRequest.requestId) : null}
                 onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
                 onDiscarded={(remaining) => planViewStore.suggestionsDiscarded(planId, node.node.id, remaining)}
                 onSuggestionGone={() => reloadNode(node.node.id)}
@@ -477,17 +413,17 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               onEditResult={() => openResultEditor(node.result === null ? "empty" : "saved")}
               onReviewAiDraft={() => openResultEditor("ai_draft")}
               summaryFailure={summaryFailure?.nodeId === node.node.id ? summaryFailure.cause : null}
-              onSummaryRequested={(requested) => {
-                setSummaryFailure(null);
-                requestStarted(requested.requestId, { kind: "summarize", nodeId: node.node.id });
-              }}
+              onSummaryRequested={() => setSummaryFailure(null)}
             />
             <ChatSection
               api={api}
               nodeId={node.node.id}
               entries={node.chat.entries}
-              onStop={aiRequest !== null && aiRequest.requestId === ownChatRequest ? () => stopAiRequest(aiRequest.requestId) : null}
-              onSentAgain={(sent) => chatMessageSent(node.node.id, sent.requestId)}
+              onStop={ownsRunningRequest && aiRequest?.kind === "chat" ? () => stopAiRequest(aiRequest.requestId) : null}
+              onSentAgain={({ requestId }) => {
+                chatMessageSent(node.node.id);
+                windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId: node.node.id });
+              }}
             >
               <ChatComposer
                 key={node.node.id}
@@ -496,8 +432,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                 nodeId={node.node.id}
                 nodeNumber={node.node.number}
                 nodeTitle={node.node.title}
-                onSent={(sent) => chatMessageSent(node.node.id, sent.requestId)}
-                onSuggested={(requestId) => suggestionsRequested(node.node.id, requestId)}
+                onSent={() => chatMessageSent(node.node.id)}
+                onSuggested={() => suggestionsRequested(node.node.id)}
               />
             </ChatSection>
           </>
