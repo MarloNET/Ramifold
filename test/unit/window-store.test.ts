@@ -106,3 +106,35 @@ describe("windowStore own AI requests", () => {
     expect(store.isOwnRequest("other-request")).toBe(false);
   });
 });
+
+// The state "read-only" per plan (TechSpec 2.12 UI-003.read-only; task #140): from `readOnly` in answers and from
+// `409 plan_read_only`; the node of the last rejected action is "Affected" in MSG-005.
+describe("readOnlyPlans", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9RWP1";
+  const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9RWA4";
+
+  it("is empty at the start", () => {
+    expect(createWindowStore().getState().readOnlyPlans.size).toBe(0);
+  });
+
+  it("holds the plan with the node of the rejected action; opening without a node keeps that node", () => {
+    const store = createWindowStore();
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    store.planReadOnly(planId, nodeId);
+    expect(store.getState().readOnlyPlans.get(planId)).toEqual({ affectedNodeId: nodeId });
+    store.planReadOnly(planId, null);
+    expect(store.getState().readOnlyPlans.get(planId)).toEqual({ affectedNodeId: nodeId });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("an opening detects the state without a node; a later rejection names its node; other plans are not affected", () => {
+    const store = createWindowStore();
+    store.planReadOnly(planId, null);
+    expect(store.getState().readOnlyPlans.get(planId)).toEqual({ affectedNodeId: null });
+    store.planReadOnly(planId, nodeId);
+    expect(store.getState().readOnlyPlans.get(planId)).toEqual({ affectedNodeId: nodeId });
+    expect(store.getState().readOnlyPlans.has("01JDQ7Z8M3A6Y2W4X5V7T9RWP2")).toBe(false);
+  });
+});
