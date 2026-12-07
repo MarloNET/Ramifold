@@ -11,8 +11,8 @@ import {
 } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
-import { ApiError, type ApiClient } from "../../api/api-client";
-import { Banner } from "../../components/Banner";
+import { ApiError, isNodeNotFound, type ApiClient } from "../../api/api-client";
+import { Banner, NodeDeletedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { showToast } from "../../components/ToastRegion";
@@ -48,6 +48,7 @@ import { messages } from "../../text/messages";
 
 type CardValues = { title: string; objective: string };
 type AcceptEntry = { suggestion: SuggestionDto; values: CardValues };
+type PanelError = { kind: "node-not-found" } | { kind: "message"; text: string };
 
 /** The fields of a card: its window-local input (`stored`, JSON) or else the suggestion. */
 function cardValues(suggestion: SuggestionDto, stored: string): CardValues {
@@ -91,7 +92,7 @@ export function SuggestionsPanel(props: {
   // Guards against a second request before the state update renders (double click).
   const acceptingRef = useRef(false);
   const [titleErrors, setTitleErrors] = useState<ReadonlyMap<string, ValidationRuleName>>(new Map());
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PanelError | null>(null);
   const titleInputs = useRef(new Map<string, HTMLInputElement>());
   /** After a card was accepted: the place of the card whose title gets the focus. */
   const focusPlace = useRef<number | null>(null);
@@ -154,6 +155,10 @@ export function SuggestionsPanel(props: {
       if (!all && created !== undefined) showToast(messages["UI-005.added"](created.number, created.title));
       if (accepted.remaining.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
     } catch (failure) {
+      if (isNodeNotFound(failure)) {
+        setError({ kind: "node-not-found" });
+        return;
+      }
       if (!(failure instanceof ApiError) || failure.body === null) return;
       const { code, details } = failure.body.error;
       if (code === "validation_failed") {
@@ -173,7 +178,7 @@ export function SuggestionsPanel(props: {
             if (remaining?.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
           });
         }
-        setError(errorText(code, details));
+        setError({ kind: "message", text: errorText(code, details) });
       }
     } finally {
       acceptingRef.current = false;
@@ -214,8 +219,12 @@ export function SuggestionsPanel(props: {
       onDiscarded(remaining);
       if (remaining.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
     } catch (failure) {
+      if (isNodeNotFound(failure)) {
+        setError({ kind: "node-not-found" });
+        return;
+      }
       if (!(failure instanceof ApiError) || failure.body === null) return;
-      setError(errorText(failure.body.error.code, failure.body.error.details));
+      setError({ kind: "message", text: errorText(failure.body.error.code, failure.body.error.details) });
     } finally {
       acceptingRef.current = false;
       setDiscarding(false);
@@ -245,7 +254,8 @@ export function SuggestionsPanel(props: {
       </div>
     );
   }
-  if (suggestions === null || suggestions.length === 0) return error === null ? null : <Banner variant="error">{error}</Banner>;
+  const errorBanner = error === null ? null : error.kind === "node-not-found" ? <NodeDeletedBanner /> : <Banner variant="error">{error.text}</Banner>;
+  if (suggestions === null || suggestions.length === 0) return errorBanner;
   const busy = accepting !== null || acceptingAll || discarding;
   return (
     <section className="node-section suggestions" aria-labelledby="suggestions-heading">
@@ -269,7 +279,7 @@ export function SuggestionsPanel(props: {
         </div>
       </div>
       <p className="suggestions__hint">{messages["UI-005.count"](suggestions.length)}</p>
-      {error !== null && <Banner variant="error">{error}</Banner>}
+      {errorBanner}
       {suggestions.map((suggestion, index) => (
         <SuggestionCard
           key={suggestion.suggestionId}
@@ -384,13 +394,12 @@ function SuggestionCard(props: {
   );
 }
 
-/** Text of the banner after a failed accept or discard: MSG-005 for a read-only plan, MSG-004 for a deleted node, else MSG-002. */
+/** Text of the banner after a failed accept or discard: MSG-005 for a read-only plan, else MSG-002. */
 function errorText(code: string, details: unknown): string {
   if (code === "plan_read_only") {
     const planTitle = planReadOnlyDetailsSchema.safeParse(details).data?.planTitle;
     if (planTitle !== undefined) return messages["MSG-005"](planTitle);
   }
-  if (code === "node_not_found") return messages["MSG-004"];
   const cause = code === "save_failed" ? saveFailedDetailsSchema.safeParse(details).data?.cause : undefined;
   return messages["MSG-002"](messages[`MSG-002.${cause ?? "unknown"}`]);
 }

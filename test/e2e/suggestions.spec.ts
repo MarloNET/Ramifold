@@ -191,6 +191,8 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
     await expect(warning).toHaveAttribute("data-variant", "warn");
     await expect(warning.locator("[data-icon]")).toHaveAttribute("data-icon", "warning");
     await expect(panel(page)).toHaveCount(0);
+    // The failure banner and the tree's running marker render from separate state updates.
+    await expect(running(page)).toHaveCount(0);
     expect(await treeRows(page)).toEqual(rowsBefore);
     await expectNoAxeViolations(page);
   }
@@ -213,6 +215,7 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
       .getByRole("alert")
       .filter({ hasText: 'The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.' }),
   ).toBeVisible({ timeout: 10_000 });
+  await expect(running(page)).toHaveCount(0);
   expect(await treeRows(page)).toEqual(rowsBefore);
 
   // A new request is possible and replaces the banner.
@@ -220,6 +223,42 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
   await suggestButton(page).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expectDemoCards(page);
+});
+
+test("UI-005.error (N-28): accepting on a node deleted in another window shows MSG-004 and keeps the card", async ({
+  browser,
+  page,
+  project,
+  expectedConsoleErrors,
+}) => {
+  expectedConsoleErrors.push(/Failed to load resource: the server responded with a status of 404/);
+  await seed(project.dir);
+  await openRetrieval(page);
+  await suggestButton(page).click();
+  await expectDemoCards(page);
+  await titleField(page, 1).fill("Edited title to keep");
+
+  const otherContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await otherContext.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
+  const other = await otherContext.newPage();
+  try {
+    await openRetrieval(other);
+    await other.getByRole("button", { name: "Delete", exact: true }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+    await expect(other.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
+
+    await card(page, 1).getByRole("button", { name: "Accept", exact: true }).click();
+    const banner = panel(page).getByRole("alert").filter({ hasText: "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it." });
+    await expect(banner).toBeVisible();
+    await expect(banner).toHaveAttribute("data-variant", "error");
+    await expect(banner.locator('[data-icon="error"]')).toHaveCount(1);
+    await expect(cards(page)).toHaveCount(3);
+    await expect(titleField(page, 1)).toHaveValue("Edited title to keep");
+    await expectNoAxeViolations(page);
+    await test.info().attach("UI-005.error-accept@1280.png", { body: await page.screenshot(), contentType: "image/png" });
+  } finally {
+    await otherContext.close();
+  }
 });
 
 test("DER-53-03 (UI-005 inputs, KL-05): a new request discards the open suggestions and changed cards at once, without a dialog; the new list replaces them", async ({
