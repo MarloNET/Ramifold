@@ -231,6 +231,17 @@ describe("buildContext", () => {
     );
   });
 
+  // AC-REQ-027-01 (task #123): the context of any node, as GET …/context shows it (AC-REQ-036-01), tells the AI to
+  // answer in the planner's language. Root, inner nodes and leaves of every level.
+  it.each(Object.keys(IDS) as Node[])(
+    "AC-REQ-027-01: the context of node %s tells the AI to answer in the planner's language",
+    async (node) => {
+      const text = contextOf(await loadRagPlan(), node)!;
+      const rules = text.slice(text.indexOf("<rules>\n"), text.indexOf("\n</rules>"));
+      expect(rules.split("\n")).toContain("- Answer in the language in which the planner writes.");
+    },
+  );
+
   it("is deterministic and returns null for a node that is not in the plan", async () => {
     const plan = await loadRagPlan();
     expect(contextOf(plan, "2.2")).toBe(contextOf(plan, "2.2"));
