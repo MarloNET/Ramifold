@@ -54,6 +54,7 @@ export function ResultEditor(props: {
   const [required, setRequired] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
+  const [nodeMissing, setNodeMissing] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // Guards against a second save before the state update renders (double click, Ctrl+S held).
   const savingRef = useRef(false);
@@ -78,6 +79,7 @@ export function ResultEditor(props: {
     }
     setRequired(false);
     setSaveFailure(null);
+    setNodeMissing(false);
     savingRef.current = true;
     setSaving(true);
     try {
@@ -91,7 +93,8 @@ export function ResultEditor(props: {
           ? validationFailedDetailsSchema.safeParse(error.body.error.details).data?.fields
           : undefined;
       if (fields?.some((f) => f.field === "content")) showRequired();
-      setSaveFailure(saveFailureCauseOf(error));
+      if (error instanceof ApiError && error.body?.error.code === "node_not_found") setNodeMissing(true);
+      else setSaveFailure(saveFailureCauseOf(error));
     }
   };
 
@@ -127,6 +130,7 @@ export function ResultEditor(props: {
 
   return (
     <section className="result-editor" aria-labelledby="result-editor-heading">
+      {nodeMissing && <Banner variant="error">{messages["MSG-004"]}</Banner>}
       {saveFailure !== null && <SaveFailedBanner cause={saveFailure} />}
       <header className="node-header">
         <h1 id="result-editor-heading" className="node-header__title">

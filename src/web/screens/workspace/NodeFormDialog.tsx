@@ -9,7 +9,7 @@ import {
 } from "../../../shared/api-schemas";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
 import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { SaveFailedBanner } from "../../components/Banner";
+import { Banner, SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
@@ -67,6 +67,7 @@ export function NodeFormDialog(props: {
   const [titleError, setTitleError] = useState<ValidationRuleName | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
+  const [nodeMissing, setNodeMissing] = useState(false);
   // Guards against a second submit before the state update renders (double click).
   const savingRef = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -100,6 +101,7 @@ export function NodeFormDialog(props: {
     }
     setTitleError(null);
     setSaveFailure(null);
+    setNodeMissing(false);
     savingRef.current = true;
     setSaving(true);
     try {
@@ -112,7 +114,8 @@ export function NodeFormDialog(props: {
         : undefined;
       const titleField = fields?.find((field) => field.field === "title");
       if (titleField !== undefined) showTitleError(titleField.rule);
-      setSaveFailure(saveFailureCauseOf(error));
+      if (error instanceof ApiError && error.body?.error.code === "node_not_found") setNodeMissing(true);
+      else setSaveFailure(saveFailureCauseOf(error));
     }
   };
 
@@ -128,7 +131,7 @@ export function NodeFormDialog(props: {
       title={DIALOG_TITLE[kind](node.number, node.title)}
       showClose
       onClose={() => !savingRef.current && onClose()}
-      banner={saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />}
+      banner={nodeMissing ? <Banner variant="error">{messages["MSG-004"]}</Banner> : saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />}
       footer={
         <>
           <Button className="button" onPress={() => !savingRef.current && onClose()}>
