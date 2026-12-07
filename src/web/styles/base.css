@@ -620,6 +620,26 @@ code {
   gap: 12px;
 }
 
+/* MSG-011 with "Check again" at the right end (permission.png). */
+.banner__with-action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.banner__with-action .button {
+  flex-shrink: 0;
+}
+
+/* "being edited in another window" beside the status pill (DESIGN.md: lock in text-muted). */
+.result-lock-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
 .banner[data-variant="info"] {
   border-color: var(--info-border);
   background: var(--info-bg);

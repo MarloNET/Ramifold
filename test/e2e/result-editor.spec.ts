@@ -177,9 +177,11 @@ test("AC-REQ-042-02, UI-004.validation (DER-30-03): an empty or blank result is 
 }) => {
   await openNode(page, "1.2 Reranking, No result yet", "1.2 Reranking");
   const before = await checksums(project.dir);
+  await editResult(page).click();
+  // Opening took the result lock (TechSpec 2.5); from here on nothing may be sent.
+  await expect(resultField(page)).toBeVisible();
   const requests: string[] = [];
   page.on("request", (request) => request.method() === "POST" && requests.push(request.url()));
-  await editResult(page).click();
 
   // Empty field, "Save as concept".
   await saveAsConcept(page).click();

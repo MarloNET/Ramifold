@@ -1,6 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AgentFindingBanner, Banner, BANNER_ICON, ChatIncompleteBanner, SaveFailedBanner, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
+import {
+  AgentFindingBanner,
+  Banner,
+  BANNER_ICON,
+  ChatIncompleteBanner,
+  ResultLockedBanner,
+  SaveFailedBanner,
+  SuggestionsFailedBanner,
+  SummaryFailedBanner,
+} from "../../src/web/components/Banner";
 import { messages } from "../../src/web/text/messages";
 
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
@@ -171,5 +180,18 @@ describe("SaveFailedBanner", () => {
     expect(html).toContain('data-variant="error"');
     expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
     expect(html).toContain(`Your change was not saved. Cause: ${shortText} Your input is still here; you can try again.`);
+  });
+});
+
+// MSG-011 in UI-003.permission (TechSpec 2.5, 2.16; DER-62-01, DER-62-02).
+describe("ResultLockedBanner", () => {
+  it("is an info banner with the text of MSG-011 and the button Check again with refresh-cw", () => {
+    const html = renderToStaticMarkup(<ResultLockedBanner onCheckAgain={() => undefined} />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('data-variant="info"');
+    expect(html).toContain(
+      "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
+    );
+    expect(html).toMatch(/<button type="button" class="button"><svg[^>]*data-icon="check-again"[^>]*>[\s\S]*Check again<\/button>/);
   });
 });

@@ -1,5 +1,11 @@
 import type { z } from "zod";
-import { errorBodySchema, saveFailedDetailsSchema, type ErrorBodyDto } from "../../shared/api-schemas";
+import {
+  errorBodySchema,
+  resultLockedDetailsSchema,
+  saveFailedDetailsSchema,
+  type ErrorBodyDto,
+  type ResultLockedDetailsDto,
+} from "../../shared/api-schemas";
 import type { WriteCause } from "../../shared/codes";
 import type { WindowStore } from "../state/window-store";
 
@@ -94,4 +100,13 @@ export function saveFailureCauseOf(error: unknown): SaveFailureCause | null {
   if (code === "save_failed") return saveFailedDetailsSchema.safeParse(error.body?.error.details).data?.cause ?? "unknown";
   if (error.status === 500 || error.status === 413 || code === "bad_request" || code === "route_not_found") return "unknown";
   return null;
+}
+
+/**
+ * The reason of `409 result_locked` (TechSpec 2.0, 2.5): the result is held by another window (`other_window`) or a
+ * summary runs for the node (`summary_running`). Null for every other answer.
+ */
+export function resultLockedReasonOf(error: unknown): ResultLockedDetailsDto["reason"] | null {
+  if (!(error instanceof ApiError) || error.body?.error.code !== "result_locked") return null;
+  return resultLockedDetailsSchema.safeParse(error.body.error.details).data?.reason ?? null;
 }
