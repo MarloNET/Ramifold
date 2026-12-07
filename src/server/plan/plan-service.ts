@@ -29,6 +29,7 @@ import {
   type NodeDetailDto,
   type PlanListResponseDto,
   type PlanViewDto,
+  type ReadOnlyInfoDto,
   type ReleaseResultLockResponseDto,
   type ResultLockResponseDto,
   type RequestSuggestionsResponseDto,
@@ -59,7 +60,7 @@ import { buildTree, buildTreeDto, latestResultVersion } from "./tree-model";
 export class PlanService {
   constructor(
     private readonly deps: {
-      planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create">;
+      planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "getChecked" | "create">;
       treeEditService: Pick<
         TreeEditService,
         "addChild" | "rename" | "changeObjective" | "moveSibling" | "deletionImpact" | "deleteSubtree"
@@ -81,13 +82,20 @@ export class PlanService {
   }
 
   /**
-   * GET /api/plans/:planId (TechSpec 2.3, v0.15, N-10): the loaded plan with its tree in tree order; `getLoaded` throws
-   * `PlanNotFoundError` (404) or `PlanUnreadableError` (409). The stamp check when opening (`readOnly`, TechSpec 2.12)
-   * follows with task #139; until then `readOnly` is null.
+   * GET /api/plans/:planId (TechSpec 2.3, v0.15, N-10): the loaded plan with its tree in tree order; `getChecked` throws
+   * `PlanNotFoundError` (404) or `PlanUnreadableError` (409). The stamp check when opening (TechSpec 2.12): a change from
+   * outside is still `200`, with `readOnly` and the loaded state from memory.
    */
   async openPlan(planId: string): Promise<PlanViewDto> {
-    const { plan } = await this.deps.planRegistry.getLoaded(planId);
-    return { planId, title: plan.title, createdAt: plan.createdAt, readOnly: null, nodes: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
+    const runtime = await this.deps.planRegistry.getChecked(planId);
+    const { plan } = runtime;
+    return {
+      planId,
+      title: plan.title,
+      createdAt: plan.createdAt,
+      readOnly: readOnlyInfo(runtime),
+      nodes: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)),
+    };
   }
 
   /**
@@ -175,11 +183,12 @@ export class PlanService {
    * saved in the files, with the running chat request of the node (`running`, TechSpec 2.7), the backflow note
    * computed on every load (`computeBackflow`, REQ-046), the open suggestions of the instance (TechSpec 2.9), the AI
    * draft of the instance, `resultLock` from the view of window `windowId` (TechSpec 2.5) and the running AI request if it
-   * concerns the node; `NodeNotFoundError` (404) for an unknown node. The stamp check when opening (`readOnly`) follows
-   * with its task; until then it has its empty value.
+   * concerns the node; `NodeNotFoundError` (404) for an unknown node. The stamp check when opening (TechSpec 2.12) as
+   * for `openPlan`: `readOnly` with the loaded state from memory.
    */
   async openNode(planId: string, nodeId: string, windowId: string): Promise<NodeDetailDto> {
-    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+    const runtime = await this.deps.planRegistry.getChecked(planId);
+    const { plan } = runtime;
     const tree = buildTree(plan);
     const treeNode = tree.find((node) => node.id === nodeId);
     const file = plan.nodes.find((node) => node.id === nodeId);
@@ -205,7 +214,7 @@ export class PlanService {
       suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),
       resultLock: this.deps.editLockRegistry.view(planId, nodeId, windowId),
       aiRequest: running?.planId === planId && running.nodeId === nodeId ? running : null,
-      readOnly: null,
+      readOnly: readOnlyInfo(runtime),
     };
   }
 
@@ -291,4 +300,9 @@ export class PlanService {
     await this.deps.aiRequestCoordinator.abort(requestId);
     return {};
   }
+}
+
+/** `ReadOnlyInfo` of a loaded plan (TechSpec 2.3, 2.12): null while it is writable. */
+function readOnlyInfo(runtime: { state: "writable" | "read_only"; detectedAt: string | null }): ReadOnlyInfoDto | null {
+  return runtime.state === "read_only" && runtime.detectedAt !== null ? { cause: "external_change", detectedAt: runtime.detectedAt } : null;
 }

@@ -71,7 +71,7 @@ function setup(options: { withChat?: boolean; sessionEntry?: SessionEntry | null
   const finished: AiRequestFinishedEvent[] = [];
   const specs: AgentRunSpec[] = [];
   const ends: Array<(result: AgentRunResult) => void> = [];
-  const planRegistry = { getLoaded: async () => ({ state: "writable" as const, planId: PLAN_ID, plan, stamp: null as never }) };
+  const planRegistry = { getLoaded: async () => ({ state: "writable" as const, planId: PLAN_ID, plan, stamp: null as never, detectedAt: null }) };
   const coordinator = new AiRequestCoordinator({
     projectFolder: "/work/project",
     planRegistry,
@@ -247,7 +247,7 @@ function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error }
     results: new Map(),
     chats: new Map(),
   };
-  const planRegistry = { getLoaded: async () => ({ state: options.state ?? "writable", planId: PLAN_ID, plan, stamp: null as never }) };
+  const planRegistry = { getLoaded: async () => ({ state: options.state ?? "writable", planId: PLAN_ID, plan, stamp: null as never, detectedAt: null }) };
   const store = new SuggestionStore();
   store.replace(PLAN_ID, NODE, [
     { title: "Chunking", objective: "Chunks bilden" },
