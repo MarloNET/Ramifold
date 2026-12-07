@@ -187,3 +187,58 @@ test("UI-003.error (DER-61-03): opening a deleted node shows MSG-004 and refresh
     await otherContext.close();
   }
 });
+
+for (const action of ["Move up", "Delete"] as const) {
+  test(`UI-003.error (DER-61-02): ${action} on a deleted node shows MSG-004 and refreshes the tree`, async ({ browser, page, project, ramifold }) => {
+    const otherContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await otherContext.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
+    const other = await otherContext.newPage();
+    try {
+      await openReranking(page);
+      await openReranking(other);
+      await deleteReranking(page);
+      const before = await checksums(project.dir);
+      const stdout = ramifold.stdout();
+      const stderr = ramifold.stderr();
+      const logPath = path.join(project.dir, ".ramifold", "local", "errors.log");
+      const log = await fsp.readFile(logPath, "utf8").catch(() => "");
+
+      await other.getByRole("button", { name: action, exact: true }).click();
+      const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+      await expect(banner).toBeVisible();
+      await expect(other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" })).toHaveCount(0);
+      await expect(other.getByRole("alertdialog")).toHaveCount(0);
+      expect(await checksums(project.dir)).toEqual(before);
+      expect(ramifold.stdout()).toBe(stdout);
+      expect(ramifold.stderr()).toBe(stderr);
+      expect(await fsp.readFile(logPath, "utf8").catch(() => "")).toBe(log);
+      const axe = await new AxeBuilder({ page: other }).analyze();
+      expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+      await test.info().attach(`UI-003.error-${action.toLowerCase().replace(" ", "-")}@1280.png`, { body: await other.screenshot(), contentType: "image/png" });
+    } finally {
+      await otherContext.close();
+    }
+  });
+}
+
+test("UI-003.error (DER-61-02): Suggest sub-items on a deleted node shows MSG-004 without reloading the tree", async ({ browser, page, project }) => {
+  const otherContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await otherContext.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
+  const other = await otherContext.newPage();
+  try {
+    await openReranking(page);
+    await openReranking(other);
+    await deleteReranking(page);
+    const before = await checksums(project.dir);
+
+    await other.getByRole("button", { name: "Suggest sub-items" }).click();
+    await expect(other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE })).toBeVisible();
+    await expect(other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" })).toBeVisible();
+    expect(await checksums(project.dir)).toEqual(before);
+    const axe = await new AxeBuilder({ page: other }).analyze();
+    expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+    await test.info().attach("UI-003.error-suggest@1280.png", { body: await other.screenshot(), contentType: "image/png" });
+  } finally {
+    await otherContext.close();
+  }
+});

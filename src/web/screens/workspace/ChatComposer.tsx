@@ -1,9 +1,10 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema } from "../../../shared/api-schemas";
-import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
+import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
+import { planViewStore } from "../../state/plan-view-store";
 import { useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ContextPanel } from "./ContextPanel";
@@ -100,6 +101,10 @@ export function ChatComposer(props: {
   };
 
   const saveFailed = (error: unknown) => {
+    if (isNodeNotFound(error)) {
+      planViewStore.nodeGone(planId, nodeId);
+      return;
+    }
     const cause = saveFailureCauseOf(error);
     if (cause !== null) windowStore.setSaveFailure({ planId, nodeId, cause });
   };

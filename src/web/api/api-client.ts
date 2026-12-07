@@ -89,6 +89,11 @@ export class ApiClient {
 /** The cause in MSG-002: a cause of `500 save_failed` or `unknown` for an unexpected error (TechSpec 2.0, KL-04). */
 export type SaveFailureCause = WriteCause | "unknown";
 
+/** A deleted node is a normal rejection, shown as MSG-004 without an error report (REQ-071, REQ-063). */
+export function isNodeNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && error.body?.error.code === "node_not_found";
+}
+
 /**
  * The cause of MSG-002 for an error answer (TechSpec 2.0 "Fehlerkörper"): `500 save_failed` with its cause; `500
  * internal_error` (any `500`), `413 payload_too_large` and the programming errors `400 bad_request` and `404

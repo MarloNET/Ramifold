@@ -9,8 +9,8 @@ import {
   type SaveResultResponseDto,
 } from "../../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../../shared/validation-rules";
-import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { Banner, SaveFailedBanner } from "../../components/Banner";
+import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { Banner, NodeDeletedBanner, SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { ModalDialog } from "../../components/ModalDialog";
@@ -93,7 +93,7 @@ export function ResultEditor(props: {
           ? validationFailedDetailsSchema.safeParse(error.body.error.details).data?.fields
           : undefined;
       if (fields?.some((f) => f.field === "content")) showRequired();
-      if (error instanceof ApiError && error.body?.error.code === "node_not_found") setNodeMissing(true);
+      if (isNodeNotFound(error)) setNodeMissing(true);
       else setSaveFailure(saveFailureCauseOf(error));
     }
   };
@@ -130,7 +130,7 @@ export function ResultEditor(props: {
 
   return (
     <section className="result-editor" aria-labelledby="result-editor-heading">
-      {nodeMissing && <Banner variant="error">{messages["MSG-004"]}</Banner>}
+      {nodeMissing && <NodeDeletedBanner />}
       {saveFailure !== null && <SaveFailedBanner cause={saveFailure} />}
       <header className="node-header">
         <h1 id="result-editor-heading" className="node-header__title">

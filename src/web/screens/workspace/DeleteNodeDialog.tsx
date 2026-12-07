@@ -5,8 +5,8 @@ import {
   type DeleteNodeResponseDto,
   type DeletionImpactDto,
 } from "../../../shared/api-schemas";
-import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { Banner, SaveFailedBanner } from "../../components/Banner";
+import { isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { NodeDeletedBanner, SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
@@ -64,7 +64,7 @@ export function DeleteNodeDialog(props: {
       onClose={close}
       banner={
         failure === null ? undefined : failure.kind === "node-not-found" ? (
-          <Banner variant="error">{messages["MSG-004"]}</Banner>
+          <NodeDeletedBanner />
         ) : (
           <SaveFailedBanner cause={failure.cause} />
         )
@@ -103,7 +103,7 @@ export function DeleteNodeDialog(props: {
 
 /** The banner of UI-007.error; null for an answer without MSG-004 or MSG-002 (for example a network error or MSG-005). */
 function deleteFailureOf(error: unknown): DeleteFailure | null {
-  if (error instanceof ApiError && error.body?.error.code === "node_not_found") return { kind: "node-not-found" };
+  if (isNodeNotFound(error)) return { kind: "node-not-found" };
   const cause = saveFailureCauseOf(error);
   return cause === null ? null : { kind: "save-failed", cause };
 }

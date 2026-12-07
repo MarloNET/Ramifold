@@ -12,11 +12,11 @@ import {
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import type { AiRequestFinishedEvent } from "../../../shared/sse-events";
-import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
+import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { onAiRequestFinished } from "../../api/event-stream-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
-import { AgentFindingBanner, ChatIncompleteBanner, SaveFailedBanner, SuggestionsFailedBanner } from "../../components/Banner";
+import { AgentFindingBanner, ChatIncompleteBanner, NodeDeletedBanner, SaveFailedBanner, SuggestionsFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
@@ -99,6 +99,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const returnFocusToEditResult = useRef(false);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
+  const goneNodeId = usePlanViewState((s) => s.goneNodeId);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
   const node = usePlanViewState((s) => s.node);
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
@@ -117,6 +118,18 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const editJson = editKey === null ? "" : inputStore.get(editKey);
   const editing: ResultEdit | null = editJson === "" ? null : JSON.parse(editJson) as ResultEdit;
   const editingResult = editing !== null;
+
+  /** MSG-004 for a stale node; the tree refresh does not change the selection or the current input. */
+  const handleNodeGone = (nodeId: string, error: unknown): boolean => {
+    if (!isNodeNotFound(error)) return false;
+    planViewStore.nodeGone(planId, nodeId);
+    windowStore.setSaveFailure(null);
+    void api.get(`/api/plans/${planId}`, planViewSchema).then(
+      (fresh) => planViewStore.treeReloaded(planId, fresh),
+      () => undefined,
+    );
+    return true;
+  };
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
 
@@ -152,7 +165,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     // planViewStore.setNode drops a late answer for a node that is no longer selected.
     api.get(`/api/plans/${planId}/nodes/${selectedNodeId}`, nodeDetailSchema).then(
       (detail) => planViewStore.setNode(planId, detail),
-      () => undefined,
+      (error: unknown) => { handleNodeGone(selectedNodeId, error); },
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
 
@@ -295,6 +308,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
         showToast(messages["UI-003.movedToPosition"](moved.position));
       },
       (error: unknown) => {
+        if (handleNodeGone(nodeId, error)) return;
         const cause = saveFailureCauseOf(error);
         if (cause !== null) windowStore.setSaveFailure({ planId, nodeId, cause });
       },
@@ -304,7 +318,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const openDeleteDialog = (target: DeleteNodeTarget) => {
     api.get(`/api/plans/${planId}/nodes/${target.id}/deletion-impact`, deletionImpactSchema).then(
       (impact) => setDeleteDialog({ node: target, impact }),
-      () => undefined,
+      (error: unknown) => { handleNodeGone(target.id, error); },
     );
   };
 
@@ -337,7 +351,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       </aside>
       <main className="workspace__node">
         {selectedNodeId === null ? null : node === null ? (
-          <p className="loading-text">{messages["UI-003.loadingNode"]}</p>
+          goneNodeId === selectedNodeId ? <><h1 className="visually-hidden">{view?.title}</h1><NodeDeletedBanner /></> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>
         ) : editingResult ? (
           <ResultEditor
             key={`${node.node.id}/${editing?.aiDraftId ?? "saved"}`}
@@ -355,6 +369,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           />
         ) : (
           <>
+            {goneNodeId === selectedNodeId && <NodeDeletedBanner />}
             {saveFailure?.planId === planId && saveFailure.nodeId === node.node.id && <SaveFailedBanner cause={saveFailure.cause} />}
             <NodeHeader
               number={node.node.number}

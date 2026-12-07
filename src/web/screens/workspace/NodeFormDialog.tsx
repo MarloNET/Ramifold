@@ -8,8 +8,8 @@ import {
   type TreeNodeDto,
 } from "../../../shared/api-schemas";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
-import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { Banner, SaveFailedBanner } from "../../components/Banner";
+import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { NodeDeletedBanner, SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
@@ -114,7 +114,7 @@ export function NodeFormDialog(props: {
         : undefined;
       const titleField = fields?.find((field) => field.field === "title");
       if (titleField !== undefined) showTitleError(titleField.rule);
-      if (error instanceof ApiError && error.body?.error.code === "node_not_found") setNodeMissing(true);
+      if (isNodeNotFound(error)) setNodeMissing(true);
       else setSaveFailure(saveFailureCauseOf(error));
     }
   };
@@ -131,7 +131,7 @@ export function NodeFormDialog(props: {
       title={DIALOG_TITLE[kind](node.number, node.title)}
       showClose
       onClose={() => !savingRef.current && onClose()}
-      banner={nodeMissing ? <Banner variant="error">{messages["MSG-004"]}</Banner> : saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />}
+      banner={nodeMissing ? <NodeDeletedBanner /> : saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />}
       footer={
         <>
           <Button className="button" onPress={() => !savingRef.current && onClose()}>

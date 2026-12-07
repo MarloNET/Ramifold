@@ -99,3 +99,8 @@ export function ResultLockedBanner({ onCheckAgain }: { onCheckAgain: () => void 
 export function SaveFailedBanner({ cause }: { cause: SaveFailureCause }) {
   return <Banner variant="error">{messages["MSG-002"](messages[`MSG-002.${cause}`])}</Banner>;
 }
+
+/** MSG-004 for an action on a node deleted in another window (REQ-071). */
+export function NodeDeletedBanner() {
+  return <Banner variant="error">{messages["MSG-004"]}</Banner>;
+}
