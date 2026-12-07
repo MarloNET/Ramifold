@@ -10,7 +10,7 @@ import {
 } from "../../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../../shared/validation-rules";
 import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { Banner, SaveFailedBanner } from "../../components/Banner";
+import { Banner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { ModalDialog } from "../../components/ModalDialog";
@@ -32,8 +32,11 @@ import { messages } from "../../text/messages";
 // removes the draft in the instance with `DELETE …/result-lock {discardAiDraftId}` before the editor closes (after the
 // question only if the text was changed). A failed save shows MSG-002 with its cause at the top of the editor
 // (UI-004.error, TechSpec 2.0): the editor stays open, the text stays editable in the field and in the window's
-// `inputStore`, and saving again is the retry. Result lock, the state during a summary (UI-004.disabled) and the error
-// banners MSG-004, -005, -013 follow with their tasks.
+// `inputStore`, and saving again is the retry. read-only (TechSpec 2.12, UI-004 `read-only`): while the plan is
+// read-only, also after the editor's own `409 plan_read_only`, the field is only readable (text selectable, unchanged in
+// the `inputStore`), "Save as concept", "Save as fixed plan" and "Discard draft" are `aria-disabled` and do nothing, and
+// Ctrl/Cmd+S has no effect; MSG-005 stands above the editor (WorkspaceScreen). Result lock, the state during a summary
+// (UI-004.disabled) and the error banners MSG-004, -013 follow with their tasks.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -46,8 +49,11 @@ export function ResultEditor(props: {
   onSaved: (saved: SaveResultResponseDto) => void;
   /** Discarding ends the editor without saving. */
   onClose: () => void;
+  /** MSG-005 while the plan is read-only, null otherwise. */
+  readOnly?: ReadOnlyNotice | null;
 }) {
-  const { api, planId, node, edit, onSaved, onClose } = props;
+  const { api, planId, node, edit, onSaved, onClose, readOnly = null } = props;
+  const locked = readOnly !== null;
   const { originalText, basis, aiDraftId } = edit;
   const [text, setText] = useState(edit.text);
   const [preview, setPreview] = useState(edit.text);
@@ -71,7 +77,7 @@ export function ResultEditor(props: {
   };
 
   const save = async (status: ResultDto["status"]) => {
-    if (savingRef.current) return;
+    if (savingRef.current || locked) return;
     if (!nonEmptyTextRule(text).valid) {
       showRequired();
       return;
@@ -105,7 +111,7 @@ export function ResultEditor(props: {
   };
 
   const discard = () => {
-    if (savingRef.current) return;
+    if (savingRef.current || locked) return;
     if (text === originalText) void close();
     else setConfirmDiscard(true);
   };
@@ -145,7 +151,7 @@ export function ResultEditor(props: {
             setText(value);
             inputStore.set(resultEditKey(planId, node.id), JSON.stringify({ ...edit, text: value } satisfies ResultEdit));
           }}
-          isReadOnly={saving}
+          isReadOnly={saving || locked}
           isInvalid={required}
           autoFocus
         >
@@ -172,7 +178,7 @@ export function ResultEditor(props: {
         <button
           type="button"
           className="button button--danger-text"
-          aria-disabled={saving || undefined}
+          aria-disabled={saving || locked || undefined}
           data-pending={saving || undefined}
           onClick={discard}
         >
@@ -184,7 +190,7 @@ export function ResultEditor(props: {
         <button
           type="button"
           className="button"
-          aria-disabled={saving || undefined}
+          aria-disabled={saving || locked || undefined}
           data-pending={saving || undefined}
           onClick={() => void saveAsConcept()}
         >
@@ -193,7 +199,7 @@ export function ResultEditor(props: {
         <button
           type="button"
           className="button button--primary"
-          aria-disabled={saving || undefined}
+          aria-disabled={saving || locked || undefined}
           aria-busy={saving || undefined}
           data-pending={saving || undefined}
           onClick={() => void save("fixed")}
@@ -206,12 +212,13 @@ export function ResultEditor(props: {
         <ModalDialog
           title={messages["UI-004.discardTitle"]}
           onClose={() => setConfirmDiscard(false)}
+          banner={readOnly === null ? undefined : <ReadOnlyBanner {...readOnly} />}
           footer={
             <>
               <Button className="button" onPress={() => setConfirmDiscard(false)} autoFocus>
                 {messages["UI-004.keepEditing"]}
               </Button>
-              <Button className="button button--primary" onPress={() => void close()}>
+              <Button className="button button--primary" aria-disabled={locked || undefined} onPress={() => !locked && void close()}>
                 {messages["UI-004.discard"]}
               </Button>
             </>

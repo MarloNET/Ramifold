@@ -7,7 +7,7 @@ import {
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import { ApiError, resultLockedReasonOf, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
-import { Banner, ResultLockedBanner, SummaryFailedBanner } from "../../components/Banner";
+import { Banner, ResultLockedBanner, SummaryFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
@@ -48,6 +48,9 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // during the request, so once no summary of the node runs any more the section checks the lock anew (TechSpec 2.10
 // "Ende": unchanged and editable again after a failed or stopped summary). An unexpected error while taking the lock
 // shows MSG-002 like a failed write (TechSpec 2.0). MSG-003 follows with its task.
+// While the plan is read-only (TechSpec 2.12) "Edit result" and "Summarize with AI" are `aria-disabled` and activating
+// them does nothing; the result stays readable. An open UI-010 stays open with MSG-005 and "Summarize and replace"
+// disabled.
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -65,6 +68,8 @@ export function ResultSection(props: {
   editResultRef?: Ref<HTMLButtonElement>;
   /** The cause of this window's last failed summary of the node (MSG-016), null without one. */
   summaryFailure?: CauseCode | null;
+  /** MSG-005 while the plan is read-only, null otherwise. */
+  readOnly?: ReadOnlyNotice | null;
 }) {
   const {
     api,
@@ -79,6 +84,7 @@ export function ResultSection(props: {
     onSummaryRequested,
     editResultRef,
     summaryFailure = null,
+    readOnly = null,
   } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
@@ -93,7 +99,7 @@ export function ResultSection(props: {
   const lock = checkedLock !== null && checkedLock.basedOn === resultLock ? checkedLock.resultLock : resultLock;
   const otherWindow = lock === "other_window";
   const summaryRunning = aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id;
-  const editDisabled = summaryRunning || otherWindow;
+  const editDisabled = summaryRunning || otherWindow || readOnly !== null;
   const lockNoteId = useId();
   const editResultButton = useRef<HTMLButtonElement | null>(null);
   const lockUrl = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
@@ -253,6 +259,7 @@ export function ResultSection(props: {
       {replaceDialog && (
         <ReplaceDraftDialog
           node={node}
+          readOnly={readOnly}
           onKeep={() => setReplaceDialog(false)}
           onReplace={() => {
             setReplaceDialog(false);
