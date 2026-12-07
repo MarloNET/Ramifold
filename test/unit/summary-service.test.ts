@@ -12,6 +12,7 @@ import { SummaryService } from "../../src/server/plan/summary-service";
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R7P1";
 const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R7A0";
 const N1 = "01JDQ7Z8M3A6Y2W4X5V7T9R7A1";
+const WINDOW = "01JDQ7Z8M3A6Y2W4X5V7T9R7W1";
 const AT = "2026-11-30T08:00:00.000Z";
 
 const node = (id: string, parentId: string | null, title: string, position: string): NodeFile => ({
@@ -57,11 +58,11 @@ describe("SummaryService end of the request (TechSpec 2.14 v0.26, N-26, DER-67-0
     ["failed", { outcome: "failed", cause: "usage_limit", sessionId: null, exitCode: 1, signal: null }],
   ] as const)("PlanRegistry.getLoaded throwing at the end of a %s run: the error goes unchanged to the caller and summaryRunning is cleared", async (_label, result) => {
     const t = setup();
-    await t.service.requestSummary(PLAN_ID, N1, "01JDQ7Z8M3A6Y2W4X5V7T9R7W1", { replaceConfirmed: false });
-    expect(t.editLockRegistry.view(PLAN_ID, N1)).toBe("summary_running");
+    await t.service.requestSummary(PLAN_ID, N1, WINDOW, { replaceConfirmed: false });
+    expect(t.editLockRegistry.view(PLAN_ID, N1, WINDOW)).toBe("summary_running");
     const error = new RangeError("plan gone");
     t.failLoading(error);
     await expect(t.order().finish!(result as AgentRunResult)).rejects.toBe(error);
-    expect(t.editLockRegistry.view(PLAN_ID, N1)).toBe("free");
+    expect(t.editLockRegistry.view(PLAN_ID, N1, WINDOW)).toBe("free");
   });
 });
