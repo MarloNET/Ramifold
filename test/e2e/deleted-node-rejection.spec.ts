@@ -24,6 +24,10 @@ test.beforeEach(async ({ project }) => {
       { id: NODE_ID, parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R9A1", title: "Reranking", position: "a2" },
     ],
   });
+  await fsp.writeFile(path.join(project.dir, ".ramifold", "local", "consent.json"), JSON.stringify({
+    confirmedAt: "2026-11-24T09:00:00.000Z",
+    noticeVersion: 1,
+  }));
 });
 
 async function openReranking(page: Page) {
@@ -123,6 +127,62 @@ test("UI-007.error (DER-61-02): confirming deletion again shows MSG-004 without 
     const axe = await new AxeBuilder({ page: other }).analyze();
     expect(axe.violations.map((violation) => violation.id)).toEqual([]);
     await test.info().attach("UI-007.error@1280.png", { body: await other.screenshot(), contentType: "image/png" });
+  } finally {
+    await otherContext.close();
+  }
+});
+
+test("UI-003.error (DER-61-02): sending to a deleted node shows MSG-004 and keeps the message", async ({ browser, page, project, ramifold }) => {
+  const otherContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await otherContext.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
+  const other = await otherContext.newPage();
+  try {
+    await openReranking(page);
+    await openReranking(other);
+    const message = other.getByRole("textbox", { name: "Message" });
+    await message.fill("Cross-Encoder verwenden");
+    await deleteReranking(page);
+    const before = await checksums(project.dir);
+    const stdout = ramifold.stdout();
+    const stderr = ramifold.stderr();
+    const logPath = path.join(project.dir, ".ramifold", "local", "errors.log");
+    const log = await fsp.readFile(logPath, "utf8").catch(() => "");
+
+    await other.getByRole("button", { name: "Send", exact: true }).click();
+    const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+    await expect(banner).toBeVisible();
+    await expect(banner).toHaveAttribute("role", "alert");
+    await expect(message).toHaveValue("Cross-Encoder verwenden");
+    expect(await checksums(project.dir)).toEqual(before);
+    expect(ramifold.stdout()).toBe(stdout);
+    expect(ramifold.stderr()).toBe(stderr);
+    expect(await fsp.readFile(logPath, "utf8").catch(() => "")).toBe(log);
+    const axe = await new AxeBuilder({ page: other }).analyze();
+    expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+    await test.info().attach("UI-003.error@1280.png", { body: await other.screenshot(), contentType: "image/png" });
+  } finally {
+    await otherContext.close();
+  }
+});
+
+test("UI-003.error (DER-61-03): opening a deleted node shows MSG-004 and refreshes the tree", async ({ browser, page }) => {
+  const otherContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await otherContext.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
+  const other = await otherContext.newPage();
+  try {
+    await openReranking(page);
+    await other.goto(`/plans/${PLAN_ID}`);
+    const row = other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" });
+    await expect(row).toBeVisible();
+    await deleteReranking(page);
+
+    await row.click();
+    const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+    await expect(banner).toBeVisible();
+    await expect(row).toHaveCount(0);
+    const axe = await new AxeBuilder({ page: other }).analyze();
+    expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+    await test.info().attach("UI-003.error-open@1280.png", { body: await other.screenshot(), contentType: "image/png" });
   } finally {
     await otherContext.close();
   }
