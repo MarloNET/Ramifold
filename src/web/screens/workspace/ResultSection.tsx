@@ -1,8 +1,13 @@
-import { useRef, useState, type Ref } from "react";
-import { requestSummaryResponseSchema, type NodeDetailDto } from "../../../shared/api-schemas";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
+import {
+  requestSummaryResponseSchema,
+  resultLockResponseSchema,
+  type NodeDetailDto,
+  type ResultLockDto,
+} from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
-import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
-import { Banner, SummaryFailedBanner } from "../../components/Banner";
+import { ApiError, resultLockedReasonOf, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
+import { Banner, ResultLockedBanner, SummaryFailedBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
@@ -30,7 +35,19 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // request with `replaceConfirmed: true` (after UI-009 if needed). `409 replace_confirmation_required` (an AI draft this
 // window does not know yet, TechSpec 2.10) opens UI-010 as well. A failed write of the summary request
 // (`500 save_failed`, an unexpected error) shows MSG-002 above the node head (`windowStore.saveFailure`, TechSpec 2.0);
-// "Summarize with AI" again is the retry. The result lock between windows (MSG-011) and MSG-003 follow with their tasks.
+// "Summarize with AI" again is the retry.
+// Result lock between windows (TechSpec 2.5, REQ-071): "Edit result" and "Review AI draft" take the lock with
+// `POST …/result-lock` before UI-004 opens. While another window holds it (`resultLock` `other_window` when the node
+// was opened, or `409 result_locked` `other_window` from taking it with an older view, UI-004.permission), the section
+// is in state UI-003.permission: the info banner MSG-011 with "Check again" at the top, beside the status pill the lock
+// with "being edited in another window", and "Edit result" and "Summarize with AI" `aria-disabled` and described by that
+// text; the saved result stays readable, title and objective stay editable (A-UX-05). There is no live update: only
+// "Check again" (`GET …/result-lock`) or opening the node again changes the view; once the lock is free, the banner goes
+// and both actions are active, and the focus moves to "Edit result". Only the running summary itself (`aiRequest`, live
+// in every window) disables both: `summary_running` from the node detail or a `409 result_locked` is a view from
+// during the request, so once no summary of the node runs any more the section checks the lock anew (TechSpec 2.10
+// "Ende": unchanged and editable again after a failed or stopped summary). An unexpected error while taking the lock
+// shows MSG-002 like a failed write (TechSpec 2.0). MSG-003 follows with its task.
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -70,10 +87,72 @@ export function ResultSection(props: {
   const [replaceDialog, setReplaceDialog] = useState(false);
   // Guards against a second request before the answer to the first (double click).
   const requestingRef = useRef(false);
+  // The lock as this window last checked it ("Check again", `409 result_locked`), valid while the node detail still has
+  // the `resultLock` it was checked against; opening the node again mounts the section anew.
+  const [checkedLock, setCheckedLock] = useState<{ basedOn: ResultLockDto; resultLock: ResultLockDto } | null>(null);
+  const lock = checkedLock !== null && checkedLock.basedOn === resultLock ? checkedLock.resultLock : resultLock;
+  const otherWindow = lock === "other_window";
   const summaryRunning = aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id;
+  const editDisabled = summaryRunning || otherWindow;
+  const lockNoteId = useId();
+  const editResultButton = useRef<HTMLButtonElement | null>(null);
+  const lockUrl = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
+  const checkLocked = (error: unknown) => {
+    const reason = resultLockedReasonOf(error);
+    if (reason !== null) setCheckedLock({ basedOn: resultLock, resultLock: reason });
+  };
+
+  // `summary_running` seen while no summary of the node runs (any more): the request ended, so the view is stale.
+  const staleSummaryLock = lock === "summary_running" && !summaryRunning;
+  useEffect(() => {
+    if (!staleSummaryLock) return;
+    let current = true;
+    api.get(lockUrl, resultLockResponseSchema).then(
+      ({ resultLock: checked }) => current && setCheckedLock({ basedOn: resultLock, resultLock: checked }),
+      () => {
+        // The actions stay active; taking the lock asks the server again.
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [staleSummaryLock, api, lockUrl, resultLock]);
+
+  /** "Edit result" and "Review AI draft": UI-004 opens only once this window holds the lock (TechSpec 2.5). */
+  const openWithLock = async (open: () => void) => {
+    if (requestingRef.current) return;
+    requestingRef.current = true;
+    windowStore.setSaveFailure(null);
+    try {
+      await api.post(lockUrl, resultLockResponseSchema, {});
+      open();
+    } catch (error) {
+      checkLocked(error);
+      const cause = saveFailureCauseOf(error);
+      if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
+    } finally {
+      requestingRef.current = false;
+    }
+  };
+
+  /** "Check again" in MSG-011: checks the lock anew without reloading the node. */
+  const checkAgain = async () => {
+    if (requestingRef.current) return;
+    requestingRef.current = true;
+    try {
+      const { resultLock: checked } = await api.get(lockUrl, resultLockResponseSchema);
+      setCheckedLock({ basedOn: resultLock, resultLock: checked });
+      // The banner with the focused "Check again" goes unless the lock is still held by another window.
+      if (checked !== "other_window") editResultButton.current?.focus();
+    } catch {
+      // The banner stays; the next "Check again" tries again.
+    } finally {
+      requestingRef.current = false;
+    }
+  };
 
   const summarize = async ({ replaceConfirmed = false, consent = consentConfirmed !== false } = {}) => {
-    if (windowStore.getState().aiRequest !== null || requestingRef.current) return;
+    if (windowStore.getState().aiRequest !== null || editDisabled || requestingRef.current) return;
     if (!replaceConfirmed && (aiDraft !== null || inputStore.hasResultEdit(planId, node.id))) {
       setReplaceDialog(true);
       return;
@@ -98,6 +177,7 @@ export function ResultSection(props: {
       } else if (code === "replace_confirmation_required") {
         setReplaceDialog(true);
       }
+      checkLocked(error);
       const cause = saveFailureCauseOf(error);
       if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
     } finally {
@@ -108,30 +188,50 @@ export function ResultSection(props: {
   return (
     <section className="node-section" aria-labelledby="result-heading">
       {summaryFailure !== null && <SummaryFailedBanner cause={summaryFailure} />}
+      {otherWindow && <ResultLockedBanner onCheckAgain={() => void checkAgain()} />}
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}
-      {aiDraft !== null && resultLock === "free" && (
+      {aiDraft !== null && (lock === "free" || lock === "mine") && (
         <Banner variant="info">
           <div className="result-draft-notice">
             <span>{messages["UI-003.aiDraftNotice"]}</span>
-            <button type="button" className="button" onClick={onReviewAiDraft}>{messages["UI-003.reviewAiDraft"]}</button>
+            <button type="button" className="button" onClick={() => void openWithLock(onReviewAiDraft)}>
+              {messages["UI-003.reviewAiDraft"]}
+            </button>
           </div>
         </Banner>
       )}
       <div className="node-section__head">
         <h2 id="result-heading">{messages["UI-003.result"]}</h2>
         <StatusBadge kind={result?.status ?? "open"} />
+        {otherWindow && (
+          <span className="result-lock-note" id={lockNoteId}>
+            <Icon name="locked" />
+            {messages["UI-003.beingEditedInAnotherWindow"]}
+          </span>
+        )}
         <div className="node-section__actions">
           <button
             type="button"
             className="button"
-            ref={editResultRef}
-            aria-disabled={summaryRunning || undefined}
-            onClick={() => !summaryRunning && onEditResult()}
+            ref={(element) => {
+              editResultButton.current = element;
+              if (typeof editResultRef === "function") editResultRef(element);
+              else if (editResultRef) editResultRef.current = element;
+            }}
+            aria-disabled={editDisabled || undefined}
+            aria-describedby={otherWindow ? lockNoteId : undefined}
+            onClick={() => !editDisabled && void openWithLock(onEditResult)}
           >
             <Icon name="edit-result" />
             {messages["UI-003.editResult"]}
           </button>
-          <button type="button" className="button" aria-disabled={aiRequest !== null || undefined} onClick={() => void summarize()}>
+          <button
+            type="button"
+            className="button"
+            aria-disabled={aiRequest !== null || editDisabled || undefined}
+            aria-describedby={otherWindow ? lockNoteId : undefined}
+            onClick={() => void summarize()}
+          >
             <Icon name="summarize" />
             {messages["UI-003.summarizeWithAi"]}
           </button>

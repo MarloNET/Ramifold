@@ -3,7 +3,7 @@ import type { AgentFinding, AgentRunFile, AgentRunResult, AgentRunSpec, AbortRea
 import type { NodeFile } from "../../src/server/area/file-schemas";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { AiRequestCoordinator, type AiRequestEnd, type AiRequestOrder } from "../../src/server/plan/ai-request-coordinator";
-import { ConsentRequiredError, NodeNotFoundError } from "../../src/server/plan/plan-errors";
+import { ConsentRequiredError, NodeNotFoundError, SaveFailedError } from "../../src/server/plan/plan-errors";
 import type { AiRequestFinishedEvent, AiRequestInfo } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
 
@@ -44,6 +44,8 @@ type Options = {
 function setup(options: Options = {}) {
   const log: string[] = [];
   const reports: ErrorReport[] = [];
+  /** Error reports and `ai_request_finished` in the order they happen. */
+  const outputs: string[] = [];
   const started: AiRequestInfo[] = [];
   const finished: AiRequestFinishedEvent[] = [];
   const aborts: AbortReason[] = [];
@@ -108,9 +110,17 @@ function setup(options: Options = {}) {
     },
     windowHub: {
       aiRequestStarted: (info) => void started.push(info),
-      aiRequestFinished: (event) => void finished.push(event),
+      aiRequestFinished: (event) => {
+        outputs.push("ai_request_finished");
+        finished.push(event);
+      },
     },
-    errorReporter: { report: async (report) => void reports.push(report) },
+    errorReporter: {
+      report: async (report) => {
+        outputs.push(report.kind);
+        reports.push(report);
+      },
+    },
   });
   const order = (overrides: Partial<AiRequestOrder> = {}): AiRequestOrder => ({
     kind: "chat",
@@ -128,7 +138,7 @@ function setup(options: Options = {}) {
   const end = (result: AgentRunResult) => endRun(result);
   /** Removes a node from the loaded plan, as the deletion of its subtree does (TechSpec 2.4 "Löschen" (2)). */
   const deleteNode = (nodeId: string) => (plan.nodes = plan.nodes.filter((n) => n.id !== nodeId));
-  return { coordinator, order, log, reports, started, finished, aborts, deleted, end, runs, written, deleteNode };
+  return { coordinator, order, log, reports, outputs, started, finished, aborts, deleted, end, runs, written, deleteNode };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -292,7 +302,6 @@ describe("AiRequestCoordinator end of a request", () => {
     expect(t.coordinator.running).toBeNull();
     expect(t.finished[0]).toMatchObject({ outcome: "incomplete", cause: "network", saved: false });
   });
-
   it.each([
     ["aborted_by_planner", { outcome: "aborted", cause: "aborted_by_planner", saved: false, reason: null }],
     ["external_change", { outcome: "failed", cause: "external_change", saved: false, reason: null }],
@@ -318,6 +327,120 @@ describe("AiRequestCoordinator end of a request", () => {
       expect.objectContaining({ kind: "ai_request_failed", cause: "instance_stopped", detail: "signal=SIGTERM" }),
     ]);
   });
+});
+
+describe("AiRequestCoordinator: an error of finish after the 202 answer (DER-67-08, TechSpec 2.14 v0.26, N-26)", () => {
+  const complete: AgentRunResult = { outcome: "complete", sessionId: null, resultText: "- a" };
+  const aborted: AgentRunResult = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
+
+  async function endWith(kind: AiRequestOrder["kind"], result: AgentRunResult, error: unknown = new Error("secret message")) {
+    const t = setup();
+    const { requestId } = await t.coordinator.start(
+      t.order({
+        kind,
+        finish: async () => {
+          throw error;
+        },
+      }),
+    );
+    t.end(result);
+    await settle();
+    return { ...t, requestId };
+  }
+
+  it("an Error from finish is reported exactly once as internal_error with its class, before ai_request_finished", async () => {
+    const t = await endWith("summarize", complete);
+    expect(t.reports.filter((r) => r.kind === "internal_error")).toEqual([{ kind: "internal_error", detail: "Error" }]);
+    expect(t.outputs).toEqual(["internal_error", "ai_request_finished", "ai_request_failed"]);
+    expect(t.finished).toEqual([
+      { requestId: t.requestId, planId: PLAN_ID, nodeId: N1, kind: "summarize", outcome: "failed", cause: "unknown", saved: false, reason: null },
+    ]);
+  });
+
+  it("the detail is the error class, never the message; a value that is no Error is Error", async () => {
+    class PlanLoadError extends Error {}
+    const typed = await endWith("suggest", complete, new PlanLoadError("secret message"));
+    const raw = await endWith("suggest", complete, "secret message");
+    expect(typed.reports.filter((r) => r.kind === "internal_error")).toEqual([{ kind: "internal_error", detail: "PlanLoadError" }]);
+    expect(raw.reports.filter((r) => r.kind === "internal_error")).toEqual([{ kind: "internal_error", detail: "Error" }]);
+    expect(JSON.stringify([...typed.reports, ...raw.reports])).not.toContain("secret message");
+  });
+
+  it.each([
+    ["chat", "complete", complete, { outcome: "complete", cause: null }],
+    ["suggest", "complete", complete, { outcome: "failed", cause: "unknown" }],
+    ["summarize", "complete", complete, { outcome: "failed", cause: "unknown" }],
+    ["chat", "failed usage_limit", failed("usage_limit"), { outcome: "incomplete", cause: "usage_limit" }],
+    ["suggest", "failed usage_limit", failed("usage_limit"), { outcome: "failed", cause: "usage_limit" }],
+    ["summarize", "failed usage_limit", failed("usage_limit"), { outcome: "failed", cause: "usage_limit" }],
+    ["chat", "aborted", aborted, { outcome: "aborted", cause: "aborted_by_planner" }],
+    ["suggest", "aborted", aborted, { outcome: "aborted", cause: "aborted_by_planner" }],
+    ["summarize", "aborted", aborted, { outcome: "aborted", cause: "aborted_by_planner" }],
+    ["chat", "failed session_unknown", failed("session_unknown"), { outcome: "incomplete", cause: "unknown" }],
+    ["suggest", "failed session_unknown", failed("session_unknown"), { outcome: "failed", cause: "unknown" }],
+    ["summarize", "failed session_unknown", failed("session_unknown"), { outcome: "failed", cause: "unknown" }],
+  ] as const)("%s: the end of a %s run is derived per kind with saved: false", async (kind, _label, result, expected) => {
+    const t = await endWith(kind, result);
+    expect(t.finished).toHaveLength(1);
+    expect(t.finished[0]).toMatchObject({ kind, ...expected, saved: false, reason: null });
+  });
+
+  it.each(["chat", "suggest", "summarize"] as const)(
+    "%s: a failed run with usage_limit adds one ai_request_failed entry next to internal_error",
+    async (kind) => {
+      const t = await endWith(kind, failed("usage_limit"));
+      expect(t.reports).toEqual([
+        { kind: "internal_error", detail: "Error" },
+        { kind: "ai_request_failed", cause: "usage_limit", planId: PLAN_ID, nodeId: N1, nodeNumber: "1", requestKind: kind, detail: "exit=1" },
+      ]);
+    },
+  );
+
+  it("a complete suggestions run reports ai_request_failed with unknown; a complete chat only internal_error", async () => {
+    const suggest = await endWith("suggest", complete);
+    const chat = await endWith("chat", complete);
+    expect(suggest.reports).toEqual([
+      { kind: "internal_error", detail: "Error" },
+      { kind: "ai_request_failed", cause: "unknown", planId: PLAN_ID, nodeId: N1, nodeNumber: "1", requestKind: "suggest", detail: undefined },
+    ]);
+    expect(chat.reports).toEqual([{ kind: "internal_error", detail: "Error" }]);
+  });
+
+  it("an aborted run is not reported as ai_request_failed (TechSpec 2.6 exception)", async () => {
+    const t = await endWith("summarize", aborted);
+    expect(t.reports).toEqual([{ kind: "internal_error", detail: "Error" }]);
+  });
+
+  it("the slot is free afterwards and the files of the run are deleted", async () => {
+    const t = await endWith("summarize", complete);
+    expect(t.coordinator.running).toBeNull();
+    expect(t.deleted).toEqual([t.requestId]);
+    await expect(t.coordinator.start(t.order({ kind: "suggest" }))).resolves.toMatchObject({ requestId: expect.any(String) });
+  });
+
+  it("a SaveFailedError from finish is not reported as internal_error (already reported as save_failed)", async () => {
+    const t = await endWith("chat", failed("usage_limit"), new SaveFailedError("disk_full"));
+    expect(t.reports.filter((r) => r.kind === "internal_error")).toEqual([]);
+    expect(t.finished[0]).toMatchObject({ outcome: "incomplete", cause: "usage_limit", saved: false });
+  });
+
+  it("a node deleted during the request still ends with reason node_deleted; the error is reported", async () => {
+    const t = setup();
+    await t.coordinator.start(
+      t.order({
+        kind: "suggest",
+        finish: async () => {
+          throw new Error("secret message");
+        },
+      }),
+    );
+    const ended = t.coordinator.endForDeletion(PLAN_ID, new Set([N1]), Promise.resolve(t.deleteNode(N1)));
+    t.end(aborted);
+    await ended;
+    expect(t.finished[0]).toMatchObject({ outcome: "failed", cause: null, saved: false, reason: "node_deleted" });
+    expect(t.reports).toEqual([{ kind: "internal_error", detail: "Error" }]);
+  });
+
 });
 
 describe("AiRequestCoordinator.abort", () => {

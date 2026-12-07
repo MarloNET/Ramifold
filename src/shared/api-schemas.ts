@@ -274,6 +274,10 @@ export type ResultDto = z.infer<typeof resultSchema>;
 export const backflowSchema = z.array(z.object({ nodeId: ulidSchema, number: z.string(), title: z.string() }));
 export type BackflowDto = z.infer<typeof backflowSchema>;
 
+/** `resultLock` of a node from the view of the asking window (TechSpec 2.5 "Bearbeitungssperre"). */
+export const resultLockSchema = z.enum(["free", "mine", "other_window", "summary_running"]);
+export type ResultLockDto = z.infer<typeof resultLockSchema>;
+
 /** GET /api/plans/:planId/nodes/:nodeId */
 export const nodeDetailSchema = z.object({
   node: z.object({
@@ -289,7 +293,7 @@ export const nodeDetailSchema = z.object({
   chat: chatViewSchema,
   aiDraft: z.object({ draftId: ulidSchema, content: z.string(), createdAt: isoTimestampSchema }).nullable(),
   suggestions: z.array(suggestionSchema).nullable(),
-  resultLock: z.enum(["free", "mine", "other_window", "summary_running"]),
+  resultLock: resultLockSchema,
   aiRequest: aiRequestInfoSchema.nullable(),
   readOnly: readOnlyInfoSchema.nullable(),
 });
@@ -313,6 +317,20 @@ export type SaveResultRequestDto = z.infer<typeof saveResultRequestSchema>;
 /** `201` of the save: the new current result, the backflow note of the node and the whole new tree in tree order. */
 export const saveResultResponseSchema = z.object({ result: resultSchema, backflow: backflowSchema, tree: z.array(treeNodeSchema) });
 export type SaveResultResponseDto = z.infer<typeof saveResultResponseSchema>;
+
+/** POST /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): takes the lock before UI-004 opens; body `{}`. */
+export const acquireResultLockRequestSchema = z.strictObject({});
+export type AcquireResultLockRequestDto = z.infer<typeof acquireResultLockRequestSchema>;
+
+/**
+ * `200` of POST …/result-lock (`mine`) and of GET …/result-lock ("Check again", the current view of the window).
+ */
+export const resultLockResponseSchema = z.object({ resultLock: resultLockSchema });
+export type ResultLockResponseDto = z.infer<typeof resultLockResponseSchema>;
+
+/** Details of `409 result_locked` (TechSpec 2.0, 2.5): the lock is held by another window or a summary runs. */
+export const resultLockedDetailsSchema = z.object({ reason: z.enum(["other_window", "summary_running"]) });
+export type ResultLockedDetailsDto = z.infer<typeof resultLockedDetailsSchema>;
 
 /**
  * DELETE /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): ends an edit; `discardAiDraftId` names the AI

@@ -124,7 +124,7 @@ async function records(projectFolder: string): Promise<Array<{ stdin: string; co
   return Promise.all(names.map(async (name) => JSON.parse(await fsp.readFile(path.join(dir, name), "utf8"))));
 }
 
-test("UI-003 MSG-008, DER-48-01, AC-REQ-029-01/-02: after a lost session the new answer has the system line directly before it, without symbol; the 4 earlier messages stay unchanged", async ({
+test("UI-003 MSG-008, UI-008.default, DER-48-01, AC-REQ-029-01/-02, AC-REQ-036-03: after rebuilding, Show context displays the 4 earlier messages", async ({
   page,
   project,
 }) => {
@@ -160,6 +160,17 @@ test("UI-003 MSG-008, DER-48-01, AC-REQ-029-01/-02: after a lost session the new
   expect(runs.map((run) => run.resumeId)).toEqual([SESSION_ID, null]);
   for (const message of CHAT_22) expect(runs[1]!.context).toContain(message.text);
   expect(runs[1]!.stdin).toBe(QUESTION);
+
+  // AC-REQ-036-03: Show context displays the four messages passed into the rebuilt session.
+  await page.getByRole("button", { name: "Show context" }).click();
+  const contextPanel = page.getByRole("dialog", { name: "Context for 2.2 Embedding-Modell" });
+  const contextText = contextPanel.locator(".context-panel__text");
+  await expect(contextText).toContainText("<previous-conversation>");
+  for (const message of CHAT_22) await expect(contextText).toContainText(message.text);
+  expect((await contextText.textContent())?.match(/<message from=/g)).toHaveLength(4);
+  const panelAxe = await new AxeBuilder({ page }).analyze();
+  expect(panelAxe.violations).toEqual([]);
+  await contextPanel.getByRole("button", { name: "Close" }).first().click();
 
   // Shown again after reloading the page: the line belongs to the saved answer.
   await page.reload();

@@ -355,14 +355,16 @@ export class AiRequestCoordinator {
   /**
    * End of every request (TechSpec 2.6): kind-specific saving, then free the slot, delete the run files, send
    * `ai_request_finished` to all windows and report the error (all causes except abort by the planner, change from
-   * outside and node deletion).
+   * outside and node deletion). An error passed on by the saving of the kind ends in no HTTP answer: it is reported
+   * here once before `ai_request_finished`, and the end is derived per kind (TechSpec 2.14, v0.26, N-26).
    */
   private async end(slot: Slot, order: AiRequestOrder, result: AgentRunResult): Promise<void> {
     let end: AiRequestEnd;
     try {
       end = order.finish === undefined ? endOf(result) : await order.finish(result);
-    } catch {
-      end = endOf(result);
+    } catch (error) {
+      await this.reportUnanswered(error);
+      end = endAfterFailedFinish(order.kind, result);
     }
     if (slot.deletion !== null && (await this.nodeDeleted(slot.info))) end = NODE_DELETED;
     if (this.slot === slot) this.slot = null;
@@ -404,8 +406,9 @@ export class AiRequestCoordinator {
   }
 
   /**
-   * An error of the fallback run ends in no HTTP answer, so the error handler of createHttpApp never sees it: an
-   * unexpected error is reported here once, a `save_failed` was reported already (TechSpec 2.14, N-22, N-25).
+   * An error of the fallback run or of the saving at the end ends in no HTTP answer, so the error handler of
+   * createHttpApp never sees it: an unexpected error is reported here once, a `save_failed` was reported already
+   * (TechSpec 2.14, N-22, N-25, N-26, N-27).
    */
   private async reportUnanswered(error: unknown): Promise<void> {
     if (error instanceof SaveFailedError) return;
@@ -423,6 +426,17 @@ function endOf(result: AgentRunResult): AiRequestEnd {
     case "failed":
       return { outcome: "incomplete", cause: toCauseCode(result.cause), saved: false, reason: null };
   }
+}
+
+/**
+ * The end after the saving of the kind threw (TechSpec 2.14 "Fehler beim Speichern am Ende einer KI-Anfrage", N-26):
+ * the chat as without saving; suggestions and summary have neither suggestions nor a new AI draft, so a complete run
+ * is `failed` `unknown` and a failed run `failed` with its cause.
+ */
+function endAfterFailedFinish(kind: AiRequestKind, result: AgentRunResult): AiRequestEnd {
+  if (kind === "chat" || result.outcome === "aborted") return endOf(result);
+  const cause = result.outcome === "complete" ? "unknown" : toCauseCode(result.cause);
+  return { outcome: "failed", cause, saved: false, reason: null };
 }
 
 /** `session_unknown` is internal (TechSpec 2.6 rule 7); if it reaches the end, it counts as `unknown`. */

@@ -17,7 +17,14 @@ const unusedTreeEdit = {
   deleteSubtree: async () => expect.unreachable(),
 };
 
-const unusedResults = { saveResult: async () => expect.unreachable(), releaseResultLock: async () => expect.unreachable() };
+const unusedResults = {
+  saveResult: async () => expect.unreachable(),
+  acquireResultLock: async () => expect.unreachable(),
+  resultLock: async () => expect.unreachable(),
+  releaseResultLock: async () => expect.unreachable(),
+};
+/** The window that asks (header `X-Ramifold-Window`). */
+const WINDOW = "01JDQ7Z8M3A6Y2W4X5V7T9R1W0";
 
 const unusedConsent = {
   isConfirmed: async () => expect.unreachable(),
@@ -245,7 +252,7 @@ describe("PlanService.openNode", () => {
   });
 
   it("returns number, title, objective, the latest result version and the projected chat (TechSpec 2.5, AC-REQ-010-01)", async () => {
-    const detail = nodeDetailSchema.parse(await service.openNode(planId, grandchildId));
+    const detail = nodeDetailSchema.parse(await service.openNode(planId, grandchildId, WINDOW));
     expect(detail.node).toEqual({
       id: grandchildId,
       parentId: childId,
@@ -288,13 +295,13 @@ describe("PlanService.openNode", () => {
         getLoaded: async () => ({ state: "writable" as const, planId, plan: withParentResult, stamp: {} as PlanStamp }),
       },
     });
-    const parent = nodeDetailSchema.parse(await backflowService.openNode(planId, childId));
+    const parent = nodeDetailSchema.parse(await backflowService.openNode(planId, childId, WINDOW));
     expect(parent.backflow).toEqual([{ nodeId: grandchildId, number: "1.1", title: "Embedding-Modell" }]);
-    expect((await backflowService.openNode(planId, rootId)).backflow).toEqual([]);
+    expect((await backflowService.openNode(planId, rootId, WINDOW)).backflow).toEqual([]);
   });
 
   it("a new node: no result and an empty chat (AC-REQ-010-02)", async () => {
-    const detail = await service.openNode(planId, childId);
+    const detail = await service.openNode(planId, childId, WINDOW);
     expect(detail.result).toBeNull();
     expect(detail.chat).toEqual({ chatId: null, entries: [] });
     expect(detail.node).toMatchObject({ number: "1", objective: "" });
@@ -302,7 +309,7 @@ describe("PlanService.openNode", () => {
 
   it("an unknown node: NodeNotFoundError (404 node_not_found) with planId and nodeId", async () => {
     const unknown = "01JDQ7Z8M3A6Y2W4X5V7T9R1N9";
-    const error = await service.openNode(planId, unknown).catch((e: unknown) => e);
+    const error = await service.openNode(planId, unknown, WINDOW).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NodeNotFoundError);
     expect(error).toMatchObject({ code: "node_not_found", details: { planId, nodeId: unknown } });
   });
@@ -314,7 +321,7 @@ describe("PlanService.openNode", () => {
       treeEditService: unusedTreeEdit,
       planRegistry: { list: async () => [], getLoaded: async () => Promise.reject(error), create: async () => expect.unreachable() },
     });
-    await expect(failing.openNode(planId, rootId)).rejects.toBe(error);
+    await expect(failing.openNode(planId, rootId, WINDOW)).rejects.toBe(error);
   });
 });
 
@@ -462,15 +469,36 @@ describe("PlanService.saveResult (TechSpec 2.5)", () => {
       consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
       resultService: { ...unusedResults, saveResult: async (...args) => (calls.push(args), answer) },
     });
-    await expect(service.saveResult(planId, nodeId, body)).resolves.toBe(answer);
-    expect(calls).toEqual([[planId, nodeId, body]]);
+    await expect(service.saveResult(planId, nodeId, WINDOW, body)).resolves.toBe(answer);
+    expect(calls).toEqual([[planId, nodeId, WINDOW, body]]);
   });
 
   it("a body outside the schema is a schema error (400 bad_request) and reaches no service", async () => {
     const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const invalid of [{}, null, { ...body, status: "open" }, { ...body, basis: "draft" }, { ...body, content: null }, { ...body, aiDraftId: undefined }]) {
-      await expect(service.saveResult(planId, nodeId, invalid)).rejects.toBeInstanceOf(ZodError);
+      await expect(service.saveResult(planId, nodeId, WINDOW, invalid)).rejects.toBeInstanceOf(ZodError);
     }
+  });
+
+  it("POST and GET …/result-lock pass the window to ResultService; POST takes only the body {} (else 400)", async () => {
+    const calls: unknown[] = [];
+    const service = new PlanService({
+      planRegistry: unusedRegistry,
+      treeEditService: unusedTreeEdit,
+      consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: {
+        ...unusedResults,
+        acquireResultLock: async (...args) => (calls.push(["acquire", ...args]), { resultLock: "mine" as const }),
+        resultLock: async (...args) => (calls.push(["view", ...args]), { resultLock: "other_window" as const }),
+      },
+    });
+    await expect(service.acquireResultLock(planId, nodeId, WINDOW, {})).resolves.toEqual({ resultLock: "mine" });
+    await expect(service.getResultLock(planId, nodeId, WINDOW)).resolves.toEqual({ resultLock: "other_window" });
+    expect(calls).toEqual([["acquire", planId, nodeId, WINDOW], ["view", planId, nodeId, WINDOW]]);
+    for (const invalid of [null, { windowId: WINDOW }]) {
+      await expect(service.acquireResultLock(planId, nodeId, WINDOW, invalid)).rejects.toBeInstanceOf(ZodError);
+    }
+    expect(calls).toHaveLength(2);
   });
 });
 

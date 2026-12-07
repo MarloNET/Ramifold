@@ -72,19 +72,27 @@ export function ChatSection(props: {
   /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
   const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));
   const sectionRef = useRef<HTMLElement>(null);
-  const shown = useRef<{ nodeId: string; count: number; liveLength: number; atEnd: boolean } | null>(null);
+  /** `atEnd`: the planner has not scrolled up since the end was last in view; `top`: the last known scroll position. */
+  const shown = useRef<{ nodeId: string; count: number; liveLength: number; atEnd: boolean; top: number } | null>(null);
 
   useLayoutEffect(() => {
     const scroller = scrollContainer(sectionRef.current!);
     const previous = shown.current;
     const opened = previous === null || previous.nodeId !== nodeId;
     const grown = !opened && (entries.length > previous.count || liveLength > previous.liveLength);
-    if (opened || (grown && previous.atEnd)) scroller.scrollTop = scroller.scrollHeight;
-    shown.current = { nodeId, count: entries.length, liveLength, atEnd: isAtEnd(scroller) };
+    const toEnd = opened || (grown && previous.atEnd);
+    if (toEnd) scroller.scrollTop = scroller.scrollHeight;
+    // Content that grows below without a new message (e.g. "Stop" after `202`) moves the end away, but the planner has
+    // not scrolled up: "at the end" stays as it was (issue #262).
+    shown.current = { nodeId, count: entries.length, liveLength, atEnd: toEnd || previous!.atEnd || isAtEnd(scroller), top: scroller.scrollTop };
     // The document scrolls below 1024 px; its scroll events go to the window.
     const target = scroller === document.scrollingElement ? window : scroller;
+    // Only scrolling up leaves the end; a scroll event that comes after such growth (scrollTop unchanged) does not.
     const remember = () => {
-      if (shown.current !== null) shown.current.atEnd = isAtEnd(scroller);
+      const current = shown.current;
+      if (current === null) return;
+      current.atEnd = isAtEnd(scroller) || (current.atEnd && scroller.scrollTop >= current.top);
+      current.top = scroller.scrollTop;
     };
     target.addEventListener("scroll", remember, { passive: true });
     return () => target.removeEventListener("scroll", remember);

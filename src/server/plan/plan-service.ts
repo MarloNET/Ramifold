@@ -1,5 +1,6 @@
 import {
   abortAiRequestRequestSchema,
+  acquireResultLockRequestSchema,
   acceptSuggestionsRequestSchema,
   discardSuggestionsRequestSchema,
   addNodeRequestSchema,
@@ -29,6 +30,7 @@ import {
   type PlanListResponseDto,
   type PlanViewDto,
   type ReleaseResultLockResponseDto,
+  type ResultLockResponseDto,
   type RequestSuggestionsResponseDto,
   type RequestSummaryResponseDto,
   type SaveResultResponseDto,
@@ -62,7 +64,7 @@ export class PlanService {
         TreeEditService,
         "addChild" | "rename" | "changeObjective" | "moveSibling" | "deletionImpact" | "deleteSubtree"
       >;
-      resultService: Pick<ResultService, "saveResult" | "releaseResultLock">;
+      resultService: Pick<ResultService, "saveResult" | "acquireResultLock" | "resultLock" | "releaseResultLock">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
       chatService: Pick<ChatService, "sendMessage" | "resendMessage" | "chatView" | "previewContext">;
@@ -139,10 +141,24 @@ export class PlanService {
 
   /**
    * POST /api/plans/:planId/nodes/:nodeId/results (TechSpec 2.5): checks the body (schema → 400) and saves the result
-   * as a new version.
+   * of window `windowId` as a new version.
    */
-  async saveResult(planId: string, nodeId: string, body: unknown): Promise<SaveResultResponseDto> {
-    return this.deps.resultService.saveResult(planId, nodeId, saveResultRequestSchema.parse(body));
+  async saveResult(planId: string, nodeId: string, windowId: string, body: unknown): Promise<SaveResultResponseDto> {
+    return this.deps.resultService.saveResult(planId, nodeId, windowId, saveResultRequestSchema.parse(body));
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): checks the body `{}` (schema → 400) and takes the
+   * lock of the result for window `windowId`.
+   */
+  async acquireResultLock(planId: string, nodeId: string, windowId: string, body: unknown): Promise<ResultLockResponseDto> {
+    acquireResultLockRequestSchema.parse(body);
+    return this.deps.resultService.acquireResultLock(planId, nodeId, windowId);
+  }
+
+  /** GET /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5, "Check again"): the lock from the view of `windowId`. */
+  async getResultLock(planId: string, nodeId: string, windowId: string): Promise<ResultLockResponseDto> {
+    return this.deps.resultService.resultLock(planId, nodeId, windowId);
   }
 
   /**
@@ -158,11 +174,11 @@ export class PlanService {
    * GET /api/plans/:planId/nodes/:nodeId (TechSpec 2.4, 2.5): node with number, objective, current result and chat as
    * saved in the files, with the running chat request of the node (`running`, TechSpec 2.7), the backflow note
    * computed on every load (`computeBackflow`, REQ-046), the open suggestions of the instance (TechSpec 2.9), the AI
-   * draft of the instance, `resultLock` (so far only `summary_running` or `free`) and the running AI request if it
+   * draft of the instance, `resultLock` from the view of window `windowId` (TechSpec 2.5) and the running AI request if it
    * concerns the node; `NodeNotFoundError` (404) for an unknown node. The stamp check when opening (`readOnly`) follows
    * with its task; until then it has its empty value.
    */
-  async openNode(planId: string, nodeId: string): Promise<NodeDetailDto> {
+  async openNode(planId: string, nodeId: string, windowId: string): Promise<NodeDetailDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
     const tree = buildTree(plan);
     const treeNode = tree.find((node) => node.id === nodeId);
@@ -187,7 +203,7 @@ export class PlanService {
       chat: this.deps.chatService.chatView(planId, nodeId, plan.chats.get(nodeId) ?? null),
       aiDraft: this.deps.aiDraftStore.get(planId, nodeId),
       suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),
-      resultLock: this.deps.editLockRegistry.view(planId, nodeId),
+      resultLock: this.deps.editLockRegistry.view(planId, nodeId, windowId),
       aiRequest: running?.planId === planId && running.nodeId === nodeId ? running : null,
       readOnly: null,
     };
