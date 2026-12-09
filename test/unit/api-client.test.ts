@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { ErrorBodyDto } from "../../src/shared/api-schemas";
-import { ApiError, resultLockedReasonOf, saveFailureCauseOf } from "../../src/web/api/api-client";
+import type { ConnectedEvent } from "../../src/shared/sse-events";
+import { ApiClient, ApiError, resultLockedReasonOf, saveFailureCauseOf } from "../../src/web/api/api-client";
+import { createWindowStore } from "../../src/web/state/window-store";
 
 // The cause of MSG-002 from an error answer (TechSpec 2.0 "Fehlerkörper"; DER-67-01, DER-67-06): `500 save_failed` with
 // its cause, unexpected errors (`500 internal_error`, `413 payload_too_large`, `400 bad_request`, `404 route_not_found`)
@@ -55,5 +58,62 @@ describe("resultLockedReasonOf", () => {
     ["a network error", new TypeError("fetch failed")],
   ])("%s is null", (_name, error) => {
     expect(resultLockedReasonOf(error)).toBeNull();
+  });
+});
+
+// The state "read-only" from the answers (TechSpec 2.12 UI-003.read-only; task #140): `readOnly` in GET of the plan or
+// a node, `409 plan_read_only` with the node of the action ("Affected"); the error is still thrown.
+describe("ApiClient and the state read-only", () => {
+  const PLAN = "01JDQ7Z8M3A6Y2W4X5V7T9RWP1";
+  const NODE = "01JDQ7Z8M3A6Y2W4X5V7T9RWA4";
+  const READ_ONLY = { cause: "external_change", detectedAt: "2026-12-07T10:00:00.000Z" };
+
+  function client(status: number, body: unknown) {
+    const store = createWindowStore();
+    store.setConnected({
+      instanceId: "6f1c1b2e-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+      windowId: "01JDQ7Z8M3A6Y2W4X5V7T9RW01",
+      aiRequest: null,
+      agent: { status: "ok", version: "2.1.300" },
+      simulated: true,
+    } as ConnectedEvent);
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+    return { store, api: new ApiClient(store, fetchFn) };
+  }
+  const readOnly = (body: unknown) => apiError(409, "plan_read_only", body as Record<string, unknown>);
+  const rejection = { error: { code: "plan_read_only", details: { planId: PLAN, planTitle: "Eigenes produktives RAG" } } };
+
+  it.each([`/api/plans/${PLAN}`, `/api/plans/${PLAN}/nodes/${NODE}`])("GET %s with readOnly marks the plan without a node", async (path) => {
+    const { store, api } = client(200, { readOnly: READ_ONLY });
+    await api.get(path, z.object({ readOnly: z.unknown() }));
+    expect([...store.getState().readOnlyPlans]).toEqual([[PLAN, { affectedNodeId: null }]]);
+  });
+
+  it("GET with readOnly null marks nothing", async () => {
+    const { store, api } = client(200, { readOnly: null });
+    await api.get(`/api/plans/${PLAN}`, z.object({ readOnly: z.unknown() }));
+    expect(store.getState().readOnlyPlans.size).toBe(0);
+  });
+
+  it.each([
+    ["an action on a node", "POST", `/api/plans/${PLAN}/nodes/${NODE}/results`, {}, NODE],
+    ["deleting a node", "DELETE", `/api/plans/${PLAN}/nodes/${NODE}`, {}, NODE],
+    ["adding a child: the parent", "POST", `/api/plans/${PLAN}/nodes`, { parentId: NODE, title: "Hybrid Search", objective: "" }, NODE],
+  ] as const)("409 plan_read_only of %s marks the plan with that node and throws", async (_name, method, path, body, affected) => {
+    const { store, api } = client(409, rejection);
+    await expect(api.request(method, path, z.unknown(), body)).rejects.toEqual(readOnly(rejection.error.details));
+    expect([...store.getState().readOnlyPlans]).toEqual([[PLAN, { affectedNodeId: affected }]]);
+  });
+
+  it("409 plan_read_only without details marks the plan of the path", async () => {
+    const { store, api } = client(409, { error: { code: "plan_read_only" } });
+    await expect(api.post(`/api/plans/${PLAN}/nodes/${NODE}/move`, z.unknown(), { direction: "up" })).rejects.toBeInstanceOf(ApiError);
+    expect([...store.getState().readOnlyPlans]).toEqual([[PLAN, { affectedNodeId: NODE }]]);
+  });
+
+  it("other errors mark nothing", async () => {
+    const { store, api } = client(500, { error: { code: "save_failed", details: { cause: "disk_full" } } });
+    await expect(api.post(`/api/plans/${PLAN}/nodes/${NODE}/move`, z.unknown(), {})).rejects.toBeInstanceOf(ApiError);
+    expect(store.getState().readOnlyPlans.size).toBe(0);
   });
 });
