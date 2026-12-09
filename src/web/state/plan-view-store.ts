@@ -15,18 +15,25 @@ export type PlanViewState = {
   node: NodeDetailDto | null;
 };
 
+const noPlan = (): PlanViewState => ({ planId: null, view: null, selectedNodeId: null, expandedIds: new Set(), node: null });
+
 type Listener = () => void;
 
 export type PlanViewStore = ReturnType<typeof createPlanViewStore>;
 
 export function createPlanViewStore() {
-  let state: PlanViewState = { planId: null, view: null, selectedNodeId: null, expandedIds: new Set(), node: null };
+  let state = noPlan();
   const listeners = new Set<Listener>();
   const set = (next: Partial<PlanViewState>) => {
     state = { ...state, ...next };
     for (const listener of listeners) listener();
   };
+  const showsNode = (planId: string, nodeId: string) => state.planId === planId && state.selectedNodeId === nodeId;
   return {
+    showsNode,
+    close() {
+      set(noPlan());
+    },
     getState: () => state,
     subscribe(listener: Listener) {
       listeners.add(listener);
@@ -50,7 +57,7 @@ export function createPlanViewStore() {
     },
     /** The loaded detail; a late answer for a node that is no longer selected is dropped. */
     setNode(planId: string, node: NodeDetailDto) {
-      if (planId !== state.planId || node.node.id !== state.selectedNodeId) return;
+      if (!showsNode(planId, node.node.id)) return;
       const view = state.view === null ? null : {
         ...state.view,
         nodes: state.view.nodes.map((item) => item.id === node.node.id ? { ...item, hasAiDraft: node.aiDraft !== null } : item),

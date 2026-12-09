@@ -13,6 +13,9 @@ export type Connection = "connecting" | "connected" | "server_down";
 /** A failed write of this window in UI-003 (move, send, suggest, summarize), shown as MSG-002 above the node head. */
 export type SaveFailure = { planId: string; nodeId: string; cause: SaveFailureCause };
 
+/** The failed end of an own summary for the shown node (MSG-016 or MSG-004). */
+type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause" | "reason">;
+
 /** The text parts of the running chat answer from `ai_chunk` (only the requesting window gets them, CC-07). */
 export type LiveAnswer = { requestId: string; messageId: string; seq: number; text: string; saved: boolean };
 
@@ -33,6 +36,7 @@ export type WindowState = {
   consentConfirmed: boolean | null;
   /** The last failed write of a node action in UI-003; null without one or once the next attempt starts. */
   saveFailure: SaveFailure | null;
+  summaryFailure: SummaryFailure | null;
   /** Plans in the state "read-only", from `readOnly` in answers and from `409 plan_read_only` (TechSpec 2.12). */
   readOnlyPlans: ReadonlyMap<string, ReadOnlyPlan>;
 };
@@ -54,6 +58,7 @@ export function createWindowStore() {
     liveAnswer: null,
     consentConfirmed: null,
     saveFailure: null,
+    summaryFailure: null,
     readOnlyPlans: new Map(),
   };
   const listeners = new Set<Listener>();
@@ -61,6 +66,9 @@ export function createWindowStore() {
   // The stream broadcasts all ends. Only the HTTP response identifies a request as this window's.
   const unclaimedEnds = new Map<string, AiRequestFinishedEvent>();
   const ownRequestEndedListeners = new Set<OwnRequestEndedListener>();
+  // Own requests sent without an answer yet, and actions waiting for them to tell whether an unclaimed end is foreign.
+  let sending = 0;
+  const foreignEndActions = new Map<string, () => void>();
   const notify = () => {
     for (const listener of listeners) listener();
   };
@@ -84,11 +92,34 @@ export function createWindowStore() {
     aiRequestStarted(aiRequest: AiRequestInfo) {
       set({ aiRequest });
     },
+    /** Before the POST of an own request; call the returned function once it is answered (after `ownRequestStarted`). */
+    ownRequestSending() {
+      sending++;
+      let answered = false;
+      return () => {
+        if (answered) return;
+        answered = true;
+        if (--sending > 0) return;
+        const actions = [...foreignEndActions.values()];
+        foreignEndActions.clear();
+        for (const action of actions) action();
+      };
+    },
+    /**
+     * Runs `action` once the finished request `requestId` is known to be another window's: at once while this window
+     * sends no request, else when its requests are answered; never for an own request, even if it ended before its `202`.
+     */
+    whenForeignEnd(requestId: string, action: () => void) {
+      if (!unclaimedEnds.has(requestId)) return;
+      if (sending === 0) action();
+      else foreignEndActions.set(requestId, action);
+    },
     ownRequestStarted(requestId: string, target: OwnRequestTarget) {
       const request = { requestId, ...target };
       const end = unclaimedEnds.get(requestId);
       if (end !== undefined) {
         unclaimedEnds.delete(requestId);
+        foreignEndActions.delete(requestId);
         notifyOwnRequestEnded(request, end);
       } else {
         ownRequests.set(requestId, request);
@@ -135,6 +166,9 @@ export function createWindowStore() {
     },
     setSaveFailure(saveFailure: SaveFailure | null) {
       set({ saveFailure });
+    },
+    setSummaryFailure(summaryFailure: SummaryFailure | null) {
+      if (state.summaryFailure !== summaryFailure) set({ summaryFailure });
     },
     /**
      * The plan was changed from outside (TechSpec 2.12): `affectedNodeId` is the node of a rejected action; opening
