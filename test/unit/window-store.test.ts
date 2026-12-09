@@ -107,6 +107,71 @@ describe("windowStore own AI requests", () => {
   });
 });
 
+// Other windows reload a node after an end; the requesting window leaves that to ownSummaryEnd, also when the end
+// arrives before the `202` answer (TechSpec 2.10 "Ende im auslösenden Fenster", review finding CR-278-01).
+describe("windowStore whenForeignEnd", () => {
+  const { requestId, planId, nodeId } = request;
+  const own = { kind: "summarize", planId, nodeId } as const;
+  const end = { requestId, ...own, outcome: "complete", saved: true, cause: null, reason: null } as const;
+
+  it("runs at once for the end of another window while this window sends nothing", () => {
+    const store = createWindowStore();
+    const action = vi.fn();
+    store.aiRequestFinished(end);
+    store.whenForeignEnd(requestId, action);
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it("never runs for an own end after the 202 answer", () => {
+    const store = createWindowStore();
+    const action = vi.fn();
+    const sent = store.ownRequestSending();
+    store.ownRequestStarted(requestId, own);
+    sent();
+    store.aiRequestFinished(end);
+    store.whenForeignEnd(requestId, action);
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("never runs for an own end that arrives before the 202 answer", () => {
+    const store = createWindowStore();
+    const action = vi.fn();
+    const ended = vi.fn();
+    store.onOwnRequestEnded(ended);
+    const sent = store.ownRequestSending();
+    store.aiRequestFinished(end);
+    store.whenForeignEnd(requestId, action);
+    store.ownRequestStarted(requestId, own);
+    sent();
+    expect(ended).toHaveBeenCalledOnce();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("waits while an own request is sent and runs once it is answered with another request", () => {
+    const store = createWindowStore();
+    const action = vi.fn();
+    const sent = store.ownRequestSending();
+    store.aiRequestFinished({ ...end, requestId: "other-request" });
+    store.whenForeignEnd("other-request", action);
+    expect(action).not.toHaveBeenCalled();
+    store.ownRequestStarted(requestId, own);
+    sent();
+    sent();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it("runs once a sent request failed without a 202 answer", () => {
+    const store = createWindowStore();
+    const action = vi.fn();
+    const sent = store.ownRequestSending();
+    store.aiRequestFinished(end);
+    store.whenForeignEnd(requestId, action);
+    expect(action).not.toHaveBeenCalled();
+    sent();
+    expect(action).toHaveBeenCalledOnce();
+  });
+});
+
 // The state "read-only" per plan (TechSpec 2.12 UI-003.read-only; task #140): from `readOnly` in answers and from
 // `409 plan_read_only`; the node of the last rejected action is "Affected" in MSG-005.
 describe("readOnlyPlans", () => {

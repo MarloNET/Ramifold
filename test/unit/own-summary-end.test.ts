@@ -102,6 +102,30 @@ describe("own summary end (TS-A-14, TS-A-15)", () => {
     expect(api.delete).not.toHaveBeenCalled();
   });
 
+  // Review finding CR-278-02: a lock attempt failing otherwise still refreshes the shown node; only 404 ends at once.
+  it.each([
+    ["a server error", new ApiError(500, { error: { code: "internal_error" } })],
+    ["a network error", new TypeError("fetch failed")],
+  ])("refreshes the node without creating an edit when the lock attempt fails with %s", async (_, error) => {
+    const { end, api, inputStore, planViewStore } = setup(true, false);
+    api.post.mockRejectedValue(error);
+    await end();
+    expect(api.post).toHaveBeenCalledBefore(api.get);
+    expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, detail);
+    expect(inputStore.set).not.toHaveBeenCalled();
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it("does nothing further when the lock attempt returns 404", async () => {
+    const { end, api, inputStore, planViewStore } = setup(true, false);
+    api.post.mockRejectedValue(new ApiError(404, { error: { code: "node_not_found" } }));
+    await end();
+    expect(api.get).not.toHaveBeenCalled();
+    expect(inputStore.set).not.toHaveBeenCalled();
+    expect(planViewStore.setNode).not.toHaveBeenCalled();
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])("releases the lock when the node was left during loading (existing edit: %s)", async (existing) => {
     const { end, api, inputStore, planViewStore } = setup(true, existing);
     planViewStore.showsNode.mockReturnValueOnce(true).mockReturnValue(false);

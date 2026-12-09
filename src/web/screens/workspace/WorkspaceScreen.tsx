@@ -105,7 +105,6 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   /** The node whose suggestions panel this window hid with "Back to node", or null. */
   const [suggestionsHiddenFor, setSuggestionsHiddenFor] = useState<string | null>(null);
   const summaryFailure = useWindowState((s) => s.summaryFailure);
-  const ownSummaryEndId = useRef<string | null>(null);
   /** The incomplete end of this window's last chat answer (MSG-007). */
   const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
@@ -135,7 +134,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const editJson = editKey === null ? "" : inputStore.get(editKey);
   const editing: ResultEdit | null = editJson === "" ? null : JSON.parse(editJson) as ResultEdit;
   const editingResult = editing !== null;
-  const shownSummaryFailure = summaryFailure?.planId === planId && summaryFailure.nodeId === selectedNodeId ? summaryFailure : null;
+  const shownSummaryFailure =
+    summaryFailure !== null && planViewStore.showsNode(summaryFailure.planId, summaryFailure.nodeId) ? summaryFailure : null;
   const summaryNodeDeleted = shownSummaryFailure?.reason === "node_deleted";
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
@@ -224,8 +224,6 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     } else if (request.kind === "suggest") {
       if (end.outcome === "complete") reloadNode(nodeId);
       else if (end.outcome === "failed" && end.reason === null && end.cause !== null) setSuggestFailure({ nodeId, cause: end.cause });
-    } else {
-      ownSummaryEndId.current = end.requestId;
     }
   };
   const requestEndedRef = useRef(requestEnded);
@@ -234,13 +232,13 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
 
   /**
    * A summary completed in any window (TechSpec 2.10 "in jedem Fenster sichtbar"): its node holds an AI draft now, so
-   * the tree row shows "Draft" at once. For an own end already recognized by the window store, ownSummaryEnd loads the
-   * detail after handling the lock. Other windows refresh their displayed detail here.
+   * the tree row shows "Draft" at once. Other windows refresh their displayed detail here. For an own end, also one that
+   * arrives before the `202` answer, ownSummaryEnd loads the detail after handling the lock (`whenForeignEnd`).
    */
   const summaryEnded = (event: AiRequestFinishedEvent) => {
     if (event.planId !== planId || event.outcome !== "complete") return;
     planViewStore.aiDraftChanged(planId, event.nodeId, true);
-    if (ownSummaryEndId.current !== event.requestId) reloadNode(event.nodeId);
+    windowStore.whenForeignEnd(event.requestId, () => reloadNode(event.nodeId));
   };
   const summaryEndedRef = useRef(summaryEnded);
   summaryEndedRef.current = summaryEnded;

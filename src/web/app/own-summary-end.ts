@@ -1,5 +1,5 @@
 import { nodeDetailSchema, releaseResultLockResponseSchema, resultLockResponseSchema } from "../../shared/api-schemas";
-import { ApiError, resultLockedReasonOf, type ApiClient } from "../api/api-client";
+import { ApiError, type ApiClient } from "../api/api-client";
 import { resultEditKey, type InputStore, type ResultEdit } from "../state/input-store";
 import type { PlanViewStore } from "../state/plan-view-store";
 import type { WindowStore } from "../state/window-store";
@@ -44,8 +44,8 @@ export function registerOwnSummaryEnd({ windowStore, planViewStore, inputStore, 
         await api.post(lockUrl, resultLockResponseSchema, {});
         acquiredLock = true;
       } catch (error) {
-        // Refresh the detail to show the actual lock state, even when acquisition was refused.
-        if (resultLockedReasonOf(error) === null) return;
+        // A deleted node needs nothing more (2.4). Otherwise, the detail shows the actual lock state, also after a refusal.
+        if (error instanceof ApiError && error.status === 404) return;
       }
     }
 

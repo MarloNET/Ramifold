@@ -66,6 +66,9 @@ export function createWindowStore() {
   // The stream broadcasts all ends. Only the HTTP response identifies a request as this window's.
   const unclaimedEnds = new Map<string, AiRequestFinishedEvent>();
   const ownRequestEndedListeners = new Set<OwnRequestEndedListener>();
+  // Own requests sent without an answer yet, and actions waiting for them to tell whether an unclaimed end is foreign.
+  let sending = 0;
+  const foreignEndActions = new Map<string, () => void>();
   const notify = () => {
     for (const listener of listeners) listener();
   };
@@ -89,11 +92,34 @@ export function createWindowStore() {
     aiRequestStarted(aiRequest: AiRequestInfo) {
       set({ aiRequest });
     },
+    /** Before the POST of an own request; call the returned function once it is answered (after `ownRequestStarted`). */
+    ownRequestSending() {
+      sending++;
+      let answered = false;
+      return () => {
+        if (answered) return;
+        answered = true;
+        if (--sending > 0) return;
+        const actions = [...foreignEndActions.values()];
+        foreignEndActions.clear();
+        for (const action of actions) action();
+      };
+    },
+    /**
+     * Runs `action` once the finished request `requestId` is known to be another window's: at once while this window
+     * sends no request, else when its requests are answered; never for an own request, even if it ended before its `202`.
+     */
+    whenForeignEnd(requestId: string, action: () => void) {
+      if (!unclaimedEnds.has(requestId)) return;
+      if (sending === 0) action();
+      else foreignEndActions.set(requestId, action);
+    },
     ownRequestStarted(requestId: string, target: OwnRequestTarget) {
       const request = { requestId, ...target };
       const end = unclaimedEnds.get(requestId);
       if (end !== undefined) {
         unclaimedEnds.delete(requestId);
+        foreignEndActions.delete(requestId);
         notifyOwnRequestEnded(request, end);
       } else {
         ownRequests.set(requestId, request);

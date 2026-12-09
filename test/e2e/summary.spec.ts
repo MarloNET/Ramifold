@@ -378,6 +378,45 @@ test.describe("own summary completion in the project list", () => {
   }
 });
 
+// Review finding CR-278-01 (TechSpec 2.10 "Ende im auslösenden Fenster"): the end arrives before the `202` answer; the
+// initiating window still takes the lock first and loads the node once, then opens UI-004.
+test("UI-004.default (DER-59-08): an own end before the 202 answer takes the lock before loading the node", async ({ page, project }) => {
+  await seed(project.dir);
+  await page.addInitScript(() => {
+    const NativeEventSource = window.EventSource;
+    window.EventSource = class extends NativeEventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        this.addEventListener("ai_request_finished", () => {
+          document.documentElement.dataset.summaryFinished = "true";
+        });
+      }
+    };
+  });
+  await openRetrieval(page);
+  await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
+
+  const nodePath = `/api/plans/${RAG.planId}/nodes/${RAG.n2}`;
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if ((pathname === nodePath && request.method() === "GET") || pathname === nodePath + "/result-lock") {
+      calls.push(`${request.method()} ${pathname}`);
+    }
+  });
+  // Hold the `202` answer until the end of the request has reached the window.
+  await page.route(`**${nodePath}/summary/request`, async (route) => {
+    const response = await route.fetch();
+    await expect(page.locator("html")).toHaveAttribute("data-summary-finished", "true", { timeout: 10_000 });
+    await route.fulfill({ response });
+  });
+
+  await summarize(page).click();
+  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible({ timeout: 10_000 });
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
+  expect(calls).toEqual([`POST ${nodePath}/result-lock`, `GET ${nodePath}`]);
+});
+
 test.describe("draft preservation while a summary finishes", () => {
   test.use({ ramifoldEnv: async ({ project }, use) => use({ RAMIFOLD_FAKE_SCENARIO: "slow_10s", RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") }) });
 
