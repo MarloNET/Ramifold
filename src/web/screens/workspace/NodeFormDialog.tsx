@@ -8,8 +8,8 @@ import {
   type TreeNodeDto,
 } from "../../../shared/api-schemas";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
-import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
+import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { NodeDeletedBanner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
@@ -27,7 +27,7 @@ import { messages } from "../../text/messages";
 // stays open with the inputs, and the primary button again is the retry. While the plan is read-only (TechSpec 2.12;
 // also when its own save was rejected with `409 plan_read_only`) the dialog stays open with MSG-005 in its banner, the
 // primary button is `aria-disabled` and does nothing, the fields keep their text, and Cancel, "x" and ESC stay active.
-// MSG-004 and server-down follow with their tasks.
+// A `404 node_not_found` shows MSG-004 instead of MSG-002 (REQ-071). Server-down follows with its task.
 
 const TITLE_ERROR = {
   required: messages["UI-006.titleRequired"],
@@ -71,6 +71,7 @@ export function NodeFormDialog(props: {
   const [titleError, setTitleError] = useState<ValidationRuleName | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
+  const [nodeMissing, setNodeMissing] = useState(false);
   // Guards against a second submit before the state update renders (double click).
   const savingRef = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -104,6 +105,7 @@ export function NodeFormDialog(props: {
     }
     setTitleError(null);
     setSaveFailure(null);
+    setNodeMissing(false);
     savingRef.current = true;
     setSaving(true);
     try {
@@ -116,7 +118,8 @@ export function NodeFormDialog(props: {
         : undefined;
       const titleField = fields?.find((field) => field.field === "title");
       if (titleField !== undefined) showTitleError(titleField.rule);
-      setSaveFailure(saveFailureCauseOf(error));
+      if (isNodeNotFound(error)) setNodeMissing(true);
+      else setSaveFailure(saveFailureCauseOf(error));
     }
   };
 
@@ -133,7 +136,13 @@ export function NodeFormDialog(props: {
       showClose
       onClose={() => !savingRef.current && onClose()}
       banner={
-        readOnly !== null ? <ReadOnlyBanner {...readOnly} /> : saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />
+        readOnly !== null ? (
+          <ReadOnlyBanner {...readOnly} />
+        ) : nodeMissing ? (
+          <NodeDeletedBanner />
+        ) : saveFailure === null ? undefined : (
+          <SaveFailedBanner cause={saveFailure} />
+        )
       }
       footer={
         <>

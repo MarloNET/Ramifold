@@ -100,6 +100,11 @@ export function SaveFailedBanner({ cause }: { cause: SaveFailureCause }) {
   return <Banner variant="error">{messages["MSG-002"](messages[`MSG-002.${cause}`])}</Banner>;
 }
 
+/** MSG-004 for an action on a node deleted in another window (REQ-071). */
+export function NodeDeletedBanner() {
+  return <Banner variant="error">{messages["MSG-004"]}</Banner>;
+}
+
 /** What MSG-005 names: the plan and the node of the rejected action, null when the state was found on opening. */
 export type ReadOnlyNotice = { planTitle: string; affected: { number: string | null; title: string } | null };
 

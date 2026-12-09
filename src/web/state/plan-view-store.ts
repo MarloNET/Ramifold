@@ -10,12 +10,14 @@ export type PlanViewState = {
   /** null while "Loading plan…". */
   view: PlanViewDto | null;
   selectedNodeId: string | null;
+  /** Selected node rejected by the server because it was deleted in another window (MSG-004). */
+  goneNodeId: string | null;
   expandedIds: ReadonlySet<string>;
   /** Detail of the selected node; null while "Loading node…" (TechSpec 2.4). */
   node: NodeDetailDto | null;
 };
 
-const noPlan = (): PlanViewState => ({ planId: null, view: null, selectedNodeId: null, expandedIds: new Set(), node: null });
+const noPlan = (): PlanViewState => ({ planId: null, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null });
 
 type Listener = () => void;
 
@@ -41,19 +43,30 @@ export function createPlanViewStore() {
     },
     /** Opening starts: the tree shows "Loading plan…", the node area is empty. */
     startLoading(planId: string) {
-      set({ planId, view: null, selectedNodeId: null, expandedIds: new Set(), node: null });
+      set({ planId, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null });
     },
     /** After opening the root node is selected and all nodes are expanded (UI-001 "Vorhaben öffnen", DER-19-02). */
     setLoaded(view: PlanViewDto) {
       if (view.planId !== state.planId) return;
       const root = view.nodes.find((node) => node.parentId === null) ?? null;
       const expandedIds = new Set(view.nodes.filter((node) => node.childCount > 0).map((node) => node.id));
-      set({ view, selectedNodeId: root?.id ?? null, expandedIds, node: null });
+      set({ view, selectedNodeId: root?.id ?? null, goneNodeId: null, expandedIds, node: null });
     },
     /** Selecting a node opens it: the node area shows "Loading node…" until its detail is set. */
     select(nodeId: string) {
       if (nodeId === state.selectedNodeId) return;
-      set({ selectedNodeId: nodeId, node: null });
+      set({ selectedNodeId: nodeId, goneNodeId: null, node: null });
+    },
+    /** A 404 for the selected node keeps its stale detail while MSG-004 is shown. */
+    nodeGone(planId: string, nodeId: string) {
+      if (planId !== state.planId || nodeId !== state.selectedNodeId) return;
+      set({ goneNodeId: nodeId });
+    },
+    /** Refreshes the tree after a deleted-node rejection without navigating to another node. */
+    treeReloaded(planId: string, view: PlanViewDto) {
+      if (planId !== state.planId || view.planId !== planId) return;
+      const remaining = new Set(view.nodes.map((node) => node.id));
+      set({ view, expandedIds: new Set([...state.expandedIds].filter((id) => remaining.has(id))) });
     },
     /** The loaded detail; a late answer for a node that is no longer selected is dropped. */
     setNode(planId: string, node: NodeDetailDto) {
@@ -75,7 +88,7 @@ export function createPlanViewStore() {
      */
     nodeAdded(planId: string, tree: TreeNodeDto[], nodeId: string) {
       if (planId !== state.planId || state.view === null) return;
-      set({ view: { ...state.view, nodes: tree }, expandedIds: withAncestors(state.expandedIds, tree, nodeId), selectedNodeId: nodeId, node: null });
+      set({ view: { ...state.view, nodes: tree }, expandedIds: withAncestors(state.expandedIds, tree, nodeId), selectedNodeId: nodeId, goneNodeId: null, node: null });
     },
     /**
      * A node was moved among its siblings (UI-003 "Move up"/"Move down", TechSpec 2.4): the tree of the answer replaces
@@ -122,7 +135,7 @@ export function createPlanViewStore() {
       if (planId !== state.planId || state.view === null) return;
       const remaining = new Set(tree.map((node) => node.id));
       const expandedIds = new Set([...state.expandedIds].filter((id) => remaining.has(id)));
-      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: parentId, node: null });
+      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: parentId, goneNodeId: null, node: null });
     },
     /**
      * A result was saved (UI-004, TechSpec 2.5): the tree of the answer replaces the loaded one, so the tree row shows

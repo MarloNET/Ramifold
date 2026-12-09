@@ -85,6 +85,65 @@ function detail(id: string, title: string): NodeDetailDto {
   };
 }
 
+describe("plan view store deleted node state (DER-61-02, DER-61-03)", () => {
+  const nodes = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(GRANDCHILD, CHILD, 2, 0)];
+
+  it("marks only the selected node as gone and clears the mark when selection changes", () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.nodeGone(PLAN, GRANDCHILD);
+    store.nodeGone("other-plan", CHILD);
+    expect(store.getState().goneNodeId).toBeNull();
+    store.nodeGone(PLAN, CHILD);
+    expect(store.getState().goneNodeId).toBe(CHILD);
+    store.select(GRANDCHILD);
+    expect(store.getState().goneNodeId).toBeNull();
+  });
+
+  it("reloading the tree retains selection, detail and gone state while removing deleted expansion ids", () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    store.setExpanded(new Set([ROOT, CHILD, GRANDCHILD]));
+    store.nodeGone(PLAN, CHILD);
+    const shown = store.getState().node;
+    const reloaded = { ...store.getState().view!, nodes: [treeNode(ROOT, null, 0, 0)] };
+
+    store.treeReloaded("other-plan", reloaded);
+    expect(store.getState().view?.nodes).toEqual(nodes);
+    store.treeReloaded("other-plan", { ...reloaded, planId: "other-plan" });
+    expect(store.getState().view?.nodes).toEqual(nodes);
+    store.treeReloaded(PLAN, reloaded);
+
+    expect(store.getState().view).toEqual(reloaded);
+    expect(store.getState().selectedNodeId).toBe(CHILD);
+    expect(store.getState().node).toBe(shown);
+    expect(store.getState().goneNodeId).toBe(CHILD);
+    expect([...store.getState().expandedIds]).toEqual([ROOT]);
+  });
+
+  it("resets the gone mark when loading starts, a new tree is loaded, or a node is added or deleted", () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.nodeGone(PLAN, CHILD);
+    store.startLoading(PLAN);
+    expect(store.getState().goneNodeId).toBeNull();
+    store.setLoaded({ planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes });
+    store.select(CHILD);
+    store.nodeGone(PLAN, CHILD);
+    expect(store.getState().goneNodeId).toBe(CHILD);
+    store.setLoaded({ planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes });
+    expect(store.getState().goneNodeId).toBeNull();
+    expect(store.getState().selectedNodeId).toBe(ROOT);
+    store.nodeGone(PLAN, ROOT);
+    store.nodeAdded(PLAN, [...nodes, treeNode(NEW, CHILD, 2, 0)], NEW);
+    expect(store.getState().goneNodeId).toBeNull();
+    store.nodeGone(PLAN, NEW);
+    store.nodeDeleted(PLAN, nodes, CHILD);
+    expect(store.getState().goneNodeId).toBeNull();
+  });
+});
+
 describe("plan view store AI draft state (DER-58-01)", () => {
   it("sets the row mark from loaded node detail without changing selection or expansion", () => {
     const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);

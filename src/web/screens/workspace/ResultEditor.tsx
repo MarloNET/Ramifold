@@ -9,8 +9,8 @@ import {
   type SaveResultResponseDto,
 } from "../../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../../shared/validation-rules";
-import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { Banner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
+import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { Banner, NodeDeletedBanner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { ModalDialog } from "../../components/ModalDialog";
@@ -39,8 +39,8 @@ import { messages } from "../../text/messages";
 // UI-004 `read-only`): while the plan is read-only, also after the editor's own `409 plan_read_only`, the field is only
 // readable (text selectable, unchanged in the `inputStore`), "Save as concept", "Save as fixed plan" and "Discard draft"
 // are `aria-disabled` and do nothing, and Ctrl/Cmd+S has no effect; MSG-005 stands above the editor (WorkspaceScreen).
-// The state during a summary (UI-004.disabled) and the error banners MSG-004 after saving and MSG-013 follow with their
-// tasks.
+// A save rejected with `404 node_not_found` shows MSG-004 instead of MSG-002 (REQ-071). The state during a summary
+// (UI-004.disabled) and the error banner MSG-013 follow with their tasks.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -64,7 +64,7 @@ export function ResultEditor(props: {
   const [required, setRequired] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
-  // MSG-004 after "Discard draft" for a node deleted in another window (UI-004.error).
+  // MSG-004 after saving or "Discard draft" for a node deleted in another window (UI-004.error).
   const [nodeNotFound, setNodeNotFound] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // Guards against a second save before the state update renders (double click, Ctrl+S held).
@@ -104,7 +104,8 @@ export function ResultEditor(props: {
           ? validationFailedDetailsSchema.safeParse(error.body.error.details).data?.fields
           : undefined;
       if (fields?.some((f) => f.field === "content")) showRequired();
-      setSaveFailure(saveFailureCauseOf(error));
+      if (isNodeNotFound(error)) setNodeNotFound(true);
+      else setSaveFailure(saveFailureCauseOf(error));
     }
   };
 
@@ -122,7 +123,7 @@ export function ResultEditor(props: {
     try {
       await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId });
     } catch (error) {
-      if (error instanceof ApiError && error.body?.error.code === "node_not_found") setNodeNotFound(true);
+      if (isNodeNotFound(error)) setNodeNotFound(true);
       else setSaveFailure(saveFailureCauseOf(error));
       return;
     }
@@ -152,7 +153,7 @@ export function ResultEditor(props: {
 
   return (
     <section className="result-editor" aria-labelledby="result-editor-heading">
-      {nodeNotFound && <Banner variant="error">{messages["MSG-004"]}</Banner>}
+      {nodeNotFound && <NodeDeletedBanner />}
       {saveFailure !== null && <SaveFailedBanner cause={saveFailure} />}
       <header className="node-header">
         <h1 id="result-editor-heading" className="node-header__title">

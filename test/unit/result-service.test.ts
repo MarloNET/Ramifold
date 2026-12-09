@@ -49,7 +49,7 @@ function setup(state: "writable" | "read_only" = "writable") {
   const aiDraftStore = new AiDraftStore();
   const editLockRegistry = new EditLockRegistry();
   const service = new ResultService({ planRegistry, aiDraftStore, editLockRegistry, clock: { now: () => new Date(at) } });
-  return { service, written, aiDraftStore, editLockRegistry, planRegistry };
+  return { service, plan, written, aiDraftStore, editLockRegistry, planRegistry };
 }
 
 const concept = (content: string) => ({ status: "concept" as const, content, basis: "empty" as const, aiDraftId: null });
@@ -81,6 +81,17 @@ describe("ResultService.saveResult", () => {
     const { service, written } = setup();
     await expect(service.saveResult(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N9", WINDOW_A, concept("x"))).rejects.toBeInstanceOf(NodeNotFoundError);
     expect(written).toEqual([]);
+  });
+
+  it("AC-REQ-071-02: a deleted node returns node_not_found before a stale result lock is considered", async () => {
+    const { service, plan, written, aiDraftStore, editLockRegistry } = setup();
+    editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_A);
+    plan.nodes = plan.nodes.filter((item) => item.id !== NODE);
+
+    await expect(service.saveResult(PLAN_ID, NODE, WINDOW_B, concept("Cross-Encoder verwenden"))).rejects.toBeInstanceOf(NodeNotFoundError);
+
+    expect(written).toEqual([]);
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
   });
 });
 
