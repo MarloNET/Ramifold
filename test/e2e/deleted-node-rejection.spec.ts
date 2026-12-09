@@ -168,6 +168,7 @@ test("UI-003.error (DER-61-02): sending to a deleted node shows MSG-004 and keep
     await expect(banner).toBeVisible();
     await expect(banner).toHaveAttribute("role", "alert");
     await expect(message).toHaveValue("Cross-Encoder verwenden");
+    await expect(other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" })).toBeVisible();
     expect(await checksums(project.dir)).toEqual(before);
     expect(ramifold.stdout()).toBe(stdout);
     expect(ramifold.stderr()).toBe(stderr);

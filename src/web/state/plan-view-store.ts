@@ -38,10 +38,6 @@ export function createPlanViewStore() {
     startLoading(planId: string) {
       set({ planId, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null });
     },
-    /** Leaving the workspace removes the opened plan and its selected-node error. */
-    close() {
-      set({ planId: null, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null });
-    },
     /** After opening the root node is selected and all nodes are expanded (UI-001 "Vorhaben öffnen", DER-19-02). */
     setLoaded(view: PlanViewDto) {
       if (view.planId !== state.planId) return;

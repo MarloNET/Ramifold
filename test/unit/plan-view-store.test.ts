@@ -111,6 +111,8 @@ describe("plan view store deleted node state (DER-61-02, DER-61-03)", () => {
 
     store.treeReloaded("other-plan", reloaded);
     expect(store.getState().view?.nodes).toEqual(nodes);
+    store.treeReloaded("other-plan", { ...reloaded, planId: "other-plan" });
+    expect(store.getState().view?.nodes).toEqual(nodes);
     store.treeReloaded(PLAN, reloaded);
 
     expect(store.getState().view).toEqual(reloaded);
@@ -120,7 +122,7 @@ describe("plan view store deleted node state (DER-61-02, DER-61-03)", () => {
     expect([...store.getState().expandedIds]).toEqual([ROOT]);
   });
 
-  it("resets the gone mark when loading starts, a new tree is loaded, a node is added or deleted, or the plan closes", () => {
+  it("resets the gone mark when loading starts, a new tree is loaded, or a node is added or deleted", () => {
     const store = loadedStore(nodes);
     store.select(CHILD);
     store.nodeGone(PLAN, CHILD);
@@ -139,9 +141,6 @@ describe("plan view store deleted node state (DER-61-02, DER-61-03)", () => {
     store.nodeGone(PLAN, NEW);
     store.nodeDeleted(PLAN, nodes, CHILD);
     expect(store.getState().goneNodeId).toBeNull();
-    store.nodeGone(PLAN, CHILD);
-    store.close();
-    expect(store.getState()).toMatchObject({ planId: null, selectedNodeId: null, goneNodeId: null });
   });
 });
 
