@@ -7,6 +7,7 @@ export const messages = {
   "AppHeader.dataNotice": "Data notice",
   "AppHeader.simulatedAi": "Simulated AI",
   "AppHeader.simulatedAiTooltip": "AI answers are simulated and do not come from a real AI.",
+  "AppHeader.readOnly": "Read-only",
   "AppHeader.breadcrumb": "Breadcrumb",
   "AppHeader.projects": "Projects",
 
@@ -24,9 +25,11 @@ export const messages = {
   "MSG-002.disk_full": "The disk is full.",
   "MSG-002.file_system_error": "A file system error occurred. Details are in the terminal and the error log.",
   "MSG-002.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
-  // MSG-005 (read-only, TechSpec 2.12) with the title of the plan; the line "Affected: …" follows with task #139.
+  // MSG-005 (read-only, TechSpec 2.12) with the title of the plan, and the line "Affected: …" when the rejected action
+  // was about a node (the root without number).
   "MSG-005": (planTitle: string) =>
     `"${planTitle}" was changed outside Ramifold. What this window shows may be out of date. Nothing was saved, and this project is read-only until you restart Ramifold. Copy any text you want to keep now: restarting discards everything that is not saved, including the text in this window. Reloading this window is not enough. Then restart Ramifold in the terminal to load the changed version.`,
+  "MSG-005.affected": (number: string | null, title: string) => (number === null ? `Affected: ${title}` : `Affected: ${number} ${title}`),
   "MSG-004": "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
   // MSG-007 (only chat messages) with the short text of its cause (MSG-015.<code>), which ends with its own full stop.
   "MSG-007": (cause: string) => `The AI answer is incomplete. Cause: ${cause} Your message is kept; use "Send again" to ask again.`,

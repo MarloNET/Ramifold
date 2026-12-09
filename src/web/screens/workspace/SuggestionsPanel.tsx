@@ -12,7 +12,7 @@ import {
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
 import { ApiError, type ApiClient } from "../../api/api-client";
-import { Banner } from "../../components/Banner";
+import { Banner, ReadOnlyBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { showToast } from "../../components/ToastRegion";
@@ -45,6 +45,9 @@ import { messages } from "../../text/messages";
 // "Back to node" (task #125, `SuggestionsToggle`): a text button next to the node title while the node has open
 // suggestions and no suggestion request runs for it; it hides the panel and then reads "Show suggestions (n)", which
 // shows it again. Hiding discards nothing: the suggestions stay in the instance and changed cards in the inputStore.
+// read-only (TechSpec 2.12, UI-005 "Zustand read-only"): while the plan is read-only the banner of the panel shows
+// MSG-005, "Accept", "Accept all", "Discard", "Discard all" and "Discard" in the question are `aria-disabled` and do
+// nothing; the cards keep their text to read and copy.
 
 type CardValues = { title: string; objective: string };
 type AcceptEntry = { suggestion: SuggestionDto; values: CardValues };
@@ -76,8 +79,10 @@ export function SuggestionsPanel(props: {
   onSuggestionGone: () => void;
   /** `save_failed` after nodes were created: load tree and suggestions anew; the open suggestions, null if not loaded. */
   onPartlyAccepted: () => Promise<readonly SuggestionDto[] | null>;
+  /** MSG-005 while the plan is read-only, null otherwise. */
+  readOnly?: ReadOnlyNotice | null;
 }) {
-  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onDiscarded, onSuggestionGone, onPartlyAccepted } = props;
+  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onDiscarded, onSuggestionGone, onPartlyAccepted, readOnly = null } = props;
   /** The suggestion being accepted, or null. */
   const [accepting, setAccepting] = useState<string | null>(null);
   /** An "Accept all" request runs. */
@@ -245,8 +250,10 @@ export function SuggestionsPanel(props: {
       </div>
     );
   }
-  if (suggestions === null || suggestions.length === 0) return error === null ? null : <Banner variant="error">{error}</Banner>;
-  const busy = accepting !== null || acceptingAll || discarding;
+  const errorBanner = readOnly !== null ? <ReadOnlyBanner {...readOnly} /> : error === null ? null : <Banner variant="error">{error}</Banner>;
+  if (suggestions === null || suggestions.length === 0) return error === null ? null : errorBanner;
+  // Disabled while a request of the panel runs and while the plan is read-only.
+  const busy = accepting !== null || acceptingAll || discarding || readOnly !== null;
   return (
     <section className="node-section suggestions" aria-labelledby="suggestions-heading">
       <div className="node-section__head">
@@ -269,7 +276,7 @@ export function SuggestionsPanel(props: {
         </div>
       </div>
       <p className="suggestions__hint">{messages["UI-005.count"](suggestions.length)}</p>
-      {error !== null && <Banner variant="error">{error}</Banner>}
+      {errorBanner}
       {suggestions.map((suggestion, index) => (
         <SuggestionCard
           key={suggestion.suggestionId}
@@ -293,6 +300,7 @@ export function SuggestionsPanel(props: {
         <ModalDialog
           title={messages["UI-005.discardAllTitle"]}
           onClose={() => setConfirmDiscardAll(false)}
+          banner={readOnly === null ? undefined : <ReadOnlyBanner {...readOnly} />}
           footer={
             <>
               <Button className="button" onPress={() => setConfirmDiscardAll(false)} autoFocus>
@@ -300,7 +308,9 @@ export function SuggestionsPanel(props: {
               </Button>
               <Button
                 className="button button--primary"
+                aria-disabled={readOnly !== null || undefined}
                 onPress={() => {
+                  if (readOnly !== null) return;
                   setConfirmDiscardAll(false);
                   void discard(suggestions.map((suggestion) => suggestion.suggestionId), null);
                 }}

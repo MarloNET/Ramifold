@@ -34,7 +34,7 @@ function setup() {
     planRegistry: {
       getLoaded: async () => {
         if (loadError !== null) throw loadError;
-        return { state: "writable", planId: PLAN_ID, plan, stamp: null as never };
+        return { state: "writable", planId: PLAN_ID, plan, stamp: null as never, detectedAt: null };
       },
     },
     areaStore: { readSessionEntry: async () => null },

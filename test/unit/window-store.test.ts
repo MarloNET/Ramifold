@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AiRequestInfo } from "../../src/shared/sse-events";
 import { aiRequestIn, createWindowStore } from "../../src/web/state/window-store";
 
@@ -37,5 +37,104 @@ describe("windowStore saveFailure", () => {
     expect(store.getState().saveFailure).toEqual(failure);
     store.setSaveFailure(null);
     expect(store.getState().saveFailure).toBeNull();
+  });
+});
+
+describe("windowStore own AI requests", () => {
+  const { requestId, planId, nodeId } = request;
+  const kinds = ["chat", "suggest", "summarize"] as const;
+
+  it.each(kinds)("delivers the end of an accepted %s request once and clears ownership", (kind) => {
+    const store = createWindowStore();
+    const ended = vi.fn();
+    const own = { kind, planId, nodeId };
+    const end = { requestId, ...own, outcome: "complete", saved: true, cause: null, reason: null } as const;
+    store.onOwnRequestEnded(ended);
+
+    store.aiRequestStarted({ ...request, kind });
+    expect(store.isOwnRequest(requestId)).toBe(false);
+    store.ownRequestStarted(requestId, own);
+    expect(store.isOwnRequest(requestId)).toBe(true);
+    expect(store.isOwnRequest("other-request")).toBe(false);
+    expect(ended).not.toHaveBeenCalled();
+
+    store.aiRequestFinished(end);
+    expect(store.isOwnRequest(requestId)).toBe(false);
+    expect(ended).toHaveBeenCalledExactlyOnceWith({ requestId, ...own }, end);
+  });
+
+  it.each(kinds)("matches an early %s end by ID even after another request ends", (kind) => {
+    const store = createWindowStore();
+    const ended = vi.fn();
+    const own = { kind, planId, nodeId };
+    const end = { requestId, ...own, outcome: "aborted", saved: true, cause: null, reason: null } as const;
+    store.onOwnRequestEnded(ended);
+
+    store.aiRequestFinished(end);
+    store.aiRequestFinished({ ...end, requestId: "other-request" });
+    expect(ended).not.toHaveBeenCalled();
+
+    store.ownRequestStarted(requestId, own);
+    expect(store.isOwnRequest(requestId)).toBe(false);
+    expect(ended).toHaveBeenCalledExactlyOnceWith({ requestId, ...own }, end);
+  });
+
+  it("reports an accepted summary before its start event and only for its plan and node", () => {
+    const store = createWindowStore();
+    const own = { kind: "summarize", planId, nodeId } as const;
+
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(false);
+    store.ownRequestStarted(requestId, own);
+    expect(store.getState().aiRequest).toBeNull();
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(true);
+    expect(store.summaryRunningIn("other-plan", nodeId)).toBe(false);
+    expect(store.summaryRunningIn(planId, "other-node")).toBe(false);
+
+    store.aiRequestStarted({ ...request, kind: "summarize" });
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(true);
+    store.aiRequestFinished({ requestId, ...own, outcome: "complete", saved: true, cause: null, reason: null });
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(false);
+  });
+
+  it("reports an instance summary from another window without attributing ownership", () => {
+    const store = createWindowStore();
+    store.ownRequestStarted(requestId, { kind: "chat", planId, nodeId });
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(false);
+
+    store.aiRequestStarted({ ...request, requestId: "other-request", kind: "summarize" });
+    expect(store.summaryRunningIn(planId, nodeId)).toBe(true);
+    expect(store.isOwnRequest("other-request")).toBe(false);
+  });
+});
+
+// The state "read-only" per plan (TechSpec 2.12 UI-003.read-only; task #140): from `readOnly` in answers and from
+// `409 plan_read_only`; the node of the last rejected action is "Affected" in MSG-005.
+describe("readOnlyPlans", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9RWP1";
+  const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9RWA4";
+
+  it("is empty at the start", () => {
+    expect(createWindowStore().getState().readOnlyPlans.size).toBe(0);
+  });
+
+  it("holds the plan with the node of the rejected action; opening without a node keeps that node", () => {
+    const store = createWindowStore();
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    store.planReadOnly(planId, nodeId);
+    expect(store.getState().readOnlyPlans.get(planId)).toEqual({ affectedNodeId: nodeId });
+    store.planReadOnly(planId, null);
+    expect(store.getState().readOnlyPlans.get(planId)).toEqual({ affectedNodeId: nodeId });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("an opening detects the state without a node; a later rejection names its node; other plans are not affected", () => {
+    const store = createWindowStore();
+    store.planReadOnly(planId, null);
+    expect(store.getState().readOnlyPlans.get(planId)).toEqual({ affectedNodeId: null });
+    store.planReadOnly(planId, nodeId);
+    expect(store.getState().readOnlyPlans.get(planId)).toEqual({ affectedNodeId: nodeId });
+    expect(store.getState().readOnlyPlans.has("01JDQ7Z8M3A6Y2W4X5V7T9RWP2")).toBe(false);
   });
 });
