@@ -34,8 +34,9 @@ import { messages } from "../../text/messages";
 // (`discardAiDraftId: null` without an AI draft), and the server frees the lock of the window; so does a successful
 // save (TechSpec 2.5, DER-62-05). A failed save shows MSG-002 with its cause at the top of the editor
 // (UI-004.error, TechSpec 2.0): the editor stays open, the text stays editable in the field and in the window's
-// `inputStore`, and saving again is the retry. The state during a summary (UI-004.disabled) and the error banners
-// MSG-004, -005, -013 follow with their tasks.
+// `inputStore`, and saving again is the retry. A failed "Discard draft" keeps the editor open the same way, with MSG-004
+// for a node deleted in another window and MSG-002 otherwise (TechSpec 2.0, 2.5 UI-004.error). The state during a summary
+// (UI-004.disabled) and the error banners MSG-004 after saving, MSG-005 and MSG-013 follow with their tasks.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -56,6 +57,8 @@ export function ResultEditor(props: {
   const [required, setRequired] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
+  // MSG-004 after "Discard draft" for a node deleted in another window (UI-004.error).
+  const [nodeNotFound, setNodeNotFound] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // Guards against a second save before the state update renders (double click, Ctrl+S held).
   const savingRef = useRef(false);
@@ -80,6 +83,7 @@ export function ResultEditor(props: {
     }
     setRequired(false);
     setSaveFailure(null);
+    setNodeNotFound(false);
     savingRef.current = true;
     setSaving(true);
     try {
@@ -97,11 +101,24 @@ export function ResultEditor(props: {
     }
   };
 
-  /** Ends the edit in the instance first, which frees the lock of this window and removes an AI draft it started from. */
+  /**
+   * Ends the edit in the instance first, which frees the lock of this window and removes an AI draft it started from.
+   * If that fails, the editor stays open with the text and its `inputStore` entry, and shows UI-004.error: MSG-004 for a
+   * node deleted in another window, MSG-002 with its cause otherwise; a network error switches the window to server-down.
+   */
   const close = async () => {
+    setConfirmDiscard(false);
+    setNodeNotFound(false);
+    setSaveFailure(null);
     const url = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
     const discardAiDraftId = basis === "ai_draft" ? aiDraftId : null;
-    if (!(await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId }).then(() => true, () => false))) return;
+    try {
+      await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId });
+    } catch (error) {
+      if (error instanceof ApiError && error.body?.error.code === "node_not_found") setNodeNotFound(true);
+      else setSaveFailure(saveFailureCauseOf(error));
+      return;
+    }
     onClose();
   };
 
@@ -128,6 +145,7 @@ export function ResultEditor(props: {
 
   return (
     <section className="result-editor" aria-labelledby="result-editor-heading">
+      {nodeNotFound && <Banner variant="error">{messages["MSG-004"]}</Banner>}
       {saveFailure !== null && <SaveFailedBanner cause={saveFailure} />}
       <header className="node-header">
         <h1 id="result-editor-heading" className="node-header__title">

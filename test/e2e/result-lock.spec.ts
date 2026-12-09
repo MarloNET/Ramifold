@@ -538,3 +538,76 @@ test.describe("releasing the lock (task #137, TechSpec 2.5 Freigabe)", () => {
     await a.page.context().close();
   });
 });
+
+test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-004.error)", () => {
+  test.use({ expectedConsoleErrors: [/status of (404|500)/] });
+
+  const confirmDiscard = (page: Page) => page.getByRole("dialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard" });
+
+  test("UI-004.error: window B deletes the node while A edits it; Discard draft in A shows MSG-004, the editor stays open with the text", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await seed(project.dir);
+    await openEmbedding(page);
+    await editResult(page).click();
+    await resultField(page).fill(`${CONCEPT_22}\n${ADDED_LINE}`);
+
+    const b = await secondWindow(browser, baseURL!);
+    await openEmbedding(b.page);
+    await b.page.getByRole("button", { name: "Delete", exact: true }).click();
+    await b.page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+    await expect(tree(b.page).getByRole("row", { name: "2.2 Embedding-Modell, Concept", exact: true })).toHaveCount(0);
+
+    const release = page.waitForResponse((response) => response.request().method() === "DELETE" && response.url().endsWith("/result-lock"));
+    await discardDraft(page).click();
+    await confirmDiscard(page).click();
+    expect((await release).status()).toBe(404);
+    await expect(page.getByRole("alert")).toHaveText(
+      "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
+    );
+    await expect(page.getByRole("dialog", { name: "Discard the draft?" })).toHaveCount(0);
+    await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding-Modell");
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-004.error-node-deleted");
+    expect(b.consoleErrors).toEqual([]);
+    await b.page.context().close();
+  });
+
+  test("UI-004.error: 500 on DELETE result-lock shows MSG-002 with cause unknown; the editor and its inputStore entry stay, Discard draft again is the retry", async ({
+    page,
+    project,
+  }) => {
+    await seed(project.dir);
+    await openEmbedding(page);
+    await editResult(page).click();
+    await resultField(page).fill(`${CONCEPT_22}\n${ADDED_LINE}`);
+    await page.route("**/result-lock", (route) =>
+      route.request().method() === "DELETE"
+        ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal_error" } }) })
+        : route.fallback(),
+    );
+
+    await discardDraft(page).click();
+    await confirmDiscard(page).click();
+    await expect(page.getByRole("alert")).toHaveText(
+      "Your change was not saved. Cause: An unknown error occurred. Details are in the terminal and the error log. Your input is still here; you can try again.",
+    );
+    await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
+    await expectNoAxeViolations(page);
+
+    // The inputStore entry is unchanged: the row keeps its draft mark, and opening 2.2 again shows UI-004 with the text.
+    await openNode(page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    await openNode(page, "2.2 Embedding-Modell, Concept, Draft", "2.2 Embedding-Modell");
+    await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
+
+    await page.unroute("**/result-lock");
+    await discardDraft(page).click();
+    await confirmDiscard(page).click();
+    await expect(resultField(page)).toHaveCount(0);
+    await expect(resultContent(page)).not.toContainText(ADDED_LINE);
+  });
+});
