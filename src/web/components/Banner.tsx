@@ -99,3 +99,20 @@ export function ResultLockedBanner({ onCheckAgain }: { onCheckAgain: () => void 
 export function SaveFailedBanner({ cause }: { cause: SaveFailureCause }) {
   return <Banner variant="error">{messages["MSG-002"](messages[`MSG-002.${cause}`])}</Banner>;
 }
+
+/** What MSG-005 names: the plan and the node of the rejected action, null when the state was found on opening. */
+export type ReadOnlyNotice = { planTitle: string; affected: { number: string | null; title: string } | null };
+
+/**
+ * MSG-005 in the state "read-only" (TechSpec 2.12, 2.16): permanent error banner without a close button, above the node
+ * head of UI-003, at the top of UI-004 and in the dialogs UI-005, UI-006, UI-007, UI-010; with "Affected: <number>
+ * <title>" as its own line when the rejected action was about a node.
+ */
+export function ReadOnlyBanner({ planTitle, affected }: ReadOnlyNotice) {
+  return (
+    <Banner variant="error">
+      <p className="banner__line">{messages["MSG-005"](planTitle)}</p>
+      {affected !== null && <p className="banner__line">{messages["MSG-005.affected"](affected.number, affected.title)}</p>}
+    </Banner>
+  );
+}

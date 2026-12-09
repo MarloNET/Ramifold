@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import {
   errorBodySchema,
+  planReadOnlyDetailsSchema,
   resultLockedDetailsSchema,
   saveFailedDetailsSchema,
   type ErrorBodyDto,
@@ -12,6 +13,8 @@ import type { WindowStore } from "../state/window-store";
 // fetch with instance, window and request id headers (TechSpec 2.0, 2.2). Network errors and
 // `409 instance_mismatch` switch the window to server-down. Every call gets a new request id, so "Retry" after MSG-002
 // (sending again) is a new request that the IdempotencyCache never answers with the stored failure (TechSpec 2.0).
+// The state "read-only" (TechSpec 2.12) comes from the answers: `readOnly` in GET of a plan or a node marks the plan,
+// `409 plan_read_only` marks it with the node of the action ("Affected" in MSG-005; for "Add child" the parent).
 
 export class ApiError extends Error {
   constructor(
@@ -80,10 +83,33 @@ export class ApiClient {
       if (response.status === 409 && errorBody.success && errorBody.data.error.code === "instance_mismatch") {
         this.store.setServerDown();
       }
+      if (response.status === 409 && errorBody.success && errorBody.data.error.code === "plan_read_only") {
+        const target = planTargetOf(path, body);
+        const planId = planReadOnlyDetailsSchema.safeParse(errorBody.data.error.details).data?.planId ?? target?.planId;
+        if (planId !== undefined) this.store.planReadOnly(planId, target?.nodeId ?? null);
+      }
       throw new ApiError(response.status, errorBody.success ? errorBody.data : null);
     }
-    return schema.parse(json);
+    const parsed: z.infer<S> = schema.parse(json);
+    if (method === "GET" && isReadOnlyAnswer(json)) {
+      const target = planTargetOf(path, body);
+      if (target !== null) this.store.planReadOnly(target.planId, null);
+    }
+    return parsed;
   }
+}
+
+/** The plan of a request path and the node the action is about: the node of the path, for "Add child" the parent. */
+function planTargetOf(path: string, body: unknown): { planId: string; nodeId: string | null } | null {
+  const match = /^\/api\/plans\/([^/?]+)(\/nodes(?:\/([^/?]+))?)?/.exec(path);
+  if (match === null) return null;
+  const parentId = match[2] !== undefined && match[3] === undefined ? (body as { parentId?: unknown } | undefined)?.parentId : undefined;
+  return { planId: match[1]!, nodeId: match[3] ?? (typeof parentId === "string" ? parentId : null) };
+}
+
+/** An answer of GET /api/plans/:planId or GET …/nodes/:nodeId for a plan changed from outside (`readOnly` set). */
+function isReadOnlyAnswer(json: unknown): boolean {
+  return typeof json === "object" && json !== null && "readOnly" in json && json.readOnly !== null && json.readOnly !== undefined;
 }
 
 /** The cause in MSG-002: a cause of `500 save_failed` or `unknown` for an unexpected error (TechSpec 2.0, KL-04). */

@@ -63,7 +63,8 @@ export async function startTestApp(
   const simulated = options.simulated ?? false;
   // The check of Claude Code is done and positive: `connected` follows at once.
   const agent = { finding: { status: "ok", version: "2.1.300" } as const, whenChecked: () => Promise.resolve() };
-  const windowHub = new WindowHub({ instanceId: TEST_INSTANCE_ID, simulated, agent });
+  const editLockRegistry = new EditLockRegistry();
+  const windowHub = new WindowHub({ instanceId: TEST_INSTANCE_ID, simulated, agent, editLockRegistry });
   const paths = areaPaths(projectFolder);
   const errorLines: string[] = [];
   const errorReporter = new ErrorReporter({
@@ -91,7 +92,6 @@ export async function startTestApp(
   const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, windowHub, agent: agentGateway, errorReporter });
   const aiDraftStore = new AiDraftStore();
   const suggestionStore = new SuggestionStore();
-  const editLockRegistry = new EditLockRegistry();
   const treeEditService = new TreeEditService({ planRegistry, aiDraftStore, suggestionStore, editLockRegistry, aiRequestCoordinator, areaStore });
   const suggestionService = new SuggestionService({
     planRegistry,

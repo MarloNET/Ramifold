@@ -1,10 +1,16 @@
+import { systemClock, type TimerClock } from "../clock";
+
 // Result locks per node (TechSpec 2.5 "Bearbeitungssperre", 2.10, 3.3; REQ-071, REQ-073), in memory only: they belong
 // to the instance and are empty after a restart. One lock per result (key `planId/nodeId`) with the `windowId` of the
 // window that took it with "Edit result" or "Review AI draft" (states `free`, `held`, `releasing`). Independent of it,
 // the flag `summaryRunning`: while a summary runs for a node, its result is `summary_running` for every window, and
-// that takes precedence over the lock of a window. Reading never waits for the WriteQueue. Deleting a node drops its
-// lock; releasing a held lock after saving, discarding and after the end of the window's SSE stream (`releasing`)
-// follows with task #137.
+// that takes precedence over the lock of a window. Reading never waits for the WriteQueue. The lock is free again
+// after saving or discarding (`release` by the holder) and when the node is deleted; once the SSE stream of the window
+// ended (`windowClosed`), its locks are `releasing` and free `RESULT_LOCK_RELEASE_DELAY_MS` later. A window never comes
+// back (window ids are never reused), the delay only absorbs short sequences on closing.
+
+/** Delay between the end of a window's SSE stream and the release of its locks (TechSpec 2.5; baseline: at most ~15 s). */
+export const RESULT_LOCK_RELEASE_DELAY_MS = 2000;
 
 export type ResultLockView = "free" | "mine" | "other_window" | "summary_running";
 
@@ -14,6 +20,8 @@ type EditLock = { windowId: string; state: "held" | "releasing" };
 export class EditLockRegistry {
   private readonly summaries = new Set<string>();
   private readonly locks = new Map<string, EditLock>();
+
+  constructor(private readonly clock: Pick<TimerClock, "setTimeout"> = systemClock) {}
 
   /** Set by SummaryService once the summary request of the node holds the slot (TechSpec 2.10 "Während der Anfrage"). */
   setSummaryRunning(planId: string, nodeId: string): void {
@@ -45,6 +53,26 @@ export class EditLockRegistry {
     const lock = this.locks.get(key);
     if (lock === undefined) return "free";
     return lock.windowId === windowId ? "mine" : "other_window";
+  }
+
+  /** Transition `held → free` after saving or discarding (TechSpec 2.5): only the window that holds the lock frees it. */
+  release(planId: string, nodeId: string, windowId: string): void {
+    const key = keyOf(planId, nodeId);
+    if (this.locks.get(key)?.windowId === windowId) this.locks.delete(key);
+  }
+
+  /**
+   * Reported by WindowHub when the SSE stream of window `windowId` ended (TechSpec 2.2, 2.5): its locks become
+   * `releasing`, still held against other windows, and are free after `RESULT_LOCK_RELEASE_DELAY_MS`. A lock that was
+   * dropped meanwhile (node deleted) and taken by another window stays with that window.
+   */
+  windowClosed(windowId: string): void {
+    const releasing = [...this.locks].filter(([, lock]) => lock.windowId === windowId);
+    if (releasing.length === 0) return;
+    for (const [, lock] of releasing) lock.state = "releasing";
+    this.clock.setTimeout(() => {
+      for (const [key, lock] of releasing) if (this.locks.get(key) === lock) this.locks.delete(key);
+    }, RESULT_LOCK_RELEASE_DELAY_MS);
   }
 
   /** Drops the locks of deleted nodes (TechSpec 2.4 "Löschen" (3), 2.5 "held → free: Knoten gelöscht", DER-28-06). */

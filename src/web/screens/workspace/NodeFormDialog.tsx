@@ -9,7 +9,7 @@ import {
 } from "../../../shared/api-schemas";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
 import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { SaveFailedBanner } from "../../components/Banner";
+import { ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { messages } from "../../text/messages";
@@ -24,8 +24,10 @@ import { messages } from "../../text/messages";
 // While the request runs, the button shows "Saving…", the fields are locked and closing is ignored. On success the
 // caller closes the dialog and shows the toast. Cancel, "x" and ESC close without change; React Aria returns the focus
 // to the node action. A failed save shows MSG-002 with its cause in the dialog (UI-006.error, TechSpec 2.0): the dialog
-// stays open with the inputs, and the primary button again is the retry. MSG-004, MSG-005, read-only and server-down
-// follow with their tasks.
+// stays open with the inputs, and the primary button again is the retry. While the plan is read-only (TechSpec 2.12;
+// also when its own save was rejected with `409 plan_read_only`) the dialog stays open with MSG-005 in its banner, the
+// primary button is `aria-disabled` and does nothing, the fields keep their text, and Cancel, "x" and ESC stay active.
+// MSG-004 and server-down follow with their tasks.
 
 const TITLE_ERROR = {
   required: messages["UI-006.titleRequired"],
@@ -57,8 +59,10 @@ export function NodeFormDialog(props: {
   onAdded: (added: AddNodeResponseDto) => void;
   onRenamed: (tree: TreeNodeDto[]) => void;
   onObjectiveChanged: (tree: TreeNodeDto[], objective: string) => void;
+  /** MSG-005 while the plan is read-only, null otherwise. */
+  readOnly?: ReadOnlyNotice | null;
 }) {
-  const { api, planId, mode, onClose, onAdded, onRenamed, onObjectiveChanged } = props;
+  const { api, planId, mode, onClose, onAdded, onRenamed, onObjectiveChanged, readOnly = null } = props;
   const { node, kind } = mode;
   const hasTitle = kind !== "edit-objective";
   const hasObjective = kind !== "rename";
@@ -90,7 +94,7 @@ export function NodeFormDialog(props: {
   };
 
   const submit = async () => {
-    if (savingRef.current) return;
+    if (savingRef.current || readOnly !== null) return;
     if (hasTitle) {
       const checked = titleRule(title);
       if (!checked.valid) {
@@ -128,7 +132,9 @@ export function NodeFormDialog(props: {
       title={DIALOG_TITLE[kind](node.number, node.title)}
       showClose
       onClose={() => !savingRef.current && onClose()}
-      banner={saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />}
+      banner={
+        readOnly !== null ? <ReadOnlyBanner {...readOnly} /> : saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />
+      }
       footer={
         <>
           <Button className="button" onPress={() => !savingRef.current && onClose()}>
@@ -138,7 +144,7 @@ export function NodeFormDialog(props: {
           <button
             type="button"
             className="button button--primary"
-            aria-disabled={saving || undefined}
+            aria-disabled={saving || readOnly !== null || undefined}
             aria-busy={saving || undefined}
             data-pending={saving || undefined}
             onClick={() => void submit()}

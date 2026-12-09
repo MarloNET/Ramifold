@@ -7,7 +7,7 @@ import {
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import { ApiError, resultLockedReasonOf, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
-import { Banner, ResultLockedBanner, SummaryFailedBanner } from "../../components/Banner";
+import { Banner, ResultLockedBanner, SummaryFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
@@ -43,11 +43,15 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // with "being edited in another window", and "Edit result" and "Summarize with AI" `aria-disabled` and described by that
 // text; the saved result stays readable, title and objective stay editable (A-UX-05). There is no live update: only
 // "Check again" (`GET …/result-lock`) or opening the node again changes the view; once the lock is free, the banner goes
-// and both actions are active, and the focus moves to "Edit result". Only the running summary itself (`aiRequest`, live
-// in every window) disables both: `summary_running` from the node detail or a `409 result_locked` is a view from
-// during the request, so once no summary of the node runs any more the section checks the lock anew (TechSpec 2.10
-// "Ende": unchanged and editable again after a failed or stopped summary). An unexpected error while taking the lock
-// shows MSG-002 like a failed write (TechSpec 2.0). MSG-003 follows with its task.
+// and both actions are active, and the focus moves to "Edit result". Saving and discarding release the lock of the
+// window (task #137), so the section treats a `mine` of an older node detail as `free`. Only the running summary
+// itself (`aiRequest`, live in every window) disables both: `summary_running` from the node detail or a
+// `409 result_locked` is a view from during the request, so once no summary of the node runs any more the section
+// checks the lock anew (TechSpec 2.10 "Ende": unchanged and editable again after a failed or stopped summary). An
+// unexpected error while taking the lock shows MSG-002 like a failed write (TechSpec 2.0). MSG-003 follows with its task.
+// While the plan is read-only (TechSpec 2.12) "Edit result" and "Summarize with AI" are `aria-disabled` and activating
+// them does nothing; the result stays readable. An open UI-010 stays open with MSG-005 and "Summarize and replace"
+// disabled.
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -65,6 +69,8 @@ export function ResultSection(props: {
   editResultRef?: Ref<HTMLButtonElement>;
   /** The cause of this window's last failed summary of the node (MSG-016), null without one. */
   summaryFailure?: CauseCode | null;
+  /** MSG-005 while the plan is read-only, null otherwise. */
+  readOnly?: ReadOnlyNotice | null;
 }) {
   const {
     api,
@@ -79,6 +85,7 @@ export function ResultSection(props: {
     onSummaryRequested,
     editResultRef,
     summaryFailure = null,
+    readOnly = null,
   } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
@@ -90,10 +97,13 @@ export function ResultSection(props: {
   // The lock as this window last checked it ("Check again", `409 result_locked`), valid while the node detail still has
   // the `resultLock` it was checked against; opening the node again mounts the section anew.
   const [checkedLock, setCheckedLock] = useState<{ basedOn: ResultLockDto; resultLock: ResultLockDto } | null>(null);
-  const lock = checkedLock !== null && checkedLock.basedOn === resultLock ? checkedLock.resultLock : resultLock;
+  const viewed = checkedLock !== null && checkedLock.basedOn === resultLock ? checkedLock.resultLock : resultLock;
+  // The section shows only without an edit of this window (opening rule, TechSpec 2.5), and saving or discarding the
+  // edit released the lock (DER-62-05): a `mine` from a node detail loaded during the edit is from before the release.
+  const lock = viewed === "mine" ? "free" : viewed;
   const otherWindow = lock === "other_window";
   const summaryRunning = aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id;
-  const editDisabled = summaryRunning || otherWindow;
+  const editDisabled = summaryRunning || otherWindow || readOnly !== null;
   const lockNoteId = useId();
   const editResultButton = useRef<HTMLButtonElement | null>(null);
   const lockUrl = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
@@ -190,7 +200,7 @@ export function ResultSection(props: {
       {summaryFailure !== null && <SummaryFailedBanner cause={summaryFailure} />}
       {otherWindow && <ResultLockedBanner onCheckAgain={() => void checkAgain()} />}
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}
-      {aiDraft !== null && (lock === "free" || lock === "mine") && (
+      {aiDraft !== null && lock === "free" && (
         <Banner variant="info">
           <div className="result-draft-notice">
             <span>{messages["UI-003.aiDraftNotice"]}</span>
@@ -253,6 +263,7 @@ export function ResultSection(props: {
       {replaceDialog && (
         <ReplaceDraftDialog
           node={node}
+          readOnly={readOnly}
           onKeep={() => setReplaceDialog(false)}
           onReplace={() => {
             setReplaceDialog(false);

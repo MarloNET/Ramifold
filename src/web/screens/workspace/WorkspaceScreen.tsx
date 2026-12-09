@@ -16,7 +16,15 @@ import { ApiError, saveFailureCauseOf, type ApiClient } from "../../api/api-clie
 import { onAiRequestFinished } from "../../api/event-stream-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
-import { AgentFindingBanner, Banner, ChatIncompleteBanner, SaveFailedBanner, SuggestionsFailedBanner } from "../../components/Banner";
+import {
+  AgentFindingBanner,
+  Banner,
+  ChatIncompleteBanner,
+  ReadOnlyBanner,
+  SaveFailedBanner,
+  SuggestionsFailedBanner,
+  type ReadOnlyNotice,
+} from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
@@ -74,6 +82,12 @@ import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 // A failed write of a node action in UI-003 ("Move up"/"Move down" here, "Send", "Suggest sub-items" and "Summarize
 // with AI" in their sections) shows MSG-002 with its cause above the node head (`windowStore.saveFailure`, UI-003.error,
 // TechSpec 2.0, 2.4) until the next attempt or another node.
+// read-only (TechSpec 2.12, UI-003 `read-only`): once `windowStore.readOnlyPlans` holds the plan (from `readOnly` in an
+// answer or from `409 plan_read_only`, ApiClient), the permanent banner MSG-005 stands above the node head and above
+// UI-004, also while another node loads, until Ramifold ends; with "Affected: <number> <title>" of the node of the last
+// rejected action from the loaded tree. All changing actions are `aria-disabled`; reading, navigating, opening nodes,
+// "Show context", "Data notice" and "Projects" stay usable. Open dialogs stay open with MSG-005 and their confirmation
+// disabled. The loaded state stays as it is: nothing is loaded again because of the state.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -105,6 +119,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const aiRequest = useWindowState((s) => s.aiRequest);
   const ownsRunningRequest = useWindowState((s) => s.aiRequest !== null && windowStore.isOwnRequest(s.aiRequest.requestId));
   const saveFailure = useWindowState((s) => s.saveFailure);
+  const readOnlyPlan = useWindowState((s) => s.readOnlyPlans.get(planId) ?? null);
+  const readOnly: ReadOnlyNotice | null =
+    readOnlyPlan === null || view === null
+      ? null
+      : { planTitle: view.title, affected: view.nodes.find((item) => item.id === readOnlyPlan.affectedNodeId) ?? null };
   const loaded = view !== null;
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
   const suggestRunning =
@@ -322,6 +341,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
         </div>
       </aside>
       <main className="workspace__node">
+        {readOnly !== null && <ReadOnlyBanner {...readOnly} />}
         {summaryNodeDeleted && <Banner variant="error">{messages["MSG-004"]}</Banner>}
         {selectedNodeId === null ? null : node === null ? (
           <p className="loading-text">{messages["UI-003.loadingNode"]}</p>
@@ -333,6 +353,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             node={node.node}
             saved={node.result}
             edit={editing!}
+            readOnly={readOnly}
             onClose={closeResultEditor}
             onSaved={(saved) => {
               planViewStore.resultSaved(planId, node.node.id, saved, editing!.aiDraftId);
@@ -359,6 +380,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                     }
               }
               onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
+              readOnly={readOnly !== null}
               titleAction={
                 suggestionCount > 0 && (
                   <SuggestionsToggle
@@ -382,6 +404,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                 onDiscarded={(remaining) => planViewStore.suggestionsDiscarded(planId, node.node.id, remaining)}
                 onSuggestionGone={() => reloadNode(node.node.id)}
                 onPartlyAccepted={() => reloadAfterPartialAccept(node.node.id)}
+                readOnly={readOnly}
               />
             )}
             <ObjectiveSection objective={node.node.objective} />
@@ -401,6 +424,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               onReviewAiDraft={() => openResultEditor("ai_draft")}
               summaryFailure={summaryNodeDeleted ? null : shownSummaryFailure?.cause ?? null}
               onSummaryRequested={() => windowStore.setSummaryFailure(null)}
+              readOnly={readOnly}
             />
             <ChatSection
               api={api}
@@ -421,6 +445,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                 nodeTitle={node.node.title}
                 onSent={() => chatMessageSent(node.node.id)}
                 onSuggested={() => suggestionsRequested(node.node.id)}
+                readOnly={readOnly !== null}
               />
             </ChatSection>
           </>
@@ -431,6 +456,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           api={api}
           planId={planId}
           mode={nodeForm}
+          readOnly={readOnly}
           onClose={() => setNodeForm(null)}
           onAdded={(added) => {
             setNodeForm(null);
@@ -455,6 +481,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           planId={planId}
           node={deleteDialog.node}
           impact={deleteDialog.impact}
+          readOnly={readOnly}
           onClose={() => setDeleteDialog(null)}
           onDeleted={(deleted) => {
             setDeleteDialog(null);

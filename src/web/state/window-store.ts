@@ -5,8 +5,8 @@ import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEven
 
 // State of this window (TechSpec 2.2): connection, instance, the data of `connected`, the running AI request of the
 // instance (TechSpec 2.6), the live parts of the chat answer this window requested (TechSpec 2.7) and the confirmation
-// of the data notice (TechSpec 2.11) and the failed write of a node action in UI-003 (MSG-002, TechSpec 2.0, 2.4).
-// Read-only follows with its feature.
+// of the data notice (TechSpec 2.11), the failed write of a node action in UI-003 (MSG-002, TechSpec 2.0, 2.4) and the
+// plans in the state "read-only" (TechSpec 2.12): it lasts until Ramifold ends, there is no way back in the window.
 
 export type Connection = "connecting" | "connected" | "server_down";
 
@@ -18,6 +18,9 @@ type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause"
 
 /** The text parts of the running chat answer from `ai_chunk` (only the requesting window gets them, CC-07). */
 export type LiveAnswer = { requestId: string; messageId: string; seq: number; text: string; saved: boolean };
+
+/** A plan changed from outside (MSG-005): the node of the last rejected action ("Affected"), null without one. */
+export type ReadOnlyPlan = { affectedNodeId: string | null };
 
 export type WindowState = {
   connection: Connection;
@@ -34,6 +37,8 @@ export type WindowState = {
   /** The last failed write of a node action in UI-003; null without one or once the next attempt starts. */
   saveFailure: SaveFailure | null;
   summaryFailure: SummaryFailure | null;
+  /** Plans in the state "read-only", from `readOnly` in answers and from `409 plan_read_only` (TechSpec 2.12). */
+  readOnlyPlans: ReadonlyMap<string, ReadOnlyPlan>;
 };
 
 type Listener = () => void;
@@ -54,6 +59,7 @@ export function createWindowStore() {
     consentConfirmed: null,
     saveFailure: null,
     summaryFailure: null,
+    readOnlyPlans: new Map(),
   };
   const listeners = new Set<Listener>();
   const ownRequests = new Map<string, OwnRequest>();
@@ -137,6 +143,15 @@ export function createWindowStore() {
     },
     setSummaryFailure(summaryFailure: SummaryFailure | null) {
       if (state.summaryFailure !== summaryFailure) set({ summaryFailure });
+    },
+    /**
+     * The plan was changed from outside (TechSpec 2.12): `affectedNodeId` is the node of a rejected action; opening
+     * (null) keeps the node of an earlier rejection.
+     */
+    planReadOnly(planId: string, affectedNodeId: string | null) {
+      const known = state.readOnlyPlans.get(planId);
+      if (known !== undefined && (affectedNodeId === null || affectedNodeId === known.affectedNodeId)) return;
+      set({ readOnlyPlans: new Map(state.readOnlyPlans).set(planId, { affectedNodeId }) });
     },
     /** Final for this window: no reconnect, no further requests (CC-11). */
     setServerDown() {

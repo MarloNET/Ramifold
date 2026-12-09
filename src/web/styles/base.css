@@ -115,6 +115,12 @@ textarea {
   color: var(--info);
 }
 
+/* "Read-only" in the header of UI-003 (DESIGN.md: `lock` in text-muted). */
+.mark--read-only {
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
 /* Buttons */
 .button {
   display: inline-flex;
@@ -457,6 +463,26 @@ textarea {
   opacity: 0.6;
 }
 
+/* Disabled, not pending (DESIGN.md "Deaktiviert: aria-disabled, gedämpft, bleibt fokussierbar"; mockup base.css), for
+   example every changing action in the state read-only (TechSpec 2.12) */
+.button[aria-disabled="true"]:not([data-pending]) {
+  border-color: var(--divider);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.button--primary[aria-disabled="true"]:not([data-pending]),
+.button--danger[aria-disabled="true"]:not([data-pending]) {
+  background: var(--hover);
+}
+
+.button--icon[aria-disabled="true"]:not([data-pending]),
+.button--danger-text[aria-disabled="true"]:not([data-pending]),
+.button--text[aria-disabled="true"]:not([data-pending]) {
+  border-color: transparent;
+  opacity: 0.85;
+}
+
 /* Forms (DESIGN.md "Formulare"): label above the field, error text below with symbol, red border 2 px */
 .field {
   margin-bottom: 14px;
@@ -611,6 +637,15 @@ code {
 
 .banner__text {
   flex: 1;
+}
+
+/* MSG-005: the line "Affected: …" below the text. */
+.banner__line {
+  margin: 0;
+}
+
+.banner__line + .banner__line {
+  margin-top: 6px;
 }
 
 .result-draft-notice {
