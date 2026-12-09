@@ -13,6 +13,9 @@ export type Connection = "connecting" | "connected" | "server_down";
 /** A failed write of this window in UI-003 (move, send, suggest, summarize), shown as MSG-002 above the node head. */
 export type SaveFailure = { planId: string; nodeId: string; cause: SaveFailureCause };
 
+/** The failed end of an own summary for the shown node (MSG-016 or MSG-004). */
+type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause" | "reason">;
+
 /** The text parts of the running chat answer from `ai_chunk` (only the requesting window gets them, CC-07). */
 export type LiveAnswer = { requestId: string; messageId: string; seq: number; text: string; saved: boolean };
 
@@ -30,6 +33,7 @@ export type WindowState = {
   consentConfirmed: boolean | null;
   /** The last failed write of a node action in UI-003; null without one or once the next attempt starts. */
   saveFailure: SaveFailure | null;
+  summaryFailure: SummaryFailure | null;
 };
 
 type Listener = () => void;
@@ -49,6 +53,7 @@ export function createWindowStore() {
     liveAnswer: null,
     consentConfirmed: null,
     saveFailure: null,
+    summaryFailure: null,
   };
   const listeners = new Set<Listener>();
   const ownRequests = new Map<string, OwnRequest>();
@@ -129,6 +134,9 @@ export function createWindowStore() {
     },
     setSaveFailure(saveFailure: SaveFailure | null) {
       set({ saveFailure });
+    },
+    setSummaryFailure(summaryFailure: SummaryFailure | null) {
+      if (state.summaryFailure !== summaryFailure) set({ summaryFailure });
     },
     /** Final for this window: no reconnect, no further requests (CC-11). */
     setServerDown() {

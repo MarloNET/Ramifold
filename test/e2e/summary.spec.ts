@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { startRamifold } from "../helpers/ramifold-process";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
@@ -294,6 +294,88 @@ test("DER-57-04: without confirmed data notice Summarize with AI opens UI-009; C
   await expect(dataNotice(page)).toBeHidden();
   await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible({ timeout: 10_000 });
   expect(requests).toEqual([JSON.stringify({ replaceConfirmed: false })]);
+});
+
+test.describe("own summary completion in the project list", () => {
+  test.use({ ramifoldEnv: { RAMIFOLD_FAKE_SCENARIO: "slow_10s" } });
+
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 640, height: 400 }]) {
+    test(`UI-003.default / UI-004.default (DER-59-08, F-SUM-09b): an unedited draft arrives in Projects at ${viewport.width}px`, async ({
+      page,
+      context,
+      project,
+    }) => {
+      await seed(project.dir);
+      await page.setViewportSize(viewport);
+      // Observe the event on the initiating window's existing stream, including when its workspace is unmounted.
+      await page.addInitScript((nodeId) => {
+        const NativeEventSource = window.EventSource;
+        window.EventSource = class extends NativeEventSource {
+          constructor(url: string | URL, options?: EventSourceInit) {
+            super(url, options);
+            this.addEventListener("ai_request_finished", (event: MessageEvent<string>) => {
+              const { kind, outcome, nodeId: finishedNodeId } = JSON.parse(event.data);
+              if (kind === "summarize" && outcome === "complete" && finishedNodeId === nodeId) {
+                document.documentElement.dataset.summaryCompleted = nodeId;
+              }
+            });
+          }
+        };
+      }, RAG.n22);
+      const other = await context.newPage();
+      await other.setViewportSize(viewport);
+      const row = (window: Page, hasDraft: boolean) => tree(window).getByRole("row", {
+        name: `2.2 Embedding-Modell, Fixed plan${hasDraft ? ", Draft" : ""}`,
+        exact: true,
+      });
+      for (const window of [page, other]) {
+        await openRetrieval(window);
+        await row(window, false).click();
+        await expect(window.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding-Modell");
+      }
+      await expect(resultField(page)).toHaveCount(0);
+
+      const nodePath = `/api/plans/${RAG.planId}/nodes/${RAG.n22}`;
+      const backgroundCalls: string[] = [];
+      const record = (request: Request) => {
+        const { pathname } = new URL(request.url());
+        const method = request.method();
+        if ((/\/api\/plans\/[^/]+\/nodes\/[^/]+$/.test(pathname) && method === "GET") ||
+          (pathname.endsWith("/result-lock") && (method === "POST" || method === "DELETE"))) {
+          backgroundCalls.push(`${method} ${pathname}`);
+        }
+      };
+      const accepted = page.waitForResponse((response) =>
+        response.url().endsWith(nodePath + "/summary/request") && response.status() === 202);
+      await summarize(page).click();
+      await accepted;
+      page.on("request", record);
+      await page.getByRole("link", { name: "Projects" }).click();
+      const projectLink = page.getByRole("link", { name: "Eigenes produktives RAG" });
+      await expect(projectLink).toBeVisible();
+
+      await expect(page.locator("html")).toHaveAttribute("data-summary-completed", RAG.n22, { timeout: 20_000 });
+      await expect(row(other, true)).toBeVisible();
+      await expect(projectLink).toBeVisible();
+      expect(backgroundCalls).toEqual([]);
+      page.off("request", record);
+
+      await projectLink.click();
+      await row(page, true).click();
+      const notice = page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
+      await expect(notice.getByRole("button", { name: "Review AI draft" })).toBeVisible();
+      await expect(resultField(page)).toHaveCount(0);
+      await expectNoAxeViolations(page);
+      await notice.scrollIntoViewIfNeeded();
+      await attachScreenshot(page, "UI-003.default-draft-after-projects");
+
+      await other.getByRole("button", { name: "Review AI draft" }).click();
+      await expect(resultField(other)).toHaveValue(/Simulated draft of the result\./);
+      await expect(other.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();
+      await expectNoAxeViolations(other);
+      await attachScreenshot(other, "UI-004.default-ai-draft-after-projects");
+    });
+  }
 });
 
 test.describe("draft preservation while a summary finishes", () => {
