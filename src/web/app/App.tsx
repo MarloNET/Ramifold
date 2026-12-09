@@ -24,6 +24,7 @@ export function App() {
   const simulated = useWindowState((s) => s.connected?.simulated ?? false);
   const instance = useWindowState((s) => s.instance);
   const planTitle = usePlanViewState((s) => (route.name === "plan" && s.planId === route.planId ? (s.view?.title ?? null) : null));
+  const readOnly = useWindowState((s) => route.name === "plan" && s.readOnlyPlans.has(route.planId));
   const folderName = instance?.projectFolder.name ?? null;
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const [dataNotice, setDataNotice] = useState<DataNoticeMode | null>(null);
@@ -47,7 +48,7 @@ export function App() {
       <AppHeader
         instance={instance}
         simulated={simulated}
-        workspace={route.name === "plan" ? { planTitle } : undefined}
+        workspace={route.name === "plan" ? { planTitle, readOnly } : undefined}
         onDataNotice={() => setDataNotice(consentConfirmed === true ? "view" : "confirm")}
       />
       {route.name === "projects" && <ProjectListScreen api={api} connected={connected} folderName={folderName} />}

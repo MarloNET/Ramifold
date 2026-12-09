@@ -18,8 +18,9 @@ import { ContextPanel } from "./ContextPanel";
 // same data notice first, then POST …/suggestions/request; on `202` the card inputs of the node are deleted without a
 // question (KL-05). "Show context" opens the side panel UI-008 (ContextPanel); it loads the context anew on every
 // opening. A failed write of "Send" or "Suggest sub-items" (`500 save_failed`, an unexpected error) shows MSG-002 above
-// the node head (`windowStore.saveFailure`, TechSpec 2.0); the text stays, and sending again is the retry. Other error
-// banners and MSG-003 follow with their tasks.
+// the node head (`windowStore.saveFailure`, TechSpec 2.0); the text stays, and sending again is the retry. While the
+// plan is read-only (TechSpec 2.12) "Send" and "Suggest sub-items" are `aria-disabled` and do nothing; the text stays in
+// the field to copy, and "Show context" stays usable. Other error banners and MSG-003 follow with their tasks.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
 type PendingAction = "send" | "suggest";
@@ -35,8 +36,10 @@ export function ChatComposer(props: {
   onSent: () => void;
   /** After `202` of "Suggest sub-items": the request runs, the earlier suggestions of the node are gone. */
   onSuggested: () => void;
+  /** The plan is read-only: "Send" and "Suggest sub-items" are disabled. */
+  readOnly?: boolean;
 }) {
-  const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested } = props;
+  const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested, readOnly = false } = props;
   const key = chatInputKey(planId, nodeId);
   // Derived from the store, so the field follows changes by an earlier instance of this node (CR-214-05).
   const text = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
@@ -52,7 +55,7 @@ export function ChatComposer(props: {
 
   const send = async (confirmed = consentConfirmed !== false) => {
     const message = inputStore.get(key);
-    if (message.trim() === "" || sendingRef.current) return;
+    if (message.trim() === "" || sendingRef.current || readOnly) return;
     if (!confirmed) {
       setDataNotice("send");
       return;
@@ -77,7 +80,7 @@ export function ChatComposer(props: {
   };
 
   const suggest = async (confirmed = consentConfirmed !== false) => {
-    if (sendingRef.current) return;
+    if (sendingRef.current || readOnly) return;
     if (!confirmed) {
       setDataNotice("suggest");
       return;
@@ -124,7 +127,7 @@ export function ChatComposer(props: {
         }}
       />
       <div className="chat-composer__bar">
-        <button type="button" className="button" onClick={() => void suggest()}>
+        <button type="button" className="button" aria-disabled={readOnly || undefined} onClick={() => void suggest()}>
           <Icon name="suggest" />
           {messages["UI-003.suggestSubItems"]}
         </button>
@@ -136,7 +139,7 @@ export function ChatComposer(props: {
         <button
           type="button"
           className="button button--primary chat-composer__send"
-          aria-disabled={empty || undefined}
+          aria-disabled={empty || readOnly || undefined}
           onClick={() => void send()}
         >
           <Icon name="send" />

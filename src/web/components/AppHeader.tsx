@@ -4,14 +4,14 @@ import { messages } from "../text/messages";
 import { Icon } from "./Icon";
 
 // Header of both screens: brand, mark "Simulated AI", link "Data notice"; in UI-001 the project folder, in UI-003 the
-// breadcrumbs "Projects" › plan title (TechSpec 2.16, AL-04). "Data notice" opens UI-009 (TechSpec 2.11). The mark
-// "Read-only" follows with task #140, "Export" with #148.
+// breadcrumbs "Projects" › plan title (TechSpec 2.16, AL-04) and, while the plan is read-only, the mark "Read-only"
+// with symbol `locked` (TechSpec 2.12, 2.16). "Data notice" opens UI-009 (TechSpec 2.11). "Export" follows with #148.
 
 export function AppHeader(props: {
   instance: InstanceInfoDto | null;
   simulated: boolean;
-  /** Set in UI-003: the title of the opened plan, null while it loads. */
-  workspace?: { planTitle: string | null };
+  /** Set in UI-003: the title of the opened plan, null while it loads, and whether it is read-only. */
+  workspace?: { planTitle: string | null; readOnly: boolean };
   /** "Data notice": opens UI-009. */
   onDataNotice: () => void;
 }) {
@@ -20,6 +20,12 @@ export function AppHeader(props: {
     <header className="app-header">
       <span className="app-header__brand">{messages["AppHeader.brand"]}</span>
       {workspace !== undefined && <Breadcrumbs planTitle={workspace.planTitle} />}
+      {workspace?.readOnly === true && (
+        <span className="mark mark--read-only">
+          <Icon name="locked" />
+          {messages["AppHeader.readOnly"]}
+        </span>
+      )}
       {workspace === undefined && instance && (
         <ProjectFolder
           displayPath={instance.projectFolder.displayPath}

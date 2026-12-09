@@ -249,3 +249,46 @@ describe("DER-63-03: a change from outside makes the plan read-only (TechSpec 2.
     expect((await client.request("GET", planRoute())).body.readOnly).toBeNull();
   });
 });
+
+// The acceptance criteria of task #140 at the API: what the window shows comes from these answers.
+describe("AC-REQ-074-01, AC-REQ-074-03: rejected writes after git pull and git checkout (task #140)", () => {
+  it("AC-REQ-074-01: node 2 is open, after git pull of 2.2 Modell X saving Hybrid-Suche as concept of 2 saves nothing: 409 plan_read_only with the plan, the files match the state after git pull, no terminal line, no error log entry", async () => {
+    const client = await start();
+    expect((await client.request("GET", nodeRoute(ID.n2))).body.readOnly).toBeNull();
+
+    await pullChangeOfNode22();
+    const afterPull = await checksums(planDir());
+    const stdout = running!.stdout();
+    const stderr = running!.stderr();
+    const saved = await client.request("POST", `${nodeRoute(ID.n2)}/results`, { status: "concept", content: "Hybrid-Suche", basis: "empty", aiDraftId: null });
+
+    expect(saved).toEqual({ status: 409, body: { error: { code: "plan_read_only", details: { planId: PLAN_ID, planTitle: TITLE } } } });
+    expect(await checksums(planDir())).toEqual(afterPull);
+    expect(running!.stdout()).toBe(stdout);
+    expect(running!.stderr()).toBe(stderr);
+    expect(await errorLog()).toBe("");
+    // Opening node 2 again shows the loaded state with readOnly (the window keeps showing MSG-005).
+    const node = await client.request("GET", nodeRoute(ID.n2));
+    expect(node.body).toMatchObject({ node: { title: "Retrieval" }, result: null, readOnly: { cause: "external_change" } });
+  });
+
+  it("AC-REQ-074-03: after git checkout of a branch with another state, adding Hybrid Search under 2 creates no node: 409 plan_read_only, the files match the state of the branch", async () => {
+    await project.git("checkout", "--quiet", "-b", "other");
+    await retitle(ID.n21, "Chunking (Branch)");
+    await project.git("commit", "--quiet", "-am", "other state");
+    await project.git("checkout", "--quiet", "main");
+    const client = await start();
+    expect((await client.request("GET", planRoute())).body.readOnly).toBeNull();
+
+    await project.git("checkout", "--quiet", "other");
+    const branchState = await checksums(planDir());
+    const added = await client.request("POST", `${planRoute()}/nodes`, { parentId: ID.n2, title: "Hybrid Search", objective: "" });
+
+    expect(added).toEqual({ status: 409, body: { error: { code: "plan_read_only", details: { planId: PLAN_ID, planTitle: TITLE } } } });
+    expect(await checksums(planDir())).toEqual(branchState);
+    const plan = await client.request("GET", planRoute());
+    expect(plan.body.readOnly).toMatchObject({ cause: "external_change" });
+    expect((plan.body.nodes as { title: string }[]).map((node) => node.title)).not.toContain("Hybrid Search");
+    expect(await errorLog()).toBe("");
+  });
+});

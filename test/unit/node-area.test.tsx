@@ -146,6 +146,20 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
     expect(html).not.toContain("aria-disabled");
   });
 
+  const aiDraft = { draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R1D1", content: "## Draft", createdAt: "2026-11-24T11:00:00.000Z" };
+
+  it.each([
+    ["free", true],
+    ["mine", true],
+    ["other_window", false],
+  ] as const)("FIND-251-03: with an AI draft and %s the notice with Review AI draft shows: %s (TechSpec 2.5: only while free)", (resultLock, shown) => {
+    // UI-003 shows only without an edit of this window, and saving or discarding released its lock (DER-62-05): a mine
+    // from a node detail loaded during the edit is from before the release and counts as free.
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} aiDraft={aiDraft} resultLock={resultLock} />);
+    expect(html.includes(messages["UI-003.aiDraftNotice"])).toBe(shown);
+    expect(html.includes(messages["UI-003.reviewAiDraft"])).toBe(shown);
+  });
+
   const running = { requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId: NODE.id, nodeNumber: "2", nodeTitle: "Retrieval", kind: "summarize" as const };
 
   it("DER-62-04: summary_running while the summary runs disables Edit result and Summarize with AI without MSG-011", () => {

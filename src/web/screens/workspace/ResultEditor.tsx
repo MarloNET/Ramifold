@@ -10,7 +10,7 @@ import {
 } from "../../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../../shared/validation-rules";
 import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { Banner, NodeDeletedBanner, SaveFailedBanner } from "../../components/Banner";
+import { Banner, NodeDeletedBanner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { ModalDialog } from "../../components/ModalDialog";
@@ -30,10 +30,17 @@ import { messages } from "../../text/messages";
 // Opened with an AI draft (TechSpec 2.5, 2.10, REQ-073): the field starts with the draft, the banner says "AI draft, not
 // saved yet", saving sends `basis: "ai_draft"` with the `aiDraftId` (the server removes the draft), and "Discard draft"
 // removes the draft in the instance with `DELETE …/result-lock {discardAiDraftId}` before the editor closes (after the
-// question only if the text was changed). A failed save shows MSG-002 with its cause at the top of the editor
+// question only if the text was changed). "Discard draft" always ends the edit with `DELETE …/result-lock`
+// (`discardAiDraftId: null` without an AI draft), and the server frees the lock of the window; so does a successful
+// save (TechSpec 2.5, DER-62-05). A failed save shows MSG-002 with its cause at the top of the editor
 // (UI-004.error, TechSpec 2.0): the editor stays open, the text stays editable in the field and in the window's
-// `inputStore`, and saving again is the retry. Result lock, the state during a summary (UI-004.disabled) and the error
-// banners MSG-004, -005, -013 follow with their tasks.
+// `inputStore`, and saving again is the retry. A failed "Discard draft" keeps the editor open the same way, with MSG-004
+// for a node deleted in another window and MSG-002 otherwise (TechSpec 2.0, 2.5 UI-004.error). read-only (TechSpec 2.12,
+// UI-004 `read-only`): while the plan is read-only, also after the editor's own `409 plan_read_only`, the field is only
+// readable (text selectable, unchanged in the `inputStore`), "Save as concept", "Save as fixed plan" and "Discard draft"
+// are `aria-disabled` and do nothing, and Ctrl/Cmd+S has no effect; MSG-005 stands above the editor (WorkspaceScreen).
+// A save rejected with `404 node_not_found` shows MSG-004 instead of MSG-002 (REQ-071). The state during a summary
+// (UI-004.disabled) and the error banner MSG-013 follow with their tasks.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -46,15 +53,19 @@ export function ResultEditor(props: {
   onSaved: (saved: SaveResultResponseDto) => void;
   /** Discarding ends the editor without saving. */
   onClose: () => void;
+  /** MSG-005 while the plan is read-only, null otherwise. */
+  readOnly?: ReadOnlyNotice | null;
 }) {
-  const { api, planId, node, edit, onSaved, onClose } = props;
+  const { api, planId, node, edit, onSaved, onClose, readOnly = null } = props;
+  const locked = readOnly !== null;
   const { originalText, basis, aiDraftId } = edit;
   const [text, setText] = useState(edit.text);
   const [preview, setPreview] = useState(edit.text);
   const [required, setRequired] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
-  const [nodeMissing, setNodeMissing] = useState(false);
+  // MSG-004 after saving or "Discard draft" for a node deleted in another window (UI-004.error).
+  const [nodeNotFound, setNodeNotFound] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // Guards against a second save before the state update renders (double click, Ctrl+S held).
   const savingRef = useRef(false);
@@ -72,14 +83,14 @@ export function ResultEditor(props: {
   };
 
   const save = async (status: ResultDto["status"]) => {
-    if (savingRef.current) return;
+    if (savingRef.current || locked) return;
     if (!nonEmptyTextRule(text).valid) {
       showRequired();
       return;
     }
     setRequired(false);
     setSaveFailure(null);
-    setNodeMissing(false);
+    setNodeNotFound(false);
     savingRef.current = true;
     setSaving(true);
     try {
@@ -93,22 +104,34 @@ export function ResultEditor(props: {
           ? validationFailedDetailsSchema.safeParse(error.body.error.details).data?.fields
           : undefined;
       if (fields?.some((f) => f.field === "content")) showRequired();
-      if (isNodeNotFound(error)) setNodeMissing(true);
+      if (isNodeNotFound(error)) setNodeNotFound(true);
       else setSaveFailure(saveFailureCauseOf(error));
     }
   };
 
-  /** Ends the edit; an AI draft is removed in the instance first. */
+  /**
+   * Ends the edit in the instance first, which frees the lock of this window and removes an AI draft it started from.
+   * If that fails, the editor stays open with the text and its `inputStore` entry, and shows UI-004.error: MSG-004 for a
+   * node deleted in another window, MSG-002 with its cause otherwise; a network error switches the window to server-down.
+   */
   const close = async () => {
-    if (basis === "ai_draft" && aiDraftId !== null) {
-      const url = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
-      if (!(await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId: aiDraftId }).then(() => true, () => false))) return;
+    setConfirmDiscard(false);
+    setNodeNotFound(false);
+    setSaveFailure(null);
+    const url = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
+    const discardAiDraftId = basis === "ai_draft" ? aiDraftId : null;
+    try {
+      await api.delete(url, releaseResultLockResponseSchema, { discardAiDraftId });
+    } catch (error) {
+      if (isNodeNotFound(error)) setNodeNotFound(true);
+      else setSaveFailure(saveFailureCauseOf(error));
+      return;
     }
     onClose();
   };
 
   const discard = () => {
-    if (savingRef.current) return;
+    if (savingRef.current || locked) return;
     if (text === originalText) void close();
     else setConfirmDiscard(true);
   };
@@ -130,7 +153,7 @@ export function ResultEditor(props: {
 
   return (
     <section className="result-editor" aria-labelledby="result-editor-heading">
-      {nodeMissing && <NodeDeletedBanner />}
+      {nodeNotFound && <NodeDeletedBanner />}
       {saveFailure !== null && <SaveFailedBanner cause={saveFailure} />}
       <header className="node-header">
         <h1 id="result-editor-heading" className="node-header__title">
@@ -149,7 +172,7 @@ export function ResultEditor(props: {
             setText(value);
             inputStore.set(resultEditKey(planId, node.id), JSON.stringify({ ...edit, text: value } satisfies ResultEdit));
           }}
-          isReadOnly={saving}
+          isReadOnly={saving || locked}
           isInvalid={required}
           autoFocus
         >
@@ -176,7 +199,7 @@ export function ResultEditor(props: {
         <button
           type="button"
           className="button button--danger-text"
-          aria-disabled={saving || undefined}
+          aria-disabled={saving || locked || undefined}
           data-pending={saving || undefined}
           onClick={discard}
         >
@@ -188,7 +211,7 @@ export function ResultEditor(props: {
         <button
           type="button"
           className="button"
-          aria-disabled={saving || undefined}
+          aria-disabled={saving || locked || undefined}
           data-pending={saving || undefined}
           onClick={() => void saveAsConcept()}
         >
@@ -197,7 +220,7 @@ export function ResultEditor(props: {
         <button
           type="button"
           className="button button--primary"
-          aria-disabled={saving || undefined}
+          aria-disabled={saving || locked || undefined}
           aria-busy={saving || undefined}
           data-pending={saving || undefined}
           onClick={() => void save("fixed")}
@@ -210,12 +233,13 @@ export function ResultEditor(props: {
         <ModalDialog
           title={messages["UI-004.discardTitle"]}
           onClose={() => setConfirmDiscard(false)}
+          banner={readOnly === null ? undefined : <ReadOnlyBanner {...readOnly} />}
           footer={
             <>
               <Button className="button" onPress={() => setConfirmDiscard(false)} autoFocus>
                 {messages["UI-004.keepEditing"]}
               </Button>
-              <Button className="button button--primary" onPress={() => void close()}>
+              <Button className="button button--primary" aria-disabled={locked || undefined} onPress={() => !locked && void close()}>
                 {messages["UI-004.discard"]}
               </Button>
             </>
