@@ -439,3 +439,32 @@ describe("plan view store suggestionsDiscarded (UI-005 Discard, DER-56-01, DER-5
     expect(store.getState().view).toBe(view);
   });
 });
+
+describe("plan view visibility (TS-A-14)", () => {
+  it("only shows the selected node of the opened plan, including while its detail loads", () => {
+    const store = createPlanViewStore();
+    const nodes = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)];
+    expect(store.showsNode(PLAN, ROOT)).toBe(false);
+    store.startLoading(PLAN);
+    expect(store.showsNode(PLAN, ROOT)).toBe(false);
+    store.setLoaded({ planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes });
+    expect(store.showsNode(PLAN, ROOT)).toBe(true);
+    expect(store.showsNode(PLAN, CHILD)).toBe(false);
+    store.select(CHILD);
+    expect(store.showsNode(PLAN, CHILD)).toBe(true);
+    expect(store.showsNode("other-plan", CHILD)).toBe(false);
+  });
+
+  it("returns to the initial state on close and ignores a pending node detail", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+
+    store.close();
+    expect(store.getState()).toEqual(createPlanViewStore().getState());
+    expect(store.showsNode(PLAN, CHILD)).toBe(false);
+
+    store.setNode(PLAN, detail(CHILD, "Late response"));
+    expect(store.getState().node).toBeNull();
+  });
+});

@@ -203,7 +203,7 @@ test("UI-003.permission (DER-62-01, A-UX-05): title and objective of the node st
 });
 
 test.describe("with a 409 in the window without the lock", () => {
-  test.use({ expectedConsoleErrors: [/status of 409/] });
+  test.use({ expectedConsoleErrors: [/status of 409/], ramifoldEnv: { RAMIFOLD_FAKE_SCENARIO: "slow_10s" } });
 
   test("UI-003 Check again (DER-62-02): Check again checks the lock anew; while it is held MSG-011 stays, once it is free the banner goes and both actions are active", async ({
     page,
@@ -289,12 +289,12 @@ test.describe("with a 409 in the window without the lock", () => {
     await seed(project.dir);
     const a = await secondWindow(browser, baseURL!);
     const c = await a.page.context().newPage();
-    // B shows node 2; A summarizes node 2 (scenario demo), so every window showing it gets the AI draft notice.
+    // A leaves node 2 before the summary finishes, so it does not take the draft lock.
     await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
     await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
     await summarize(a.page).click();
-    await expect(resultField(a.page)).toHaveValue(/Simulated draft of the result\./, { timeout: 20_000 });
-    await expect(draftNotice(page).getByRole("button", { name: "Review AI draft" })).toBeVisible();
+    await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    await expect(draftNotice(page).getByRole("button", { name: "Review AI draft" })).toBeVisible({ timeout: 20_000 });
 
     // Window C reviews the draft and so takes the lock.
     await openNode(c, "2 Retrieval, Concept, Draft", "2 Retrieval");

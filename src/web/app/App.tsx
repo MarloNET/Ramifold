@@ -8,8 +8,10 @@ import { DataNoticeDialog, type DataNoticeMode } from "../components/DataNoticeD
 import { ToastRegion } from "../components/ToastRegion";
 import { ProjectListScreen } from "../screens/project-list/ProjectListScreen";
 import { WorkspaceScreen } from "../screens/workspace/WorkspaceScreen";
-import { usePlanViewState } from "../state/plan-view-store";
+import { inputStore } from "../state/input-store";
+import { planViewStore, usePlanViewState } from "../state/plan-view-store";
 import { useWindowState, windowStore } from "../state/window-store";
+import { registerOwnSummaryEnd } from "./own-summary-end";
 import { navigate, useRoute } from "./router";
 
 // Frame of the window: waits for `connected`, then loads data; router (TechSpec 4.3, 2.2).
@@ -29,6 +31,7 @@ export function App() {
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const [dataNotice, setDataNotice] = useState<DataNoticeMode | null>(null);
 
+  useEffect(() => registerOwnSummaryEnd({ api, windowStore, planViewStore, inputStore }), [api]);
   useEffect(() => connectEventStream(windowStore), []);
 
   useEffect(() => {

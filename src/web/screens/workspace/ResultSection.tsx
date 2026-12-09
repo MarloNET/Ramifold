@@ -173,6 +173,7 @@ export function ResultSection(props: {
     }
     requestingRef.current = true;
     windowStore.setSaveFailure(null);
+    const answered = windowStore.ownRequestSending();
     try {
       const { requestId } = await api.post(
         `/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed },
@@ -191,6 +192,7 @@ export function ResultSection(props: {
       const cause = saveFailureCauseOf(error);
       if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
     } finally {
+      answered();
       requestingRef.current = false;
     }
   };

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "react-aria-components";
 import { z } from "zod";
 import {
@@ -18,6 +18,7 @@ import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
 import {
   AgentFindingBanner,
+  Banner,
   ChatIncompleteBanner,
   NodeDeletedBanner,
   ReadOnlyBanner,
@@ -81,8 +82,7 @@ import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 // until "Show suggestions (n)", another node or a new suggestion request.
 // A failed write of a node action in UI-003 ("Move up"/"Move down" here, "Send", "Suggest sub-items" and "Summarize
 // with AI" in their sections) shows MSG-002 with its cause above the node head (`windowStore.saveFailure`, UI-003.error,
-// TechSpec 2.0, 2.4) until the next attempt or another node. Error message MSG-004 outside the dialogs follows with its
-// task.
+// TechSpec 2.0, 2.4) until the next attempt or another node.
 // read-only (TechSpec 2.12, UI-003 `read-only`): once `windowStore.readOnlyPlans` holds the plan (from `readOnly` in an
 // answer or from `409 plan_read_only`, ApiClient), the permanent banner MSG-005 stands above the node head and above
 // UI-004, also while another node loads, until Ramifold ends; with "Affected: <number> <title>" of the node of the last
@@ -105,8 +105,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   /** The node whose suggestions panel this window hid with "Back to node", or null. */
   const [suggestionsHiddenFor, setSuggestionsHiddenFor] = useState<string | null>(null);
-  /** The failed end of this window's last summary (MSG-016). */
-  const [summaryFailure, setSummaryFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
+  const summaryFailure = useWindowState((s) => s.summaryFailure);
   /** The incomplete end of this window's last chat answer (MSG-007). */
   const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
@@ -137,6 +136,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const editJson = editKey === null ? "" : inputStore.get(editKey);
   const editing: ResultEdit | null = editJson === "" ? null : JSON.parse(editJson) as ResultEdit;
   const editingResult = editing !== null;
+  const shownSummaryFailure =
+    summaryFailure !== null && planViewStore.showsNode(summaryFailure.planId, summaryFailure.nodeId) ? summaryFailure : null;
+  const summaryNodeDeleted = shownSummaryFailure?.reason === "node_deleted";
 
   /** MSG-004 for a stale node; the tree refresh does not change the selection or the current input. */
   const handleNodeGone = (nodeId: string, error: unknown): boolean => {
@@ -151,6 +153,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   };
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
+
+  useLayoutEffect(() => () => planViewStore.close(), []);
 
   useEffect(() => {
     if (!connected) return;
@@ -193,7 +197,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   useEffect(() => {
     setSuggestFailure(null);
     setSuggestionsHiddenFor(null);
-    setSummaryFailure(null);
+    windowStore.setSummaryFailure(null);
     setChatIncomplete(null);
     windowStore.setSaveFailure(null);
   }, [selectedNodeId]);
@@ -205,7 +209,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   }, [editingResult]);
 
   const reloadNode = (nodeId: string) => {
-    if (planViewStore.getState().selectedNodeId !== nodeId) return;
+    if (!planViewStore.showsNode(planId, nodeId)) return;
     api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
       (detail) => planViewStore.setNode(planId, detail),
       () => undefined,
@@ -225,22 +229,6 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       },
       () => null,
     );
-  /** Loads the completed draft and opens it when this window is editing or still shows the node. */
-  const openAiDraft = (nodeId: string) => {
-    api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
-      (detail) => {
-        const draft = detail.aiDraft;
-        if (draft === null) return;
-        const key = resultEditKey(planId, nodeId);
-        if (planViewStore.getState().selectedNodeId === nodeId || inputStore.get(key) !== "") {
-          inputStore.set(key, JSON.stringify({ text: draft.content, basis: "ai_draft", aiDraftId: draft.draftId, originalText: draft.content } satisfies ResultEdit));
-        }
-        if (planViewStore.getState().selectedNodeId === nodeId) planViewStore.setNode(planId, detail);
-      },
-      () => undefined,
-    );
-  };
-
   const requestEnded: Parameters<typeof windowStore.onOwnRequestEnded>[0] = (request, end) => {
     if (request.planId !== planId) return;
     const { nodeId } = request;
@@ -250,10 +238,6 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     } else if (request.kind === "suggest") {
       if (end.outcome === "complete") reloadNode(nodeId);
       else if (end.outcome === "failed" && end.reason === null && end.cause !== null) setSuggestFailure({ nodeId, cause: end.cause });
-    } else if (end.outcome === "complete") {
-      openAiDraft(nodeId);
-    } else if (end.outcome === "failed" && end.reason === null && end.cause !== null) {
-      setSummaryFailure({ nodeId, cause: end.cause });
     }
   };
   const requestEndedRef = useRef(requestEnded);
@@ -262,12 +246,13 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
 
   /**
    * A summary completed in any window (TechSpec 2.10 "in jedem Fenster sichtbar"): its node holds an AI draft now, so
-   * the tree row shows "Draft" at once, and the node loads again if this window shows it (info banner).
+   * the tree row shows "Draft" at once. Other windows refresh their displayed detail here. For an own end, also one that
+   * arrives before the `202` answer, ownSummaryEnd loads the detail after handling the lock (`whenForeignEnd`).
    */
   const summaryEnded = (event: AiRequestFinishedEvent) => {
     if (event.planId !== planId || event.outcome !== "complete") return;
     planViewStore.aiDraftChanged(planId, event.nodeId, true);
-    reloadNode(event.nodeId);
+    windowStore.whenForeignEnd(event.requestId, () => reloadNode(event.nodeId));
   };
   const summaryEndedRef = useRef(summaryEnded);
   summaryEndedRef.current = summaryEnded;
@@ -370,6 +355,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       </aside>
       <main className="workspace__node">
         {readOnly !== null && <ReadOnlyBanner {...readOnly} />}
+        {summaryNodeDeleted && <Banner variant="error">{messages["MSG-004"]}</Banner>}
         {selectedNodeId === null ? null : node === null ? (
           goneNodeId === selectedNodeId ? <><h1 className="visually-hidden">{view?.title}</h1><NodeDeletedBanner /></> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>
         ) : editingResult ? (
@@ -450,8 +436,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               editResultRef={editResultRef}
               onEditResult={() => openResultEditor(node.result === null ? "empty" : "saved")}
               onReviewAiDraft={() => openResultEditor("ai_draft")}
-              summaryFailure={summaryFailure?.nodeId === node.node.id ? summaryFailure.cause : null}
-              onSummaryRequested={() => setSummaryFailure(null)}
+              summaryFailure={summaryNodeDeleted ? null : shownSummaryFailure?.cause ?? null}
+              onSummaryRequested={() => windowStore.setSummaryFailure(null)}
               readOnly={readOnly}
             />
             <ChatSection
