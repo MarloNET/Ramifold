@@ -9,7 +9,8 @@ import { checksums } from "../helpers/checksums";
 // ChatFile (TechSpec 2.7, 2.14 "Abgerissenes Ende vor dem Anhängen bereinigen", N-06; DER-42-04, DER-42-07).
 // REQ-055 a (task #157, TechSpec 5 row REQ-055): the prepared files of the crash proof are cases (1) unparsable fragment
 // at the end, (2) valid line without `\n` and (4) no `\n` at all; after appending every line of (1) and (2) is parsable.
-// SIGKILL never tears a single `write`, so the crash loop (test/nfr/crash-loop.test.ts) cannot produce these files.
+// A SIGKILL alone does not tear a single `write` (the kernel completes it), so the crash loop
+// (test/nfr/crash-loop.test.ts) is not expected to produce these files; a power loss may.
 
 const CHAT = "01JDQ7Z8M3A6Y2W4X5V7T9R6C0";
 const HEADER: ChatHeaderLine = { t: "chat", id: CHAT, nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R6N0", createdAt: "2026-11-24T09:00:00.000Z" };

@@ -17,13 +17,21 @@ import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process
 //   3. Restart: all plans are readable, every change answered with success before the abort is there, the torn
 //      answer is a prefix of the streamed answer. In the same chat a further question is sent or "Send again" chosen.
 //   4. Restart again: all plans are readable (0 unreadable), the chat has the new complete answer.
-// Seed: RAMIFOLD_CRASH_SEED=<n> repeats a run; the seed of each run is written to the test log.
+// Seed: RAMIFOLD_CRASH_SEED=<n> repeats the kill moments of all runs; the seed and the kill moment of each run are
+// written to the test log. The kill moments are drawn up front from the seed; the choices of the writer and of step 3
+// come from a stream per run (seed and run number), so the timing of one run does not shift the kill moments of the
+// next. Which writes happen before the abort still depends on the speed of the machine.
 
 const RUNS = 20;
 const SEED = Number(process.env.RAMIFOLD_CRASH_SEED ?? Date.now() % 2 ** 31);
 /** Kill moment after the `202` of the streamed question; the 5 parts arrive at 2, 4, 6, 8 and 10 s. */
 const KILL_WINDOW_MS = [200, 10_500] as const;
 const MAX_LIVE_NODES = 40;
+
+const killMoments = (() => {
+  const rng = random(SEED);
+  return Array.from({ length: RUNS }, () => Math.round(KILL_WINDOW_MS[0] + rng() * (KILL_WINDOW_MS[1] - KILL_WINDOW_MS[0])));
+})();
 
 const { fakeScenarios, demoAnswers } = (await import(path.resolve(import.meta.dirname, "../../tools/fake-claude/scenarios.mjs"))) as {
   fakeScenarios: Record<string, { default: unknown }>;
@@ -248,12 +256,17 @@ beforeAll(async () => {
   await fsp.writeFile(scenarioFile, JSON.stringify({ requests: [quick, quick, fakeScenarios.parts_5x2s!.default], default: quick }));
 });
 
-afterAll(() => fsp.rm(projectFolder, { recursive: true, force: true }));
+let passed = false;
+
+afterAll(async () => {
+  if (passed) await fsp.rm(projectFolder, { recursive: true, force: true });
+  else console.log(`[crash-loop] project folder kept for inspection: ${projectFolder}`);
+});
 
 describe("REQ-055 a: SIGKILL while saving and while a streamed answer is appended (crash loop)", () => {
   it(`${RUNS} hard aborts: 0 unreadable plans, every change answered with success is there, the same chat goes on`, async () => {
-    console.log(`[crash-loop] seed=${SEED} (repeat with RAMIFOLD_CRASH_SEED=${SEED})`);
-    const rng = random(SEED);
+    console.log(`[crash-loop] seed=${SEED} (repeat with RAMIFOLD_CRASH_SEED=${SEED}), kill moments ms: ${killMoments.join(", ")}`);
+    let rng = random(SEED);
     const pick = <T>(items: readonly T[]): T => items[Math.floor(rng() * items.length)]!;
     const model: Model = { nodes: new Map(SEED_NODES.map((n) => [n.id, { parentId: n.parentId, title: n.title }])), results: new Map() };
     const chatHistory = new Map<string, ChatEntry[]>();
@@ -261,7 +274,8 @@ describe("REQ-055 a: SIGKILL while saving and while a streamed answer is appende
 
     for (let run = 1; run <= RUNS; run++) {
       let log = `run ${run} (seed ${SEED})`;
-      const killAfterMs = Math.round(KILL_WINDOW_MS[0] + rng() * (KILL_WINDOW_MS[1] - KILL_WINDOW_MS[0]));
+      const killAfterMs = killMoments[run - 1]!;
+      rng = random((SEED ^ Math.imul(run, 0x9e3779b9)) >>> 0);
       const chatNode = pick(nonRoot());
       const suggestNode = pick(nonRoot());
       const summaryNode = pick(nonRoot());
@@ -423,5 +437,6 @@ describe("REQ-055 a: SIGKILL while saving and while a streamed answer is appende
         await again.stop();
       }
     }
+    passed = true;
   }, 30 * 60_000);
 });
