@@ -355,7 +355,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       </aside>
       <main className="workspace__node">
         {readOnly !== null && <ReadOnlyBanner {...readOnly} />}
-        {summaryNodeDeleted && <Banner variant="error">{messages["MSG-004"]}</Banner>}
+        {summaryNodeDeleted && goneNodeId !== selectedNodeId && <Banner variant="error">{messages["MSG-004"]}</Banner>}
         {selectedNodeId === null ? null : node === null ? (
           goneNodeId === selectedNodeId ? <><h1 className="visually-hidden">{view?.title}</h1><NodeDeletedBanner /></> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>
         ) : editingResult ? (

@@ -274,3 +274,30 @@ test("UI-003.error (DER-61-02): Suggest sub-items on a deleted node shows MSG-00
     await otherContext.close();
   }
 });
+
+test.describe("with scenario slow_10s", () => {
+  test.use({ ramifoldEnv: { RAMIFOLD_FAKE_SCENARIO: "slow_10s" } });
+
+  test("UI-003.error (DER-61-02): Move up after an own summary ended on the deleted node shows MSG-004 only once", async ({ browser, page }) => {
+    const otherContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await otherContext.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
+    const other = await otherContext.newPage();
+    try {
+      await openReranking(page);
+      await openReranking(other);
+      await other.getByRole("button", { name: "Summarize with AI" }).click();
+      await expect(other.getByRole("status").filter({ hasText: "AI request running in 2.3 Reranking" })).toBeVisible();
+      await deleteReranking(page);
+      const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+      await expect(banner).toHaveCount(1);
+
+      await other.getByRole("button", { name: "Move up", exact: true }).click();
+      await expect(other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" })).toHaveCount(0);
+      await expect(banner).toHaveCount(1);
+      const axe = await new AxeBuilder({ page: other }).analyze();
+      expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+    } finally {
+      await otherContext.close();
+    }
+  });
+});
