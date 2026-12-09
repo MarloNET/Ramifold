@@ -5,11 +5,13 @@ import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
 
-// The result lock between windows (task #136, story #62): UI-003.permission with the info banner MSG-011, "Check
-// again", "being edited in another window" and disabled "Edit result"/"Summarize with AI"; UI-004 does not open while
-// another window holds the lock (UI-004.permission); a running summary disables both in every window. Two browser
-// contexts are two windows of the same instance. docs/ux/screens/UI-003-workspace/screen.md (permission),
-// UI-004-result-editor/screen.md (permission); TechSpec 2.5, 2.10. AC-REQ-071-05, DER-62-01 to DER-62-04.
+// The result lock between windows (tasks #136 and #137, story #62): UI-003.permission with the info banner MSG-011,
+// "Check again", "being edited in another window" and disabled "Edit result"/"Summarize with AI"; UI-004 does not open
+// while another window holds the lock (UI-004.permission); a running summary disables both in every window. Saving and
+// discarding free the lock, closing the window frees it 2 s later (UI-003.permission ends after opening the node again
+// or "Check again"). Two browser contexts are two windows of the same instance. docs/ux/screens/UI-003-workspace/
+// screen.md (permission), UI-004-result-editor/screen.md (permission); TechSpec 2.5, 2.10. AC-REQ-071-05 to -07,
+// DER-62-01 to DER-62-05.
 
 const test = ramifoldTest.extend({
   ramifoldEnv: async ({ project }, use) => use({ RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") }),
@@ -75,6 +77,8 @@ const checkAgain = (page: Page) => page.getByRole("button", { name: "Check again
 const lockBanner = (page: Page) => page.getByRole("status").filter({ hasText: MSG_011 });
 const lockNote = (page: Page) => page.locator(".result-lock-note");
 const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
+const discardDraft = (page: Page) => page.getByRole("button", { name: "Discard draft" });
+const saveAsConcept = (page: Page) => page.getByRole("button", { name: "Save as concept" });
 const resultContent = (page: Page) => page.locator(".result-content");
 const draftNotice = (page: Page) => page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
 
@@ -224,14 +228,15 @@ test.describe("with a 409 in the window without the lock", () => {
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.permission-check-again");
 
-    // Without "Check again" or opening the node again the view does not change, even if the lock were free now.
-    // Releasing the lock follows with task #137; here the answer of the check stands in for it.
-    await page.route("**/result-lock", (route) =>
-      route.request().method() === "GET" ? route.fulfill({ json: { resultLock: "free" } }) : route.fallback(),
-    );
+    // Without "Check again" or opening the node again the view does not change, even once the lock is free: A discards
+    // its unchanged edit, which frees the lock (DER-62-05).
+    await discardDraft(a.page).click();
+    await expect(resultField(a.page)).toHaveCount(0);
     await page.waitForTimeout(500);
     await expectPermission(page);
+    const free = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/result-lock"));
     await checkAgain(page).click();
+    expect(await (await free).json()).toEqual({ resultLock: "free" });
     await expect(lockBanner(page)).toHaveCount(0);
     await expect(lockNote(page)).toHaveCount(0);
     for (const action of [editResult(page), summarize(page)]) await expect(action).not.toHaveAttribute("aria-disabled", "true");
@@ -239,13 +244,11 @@ test.describe("with a 409 in the window without the lock", () => {
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.default-after-check-again");
 
-    // The lock is in fact still held by A: "Edit result" asks the server and leads back to UI-003.permission (DER-62-03).
-    await page.unroute("**/result-lock");
-    const refused = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/result-lock"));
+    // The lock is free in fact: "Edit result" takes it, UI-004 opens with the saved concept, and A now sees the lock.
     await editResult(page).click();
-    expect((await refused).status()).toBe(409);
-    await expectPermission(page);
-    await expect(resultField(page)).toHaveCount(0);
+    await expect(resultField(page)).toHaveValue(CONCEPT_22);
+    await reopenEmbedding(a.page);
+    await expectPermission(a.page);
     await a.page.context().close();
   });
 
@@ -436,5 +439,175 @@ test.describe("with an unexpected error while taking the lock", () => {
     await editResult(page).click();
     await expect(resultField(page)).toHaveValue(CONCEPT_22);
     await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+});
+
+test.describe("releasing the lock (task #137, TechSpec 2.5 Freigabe)", () => {
+  /** The situation of AC-REQ-071-05: A edits 2.2 and adds the line without saving; B shows UI-003.permission. */
+  async function lockedInB(page: Page, a: Page) {
+    await openEmbedding(a);
+    await editResult(a).click();
+    await expect(resultField(a)).toHaveValue(CONCEPT_22);
+    await resultField(a).fill(`${CONCEPT_22}\n${ADDED_LINE}`);
+    await openEmbedding(page);
+    await expectPermission(page);
+  }
+
+  test("AC-REQ-071-06, DER-62-05: window A saves as concept; B opens 2.2 again, shows the concept with the line, and can edit it", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await seed(project.dir);
+    const a = await secondWindow(browser, baseURL!);
+    await lockedInB(page, a.page);
+
+    await saveAsConcept(a.page).click();
+    await expect(a.page.locator(".toast").filter({ hasText: "Saved as concept" })).toBeVisible();
+    await expect(resultField(a.page)).toHaveCount(0);
+
+    await reopenEmbedding(page);
+    await expect(lockBanner(page)).toHaveCount(0);
+    await expect(lockNote(page)).toHaveCount(0);
+    await expect(resultContent(page)).toContainText(ADDED_LINE);
+    for (const action of [editResult(page), summarize(page)]) await expect(action).not.toHaveAttribute("aria-disabled", "true");
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.default-after-save-in-other-window");
+
+    await editResult(page).click();
+    await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
+    await resultField(page).fill(`${CONCEPT_22}\n${ADDED_LINE}\nReranking`);
+    await saveAsConcept(page).click();
+    await expect(resultContent(page)).toContainText("Reranking");
+    expect(a.consoleErrors).toEqual([]);
+    await a.page.context().close();
+  });
+
+  test("AC-REQ-071-07, DER-62-05: window A closes without saving; B opens 2.2 again and, within 15 s, shows the saved concept without the line and can edit it", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await seed(project.dir);
+    const a = await secondWindow(browser, baseURL!);
+    await lockedInB(page, a.page);
+
+    const closing = Date.now();
+    await a.page.context().close();
+    // B opens 2.2 again until the node detail says free: 2 s after the end of A's SSE stream (RESULT_LOCK_RELEASE_DELAY_MS).
+    await expect(async () => {
+      const detail = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith(`/nodes/${RAG.n22}`));
+      await reopenEmbedding(page);
+      expect((await (await detail).json()).resultLock).toBe("free");
+    }).toPass({ timeout: 15_000, intervals: [250] });
+    const releasedAfterMs = Date.now() - closing;
+    test.info().annotations.push({ type: "release time", description: `${releasedAfterMs} ms` });
+    expect(releasedAfterMs).toBeGreaterThanOrEqual(2000);
+    expect(releasedAfterMs).toBeLessThanOrEqual(15_000);
+
+    await expect(lockBanner(page)).toHaveCount(0);
+    await expect(lockNote(page)).toHaveCount(0);
+    await expect(resultContent(page)).toContainText("Open-Source-Modell");
+    await expect(resultContent(page)).not.toContainText(ADDED_LINE);
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.default-after-closing-other-window");
+
+    await editResult(page).click();
+    await expect(resultField(page)).toHaveValue(CONCEPT_22);
+  });
+
+  test("DER-62-05: window A discards its changed edit; Check again in B ends UI-003.permission and B can edit", async ({ page, project, browser, baseURL }) => {
+    await seed(project.dir);
+    const a = await secondWindow(browser, baseURL!);
+    await lockedInB(page, a.page);
+
+    await discardDraft(a.page).click();
+    await a.page.getByRole("dialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard" }).click();
+    await expect(resultField(a.page)).toHaveCount(0);
+
+    await checkAgain(page).click();
+    await expect(lockBanner(page)).toHaveCount(0);
+    await expect(resultContent(page)).not.toContainText(ADDED_LINE);
+    await expect(editResult(page)).toBeFocused();
+    await expectNoAxeViolations(page);
+    await editResult(page).click();
+    await expect(resultField(page)).toHaveValue(CONCEPT_22);
+    expect(a.consoleErrors).toEqual([]);
+    await a.page.context().close();
+  });
+});
+
+test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-004.error)", () => {
+  test.use({ expectedConsoleErrors: [/status of (404|500)/] });
+
+  const confirmDiscard = (page: Page) => page.getByRole("dialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard" });
+
+  test("UI-004.error: window B deletes the node while A edits it; Discard draft in A shows MSG-004, the editor stays open with the text", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await seed(project.dir);
+    await openEmbedding(page);
+    await editResult(page).click();
+    await resultField(page).fill(`${CONCEPT_22}\n${ADDED_LINE}`);
+
+    const b = await secondWindow(browser, baseURL!);
+    await openEmbedding(b.page);
+    await b.page.getByRole("button", { name: "Delete", exact: true }).click();
+    await b.page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+    await expect(tree(b.page).getByRole("row", { name: "2.2 Embedding-Modell, Concept", exact: true })).toHaveCount(0);
+
+    const release = page.waitForResponse((response) => response.request().method() === "DELETE" && response.url().endsWith("/result-lock"));
+    await discardDraft(page).click();
+    await confirmDiscard(page).click();
+    expect((await release).status()).toBe(404);
+    await expect(page.getByRole("alert")).toHaveText(
+      "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
+    );
+    await expect(page.getByRole("dialog", { name: "Discard the draft?" })).toHaveCount(0);
+    await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding-Modell");
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-004.error-node-deleted");
+    expect(b.consoleErrors).toEqual([]);
+    await b.page.context().close();
+  });
+
+  test("UI-004.error: 500 on DELETE result-lock shows MSG-002 with cause unknown; the editor and its inputStore entry stay, Discard draft again is the retry", async ({
+    page,
+    project,
+  }) => {
+    await seed(project.dir);
+    await openEmbedding(page);
+    await editResult(page).click();
+    await resultField(page).fill(`${CONCEPT_22}\n${ADDED_LINE}`);
+    await page.route("**/result-lock", (route) =>
+      route.request().method() === "DELETE"
+        ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal_error" } }) })
+        : route.fallback(),
+    );
+
+    await discardDraft(page).click();
+    await confirmDiscard(page).click();
+    await expect(page.getByRole("alert")).toHaveText(
+      "Your change was not saved. Cause: An unknown error occurred. Details are in the terminal and the error log. Your input is still here; you can try again.",
+    );
+    await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
+    await expectNoAxeViolations(page);
+
+    // The inputStore entry is unchanged: the row keeps its draft mark, and opening 2.2 again shows UI-004 with the text.
+    await openNode(page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    await openNode(page, "2.2 Embedding-Modell, Concept, Draft", "2.2 Embedding-Modell");
+    await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
+
+    await page.unroute("**/result-lock");
+    await discardDraft(page).click();
+    await confirmDiscard(page).click();
+    await expect(resultField(page)).toHaveCount(0);
+    await expect(resultContent(page)).not.toContainText(ADDED_LINE);
   });
 });

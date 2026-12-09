@@ -53,7 +53,8 @@ let services: { areaStore: AreaStore; aiRequestCoordinator: AiRequestCoordinator
 const guard = new InstanceGuard({
   terminal,
   openHttp: (projectFolder) => {
-    const windowHub = new WindowHub({ instanceId, simulated: options.simulated, agent: agentGateway });
+    const editLockRegistry = new EditLockRegistry(systemClock);
+    const windowHub = new WindowHub({ instanceId, simulated: options.simulated, agent: agentGateway, editLockRegistry });
     const areaStore = new AreaStore(areaPaths(projectFolder));
     const errorReporter = createErrorReporter(projectFolder);
     const writeQueue = new WriteQueue(errorReporter);
@@ -81,7 +82,6 @@ const guard = new InstanceGuard({
     });
     const aiDraftStore = new AiDraftStore();
     const suggestionStore = new SuggestionStore();
-    const editLockRegistry = new EditLockRegistry();
     const treeEditService = new TreeEditService({
       planRegistry,
       aiDraftStore,

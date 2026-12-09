@@ -49,7 +49,7 @@ function setup(state: "writable" | "read_only" = "writable") {
   const aiDraftStore = new AiDraftStore();
   const editLockRegistry = new EditLockRegistry();
   const service = new ResultService({ planRegistry, aiDraftStore, editLockRegistry, clock: { now: () => new Date(at) } });
-  return { service, written, aiDraftStore, editLockRegistry };
+  return { service, written, aiDraftStore, editLockRegistry, planRegistry };
 }
 
 const concept = (content: string) => ({ status: "concept" as const, content, basis: "empty" as const, aiDraftId: null });
@@ -143,19 +143,19 @@ describe("ResultService and the AI draft (TechSpec 2.5, 2.10, REQ-073)", () => {
   it("DER-57-02: releaseResultLock with discardAiDraftId removes the current AI draft; without it the draft stays", async () => {
     const { service, aiDraftStore } = setup();
     aiDraftStore.set(PLAN_ID, NODE, DRAFT);
-    await service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: null });
+    await service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: null });
     expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
-    await service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: DRAFT.draftId });
+    await service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: DRAFT.draftId });
     expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
   });
 
   it("releaseResultLock: unknown node is 404; discarding in a read-only plan is 409 plan_read_only and keeps the draft", async () => {
     const { service } = setup();
-    await expect(service.releaseResultLock(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N9", { discardAiDraftId: null })).rejects.toBeInstanceOf(NodeNotFoundError);
+    await expect(service.releaseResultLock(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N9", WINDOW_A, { discardAiDraftId: null })).rejects.toBeInstanceOf(NodeNotFoundError);
     const readOnly = setup("read_only");
     readOnly.aiDraftStore.set(PLAN_ID, NODE, DRAFT);
-    await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: null })).resolves.toBeUndefined();
-    await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, { discardAiDraftId: DRAFT.draftId })).rejects.toBeInstanceOf(PlanReadOnlyError);
+    await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: null })).resolves.toBeUndefined();
+    await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: DRAFT.draftId })).rejects.toBeInstanceOf(PlanReadOnlyError);
     expect(readOnly.aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
   });
 });
@@ -192,5 +192,58 @@ describe("ResultService result lock (TechSpec 2.5, REQ-071)", () => {
     const readOnly = setup("read_only");
     await expect(readOnly.service.acquireResultLock(PLAN_ID, NODE, WINDOW_A)).rejects.toBeInstanceOf(PlanReadOnlyError);
     await expect(readOnly.service.resultLock(PLAN_ID, NODE, WINDOW_A)).resolves.toEqual({ resultLock: "free" });
+  });
+});
+
+describe("ResultService lock release (TechSpec 2.5 Freigabe, DER-62-05)", () => {
+  const DRAFT = { draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R1D1", content: "## Draft", createdAt: at };
+
+  it("DER-62-05: a successful save frees the lock of the saving window; another window then takes it", async () => {
+    const { service } = setup();
+    await service.acquireResultLock(PLAN_ID, NODE, WINDOW_A);
+    await service.saveResult(PLAN_ID, NODE, WINDOW_A, concept("Hybrid-Suche"));
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_A)).resolves.toEqual({ resultLock: "free" });
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_B)).resolves.toEqual({ resultLock: "free" });
+    await expect(service.acquireResultLock(PLAN_ID, NODE, WINDOW_B)).resolves.toEqual({ resultLock: "mine" });
+  });
+
+  it("a save that fails keeps the lock of the window (empty content, write error)", async () => {
+    const { service } = setup();
+    await service.acquireResultLock(PLAN_ID, NODE, WINDOW_A);
+    await expect(service.saveResult(PLAN_ID, NODE, WINDOW_A, concept("   "))).rejects.toBeInstanceOf(ValidationFailedError);
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_B)).resolves.toEqual({ resultLock: "other_window" });
+    const failing = setup();
+    failing.planRegistry.writeResultVersion = async () => {
+      throw new Error("EIO");
+    };
+    await failing.service.acquireResultLock(PLAN_ID, NODE, WINDOW_A);
+    await expect(failing.service.saveResult(PLAN_ID, NODE, WINDOW_A, concept("Hybrid-Suche"))).rejects.toThrow("EIO");
+    await expect(failing.service.resultLock(PLAN_ID, NODE, WINDOW_B)).resolves.toEqual({ resultLock: "other_window" });
+  });
+
+  it("DER-62-05: discarding (DELETE …/result-lock) frees the lock of the holder, with and without an AI draft", async () => {
+    const { service, aiDraftStore } = setup();
+    await service.acquireResultLock(PLAN_ID, NODE, WINDOW_A);
+    await service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: null });
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_B)).resolves.toEqual({ resultLock: "free" });
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await service.acquireResultLock(PLAN_ID, NODE, WINDOW_B);
+    await service.releaseResultLock(PLAN_ID, NODE, WINDOW_B, { discardAiDraftId: DRAFT.draftId });
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_A)).resolves.toEqual({ resultLock: "free" });
+  });
+
+  it("discarding from a window that does not hold the lock leaves the lock with its holder", async () => {
+    const { service } = setup();
+    await service.acquireResultLock(PLAN_ID, NODE, WINDOW_A);
+    await service.releaseResultLock(PLAN_ID, NODE, WINDOW_B, { discardAiDraftId: null });
+    await expect(service.resultLock(PLAN_ID, NODE, WINDOW_A)).resolves.toEqual({ resultLock: "mine" });
+  });
+
+  it("a discard rejected with 409 plan_read_only keeps the lock", async () => {
+    const readOnly = setup("read_only");
+    readOnly.editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_A);
+    readOnly.aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: DRAFT.draftId })).rejects.toBeInstanceOf(PlanReadOnlyError);
+    expect(readOnly.editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("other_window");
   });
 });
