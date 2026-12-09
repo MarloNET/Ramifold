@@ -127,6 +127,12 @@ describe("plan view store deleted node state (DER-61-02, DER-61-03)", () => {
     store.startLoading(PLAN);
     expect(store.getState().goneNodeId).toBeNull();
     store.setLoaded({ planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes });
+    store.select(CHILD);
+    store.nodeGone(PLAN, CHILD);
+    expect(store.getState().goneNodeId).toBe(CHILD);
+    store.setLoaded({ planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes });
+    expect(store.getState().goneNodeId).toBeNull();
+    expect(store.getState().selectedNodeId).toBe(ROOT);
     store.nodeGone(PLAN, ROOT);
     store.nodeAdded(PLAN, [...nodes, treeNode(NEW, CHILD, 2, 0)], NEW);
     expect(store.getState().goneNodeId).toBeNull();
