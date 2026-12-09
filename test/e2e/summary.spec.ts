@@ -422,12 +422,14 @@ test.describe("draft mark in every window", () => {
     await openRetrieval(showing);
 
     await summarize(page).click();
-    await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 20_000 });
+    // Leave the node before completion so the draft is available in the window still showing it.
+    await tree(page).getByRole("row", { name: "3 Auswertung, No result yet", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("3 Auswertung");
 
     // Without reloading: the other windows mark the row, with "Draft" after the status word in the accessible name.
     for (const window of [elsewhere, showing]) {
       const row = tree(window).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true });
-      await expect(row).toBeVisible();
+      await expect(row).toBeVisible({ timeout: 20_000 });
       await expect(row.locator('[data-icon="draft"]')).toHaveCount(1);
       await expectNoAxeViolations(window);
     }
