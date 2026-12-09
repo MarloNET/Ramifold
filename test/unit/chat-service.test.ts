@@ -46,7 +46,8 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
   const chunks: Array<{ windowId: string; event: AiChunkEvent }> = [];
   const specs: AgentRunSpec[] = [];
   let endRun!: (result: AgentRunResult) => void;
-  const planRegistry = { getLoaded: async () => ({ state: "writable" as const, planId: PLAN_ID, plan, stamp: null as never }) };
+  const runtime = { state: "writable" as "writable" | "read_only", planId: PLAN_ID, plan, stamp: null as never, detectedAt: null };
+  const planRegistry = { getLoaded: async () => runtime, markReadOnly: () => undefined };
   const errorReporter = { report: async (report: ErrorReport) => void reports.push(report) };
   const coordinator = new AiRequestCoordinator({
     projectFolder: "/work/project",
@@ -100,7 +101,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
     await vi.waitFor(() => expect(specs).toHaveLength(count + 1));
   };
   const chatLines = () => [...files.values()][0]?.lines ?? [];
-  return { service, coordinator, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines };
+  return { service, coordinator, runtime, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines };
 }
 
 const failed = (cause: Extract<AgentRunResult, { outcome: "failed" }>["cause"]): AgentRunResult => ({
@@ -344,6 +345,18 @@ describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)'
     expect(t.sessions).toEqual([]);
     expect(t.finished).toEqual([expect.objectContaining({ outcome: "complete", saved: false })]);
     expect(t.reports).toEqual([{ kind: "internal_error", detail: "TypeError" }]);
+  });
+
+  it("the plan became read-only during the run (TechSpec 2.12): no further part is appended, saved: false, nothing reported (REQ-063)", async () => {
+    const t = setup();
+    await t.send();
+    const before = [...t.chatLines()];
+    t.runtime.state = "read_only";
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, ["Teil"], SESSION);
+    expect(t.chatLines()).toEqual(before);
+    expect(t.sessions).toEqual([]);
+    expect(t.finished).toEqual([expect.objectContaining({ saved: false })]);
+    expect(t.reports).toEqual([]);
   });
 });
 
