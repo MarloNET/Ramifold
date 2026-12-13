@@ -17,6 +17,7 @@ import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, suggestionCardKey } from "../../state/input-store";
+import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // UI-005 sub-item suggestions (TechSpec 2.9, screen.md UI-005). loading: while a suggestion request runs for the node,
@@ -47,7 +48,8 @@ import { messages } from "../../text/messages";
 // shows it again. Hiding discards nothing: the suggestions stay in the instance and changed cards in the inputStore.
 // read-only (TechSpec 2.12, UI-005 "Zustand read-only"): while the plan is read-only the banner of the panel shows
 // MSG-005, "Accept", "Accept all", "Discard", "Discard all" and "Discard" in the question are `aria-disabled` and do
-// nothing; the cards keep their text to read and copy.
+// nothing; the cards keep their text to read and copy. server-down (TechSpec 2.2, UI-005): the same actions and "Stop"
+// are `aria-disabled`, the cards keep their text; MSG-013 stands above the header and in the question.
 
 type CardValues = { title: string; objective: string };
 type AcceptEntry = { suggestion: SuggestionDto; values: CardValues };
@@ -101,6 +103,7 @@ export function SuggestionsPanel(props: {
   const titleInputs = useRef(new Map<string, HTMLInputElement>());
   /** After a card was accepted: the place of the card whose title gets the focus. */
   const focusPlace = useRef<number | null>(null);
+  const serverDown = useServerDown();
 
   useEffect(() => {
     const place = focusPlace.current;
@@ -251,7 +254,7 @@ export function SuggestionsPanel(props: {
           {messages["UI-003.aiRequestRunning"](running.nodeNumber, running.nodeTitle)}
         </p>
         {onStop !== null && (
-          <button type="button" className="button" onClick={onStop}>
+          <button type="button" className="button" aria-disabled={serverDown || undefined} onClick={() => !serverDown && onStop()}>
             <Icon name="stop" />
             {messages["UI-003.stop"]}
           </button>
@@ -269,7 +272,7 @@ export function SuggestionsPanel(props: {
     );
   if (suggestions === null || suggestions.length === 0) return error === null ? null : errorBanner;
   // Disabled while a request of the panel runs and while the plan is read-only.
-  const busy = accepting !== null || acceptingAll || discarding || readOnly !== null;
+  const busy = accepting !== null || acceptingAll || discarding || readOnly !== null || serverDown;
   return (
     <section className="node-section suggestions" aria-labelledby="suggestions-heading">
       <div className="node-section__head">
@@ -324,9 +327,9 @@ export function SuggestionsPanel(props: {
               </Button>
               <Button
                 className="button button--primary"
-                aria-disabled={readOnly !== null || undefined}
+                aria-disabled={readOnly !== null || serverDown || undefined}
                 onPress={() => {
-                  if (readOnly !== null) return;
+                  if (readOnly !== null || serverDown) return;
                   setConfirmDiscardAll(false);
                   void discard(suggestions.map((suggestion) => suggestion.suggestionId), null);
                 }}

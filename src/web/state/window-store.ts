@@ -217,3 +217,8 @@ export function useWindowState<T>(select: (state: WindowState) => T, store: Wind
   // The same snapshot when rendered outside a browser (tests with renderToStaticMarkup).
   return useSyncExternalStore(store.subscribe, snapshot, snapshot);
 }
+
+/** Whether Ramifold no longer runs for this window (TechSpec 2.2): every action that needs Ramifold is `aria-disabled`. */
+export function useServerDown(store: WindowStore = windowStore): boolean {
+  return useWindowState((s) => s.connection === "server_down", store);
+}

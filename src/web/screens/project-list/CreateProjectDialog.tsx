@@ -6,6 +6,7 @@ import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } f
 import { SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
+import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // UI-002 create project (docs/ux/screens/UI-002-create-project/screen.md, TechSpec 2.3): states default, validation,
@@ -30,6 +31,8 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
   // Guards against a second submit before the state update renders (double click).
   const creatingRef = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
+  // server-down (TechSpec 2.2): MSG-013 in the dialog banner (ModalDialog), "Create project" disabled, the input stays.
+  const serverDown = useServerDown();
 
   const showTitleError = (rule: ValidationRuleName) => {
     setTitleError(rule);
@@ -37,7 +40,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
   };
 
   const submit = async () => {
-    if (creatingRef.current) return;
+    if (creatingRef.current || serverDown) return;
     const checked = titleRule(title);
     if (!checked.valid) {
       showTitleError(checked.rule);
@@ -85,7 +88,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
           <button
             type="button"
             className="button button--primary"
-            aria-disabled={creating || undefined}
+            aria-disabled={creating || serverDown || undefined}
             aria-busy={creating || undefined}
             data-pending={creating || undefined}
             onClick={() => void submit()}

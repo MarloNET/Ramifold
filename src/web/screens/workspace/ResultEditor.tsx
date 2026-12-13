@@ -15,6 +15,7 @@ import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { ModalDialog } from "../../components/ModalDialog";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
+import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // UI-004 result editor (docs/ux/screens/UI-004-result-editor/screen.md, TechSpec 2.5, 2.16) in the node area, instead
@@ -39,8 +40,9 @@ import { messages } from "../../text/messages";
 // UI-004 `read-only`): while the plan is read-only, also after the editor's own `409 plan_read_only`, the field is only
 // readable (text selectable, unchanged in the `inputStore`), "Save as concept", "Save as fixed plan" and "Discard draft"
 // are `aria-disabled` and do nothing, and Ctrl/Cmd+S has no effect; MSG-005 stands above the editor (WorkspaceScreen).
-// A save rejected with `404 node_not_found` shows MSG-004 instead of MSG-002 (REQ-071). The state during a summary
-// (UI-004.disabled) and the error banner MSG-013 follow with their tasks.
+// A save rejected with `404 node_not_found` shows MSG-004 instead of MSG-002 (REQ-071). server-down (TechSpec 2.2,
+// UI-004 `server-down`): like read-only, the field is only readable and the actions are disabled; MSG-013 stands above
+// the header (App). The state during a summary (UI-004.disabled) follows with its task.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -57,7 +59,8 @@ export function ResultEditor(props: {
   readOnly?: ReadOnlyNotice | null;
 }) {
   const { api, planId, node, edit, onSaved, onClose, readOnly = null } = props;
-  const locked = readOnly !== null;
+  const serverDown = useServerDown();
+  const locked = readOnly !== null || serverDown;
   const { originalText, basis, aiDraftId } = edit;
   const [text, setText] = useState(edit.text);
   const [preview, setPreview] = useState(edit.text);

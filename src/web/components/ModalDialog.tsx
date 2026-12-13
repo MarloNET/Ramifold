@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { useServerDown } from "../state/window-store";
 import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
 import { IconButton } from "./IconButton";
+import { ServerDownBanner } from "./ServerDownBanner";
 
 // Modal dialog (TechSpec 4.3, 2.16): React Aria `Modal` and `Dialog` with focus trap, ESC closes and focus returns to
 // the trigger. React Aria hides the rest of the page but does not set `aria-modal` and does not pass it through, so it
@@ -14,6 +16,8 @@ import { IconButton } from "./IconButton";
 // focus on the heading (UI-009 "Initialfokus auf Titel"); it runs before React Aria focuses the dialog itself.
 // `variant="panel"` shows the same modal dialog as a side panel at the right edge in full height (UI-008: 640 px, full
 // width below 1024 px); its content fills the space between head and foot.
+// In the state server-down every open dialog shows MSG-013 in its banner place, before its own banner (TechSpec 2.2,
+// UI-003 "Zustand server-down in Dialogen"); each dialog disables its confirmation.
 
 export type ModalDialogHeadIcon = { icon: IconName; tone: "error" | "status-concept" };
 
@@ -38,6 +42,7 @@ export function ModalDialog(props: {
 }) {
   const { title, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, variant = "dialog", footer, children } = props;
   const panel = variant === "panel";
+  const serverDown = useServerDown();
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -58,6 +63,7 @@ export function ModalDialog(props: {
               {title}
             </Heading>
           </div>
+          {serverDown && <ServerDownBanner />}
           {banner}
           {children}
           <div className="modal-dialog__foot">{footer}</div>

@@ -45,6 +45,9 @@ export const messages = {
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
   // "Try again." (H-01, AC-REQ-004-03). The short texts `MSG-015.<code>` are also the causes of MSG-007 and of the marks
   // at chat messages ("incomplete – <cause>").
+  // MSG-013 (server-down, TechSpec 2.2): permanent banner above the header and in open dialogs.
+  "MSG-013":
+    "Ramifold is no longer running. Start it again in the terminal, then reload this window or open the address it shows. This window does not reconnect by itself, even if Ramifold starts again on the same port. Text you typed stays in this window; copy it before you reload or close it.",
   "MSG-015": (cause: string) => `The AI request failed. Cause: ${cause} The plan is unchanged. Try again.`,
   "MSG-015.notAuthenticated":
     'The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.',
@@ -92,6 +95,8 @@ export const messages = {
   "UI-001.columnCreated": "Created",
   "UI-001.untitled": "(untitled)",
   "UI-001.pageTitle": (folderName: string) => `Projects – ${folderName} – Ramifold`,
+  // Prefix of the page title in the state server-down (A-UX-16).
+  "pageTitle.stopped": (title: string) => `Stopped – ${title}`,
   "UI-001.columnActions": "Actions",
   "UI-001.notReadable": "Not readable",
   "UI-001.details": "Details",

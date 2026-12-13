@@ -687,6 +687,14 @@ code {
   color: var(--error-text);
 }
 
+/* MSG-013 above the header (DESIGN.md "Banner ganzes Fenster"): full width, pushes the content down. */
+.server-down-banner .banner {
+  margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  padding-inline: 20px;
+}
+
 .banner[data-variant="warn"] {
   border-color: var(--warning-border);
   background: var(--warning-bg);

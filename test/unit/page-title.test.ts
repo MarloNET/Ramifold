@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortenPlanTitle } from "../../src/web/app/page-title";
+import { shortenPlanTitle, stoppedTitle } from "../../src/web/app/page-title";
 import { messages } from "../../src/web/text/messages";
 
 // Page title of the workspace (TechSpec 2.2, A-UX-16, CC-13): plan title over 40 code points shortened to 39 + "…".
@@ -20,5 +20,13 @@ describe("page title of UI-003", () => {
     expect(messages["UI-003.pageTitle"]("Eigenes produktives RAG", "billing-service")).toBe(
       "Eigenes produktives RAG – billing-service – Ramifold",
     );
+  });
+});
+
+describe("page title in the state server-down (TechSpec 2.2, A-UX-16)", () => {
+  it("starts with 'Stopped – ' once", () => {
+    const title = messages["UI-001.pageTitle"]("billing-service");
+    expect(stoppedTitle(title)).toBe("Stopped – Projects – billing-service – Ramifold");
+    expect(stoppedTitle(stoppedTitle(title))).toBe("Stopped – Projects – billing-service – Ramifold");
   });
 });
