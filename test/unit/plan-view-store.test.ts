@@ -468,3 +468,29 @@ describe("plan view visibility (TS-A-14)", () => {
     expect(store.getState().node).toBeNull();
   });
 });
+
+describe("plan view store aiRequestRejected (MSG-003, REQ-069)", () => {
+  const rejection = { variant: "message", nodeNumber: "2.2", nodeTitle: "Embedding-Modell" } as const;
+
+  it("keeps one MSG-003 for the selected node; a later attempt replaces or clears it", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.aiRequestRejected(PLAN, ROOT, "composer", rejection);
+    expect(store.getState().aiRequestRejection).toEqual({ nodeId: ROOT, place: "composer", rejection });
+
+    store.aiRequestRejected(PLAN, ROOT, "result", { ...rejection, variant: "request" });
+    expect(store.getState().aiRequestRejection).toEqual({ nodeId: ROOT, place: "result", rejection: { ...rejection, variant: "request" } });
+
+    store.aiRequestRejected(PLAN, ROOT, "composer", null);
+    expect(store.getState().aiRequestRejection).toBeNull();
+  });
+
+  it("ignores a node that is not selected and drops MSG-003 when another node is selected", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.aiRequestRejected(PLAN, CHILD, "composer", rejection);
+    expect(store.getState().aiRequestRejection).toBeNull();
+
+    store.aiRequestRejected(PLAN, ROOT, "composer", rejection);
+    store.select(CHILD);
+    expect(store.getState().aiRequestRejection).toBeNull();
+  });
+});

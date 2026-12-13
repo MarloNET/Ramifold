@@ -15,9 +15,28 @@ export type PlanViewState = {
   expandedIds: ReadonlySet<string>;
   /** Detail of the selected node; null while "Loading node…" (TechSpec 2.4). */
   node: NodeDetailDto | null;
+  /** MSG-003 of the last AI action on the selected node that was not sent; null without one or after a node change. */
+  aiRequestRejection: AiRequestRejectionNotice | null;
 };
 
-const noPlan = (): PlanViewState => ({ planId: null, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null });
+/** What MSG-003 names: the variant of the rejected action and number and title of the node of the running request. */
+export type AiRequestRejection = { variant: "message" | "request"; nodeNumber: string | null; nodeTitle: string };
+
+/**
+ * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send" and
+ * "Suggest sub-items", `result` for "Summarize with AI". One at a time: a later attempt replaces it.
+ */
+export type AiRequestRejectionNotice = { nodeId: string; place: "composer" | "result"; rejection: AiRequestRejection };
+
+const noPlan = (): PlanViewState => ({
+  planId: null,
+  view: null,
+  selectedNodeId: null,
+  goneNodeId: null,
+  expandedIds: new Set(),
+  node: null,
+  aiRequestRejection: null,
+});
 
 type Listener = () => void;
 
@@ -43,19 +62,19 @@ export function createPlanViewStore() {
     },
     /** Opening starts: the tree shows "Loading plan…", the node area is empty. */
     startLoading(planId: string) {
-      set({ planId, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null });
+      set({ planId, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null, aiRequestRejection: null });
     },
     /** After opening the root node is selected and all nodes are expanded (UI-001 "Vorhaben öffnen", DER-19-02). */
     setLoaded(view: PlanViewDto) {
       if (view.planId !== state.planId) return;
       const root = view.nodes.find((node) => node.parentId === null) ?? null;
       const expandedIds = new Set(view.nodes.filter((node) => node.childCount > 0).map((node) => node.id));
-      set({ view, selectedNodeId: root?.id ?? null, goneNodeId: null, expandedIds, node: null });
+      set({ view, selectedNodeId: root?.id ?? null, goneNodeId: null, expandedIds, node: null, aiRequestRejection: null });
     },
     /** Selecting a node opens it: the node area shows "Loading node…" until its detail is set. */
     select(nodeId: string) {
       if (nodeId === state.selectedNodeId) return;
-      set({ selectedNodeId: nodeId, goneNodeId: null, node: null });
+      set({ selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null });
     },
     /** A 404 for the selected node keeps its stale detail while MSG-004 is shown. */
     nodeGone(planId: string, nodeId: string) {
@@ -88,7 +107,7 @@ export function createPlanViewStore() {
      */
     nodeAdded(planId: string, tree: TreeNodeDto[], nodeId: string) {
       if (planId !== state.planId || state.view === null) return;
-      set({ view: { ...state.view, nodes: tree }, expandedIds: withAncestors(state.expandedIds, tree, nodeId), selectedNodeId: nodeId, goneNodeId: null, node: null });
+      set({ view: { ...state.view, nodes: tree }, expandedIds: withAncestors(state.expandedIds, tree, nodeId), selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null });
     },
     /**
      * A node was moved among its siblings (UI-003 "Move up"/"Move down", TechSpec 2.4): the tree of the answer replaces
@@ -135,7 +154,7 @@ export function createPlanViewStore() {
       if (planId !== state.planId || state.view === null) return;
       const remaining = new Set(tree.map((node) => node.id));
       const expandedIds = new Set([...state.expandedIds].filter((id) => remaining.has(id)));
-      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: parentId, goneNodeId: null, node: null });
+      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: parentId, goneNodeId: null, node: null, aiRequestRejection: null });
     },
     /**
      * A result was saved (UI-004, TechSpec 2.5): the tree of the answer replaces the loaded one, so the tree row shows
@@ -176,6 +195,14 @@ export function createPlanViewStore() {
       if (planId !== state.planId || state.node?.node.id !== nodeId) return;
       set({ node: { ...state.node, suggestions: remaining.length === 0 ? null : remaining } });
     },
+    /**
+     * An AI action on the selected node was not sent because an AI request runs (MSG-003 at `place`), or, with null, an
+     * attempt starts and an earlier MSG-003 goes. Ignored for a node that is no longer selected.
+     */
+    aiRequestRejected(planId: string, nodeId: string, place: AiRequestRejectionNotice["place"], rejection: AiRequestRejection | null) {
+      if (!showsNode(planId, nodeId)) return;
+      set({ aiRequestRejection: rejection === null ? null : { nodeId, place, rejection } });
+    },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });
     },
@@ -204,5 +231,7 @@ export function siblingPlace(nodes: readonly TreeNodeDto[], nodeId: string): { p
 export const planViewStore = createPlanViewStore();
 
 export function usePlanViewState<T>(select: (state: PlanViewState) => T, store: PlanViewStore = planViewStore): T {
-  return useSyncExternalStore(store.subscribe, () => select(store.getState()));
+  const snapshot = () => select(store.getState());
+  // The same snapshot when rendered outside a browser (tests with renderToStaticMarkup), as in useWindowState.
+  return useSyncExternalStore(store.subscribe, snapshot, snapshot);
 }

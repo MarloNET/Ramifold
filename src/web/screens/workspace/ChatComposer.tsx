@@ -1,10 +1,12 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema } from "../../../shared/api-schemas";
+import { aiRequestInfoSchema } from "../../../shared/sse-events";
 import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
+import { AiRequestRunningBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
-import { planViewStore } from "../../state/plan-view-store";
+import { planViewStore, usePlanViewState, type AiRequestRejection } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ContextPanel } from "./ContextPanel";
@@ -22,7 +24,14 @@ import { ContextPanel } from "./ContextPanel";
 // plan is read-only (TechSpec 2.12) "Send" and "Suggest sub-items" are `aria-disabled` and do nothing; the text stays in
 // the field to copy, and "Show context" stays usable. server-down (TechSpec 2.2): "Send", "Suggest sub-items" and "Show
 // context" (it loads from Ramifold) are `aria-disabled` and do nothing; the text stays in the field to select and copy.
-// Other error banners and MSG-003 follow with their tasks.
+// One AI request at a time (REQ-069, TechSpec 2.7 UI-003.disabled): while an AI request of the instance runs
+// (`windowStore.aiRequest`, from the events), "Send" and "Suggest sub-items" are `aria-disabled` and stay focusable;
+// activating them sends nothing and shows MSG-003 above the field ("…Your message was not sent." resp. "…Your request
+// was not sent.") with number and title of the running node; the text stays. With an empty text "Send" does nothing, as
+// before; read-only and server-down go first (nothing shown). A `409 ai_request_running` (the request started before the
+// event arrived) shows the same. One MSG-003 per window (`planViewStore.aiRequestRejection`): it goes with the next AI
+// action of the node or another node.
+// Other error banners follow with their tasks.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
 type PendingAction = "send" | "suggest";
@@ -49,6 +58,11 @@ export function ChatComposer(props: {
   const text = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
   const [dataNotice, setDataNotice] = useState<PendingAction | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
+  const rejection = usePlanViewState((s) =>
+    s.aiRequestRejection?.nodeId === nodeId && s.aiRequestRejection.place === "composer" ? s.aiRequestRejection.rejection : null,
+  );
+  const setRejection = (next: AiRequestRejection | null) => planViewStore.aiRequestRejected(planId, nodeId, "composer", next);
+  const aiRunning = useWindowState((s) => s.aiRequest !== null);
   // Guards against a second request before the answer to the first (double click, Ctrl+Enter twice).
   const sendingRef = useRef(false);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
@@ -59,7 +73,7 @@ export function ChatComposer(props: {
 
   const send = async (confirmed = consentConfirmed !== false) => {
     const message = inputStore.get(key);
-    if (message.trim() === "" || sendingRef.current || readOnly) return;
+    if (message.trim() === "" || sendingRef.current || readOnly || rejectedByRunningRequest("message")) return;
     if (!confirmed) {
       setDataNotice("send");
       return;
@@ -73,6 +87,7 @@ export function ChatComposer(props: {
       onSent();
       windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId });
     } catch (error) {
+      setRejection(aiRequestRejectionOf(error, "message"));
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
         setDataNotice("send");
@@ -84,7 +99,7 @@ export function ChatComposer(props: {
   };
 
   const suggest = async (confirmed = consentConfirmed !== false) => {
-    if (sendingRef.current || readOnly) return;
+    if (sendingRef.current || readOnly || rejectedByRunningRequest("request")) return;
     if (!confirmed) {
       setDataNotice("suggest");
       return;
@@ -97,6 +112,7 @@ export function ChatComposer(props: {
       onSuggested();
       windowStore.ownRequestStarted(requestId, { kind: "suggest", planId, nodeId });
     } catch (error) {
+      setRejection(aiRequestRejectionOf(error, "request"));
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
         setDataNotice("suggest");
@@ -105,6 +121,13 @@ export function ChatComposer(props: {
     } finally {
       sendingRef.current = false;
     }
+  };
+
+  /** MSG-003 while an AI request runs (true: nothing is sent); else the banner of an earlier attempt goes. */
+  const rejectedByRunningRequest = (variant: AiRequestRejection["variant"]) => {
+    const running = windowStore.getState().aiRequest;
+    setRejection(running === null ? null : { variant, nodeNumber: running.nodeNumber, nodeTitle: running.nodeTitle });
+    return running !== null;
   };
 
   const saveFailed = (error: unknown) => {
@@ -118,6 +141,7 @@ export function ChatComposer(props: {
 
   return (
     <div className="chat-composer">
+      {rejection !== null && <AiRequestRunningBanner {...rejection} />}
       <label htmlFor={fieldId}>{messages["UI-003.message"]}</label>
       <textarea
         id={fieldId}
@@ -131,7 +155,7 @@ export function ChatComposer(props: {
         }}
       />
       <div className="chat-composer__bar">
-        <button type="button" className="button" aria-disabled={readOnly || undefined} onClick={() => void suggest()}>
+        <button type="button" className="button" aria-disabled={readOnly || aiRunning || undefined} onClick={() => void suggest()}>
           <Icon name="suggest" />
           {messages["UI-003.suggestSubItems"]}
         </button>
@@ -143,7 +167,7 @@ export function ChatComposer(props: {
         <button
           type="button"
           className="button button--primary chat-composer__send"
-          aria-disabled={empty || readOnly || undefined}
+          aria-disabled={empty || readOnly || aiRunning || undefined}
           onClick={() => void send()}
         >
           <Icon name="send" />
@@ -177,4 +201,11 @@ export function ChatComposer(props: {
 /** `409 consent_required`: the data notice is not confirmed (any more); also used by "Send again" in ChatSection. */
 export function isConsentRequired(error: unknown): boolean {
   return error instanceof ApiError && error.body?.error.code === "consent_required";
+}
+
+/** MSG-003 for `409 ai_request_running` with number and title of the running node (TechSpec 2.0); else null. */
+export function aiRequestRejectionOf(error: unknown, variant: AiRequestRejection["variant"]): AiRequestRejection | null {
+  if (!(error instanceof ApiError) || error.body?.error.code !== "ai_request_running") return null;
+  const running = aiRequestInfoSchema.pick({ nodeNumber: true, nodeTitle: true }).safeParse(error.body.error.details);
+  return running.success ? { variant, ...running.data } : null;
 }
