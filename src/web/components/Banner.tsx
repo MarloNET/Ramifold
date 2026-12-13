@@ -3,6 +3,7 @@ import type { CauseCode } from "../../shared/codes";
 import type { SaveFailureCause } from "../api/api-client";
 import type { AgentFindingDto } from "../../shared/sse-events";
 import type { AgentProblem } from "../state/window-store";
+import type { AiRequestRejection } from "../state/plan-view-store";
 import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
 
@@ -48,6 +49,14 @@ const AGENT_PROBLEM_TEXT: Record<AgentProblem, string> = {
 export function AgentFindingBanner({ status, problem = null }: { status: AgentFindingDto["status"] | null; problem?: AgentProblem | null }) {
   const text = problem !== null ? AGENT_PROBLEM_TEXT[problem] : status === null ? undefined : AGENT_FINDING_TEXT[status];
   return text === undefined ? null : <Banner variant="error">{text}</Banner>;
+}
+
+/**
+ * MSG-003 after an AI action while an AI request of the instance runs (TechSpec 2.7 UI-003.disabled, 2.16): warning
+ * banner (`role="alert"`, `triangle-alert`) "AI request running in <Nr> <Titel>. Your message|request was not sent."
+ */
+export function AiRequestRunningBanner({ variant, nodeNumber, nodeTitle }: AiRequestRejection) {
+  return <Banner variant="warn">{messages[`MSG-003.${variant}`](nodeNumber, nodeTitle)}</Banner>;
 }
 
 /**

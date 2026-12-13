@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   AgentFindingBanner,
+  AiRequestRunningBanner,
   Banner,
   BANNER_ICON,
   ChatIncompleteBanner,
@@ -267,5 +268,19 @@ describe("ServerDownBanner (MSG-013, TechSpec 2.2)", () => {
   it("stands in its full-width container above the header in the window", () => {
     expect(renderToStaticMarkup(<ServerDownBanner window />)).toMatch(/^<div class="server-down-banner"><div class="banner" data-variant="error" role="alert">/);
     expect(renderToStaticMarkup(<ServerDownBanner />)).toMatch(/^<div class="banner"/);
+  });
+});
+
+describe("AiRequestRunningBanner (MSG-003, TechSpec 2.7 UI-003.disabled)", () => {
+  it.each([
+    ["message", "2.2", "AI request running in 2.2 Embedding-Modell. Your message was not sent."],
+    ["request", "2.2", "AI request running in 2.2 Embedding-Modell. Your request was not sent."],
+    ["request", null, "AI request running in Embedding-Modell. Your request was not sent."],
+  ] as const)("variant %s, number %s: warning banner with role alert and the wording of MSG-003", (variant, nodeNumber, text) => {
+    const html = renderToStaticMarkup(<AiRequestRunningBanner variant={variant} nodeNumber={nodeNumber} nodeTitle="Embedding-Modell" />);
+    expect(html).toContain('data-variant="warn"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-icon="warning"');
+    expect(html).toContain(text);
   });
 });

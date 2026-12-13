@@ -7,14 +7,22 @@ import {
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import { ApiError, resultLockedReasonOf, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
-import { Banner, ResultLockedBanner, SummaryFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
+import {
+  AiRequestRunningBanner,
+  Banner,
+  ResultLockedBanner,
+  SummaryFailedBanner,
+  type ReadOnlyNotice,
+} from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { StatusBadge } from "../../components/StatusBadge";
 import { inputStore } from "../../state/input-store";
+import { planViewStore, usePlanViewState, type AiRequestRejection } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { aiRequestRejectionOf } from "./ChatComposer";
 import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 
 // Section "Result" of UI-003 (TechSpec 2.5 "Zustandsabbildung", 2.10): status pill with symbol and word, the actions
@@ -50,7 +58,12 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // itself (`aiRequest`, live in every window) disables both: `summary_running` from the node detail or a
 // `409 result_locked` is a view from during the request, so once no summary of the node runs any more the section
 // checks the lock anew (TechSpec 2.10 "Ende": unchanged and editable again after a failed or stopped summary). An
-// unexpected error while taking the lock shows MSG-002 like a failed write (TechSpec 2.0). MSG-003 follows with its task.
+// unexpected error while taking the lock shows MSG-002 like a failed write (TechSpec 2.0).
+// MSG-003 (REQ-069, TechSpec 2.7 UI-003.disabled, 2.10 "Auslösen" step 1): activating the disabled "Summarize with AI"
+// while an AI request of the instance runs, also a summary of this node, sends nothing and shows the warning banner
+// "AI request running in <Nr> <Titel>. Your request was not sent." at the top of the section, as does `409
+// ai_request_running`; result and tree stay unchanged. One MSG-003 per window (`planViewStore.aiRequestRejection`): it
+// goes with the next AI action of the node or another node. "Edit result" shows nothing (AL-11).
 // While the plan is read-only (TechSpec 2.12) "Edit result" and "Summarize with AI" are `aria-disabled` and activating
 // them does nothing; the result stays readable. An open UI-010 stays open with MSG-005 and "Summarize and replace"
 // disabled. server-down (TechSpec 2.2, AL-12): "Edit result", "Summarize with AI", "Review AI draft" and "Check again"
@@ -96,6 +109,10 @@ export function ResultSection(props: {
   // UI-009 open, with the replace confirmation to send after "Continue"; null while closed.
   const [dataNotice, setDataNotice] = useState<{ replaceConfirmed: boolean } | null>(null);
   const [replaceDialog, setReplaceDialog] = useState(false);
+  const rejection = usePlanViewState((s) =>
+    s.aiRequestRejection?.nodeId === node.id && s.aiRequestRejection.place === "result" ? s.aiRequestRejection.rejection : null,
+  );
+  const setRejection = (next: AiRequestRejection | null) => planViewStore.aiRequestRejected(planId, node.id, "result", next);
   // Guards against a second request before the answer to the first (double click).
   const requestingRef = useRef(false);
   // The lock as this window last checked it ("Check again", `409 result_locked`), valid while the node detail still has
@@ -166,7 +183,10 @@ export function ResultSection(props: {
   };
 
   const summarize = async ({ replaceConfirmed = false, consent = consentConfirmed !== false } = {}) => {
-    if (windowStore.getState().aiRequest !== null || editDisabled || requestingRef.current) return;
+    if (readOnly !== null || serverDown || requestingRef.current) return;
+    const running = windowStore.getState().aiRequest;
+    setRejection(running === null ? null : { variant: "request", nodeNumber: running.nodeNumber, nodeTitle: running.nodeTitle });
+    if (running !== null || editDisabled) return;
     if (!replaceConfirmed && (aiDraft !== null || inputStore.hasResultEdit(planId, node.id))) {
       setReplaceDialog(true);
       return;
@@ -185,6 +205,7 @@ export function ResultSection(props: {
       onSummaryRequested();
       windowStore.ownRequestStarted(requestId, { kind: "summarize", planId, nodeId: node.id });
     } catch (error) {
+      setRejection(aiRequestRejectionOf(error, "request"));
       const code = error instanceof ApiError ? error.body?.error.code : undefined;
       if (code === "consent_required") {
         windowStore.setConsentConfirmed(false);
@@ -203,6 +224,7 @@ export function ResultSection(props: {
 
   return (
     <section className="node-section" aria-labelledby="result-heading">
+      {rejection !== null && <AiRequestRunningBanner {...rejection} />}
       {summaryFailure !== null && <SummaryFailedBanner cause={summaryFailure} />}
       {otherWindow && <ResultLockedBanner disabled={serverDown} onCheckAgain={() => void checkAgain()} />}
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}

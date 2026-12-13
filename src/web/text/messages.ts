@@ -31,6 +31,12 @@ export const messages = {
   "MSG-002.disk_full": "The disk is full.",
   "MSG-002.file_system_error": "A file system error occurred. Details are in the terminal and the error log.",
   "MSG-002.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
+  // MSG-003 (REQ-069, TechSpec 2.7 UI-003.disabled) with number and title of the node of the running request: "message"
+  // after "Send", "request" after "Suggest sub-items" and "Summarize with AI".
+  "MSG-003.message": (number: string | null, title: string) =>
+    `AI request running in ${number === null ? title : `${number} ${title}`}. Your message was not sent.`,
+  "MSG-003.request": (number: string | null, title: string) =>
+    `AI request running in ${number === null ? title : `${number} ${title}`}. Your request was not sent.`,
   // MSG-005 (read-only, TechSpec 2.12) with the title of the plan, and the line "Affected: …" when the rejected action
   // was about a node (the root without number).
   "MSG-005": (planTitle: string) =>
