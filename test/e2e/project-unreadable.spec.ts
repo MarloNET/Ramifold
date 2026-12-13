@@ -233,6 +233,45 @@ test("UI-001.default (AC-REQ-072-03): after resolving the conflict and a restart
   }
 });
 
+test("AC-REQ-072-02: Monitoring-Konzept opens, gets a node and exports; the files of the unreadable plan stay unchanged", async ({
+  page,
+  project,
+}) => {
+  const ragFolder = planFolder(project.dir, rag.planId);
+  const before = await checksums(ragFolder);
+  const consent = page.waitForResponse((response) => response.url().endsWith("/api/consent"));
+  await page.goto("/");
+  await consent;
+  await expect(row(page, rag.title).getByText("Not readable")).toBeVisible();
+
+  // Open.
+  await row(page, monitoring.title).getByRole("link", { name: monitoring.title }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(monitoring.title);
+
+  // Add a node under the root.
+  await page.getByRole("button", { name: "Add child", exact: true }).click();
+  const form = page.getByRole("dialog");
+  await form.getByRole("textbox", { name: "Title (required)" }).fill("Alarmierung");
+  await form.getByRole("button", { name: "Add node" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Node added" })).toBeVisible();
+  await expect(page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "1 Alarmierung, No result yet", exact: true })).toBeVisible();
+  const nodeFiles = await fsp.readdir(path.join(planFolder(project.dir, monitoring.planId), "nodes"));
+  expect(nodeFiles).toHaveLength(2);
+
+  // Export.
+  const exported = page.waitForResponse((response) => response.url().endsWith("/export"));
+  await page.getByRole("banner").getByRole("button", { name: "Export", exact: true }).click();
+  expect((await exported).status()).toBe(200);
+  await expect(page.getByRole("status").filter({ hasText: "Exported to" })).toBeVisible();
+  const markdown = await fsp.readFile(path.join(planFolder(project.dir, monitoring.planId), "PLAN.md"), "utf8");
+  expect(markdown.split("\n").filter((line) => line.startsWith("#"))).toEqual([`# ${monitoring.title}`, "## 1 Alarmierung"]);
+
+  // Checked only after adding the node and the export (TechSpec task note).
+  expect(await checksums(ragFolder)).toEqual(before);
+  await expectNoAxeViolations(page);
+});
+
 test.describe("open attempt via /plans/<planId> (TechSpec 2.3, v0.15, N-10)", () => {
   // The browser logs the 409 answer of GET /api/plans/<planId> as a failed resource.
   test.use({ expectedConsoleErrors: [/status of 409/] });
