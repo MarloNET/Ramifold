@@ -414,6 +414,77 @@ test.describe("with a summary that fails after 10 seconds", () => {
   });
 });
 
+test.describe("an unsaved AI draft in another window (task #138, TechSpec 2.5 Zustandsabbildung)", () => {
+  const DRAFT = "Hybrid-Suche mit BM25";
+  // The demo step of the simulated agent with the draft text of AC-REQ-071-08; 5 parts of 1 s leave time to leave the node.
+  test.use({
+    ramifoldEnv: async ({ project }, use) => {
+      const scenarioFile = path.join(project.dir, "scenario.json");
+      const demo = [{ type: "init" }, { type: "reply", parts: 5, partMs: 1000, text: DRAFT }];
+      await fsp.writeFile(scenarioFile, JSON.stringify({ requests: [], default: { actions: demo } }));
+      await use({ RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record"), RAMIFOLD_FAKE_SCENARIO_FILE: scenarioFile });
+    },
+  });
+
+  const aiDraft = (page: Page) => page.locator(".result-ai-draft");
+
+  test("AC-REQ-071-08, UI-003.permission (DER-62-06): window B opens node 2 while window A reviews the AI draft and shows the draft read-only as unsaved", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await seed(project.dir);
+    const a = await secondWindow(browser, baseURL!);
+    // Window A requests the summary and stays on node 2: the draft opens in UI-004 there, and A holds the lock.
+    await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
+    await summarize(a.page).click();
+    await expect(resultField(a.page)).toHaveValue(DRAFT, { timeout: 20_000 });
+
+    await openNode(page, "2 Retrieval, Concept, Draft", "2 Retrieval");
+    await expectPermission(page);
+    await expect(aiDraft(page).getByRole("status")).toHaveText("AI draft, not saved yet");
+    await expect(aiDraft(page)).toContainText(DRAFT);
+    await expect(resultContent(page)).toHaveText(CONCEPT_2);
+    // Read-only: no field, no "Review AI draft", and the notice of the free lock does not show.
+    await expect(resultField(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Review AI draft" })).toHaveCount(0);
+    await expect(draftNotice(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.permission-ai-draft");
+    expect(a.consoleErrors).toEqual([]);
+    await a.page.context().close();
+  });
+
+  test("DER-62-06: without the lock the other window shows the notice with Review AI draft instead of the read-only draft", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await seed(project.dir);
+    const a = await secondWindow(browser, baseURL!);
+    // A leaves node 2 before the draft arrives, so no window takes the lock.
+    await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
+    await summarize(a.page).click();
+    await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    await expect(tree(a.page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true })).toBeVisible({ timeout: 20_000 });
+
+    await openNode(page, "2 Retrieval, Concept, Draft", "2 Retrieval");
+    await expect(draftNotice(page).getByRole("button", { name: "Review AI draft" })).toBeVisible();
+    await expect(lockBanner(page)).toHaveCount(0);
+    await expect(aiDraft(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.default-ai-draft-notice");
+
+    // "Review AI draft" opens the draft in UI-004.
+    await draftNotice(page).getByRole("button", { name: "Review AI draft" }).click();
+    await expect(resultField(page)).toHaveValue(DRAFT);
+    expect(a.consoleErrors).toEqual([]);
+    await a.page.context().close();
+  });
+});
+
 test.describe("with an unexpected error while taking the lock", () => {
   test.use({ expectedConsoleErrors: [/status of 500/] });
 
