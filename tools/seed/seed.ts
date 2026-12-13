@@ -9,7 +9,7 @@ const DEFAULT_SCENARIO = "default";
 async function main(argv: string[]): Promise<number> {
   const scenarioIndex = argv.indexOf("--scenario");
   const scenarioName = scenarioIndex === -1 ? DEFAULT_SCENARIO : argv[scenarioIndex + 1];
-  const folderArg = argv.find((arg, i) => !arg.startsWith("--") && i !== scenarioIndex + 1);
+  const folderArg = argv.find((arg, i) => !arg.startsWith("--") && (scenarioIndex === -1 || i !== scenarioIndex + 1));
   const scenario = scenarioName === undefined ? undefined : SEED_SCENARIOS[scenarioName];
   if (folderArg === undefined || scenario === undefined) {
     console.error(`Usage: npm run seed -- <folder> --scenario <${Object.keys(SEED_SCENARIOS).join("|")}>`);
