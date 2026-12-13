@@ -12,6 +12,7 @@ import {
   SuggestionsFailedBanner,
   SummaryFailedBanner,
 } from "../../src/web/components/Banner";
+import { ServerDownBanner } from "../../src/web/components/ServerDownBanner";
 import { messages } from "../../src/web/text/messages";
 
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
@@ -230,5 +231,24 @@ describe("ExportedBanner", () => {
     expect(html).not.toContain("data-icon");
     expect(html).toContain("Exported to .ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1PS/PLAN.md. Each export overwrites this file.");
     expect(html).toMatch(/<button type="button" class="button">Dismiss<\/button>/);
+  });
+});
+
+describe("ServerDownBanner (MSG-013, TechSpec 2.2)", () => {
+  const MSG_013 =
+    "Ramifold is no longer running. Start it again in the terminal, then reload this window or open the address it shows. This window does not reconnect by itself, even if Ramifold starts again on the same port. Text you typed stays in this window; copy it before you reload or close it.";
+
+  it("is an error alert with circle-x, the wording of Design v0.4.6 and no close button", () => {
+    const html = renderToStaticMarkup(<ServerDownBanner />);
+    expect(messages["MSG-013"]).toBe(MSG_013);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-icon="error"');
+    expect(html).toContain(MSG_013);
+    expect(html).not.toContain("<button");
+  });
+
+  it("stands in its full-width container above the header in the window", () => {
+    expect(renderToStaticMarkup(<ServerDownBanner window />)).toMatch(/^<div class="server-down-banner"><div class="banner" data-variant="error" role="alert">/);
+    expect(renderToStaticMarkup(<ServerDownBanner />)).toMatch(/^<div class="banner"/);
   });
 });

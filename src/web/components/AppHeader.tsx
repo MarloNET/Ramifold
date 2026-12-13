@@ -1,5 +1,6 @@
 import { Button, Link, Tooltip, TooltipTrigger } from "react-aria-components";
 import type { InstanceInfoDto } from "../../shared/api-schemas";
+import { useServerDown } from "../state/window-store";
 import { messages } from "../text/messages";
 import { Icon } from "./Icon";
 import { TOOLTIP_DELAY_MS } from "./IconButton";
@@ -8,7 +9,8 @@ import { TOOLTIP_DELAY_MS } from "./IconButton";
 // breadcrumbs "Projects" › plan title (TechSpec 2.16, AL-04) and, while the plan is read-only, the mark "Read-only"
 // with symbol `locked` (TechSpec 2.12, 2.16). "Data notice" opens UI-009 (TechSpec 2.11). In UI-003 "Export" (symbol
 // `export` with text, tooltip) writes PLAN.md (TechSpec 2.13); it is `aria-disabled`, stays focusable and does nothing
-// while the plan is read-only or Ramifold no longer runs (UI-003 read-only, server-down).
+// while the plan is read-only or Ramifold no longer runs (UI-003 read-only, server-down). In the state server-down
+// "Projects" is `aria-disabled` too: the project list needs Ramifold (TechSpec 2.2).
 
 export function AppHeader(props: {
   instance: InstanceInfoDto | null;
@@ -70,9 +72,10 @@ function ExportButton({ disabled, onExport }: { disabled: boolean; onExport: () 
 
 /** "Projects" (link to UI-001), the decorative separator and the plan title, shortened with "…" (UI-003). */
 function Breadcrumbs({ planTitle }: { planTitle: string | null }) {
+  const serverDown = useServerDown();
   return (
     <nav className="breadcrumbs" aria-label={messages["AppHeader.breadcrumb"]}>
-      <Link className="breadcrumbs__link" href="/">
+      <Link className="breadcrumbs__link" href="/" isDisabled={serverDown}>
         {messages["AppHeader.projects"]}
       </Link>
       {planTitle !== null && (

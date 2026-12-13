@@ -9,6 +9,7 @@ import { isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCau
 import { NodeDeletedBanner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
+import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // UI-007 delete dialog (docs/ux/screens/UI-007-delete-node/screen.md, TechSpec 2.4, 2.16): warning dialog
@@ -38,6 +39,8 @@ export function DeleteNodeDialog(props: {
   readOnly?: ReadOnlyNotice | null;
 }) {
   const { api, planId, node, impact, onClose, onDeleted, readOnly = null } = props;
+  // server-down (TechSpec 2.2): MSG-013 in the dialog banner (ModalDialog), "Delete permanently" disabled.
+  const serverDown = useServerDown();
   const [deleting, setDeleting] = useState(false);
   const [failure, setFailure] = useState<DeleteFailure | null>(null);
   // Guards against a second request before the state update renders (double click).
@@ -47,7 +50,7 @@ export function DeleteNodeDialog(props: {
   const close = () => !deletingRef.current && onClose();
 
   const confirm = async () => {
-    if (deletingRef.current || readOnly !== null) return;
+    if (deletingRef.current || readOnly !== null || serverDown) return;
     deletingRef.current = true;
     setDeleting(true);
     setFailure(null);
@@ -84,7 +87,7 @@ export function DeleteNodeDialog(props: {
           <button
             type="button"
             className="button button--danger"
-            aria-disabled={deleting || readOnly !== null || undefined}
+            aria-disabled={deleting || readOnly !== null || serverDown || undefined}
             aria-busy={deleting || undefined}
             data-pending={deleting || undefined}
             onClick={() => void confirm()}

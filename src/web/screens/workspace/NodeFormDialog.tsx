@@ -12,6 +12,7 @@ import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type Save
 import { NodeDeletedBanner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
+import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // UI-006 node form (docs/ux/screens/UI-006-node-form/screen.md, TechSpec 2.4), modes "Add child", "Rename" and "Edit
@@ -63,6 +64,8 @@ export function NodeFormDialog(props: {
   readOnly?: ReadOnlyNotice | null;
 }) {
   const { api, planId, mode, onClose, onAdded, onRenamed, onObjectiveChanged, readOnly = null } = props;
+  // server-down (TechSpec 2.2): MSG-013 in the dialog banner (ModalDialog), confirmation disabled, the fields keep their text.
+  const serverDown = useServerDown();
   const { node, kind } = mode;
   const hasTitle = kind !== "edit-objective";
   const hasObjective = kind !== "rename";
@@ -95,7 +98,7 @@ export function NodeFormDialog(props: {
   };
 
   const submit = async () => {
-    if (savingRef.current || readOnly !== null) return;
+    if (savingRef.current || readOnly !== null || serverDown) return;
     if (hasTitle) {
       const checked = titleRule(title);
       if (!checked.valid) {
@@ -153,7 +156,7 @@ export function NodeFormDialog(props: {
           <button
             type="button"
             className="button button--primary"
-            aria-disabled={saving || readOnly !== null || undefined}
+            aria-disabled={saving || readOnly !== null || serverDown || undefined}
             aria-busy={saving || undefined}
             data-pending={saving || undefined}
             onClick={() => void submit()}

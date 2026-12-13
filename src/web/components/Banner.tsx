@@ -75,14 +75,15 @@ export function SummaryFailedBanner({ cause }: { cause: CauseCode }) {
 
 /**
  * MSG-011 in UI-003.permission (TechSpec 2.5, REQ-071): info banner while the result is being edited in another
- * window, with "Check again" (`check-again`), which checks the lock anew without reloading.
+ * window, with "Check again" (`check-again`), which checks the lock anew without reloading; `aria-disabled` while the
+ * window is server-down (TechSpec 2.2).
  */
-export function ResultLockedBanner({ onCheckAgain }: { onCheckAgain: () => void }) {
+export function ResultLockedBanner({ onCheckAgain, disabled = false }: { onCheckAgain: () => void; disabled?: boolean }) {
   return (
     <Banner variant="info">
       <div className="banner__with-action">
         <span>{messages["MSG-011"]}</span>
-        <button type="button" className="button" onClick={onCheckAgain}>
+        <button type="button" className="button" aria-disabled={disabled || undefined} onClick={() => !disabled && onCheckAgain()}>
           <Icon name="check-again" />
           {messages["UI-003.checkAgain"]}
         </button>

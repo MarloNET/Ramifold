@@ -80,6 +80,21 @@ describe("EventStreamClient AI request events", () => {
     expect(store.getState().aiRequest).toBeNull();
   });
 
+  it("the end of a request with instance_stopped (Ramifold ends) changes nothing: the running answer and its live text stay for server-down (TechSpec 2.7)", () => {
+    const { store, source } = connect();
+    source.emit("connected", CONNECTED);
+    source.emit("ai_request_started", INFO);
+    source.emit("ai_chunk", { requestId: INFO.requestId, messageId: "01JDZ0000000000000000ANSW1", seq: 1, text: "Part", saved: true });
+    const seen: string[] = [];
+    const unsubscribe = onAiRequestFinished((event) => seen.push(event.requestId));
+    source.emit("ai_request_finished", { ...finished(INFO.requestId), outcome: "incomplete", cause: "instance_stopped" });
+    unsubscribe();
+    expect(store.getState()).toMatchObject({ aiRequest: INFO, liveAnswer: { text: "Part" }, lastFinished: null });
+    expect(seen).toEqual([]);
+    source.emit("error");
+    expect(store.getState()).toMatchObject({ connection: "server_down", aiRequest: INFO, liveAnswer: { text: "Part" } });
+  });
+
   it("an error closes the stream and the window is server-down", () => {
     const { store, source } = connect();
     source.emit("error");

@@ -13,7 +13,7 @@ import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { StatusBadge } from "../../components/StatusBadge";
 import { inputStore } from "../../state/input-store";
-import { useWindowState, windowStore } from "../../state/window-store";
+import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 
@@ -53,7 +53,8 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // unexpected error while taking the lock shows MSG-002 like a failed write (TechSpec 2.0). MSG-003 follows with its task.
 // While the plan is read-only (TechSpec 2.12) "Edit result" and "Summarize with AI" are `aria-disabled` and activating
 // them does nothing; the result stays readable. An open UI-010 stays open with MSG-005 and "Summarize and replace"
-// disabled.
+// disabled. server-down (TechSpec 2.2, AL-12): "Edit result", "Summarize with AI", "Review AI draft" and "Check again"
+// are `aria-disabled` and do nothing (no MSG-003), the running indicator of a summary goes, the result stays as loaded.
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -90,6 +91,7 @@ export function ResultSection(props: {
     readOnly = null,
   } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
+  const serverDown = useServerDown();
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   // UI-009 open, with the replace confirmation to send after "Continue"; null while closed.
   const [dataNotice, setDataNotice] = useState<{ replaceConfirmed: boolean } | null>(null);
@@ -105,7 +107,7 @@ export function ResultSection(props: {
   const lock = viewed === "mine" ? "free" : viewed;
   const otherWindow = lock === "other_window";
   const summaryRunning = aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id;
-  const editDisabled = summaryRunning || otherWindow || readOnly !== null;
+  const editDisabled = summaryRunning || otherWindow || readOnly !== null || serverDown;
   const lockNoteId = useId();
   const editResultButton = useRef<HTMLButtonElement | null>(null);
   const lockUrl = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
@@ -132,7 +134,7 @@ export function ResultSection(props: {
 
   /** "Edit result" and "Review AI draft": UI-004 opens only once this window holds the lock (TechSpec 2.5). */
   const openWithLock = async (open: () => void) => {
-    if (requestingRef.current) return;
+    if (requestingRef.current || serverDown) return;
     requestingRef.current = true;
     windowStore.setSaveFailure(null);
     try {
@@ -149,7 +151,7 @@ export function ResultSection(props: {
 
   /** "Check again" in MSG-011: checks the lock anew without reloading the node. */
   const checkAgain = async () => {
-    if (requestingRef.current) return;
+    if (requestingRef.current || serverDown) return;
     requestingRef.current = true;
     try {
       const { resultLock: checked } = await api.get(lockUrl, resultLockResponseSchema);
@@ -202,13 +204,13 @@ export function ResultSection(props: {
   return (
     <section className="node-section" aria-labelledby="result-heading">
       {summaryFailure !== null && <SummaryFailedBanner cause={summaryFailure} />}
-      {otherWindow && <ResultLockedBanner onCheckAgain={() => void checkAgain()} />}
+      {otherWindow && <ResultLockedBanner disabled={serverDown} onCheckAgain={() => void checkAgain()} />}
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}
       {aiDraft !== null && lock === "free" && (
         <Banner variant="info">
           <div className="result-draft-notice">
             <span>{messages["UI-003.aiDraftNotice"]}</span>
-            <button type="button" className="button" onClick={() => void openWithLock(onReviewAiDraft)}>
+            <button type="button" className="button" aria-disabled={serverDown || undefined} onClick={() => void openWithLock(onReviewAiDraft)}>
               {messages["UI-003.reviewAiDraft"]}
             </button>
           </div>
@@ -251,7 +253,7 @@ export function ResultSection(props: {
           </button>
         </div>
       </div>
-      {summaryRunning && (
+      {summaryRunning && !serverDown && (
         <p className="ai-running-indicator" role="status">
           <Icon name="ai-running" />
           {messages["UI-003.aiRequestRunning"](node.number, node.title)}

@@ -3,6 +3,7 @@ import { Button } from "react-aria-components";
 import { ReadOnlyBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
+import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // UI-010 replace dialog (docs/ux/screens/UI-010-replace-draft/screen.md, TechSpec 2.10, 2.16): warning dialog
@@ -22,6 +23,9 @@ export function ReplaceDraftDialog(props: {
 }) {
   const { node, onKeep, onReplace, readOnly = null } = props;
   const descriptionId = useId();
+  // server-down (TechSpec 2.2): MSG-013 in the dialog banner (ModalDialog), "Summarize and replace" disabled.
+  const serverDown = useServerDown();
+  const disabled = readOnly !== null || serverDown;
   return (
     <ModalDialog
       title={messages["UI-010.title"]}
@@ -36,8 +40,8 @@ export function ReplaceDraftDialog(props: {
           </Button>
           <Button
             className="button button--primary"
-            aria-disabled={readOnly !== null || undefined}
-            onPress={() => readOnly === null && onReplace()}
+            aria-disabled={disabled || undefined}
+            onPress={() => !disabled && onReplace()}
           >
             <Icon name="summarize" />
             {messages["UI-010.summarizeAndReplace"]}
