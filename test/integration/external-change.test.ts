@@ -25,6 +25,7 @@ const ID = {
   otherRoot: "01JDQ7Z8M3A6Y2W4X5V7T9R7B0",
   unknownMessage: "01JDQ7Z8M3A6Y2W4X5V7T9R7M1",
   unknownDraft: "01JDQ7Z8M3A6Y2W4X5V7T9R7D1",
+  fixedPlan: "01JDQ7Z8M3A6Y2W4X5V7T9R7F1",
 };
 const TITLE = "Eigenes produktives RAG";
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -145,6 +146,26 @@ async function pullChangeOfNode22(): Promise<void> {
     const node = JSON.parse(await fsp.readFile(file, "utf8")) as Record<string, unknown>;
     await fsp.writeFile(file, `${JSON.stringify({ ...node, title: "Modell X" }, null, 2)}\n`);
     await clone.git("-C", repo, "commit", "--quiet", "-am", "Modell X");
+    await project.git("pull", "--quiet", "--no-rebase", repo, "main");
+  } finally {
+    await clone.cleanup();
+  }
+}
+
+/** `git pull` in the project folder of a commit made in a clone: 2.2 gets the fixed plan "Modell X" (AC-REQ-074-01). */
+async function pullFixedPlanOfNode22(): Promise<void> {
+  const clone = await createTempProject();
+  try {
+    await clone.git("clone", "--quiet", project.dir, "repo");
+    const repo = path.join(clone.dir, "repo");
+    await clone.git("-C", repo, "config", "user.email", "test@example.invalid");
+    await clone.git("-C", repo, "config", "user.name", "Ramifold Test");
+    const dir = path.join(repo, ".ramifold", "plans", PLAN_ID, "results", ID.n22);
+    await fsp.mkdir(dir, { recursive: true });
+    const version = { id: ID.fixedPlan, nodeId: ID.n22, status: "fixed", content: "Modell X", createdAt: "2026-11-05T10:00:00.000Z" };
+    await fsp.writeFile(path.join(dir, `${ID.fixedPlan}.json`), `${JSON.stringify(version, null, 2)}\n`);
+    await clone.git("-C", repo, "add", "-A");
+    await clone.git("-C", repo, "commit", "--quiet", "-m", "Modell X");
     await project.git("pull", "--quiet", "--no-rebase", repo, "main");
   } finally {
     await clone.cleanup();
@@ -289,6 +310,67 @@ describe("AC-REQ-074-01, AC-REQ-074-03: rejected writes after git pull and git c
     const plan = await client.request("GET", planRoute());
     expect(plan.body.readOnly).toMatchObject({ cause: "external_change" });
     expect((plan.body.nodes as { title: string }[]).map((node) => node.title)).not.toContain("Hybrid Search");
+    expect(await errorLog()).toBe("");
+  });
+});
+
+// Task #141: after a restart the state on disk counts; another plan stays writable after a change from outside.
+describe("AC-REQ-074-02, AC-REQ-074-06: restart and other plans after a change from outside (task #141)", () => {
+  it("AC-REQ-074-02: after the rejection from AC-REQ-074-01 and a restart, 2.2 shows the fixed plan Modell X from git pull and Hybrid-Suche is saved as concept of 2; the pulled files stay untouched", async () => {
+    let client = await start();
+    expect((await client.request("GET", nodeRoute(ID.n2))).body.readOnly).toBeNull();
+    await pullFixedPlanOfNode22();
+    const afterPull = await checksums(planDir());
+    const save = { status: "concept", content: "Hybrid-Suche", basis: "empty", aiDraftId: null };
+    expect((await client.request("POST", `${nodeRoute(ID.n2)}/results`, save)).status).toBe(409);
+    expect(await checksums(planDir())).toEqual(afterPull);
+
+    for (const window of windows) window.close();
+    windows = [];
+    await running!.stop();
+    client = await start();
+
+    const plan = await client.request("GET", planRoute());
+    expect(plan).toMatchObject({ status: 200, body: { readOnly: null } });
+    const node22 = await client.request("GET", nodeRoute(ID.n22));
+    expect(node22).toMatchObject({ status: 200, body: { node: { title: "Embedding-Modell" }, result: { versionId: ID.fixedPlan, status: "fixed", content: "Modell X" }, readOnly: null } });
+
+    const saved = await client.request("POST", `${nodeRoute(ID.n2)}/results`, save);
+    expect(saved).toMatchObject({ status: 201, body: { result: { status: "concept", content: "Hybrid-Suche" } } });
+    const node2 = await client.request("GET", nodeRoute(ID.n2));
+    expect(node2).toMatchObject({ status: 200, body: { result: { status: "concept", content: "Hybrid-Suche" }, readOnly: null } });
+
+    // Before and after: every pulled file is unchanged; the only new file is the version of node 2.
+    const after = await checksums(planDir());
+    const added = Object.keys(after).filter((key) => !(key in afterPull));
+    expect(added.sort()).toEqual([path.join("results", ID.n2), path.join("results", ID.n2, `${(saved.body.result as { versionId: string }).versionId}.json`)].sort());
+    expect(Object.fromEntries(Object.keys(afterPull).map((key) => [key, after[key]]))).toEqual(afterPull);
+    expect(await errorLog()).toBe("");
+  });
+
+  it("AC-REQ-074-06: a file of Monitoring-Konzept changed by hand while running, saving a result as concept in Eigenes produktives RAG succeeds", async () => {
+    const client = await start();
+    expect((await client.request("GET", planRoute())).body.readOnly).toBeNull();
+    expect((await client.request("GET", planRoute(OTHER_PLAN_ID))).body.readOnly).toBeNull();
+    const otherDir = areaPaths(project.dir).planDir(OTHER_PLAN_ID);
+    const file = path.join(otherDir, "nodes", `${ID.otherRoot}.json`);
+    const root = JSON.parse(await fsp.readFile(file, "utf8")) as Record<string, unknown>;
+    await fsp.writeFile(file, `${JSON.stringify({ ...root, title: "Monitoring-Konzept (von Hand)" }, null, 2)}\n`);
+    const otherAfterChange = await checksums(otherDir);
+    // Opening Monitoring-Konzept finds the change: that plan is read-only before the save in the other plan.
+    expect((await client.request("GET", planRoute(OTHER_PLAN_ID))).body.readOnly).toMatchObject({ cause: "external_change" });
+    const before = await checksums(planDir());
+
+    const saved = await client.request("POST", `${nodeRoute(ID.n2)}/results`, { status: "concept", content: "Hybrid-Suche", basis: "empty", aiDraftId: null });
+
+    expect(saved).toMatchObject({ status: 201, body: { result: { status: "concept", content: "Hybrid-Suche" } } });
+    expect((await client.request("GET", nodeRoute(ID.n2))).body).toMatchObject({ result: { status: "concept", content: "Hybrid-Suche" }, readOnly: null });
+    const after = await checksums(planDir());
+    expect(Object.keys(after).filter((key) => !(key in before)).length).toBeGreaterThan(0);
+    expect(Object.fromEntries(Object.keys(before).map((key) => [key, after[key]]))).toEqual(before);
+    // The changed plan stays read-only and untouched; Ramifold never writes into it.
+    expect((await client.request("GET", planRoute(OTHER_PLAN_ID))).body.readOnly).toMatchObject({ cause: "external_change" });
+    expect(await checksums(otherDir)).toEqual(otherAfterChange);
     expect(await errorLog()).toBe("");
   });
 });
