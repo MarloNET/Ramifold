@@ -2,7 +2,9 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page, Request } from "@playwright/test";
-import { fromMarkdown } from "mdast-util-from-markdown";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import Markdown from "react-markdown";
 import { writeSeedArea, writeSeedPlan, type SeedChat } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { expect, ramifoldTest as test } from "./fixtures";
@@ -169,10 +171,9 @@ test("AC-REQ-049-03: in a Markdown viewer 2.1 is a subsection of 2", async ({ pa
   await openPlan(page);
   await exportNow(page);
 
-  const root = fromMarkdown(await fsp.readFile(planFile(project.dir), "utf8"));
-  const headings = root.children.flatMap((child) =>
-    child.type === "heading" ? [{ depth: child.depth, text: child.children.map((c) => ("value" in c ? c.value : "")).join("") }] : [],
-  );
+  // Rendered with react-markdown, the declared Markdown renderer of the app (TechSpec 4.7).
+  const html = renderToStaticMarkup(createElement(Markdown, null, await fsp.readFile(planFile(project.dir), "utf8")));
+  const headings = [...html.matchAll(/<h([1-6])>(.*?)<\/h\1>/g)].map((match) => ({ depth: Number(match[1]), text: match[2] }));
   const retrieval = headings.findIndex((h) => h.text === "2 Retrieval");
   const chunking = headings.findIndex((h) => h.text === "2.1 Chunking");
   expect(chunking).toBeGreaterThan(retrieval);

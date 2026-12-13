@@ -1,4 +1,6 @@
-import { fromMarkdown } from "mdast-util-from-markdown";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import Markdown from "react-markdown";
 import { describe, expect, it } from "vitest";
 import type { NodeFile, ResultVersionFile } from "../../src/server/area/file-schemas";
 import type { LoadedChat } from "../../src/server/area/plan-validator";
@@ -125,10 +127,9 @@ describe("renderExport", () => {
   });
 
   it("AC-REQ-049-03: a Markdown parser structures 2.1 as subsection of 2, and the headings of a result below their node", () => {
-    const tree = fromMarkdown(renderExport(ragPlan(), EXPORTED_AT));
-    const headings = tree.children
-      .filter((child) => child.type === "heading")
-      .map((heading) => [heading.depth, heading.children.map((child) => ("value" in child ? child.value : "")).join("")]);
+    // Rendered with react-markdown, the declared Markdown renderer of the app (TechSpec 4.7).
+    const html = renderToStaticMarkup(createElement(Markdown, null, renderExport(ragPlan(), EXPORTED_AT)));
+    const headings = [...html.matchAll(/<h([1-6])>(.*?)<\/h\1>/g)].map((match) => [Number(match[1]), match[2]]);
 
     expect(headings).toEqual([
       [1, "Eigenes produktives RAG"],
