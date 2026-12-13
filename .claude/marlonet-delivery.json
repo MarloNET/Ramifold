@@ -1,0 +1,6 @@
+{
+  "repo": "MarloNET/Ramifold",
+  "defaultBranch": "main",
+  "project": { "owner": "MarloNET", "number": 6 },
+  "slots": { "developer": 3, "codeReviewer": 2, "qaEngineer": 2 }
+}
