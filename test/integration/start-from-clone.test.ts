@@ -19,7 +19,7 @@ const ROOT = path.resolve(import.meta.dirname, "../..");
 const READY_LINE = /^Open (http:\/\/127\.0\.0\.1:\d+) in your browser\.$/m;
 const TERM_012 = "Simulated mode: AI answers are simulated and do not come from a real AI.";
 
-type Started = { url: string; stdout: string; stop(): Promise<void> };
+type Started = { url: string; stdout(): string; stop(): Promise<void> };
 
 /** Runs `./start.sh` in `cwd` until TERM-001 names the address; rejects when it ends before. */
 function startScript(cwd: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<Started> {
@@ -44,7 +44,7 @@ function startScript(cwd: string, args: string[], env: Record<string, string>, t
       clearTimeout(timer);
       resolve({
         url: match[1]!,
-        stdout,
+        stdout: () => stdout,
         stop: async () => {
           child.kill("SIGTERM");
           await exited;
@@ -82,8 +82,9 @@ describe("./start.sh in a fresh clone (TechSpec 6)", () => {
   it("first call: builds, creates ./.demo/rag-projekt with seed default and one commit, names the local address", async () => {
     const started = await startScript(clone, [], { PORT: "0", RAMIFOLD_AGENT: "fake" }, 540_000);
     try {
-      expect(started.stdout).toContain(`Ramifold is running for ${demo}\n`);
-      expect(started.stdout).toContain(`${TERM_012}\n`);
+      expect(started.stdout()).toContain(`Ramifold is running for ${demo}\n`);
+      // TERM-012 follows TERM-001 (TechSpec 2.1 step 8).
+      await expect.poll(() => started.stdout()).toContain(`${TERM_012}\n`);
       expect(await (await fetch(`${started.url}/`)).text()).toContain('<div id="root"></div>');
     } finally {
       await started.stop();
@@ -105,7 +106,7 @@ describe("./start.sh in a fresh clone (TechSpec 6)", () => {
   it("second call: creates nothing new and starts on the same demo folder", async () => {
     const started = await startScript(clone, [], { PORT: "0", RAMIFOLD_AGENT: "fake" }, 120_000);
     try {
-      expect(started.stdout).toContain(`Ramifold is running for ${demo}\n`);
+      expect(started.stdout()).toContain(`Ramifold is running for ${demo}\n`);
     } finally {
       await started.stop();
     }
@@ -117,7 +118,7 @@ describe("./start.sh in a fresh clone (TechSpec 6)", () => {
     await fsp.mkdir(own);
     const started = await startScript(clone, [own], { PORT: "0", RAMIFOLD_AGENT: "fake" }, 120_000);
     try {
-      expect(started.stdout).toContain(`Ramifold is running for ${own}\n`);
+      expect(started.stdout()).toContain(`Ramifold is running for ${own}\n`);
       expect(await fsp.readdir(path.join(own, ".ramifold", "plans"))).toEqual([]);
     } finally {
       await started.stop();
