@@ -20,6 +20,7 @@ import {
   AgentFindingBanner,
   Banner,
   ChatIncompleteBanner,
+  ExportedBanner,
   NodeDeletedBanner,
   ReadOnlyBanner,
   SaveFailedBanner,
@@ -89,6 +90,9 @@ import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 // rejected action from the loaded tree. All changing actions are `aria-disabled`; reading, navigating, opening nodes,
 // "Show context", "Data notice" and "Projects" stay usable. Open dialogs stay open with MSG-005 and their confirmation
 // disabled. The loaded state stays as it is: nothing is loaded again because of the state.
+// After "Export" in the header (TechSpec 2.13) the success banner MSG-010 with the path of PLAN.md stands at the top of
+// the node area (`windowStore.exported` of this plan), also while another node is selected, until "Dismiss" or the
+// next export.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -121,6 +125,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const ownsRunningRequest = useWindowState((s) => s.aiRequest !== null && windowStore.isOwnRequest(s.aiRequest.requestId));
   const saveFailure = useWindowState((s) => s.saveFailure);
   const readOnlyPlan = useWindowState((s) => s.readOnlyPlans.get(planId) ?? null);
+  const exported = useWindowState((s) => (s.exported?.planId === planId ? s.exported : null));
   const readOnly: ReadOnlyNotice | null =
     readOnlyPlan === null || view === null
       ? null
@@ -355,6 +360,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       </aside>
       <main className="workspace__node">
         {readOnly !== null && <ReadOnlyBanner {...readOnly} />}
+        {exported !== null && <ExportedBanner relativePath={exported.relativePath} onDismiss={() => windowStore.dismissExported()} />}
         {summaryNodeDeleted && goneNodeId !== selectedNodeId && <Banner variant="error">{messages["MSG-004"]}</Banner>}
         {selectedNodeId === null ? null : node === null ? (
           goneNodeId === selectedNodeId ? <><h1 className="visually-hidden">{view?.title}</h1><NodeDeletedBanner /></> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>

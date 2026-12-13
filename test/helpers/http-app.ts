@@ -18,6 +18,7 @@ import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinat
 import { ChatService } from "../../src/server/plan/chat-service";
 import { ConsentService } from "../../src/server/plan/consent-service";
 import { EditLockRegistry } from "../../src/server/plan/edit-lock-registry";
+import { ExportService } from "../../src/server/plan/export-service";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
 import { ResultService } from "../../src/server/plan/result-service";
@@ -116,6 +117,7 @@ export async function startTestApp(
       summaryService,
       aiDraftStore,
       editLockRegistry,
+      exportService: new ExportService({ planRegistry, writeQueue, areaStore }),
     }),
     errorReporter,
     webRoot,

@@ -365,3 +365,13 @@ export type ConfirmConsentRequestDto = z.infer<typeof confirmConsentRequestSchem
 /** `200` of PUT /api/consent. */
 export const confirmConsentResponseSchema = z.object({ confirmed: z.literal(true) });
 export type ConfirmConsentResponseDto = z.infer<typeof confirmConsentResponseSchema>;
+
+// F-13 (export, TechSpec 2.13)
+
+/** POST /api/plans/:planId/export: only `{}`. */
+export const exportPlanRequestSchema = z.strictObject({});
+export type ExportPlanRequestDto = z.infer<typeof exportPlanRequestSchema>;
+
+/** `200` of POST …/export: `.ramifold/plans/<planId>/PLAN.md` relative to the project folder, and the export time. */
+export const exportPlanResponseSchema = z.object({ relativePath: z.string().min(1), exportedAt: isoTimestampSchema });
+export type ExportPlanResponseDto = z.infer<typeof exportPlanResponseSchema>;

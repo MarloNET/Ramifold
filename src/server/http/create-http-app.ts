@@ -11,6 +11,7 @@ import { registerChatRoutes } from "./routes/chat-routes";
 import { registerConsentRoutes } from "./routes/consent-routes";
 import { registerContextRoutes } from "./routes/context-routes";
 import { registerEventRoutes } from "./routes/event-routes";
+import { registerExportRoutes } from "./routes/export-routes";
 import { registerInstanceRoutes, type InstanceDeps } from "./routes/instance-routes";
 import { registerNodeRoutes } from "./routes/node-routes";
 import { registerPlanRoutes } from "./routes/plan-routes";
@@ -67,6 +68,7 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
   registerConsentRoutes(app, deps);
   registerContextRoutes(app, deps);
   registerEventRoutes(app, deps);
+  registerExportRoutes(app, deps);
   registerInstanceRoutes(app, deps);
   registerNodeRoutes(app, deps);
   registerPlanRoutes(app, deps);

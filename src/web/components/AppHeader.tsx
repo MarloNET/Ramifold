@@ -1,21 +1,26 @@
-import { Link } from "react-aria-components";
+import { Button, Link, Tooltip, TooltipTrigger } from "react-aria-components";
 import type { InstanceInfoDto } from "../../shared/api-schemas";
 import { messages } from "../text/messages";
 import { Icon } from "./Icon";
+import { TOOLTIP_DELAY_MS } from "./IconButton";
 
 // Header of both screens: brand, mark "Simulated AI", link "Data notice"; in UI-001 the project folder, in UI-003 the
 // breadcrumbs "Projects" › plan title (TechSpec 2.16, AL-04) and, while the plan is read-only, the mark "Read-only"
-// with symbol `locked` (TechSpec 2.12, 2.16). "Data notice" opens UI-009 (TechSpec 2.11). "Export" follows with #148.
+// with symbol `locked` (TechSpec 2.12, 2.16). "Data notice" opens UI-009 (TechSpec 2.11). In UI-003 "Export" (symbol
+// `export` with text, tooltip) writes PLAN.md (TechSpec 2.13); it is `aria-disabled`, stays focusable and does nothing
+// while the plan is read-only or Ramifold no longer runs (UI-003 read-only, server-down).
 
 export function AppHeader(props: {
   instance: InstanceInfoDto | null;
   simulated: boolean;
-  /** Set in UI-003: the title of the opened plan, null while it loads, and whether it is read-only. */
-  workspace?: { planTitle: string | null; readOnly: boolean };
+  /** Whether the window is connected to Ramifold; false while connecting and after server-down. */
+  connected: boolean;
+  /** Set in UI-003: the title of the opened plan, null while it loads, whether it is read-only, and "Export". */
+  workspace?: { planTitle: string | null; readOnly: boolean; onExport: () => void };
   /** "Data notice": opens UI-009. */
   onDataNotice: () => void;
 }) {
-  const { instance, simulated, workspace, onDataNotice } = props;
+  const { instance, simulated, connected, workspace, onDataNotice } = props;
   return (
     <header className="app-header">
       <span className="app-header__brand">{messages["AppHeader.brand"]}</span>
@@ -42,8 +47,24 @@ export function AppHeader(props: {
         <Link className="app-header__link" onPress={onDataNotice}>
           {messages["AppHeader.dataNotice"]}
         </Link>
+        {workspace !== undefined && <ExportButton disabled={workspace.readOnly || !connected} onExport={workspace.onExport} />}
       </div>
     </header>
+  );
+}
+
+/** "Export" (UI-003): disabled means `aria-disabled`, focusable with its tooltip, pressing does nothing. */
+function ExportButton({ disabled, onExport }: { disabled: boolean; onExport: () => void }) {
+  return (
+    <TooltipTrigger delay={TOOLTIP_DELAY_MS}>
+      <Button className="button" aria-disabled={disabled || undefined} onPress={() => !disabled && onExport()}>
+        <Icon name="export" />
+        {messages["AppHeader.export"]}
+      </Button>
+      <Tooltip className="tooltip" placement="bottom">
+        {messages["AppHeader.export"]}
+      </Tooltip>
+    </TooltipTrigger>
   );
 }
 

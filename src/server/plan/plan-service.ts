@@ -7,6 +7,7 @@ import {
   confirmConsentRequestSchema,
   createPlanRequestSchema,
   deleteNodeRequestSchema,
+  exportPlanRequestSchema,
   moveNodeRequestSchema,
   releaseResultLockRequestSchema,
   requestSuggestionsRequestSchema,
@@ -25,6 +26,7 @@ import {
   type CreatePlanResponseDto,
   type DeleteNodeResponseDto,
   type DeletionImpactDto,
+  type ExportPlanResponseDto,
   type MoveNodeResponseDto,
   type NodeDetailDto,
   type PlanListResponseDto,
@@ -45,6 +47,7 @@ import { computeBackflow } from "./backflow";
 import type { ChatService } from "./chat-service";
 import type { ConsentService } from "./consent-service";
 import type { EditLockRegistry } from "./edit-lock-registry";
+import type { ExportService } from "./export-service";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import type { ResultService } from "./result-service";
@@ -73,6 +76,7 @@ export class PlanService {
       summaryService: Pick<SummaryService, "requestSummary">;
       aiDraftStore: Pick<AiDraftStore, "get" | "nodeIdsWithDraft">;
       editLockRegistry: Pick<EditLockRegistry, "view">;
+      exportService: Pick<ExportService, "export">;
     },
   ) {}
 
@@ -274,6 +278,15 @@ export class PlanService {
    */
   async previewContext(planId: string, nodeId: string): Promise<ContextPreviewDto> {
     return this.deps.chatService.previewContext(planId, nodeId);
+  }
+
+  /**
+   * POST /api/plans/:planId/export (TechSpec 2.13): checks the body `{}` (schema → 400) and writes PLAN.md anew from
+   * the saved state; `200` with the path relative to the project folder and the export time.
+   */
+  async exportPlan(planId: string, body: unknown): Promise<ExportPlanResponseDto> {
+    exportPlanRequestSchema.parse(body);
+    return this.deps.exportService.export(planId);
   }
 
   /** GET /api/consent (TechSpec 2.11): whether the data notice is confirmed in this project folder. */

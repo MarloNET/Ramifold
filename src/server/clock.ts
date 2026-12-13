@@ -16,3 +16,13 @@ export const systemClock: TimerClock = {
 export function isoNow(clock: Clock): string {
   return clock.now().toISOString();
 }
+
+/** Local time of the computer to the minute with its offset to UTC (TechSpec 2.13), e.g. `2026-11-24 10:42 (UTC+01:00)`. */
+export function localTimeWithOffset(date: Date): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  const offset = -date.getTimezoneOffset();
+  const sign = offset < 0 ? "-" : "+";
+  const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  const time = `${two(date.getHours())}:${two(date.getMinutes())}`;
+  return `${day} ${time} (UTC${sign}${two(Math.floor(Math.abs(offset) / 60))}:${two(Math.abs(offset) % 60)})`;
+}

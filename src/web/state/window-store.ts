@@ -7,6 +7,7 @@ import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEven
 // instance (TechSpec 2.6), the live parts of the chat answer this window requested (TechSpec 2.7) and the confirmation
 // of the data notice (TechSpec 2.11), the failed write of a node action in UI-003 (MSG-002, TechSpec 2.0, 2.4) and the
 // plans in the state "read-only" (TechSpec 2.12): it lasts until Ramifold ends, there is no way back in the window.
+// The last export of this window (MSG-010, TechSpec 2.13) stays until "Dismiss" or the next export.
 
 export type Connection = "connecting" | "connected" | "server_down";
 
@@ -21,6 +22,9 @@ export type LiveAnswer = { requestId: string; messageId: string; seq: number; te
 
 /** A plan changed from outside (MSG-005): the node of the last rejected action ("Affected"), null without one. */
 export type ReadOnlyPlan = { affectedNodeId: string | null };
+
+/** A successful export of this window (MSG-010): the plan and the path of its PLAN.md relative to the project folder. */
+export type Exported = { planId: string; relativePath: string };
 
 export type WindowState = {
   connection: Connection;
@@ -39,6 +43,8 @@ export type WindowState = {
   summaryFailure: SummaryFailure | null;
   /** Plans in the state "read-only", from `readOnly` in answers and from `409 plan_read_only` (TechSpec 2.12). */
   readOnlyPlans: ReadonlyMap<string, ReadOnlyPlan>;
+  /** The last export of this window, shown as MSG-010 in UI-003 of its plan; null without one or after "Dismiss". */
+  exported: Exported | null;
 };
 
 type Listener = () => void;
@@ -60,6 +66,7 @@ export function createWindowStore() {
     saveFailure: null,
     summaryFailure: null,
     readOnlyPlans: new Map(),
+    exported: null,
   };
   const listeners = new Set<Listener>();
   const ownRequests = new Map<string, OwnRequest>();
@@ -178,6 +185,14 @@ export function createWindowStore() {
       const known = state.readOnlyPlans.get(planId);
       if (known !== undefined && (affectedNodeId === null || affectedNodeId === known.affectedNodeId)) return;
       set({ readOnlyPlans: new Map(state.readOnlyPlans).set(planId, { affectedNodeId }) });
+    },
+    /** `200` of POST …/export (TechSpec 2.13): MSG-010 with the path; a new export replaces the shown one. */
+    planExported(planId: string, relativePath: string) {
+      set({ exported: { planId, relativePath } });
+    },
+    /** "Dismiss" in MSG-010. */
+    dismissExported() {
+      set({ exported: null });
     },
     /** Final for this window: no reconnect, no further requests (CC-11). */
     setServerDown() {

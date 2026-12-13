@@ -100,6 +100,23 @@ export function SaveFailedBanner({ cause }: { cause: SaveFailureCause }) {
   return <Banner variant="error">{messages["MSG-002"](messages[`MSG-002.${cause}`])}</Banner>;
 }
 
+/**
+ * MSG-010 after a successful export (TechSpec 2.13, 2.16 AL-03): success banner without a symbol with the path of
+ * PLAN.md relative to the project folder and "Dismiss"; it stays until it is dismissed.
+ */
+export function ExportedBanner({ relativePath, onDismiss }: { relativePath: string; onDismiss: () => void }) {
+  return (
+    <Banner variant="success">
+      <div className="banner__with-action">
+        <span>{messages["MSG-010"](relativePath)}</span>
+        <button type="button" className="button" onClick={onDismiss}>
+          {messages["Banner.dismiss"]}
+        </button>
+      </div>
+    </Banner>
+  );
+}
+
 /** MSG-004 for an action on a node deleted in another window (REQ-071). */
 export function NodeDeletedBanner() {
   return <Banner variant="error">{messages["MSG-004"]}</Banner>;
