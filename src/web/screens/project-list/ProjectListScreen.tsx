@@ -7,7 +7,7 @@ import { navigate, takeNavigationState } from "../../app/router";
 import { AgentFindingBanner, Banner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
-import { useWindowState } from "../../state/window-store";
+import { useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { unreadablePlanNavigationStateSchema } from "../workspace/WorkspaceScreen";
 import { CreateProjectDialog } from "./CreateProjectDialog";
@@ -18,7 +18,8 @@ import { UnreadableProjectDialog, type UnreadableProjectInfo } from "./Unreadabl
 // unreadable plan as navigation state: the list loads and UI-011 opens; "Close" puts the focus on "Details" of that
 // row (v0.15, N-10). "New project" opens UI-002; after creating, the toast "Project created" appears and UI-003 of the
 // new plan opens with the root selected (TechSpec 2.3, UI-002 success). A negative finding about Claude Code from
-// `connected` shows the banner MSG-001 (TechSpec 2.3, REQ-004).
+// `connected` shows the banner MSG-001 (TechSpec 2.3, REQ-004). server-down (TechSpec 2.2, UI-001 `server-down`): the
+// list stays readable, "New project" and opening a project are `aria-disabled` and do nothing.
 
 const createdFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -32,6 +33,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
   const failedOpenShown = useRef(false);
   const detailsButtons = useRef(new Map<string, HTMLButtonElement>());
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
+  const serverDown = useServerDown();
 
   usePageTitle(folderName === null ? null : messages["UI-001.pageTitle"](folderName));
 
@@ -60,7 +62,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
   }, [plans, failedOpen]);
 
   const newProjectButton = (
-    <Button className="button button--primary" onPress={() => setCreating(true)}>
+    <Button className="button button--primary" aria-disabled={serverDown || undefined} onPress={() => !serverDown && setCreating(true)}>
       <Icon name="new-project" />
       {messages["UI-001.newProject"]}
     </Button>
@@ -100,7 +102,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
                 <tr key={plan.planId} className={unreadable === null ? undefined : "project-table__row--unreadable"}>
                   <td>
                     {unreadable === null ? (
-                      <Link className="project-table__title-link" href={`/plans/${plan.planId}`}>
+                      <Link className="project-table__title-link" href={`/plans/${plan.planId}`} isDisabled={serverDown}>
                         {title}
                       </Link>
                     ) : (

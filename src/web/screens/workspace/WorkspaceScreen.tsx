@@ -31,7 +31,7 @@ import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
 import { planViewStore, siblingPlace, usePlanViewState } from "../../state/plan-view-store";
-import { useWindowState, windowStore } from "../../state/window-store";
+import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ChatComposer } from "./ChatComposer";
 import { ChatSection } from "./ChatSection";
@@ -93,6 +93,8 @@ import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 // After "Export" in the header (TechSpec 2.13) the success banner MSG-010 with the path of PLAN.md stands at the top of
 // the node area (`windowStore.exported` of this plan), also while another node is selected, until "Dismiss" or the
 // next export.
+// server-down (TechSpec 2.2, UI-003 `server-down`): MSG-013 stands above the header (App); the loaded state stays as it
+// is, and every action that needs Ramifold is `aria-disabled` in its section, without a message of its own.
 
 /** Navigation state for UI-001 after `409 plan_unreadable` (TechSpec 2.3, v0.15, N-10); ProjectListScreen parses it. */
 export const unreadablePlanNavigationStateSchema = z.object({
@@ -125,6 +127,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const ownsRunningRequest = useWindowState((s) => s.aiRequest !== null && windowStore.isOwnRequest(s.aiRequest.requestId));
   const saveFailure = useWindowState((s) => s.saveFailure);
   const readOnlyPlan = useWindowState((s) => s.readOnlyPlans.get(planId) ?? null);
+  const serverDown = useServerDown();
   const exported = useWindowState((s) => (s.exported?.planId === planId ? s.exported : null));
   const readOnly: ReadOnlyNotice | null =
     readOnlyPlan === null || view === null
@@ -400,7 +403,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                     }
               }
               onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
-              readOnly={readOnly !== null}
+              readOnly={readOnly !== null || serverDown}
               titleAction={
                 suggestionCount > 0 && (
                   <SuggestionsToggle

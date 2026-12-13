@@ -1,9 +1,9 @@
-import { useMemo, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Button, Tree, TreeItem, TreeItemContent, type Key, type TreeItemContentRenderProps } from "react-aria-components";
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon, type IconName } from "../../components/Icon";
 import { inputStore, resultEditKey } from "../../state/input-store";
-import { aiRequestIn, useWindowState } from "../../state/window-store";
+import { aiRequestIn, useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { STATUS_WORD, hiddenCount, treeRowName } from "./tree-row-text";
 import { TreeRowTooltip } from "./TreeRowTooltip";
@@ -14,7 +14,8 @@ import { TreeRowTooltip } from "./TreeRowTooltip";
 // A collapsed node shows "+n" (all hidden descendants, REQ-009); the expansion state lives only in `planViewStore`.
 // The node in which an AI request of the instance runs shows the mark "AI running" (symbol `ai-running` and text) before
 // the status symbol, in every window, until `ai_request_finished` (DER-44-02). "Draft" marks an instance AI draft or
-// this window's result edit (DER-58-01).
+// this window's result edit (DER-58-01). server-down (TechSpec 2.2): opening a node needs Ramifold, so every row is
+// `aria-disabled` for selection; the rows stay focusable and can be expanded and collapsed to read the loaded tree.
 
 const STATUS_ICON: Record<TreeNodeDto["resultStatus"], IconName> = {
   open: "status-none",
@@ -33,6 +34,17 @@ export function PlanTree(props: {
   const { planId, nodes, selectedNodeId, expandedIds, onSelect, onExpandedChange } = props;
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
   const runningNodeId = useWindowState((s) => aiRequestIn(s.aiRequest, planId)?.nodeId ?? null);
+  const serverDown = useServerDown();
+  const disabledKeys = useMemo(() => (serverDown ? nodes.map((node) => node.id) : []), [serverDown, nodes]);
+  const treeRef = useRef<HTMLDivElement>(null);
+  // React Aria sets `aria-disabled` only with `disabledBehavior="all"`, which also takes the rows out of the focus; the
+  // rows must stay focusable to read the tree, so the attribute is set here (rows shown after expanding included).
+  useLayoutEffect(() => {
+    for (const row of treeRef.current?.querySelectorAll('[role="row"]') ?? []) {
+      if (serverDown) row.setAttribute("aria-disabled", "true");
+      else row.removeAttribute("aria-disabled");
+    }
+  });
   const childrenOf = useMemo(() => {
     const map = new Map<string | null, TreeNodeDto[]>();
     for (const node of nodes) map.set(node.parentId, [...(map.get(node.parentId) ?? []), node]);
@@ -62,12 +74,14 @@ export function PlanTree(props: {
 
   return (
     // Only for the key → on an expanded row (see `focusFirstChild`); all other keys are React Aria's.
-    <div onKeyDownCapture={focusFirstChild}>
+    <div ref={treeRef} onKeyDownCapture={focusFirstChild}>
       <Tree
         className="plan-tree"
         aria-label={messages["UI-003.plan"]}
         selectionMode="single"
         disallowEmptySelection
+        disabledKeys={disabledKeys}
+        disabledBehavior="selection"
         selectedKeys={selectedNodeId === null ? [] : [selectedNodeId]}
         onSelectionChange={(keys) => {
           if (keys === "all") return;

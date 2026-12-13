@@ -5,7 +5,7 @@ import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
 import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
 import { planViewStore } from "../../state/plan-view-store";
-import { useWindowState, windowStore } from "../../state/window-store";
+import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ContextPanel } from "./ContextPanel";
 
@@ -20,7 +20,9 @@ import { ContextPanel } from "./ContextPanel";
 // opening. A failed write of "Send" or "Suggest sub-items" (`500 save_failed`, an unexpected error) shows MSG-002 above
 // the node head (`windowStore.saveFailure`, TechSpec 2.0); the text stays, and sending again is the retry. While the
 // plan is read-only (TechSpec 2.12) "Send" and "Suggest sub-items" are `aria-disabled` and do nothing; the text stays in
-// the field to copy, and "Show context" stays usable. Other error banners and MSG-003 follow with their tasks.
+// the field to copy, and "Show context" stays usable. server-down (TechSpec 2.2): "Send", "Suggest sub-items" and "Show
+// context" (it loads from Ramifold) are `aria-disabled` and do nothing; the text stays in the field to select and copy.
+// Other error banners and MSG-003 follow with their tasks.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
 type PendingAction = "send" | "suggest";
@@ -39,7 +41,9 @@ export function ChatComposer(props: {
   /** The plan is read-only: "Send" and "Suggest sub-items" are disabled. */
   readOnly?: boolean;
 }) {
-  const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested, readOnly = false } = props;
+  const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested } = props;
+  const serverDown = useServerDown();
+  const readOnly = (props.readOnly ?? false) || serverDown;
   const key = chatInputKey(planId, nodeId);
   // Derived from the store, so the field follows changes by an earlier instance of this node (CR-214-05).
   const text = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
@@ -131,7 +135,7 @@ export function ChatComposer(props: {
           <Icon name="suggest" />
           {messages["UI-003.suggestSubItems"]}
         </button>
-        <button type="button" className="button" onClick={() => setContextOpen(true)}>
+        <button type="button" className="button" aria-disabled={serverDown || undefined} onClick={() => !serverDown && setContextOpen(true)}>
           <Icon name="show-context" />
           {messages["UI-003.showContext"]}
         </button>

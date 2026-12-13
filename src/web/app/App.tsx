@@ -5,12 +5,13 @@ import { ApiClient } from "../api/api-client";
 import { connectEventStream } from "../api/event-stream-client";
 import { AppHeader } from "../components/AppHeader";
 import { DataNoticeDialog, type DataNoticeMode } from "../components/DataNoticeDialog";
+import { ServerDownBanner } from "../components/ServerDownBanner";
 import { ToastRegion } from "../components/ToastRegion";
 import { ProjectListScreen } from "../screens/project-list/ProjectListScreen";
 import { WorkspaceScreen } from "../screens/workspace/WorkspaceScreen";
 import { inputStore } from "../state/input-store";
 import { planViewStore, usePlanViewState } from "../state/plan-view-store";
-import { useWindowState, windowStore } from "../state/window-store";
+import { useServerDown, useWindowState, windowStore } from "../state/window-store";
 import { registerOwnSummaryEnd } from "./own-summary-end";
 import { navigate, useRoute } from "./router";
 
@@ -25,6 +26,7 @@ export function App() {
   const api = useMemo(() => new ApiClient(windowStore), []);
   const route = useRoute();
   const connected = useWindowState((s) => s.connection === "connected");
+  const serverDown = useServerDown();
   const simulated = useWindowState((s) => s.connected?.simulated ?? false);
   const instance = useWindowState((s) => s.instance);
   const planTitle = usePlanViewState((s) => (route.name === "plan" && s.planId === route.planId ? (s.view?.title ?? null) : null));
@@ -50,6 +52,7 @@ export function App() {
 
   return (
     <RouterProvider navigate={navigate}>
+      {serverDown && <ServerDownBanner window />}
       <AppHeader
         instance={instance}
         simulated={simulated}

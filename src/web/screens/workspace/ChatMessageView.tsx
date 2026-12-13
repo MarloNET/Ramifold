@@ -3,7 +3,7 @@ import type { AiRequestInfo } from "../../../shared/sse-events";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { StatusBadge } from "../../components/StatusBadge";
-import { useWindowState } from "../../state/window-store";
+import { useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // One chat message of UI-003 (TechSpec 2.7, 2.16): sender ("You", or the bot symbol with "AI"), time in local time
@@ -17,6 +17,8 @@ import { messages } from "../../text/messages";
 // <Titel>" with the symbol `ai-running` (`role="status"`, TechSpec 2.7 "Laufanzeige", DER-44-01) and "Stop" only in
 // the requesting window. The delivered text are the live parts from `ai_chunk` (REQ-020, CC-07);
 // other windows show the indicator alone.
+// server-down (TechSpec 2.2, 2.7): the running answer shows its text so far with the mark "incomplete – <instance_stopped>"
+// instead of the indicator and "Stop" (only shown, nothing is saved); "Send again" is `aria-disabled` and does nothing.
 // An answer of a rebuilt session has the system line MSG-008 directly before it, a quiet text line without symbol
 // (TechSpec 2.7, AL-01).
 // MSG-012 (TechSpec 2.12 "Zustandsabbildung"): a running answer whose live parts come with `saved: false`, and an answer
@@ -47,7 +49,9 @@ export function ChatMessageView(props: {
   const { entry, running = null, onStop = null, onSendAgain, notSaved = false } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
+  const serverDown = useServerDown();
   const isRunning = running !== null && entry.kind === "ai" && entry.status === "running";
+  const stopped = isRunning && serverDown;
   const ownLive = isRunning && live?.requestId === running.requestId ? live : null;
   const text = !isRunning ? entry.text : (ownLive?.text ?? "");
   return (
@@ -72,7 +76,7 @@ export function ChatMessageView(props: {
             <StatusBadge kind="not_saved" cause={notSaved ? messages["MSG-015.external_change"] : null} />
           </p>
         )}
-        {isRunning && (
+        {isRunning && !stopped && (
           <div className="chat-message__running">
             <p role="status">
               <Icon name="ai-running" />
@@ -91,12 +95,18 @@ export function ChatMessageView(props: {
             <StatusBadge kind="incomplete" cause={entry.cause === null ? null : messages[`MSG-015.${entry.cause}`]} />
           </p>
         )}
+        {stopped && (
+          <p className="chat-message__mark">
+            <StatusBadge kind="incomplete" cause={messages["MSG-015.instance_stopped"]} />
+          </p>
+        )}
         {entry.resendable && onSendAgain !== undefined && (
           <div className="chat-message__actions">
             <button
               type="button"
               className="button button--text"
-              onClick={() => onSendAgain(entry.kind === "planner" ? entry.id : entry.replyTo)}
+              aria-disabled={serverDown || undefined}
+              onClick={() => !serverDown && onSendAgain(entry.kind === "planner" ? entry.id : entry.replyTo)}
             >
               <Icon name="send-again" />
               {messages["UI-003.sendAgain"]}

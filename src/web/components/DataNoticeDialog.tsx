@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { confirmConsentResponseSchema, saveFailedDetailsSchema } from "../../shared/api-schemas";
 import { ApiError, type ApiClient } from "../api/api-client";
+import { useServerDown } from "../state/window-store";
 import { messages } from "../text/messages";
 import { Banner } from "./Banner";
 import { ModalDialog } from "./ModalDialog";
@@ -35,11 +36,13 @@ export function DataNoticeDialog(props: {
   // Guards against a second request before the state update renders (double click).
   const savingRef = useRef(false);
   const checkboxId = useId();
+  // server-down (TechSpec 2.2): MSG-013 in the dialog banner (ModalDialog), "Continue" disabled.
+  const serverDown = useServerDown();
 
   const close = () => !savingRef.current && onClose();
 
   const confirm = async () => {
-    if (!understood || savingRef.current) return;
+    if (!understood || savingRef.current || serverDown) return;
     savingRef.current = true;
     setSaving(true);
     setError(null);
@@ -73,7 +76,7 @@ export function DataNoticeDialog(props: {
             <button
               type="button"
               className="button button--primary data-notice__continue"
-              aria-disabled={!understood || saving || undefined}
+              aria-disabled={!understood || saving || serverDown || undefined}
               aria-describedby={checkboxId}
               aria-busy={saving || undefined}
               data-pending={saving || undefined}
