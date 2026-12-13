@@ -37,7 +37,7 @@ if [ "$#" -eq 0 ]; then
     NEW="$ROOT/.demo/.rag-projekt-new"
     rm -rf "$NEW"
     (cd "$ROOT" && npm run --silent seed -- "$NEW" --scenario default)
-    git -C "$NEW" init --quiet
+    git -C "$NEW" init --quiet --initial-branch=main
     git -C "$NEW" add -A
     git -C "$NEW" -c user.name="Ramifold Demo" -c user.email="demo@ramifold.invalid" -c commit.gpgsign=false \
       commit --quiet -m "Demo plan Eigenes produktives RAG"
