@@ -10,6 +10,8 @@ export const messages = {
   "AppHeader.readOnly": "Read-only",
   "AppHeader.breadcrumb": "Breadcrumb",
   "AppHeader.projects": "Projects",
+  "AppHeader.export": "Export",
+  "Banner.dismiss": "Dismiss",
 
   // MSG-001, variants after the start (finding of `connected`); the variants on request follow with task #98.
   "MSG-001.startNotFound":
@@ -35,6 +37,8 @@ export const messages = {
   "MSG-007": (cause: string) => `The AI answer is incomplete. Cause: ${cause} Your message is kept; use "Send again" to ask again.`,
   "MSG-008": "Session was rebuilt from the saved chat history.",
   "MSG-009": "The AI returned no usable suggestions. The plan is unchanged. Try again.",
+  // MSG-010 after the export (TechSpec 2.13) with the path of PLAN.md relative to the project folder.
+  "MSG-010": (relativePath: string) => `Exported to ${relativePath}. Each export overwrites this file.`,
   "MSG-011":
     "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with

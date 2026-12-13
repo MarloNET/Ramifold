@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { RouterProvider } from "react-aria-components";
-import { consentSchema, instanceInfoSchema } from "../../shared/api-schemas";
+import { consentSchema, exportPlanResponseSchema, instanceInfoSchema } from "../../shared/api-schemas";
 import { ApiClient } from "../api/api-client";
 import { connectEventStream } from "../api/event-stream-client";
 import { AppHeader } from "../components/AppHeader";
@@ -17,7 +17,9 @@ import { navigate, useRoute } from "./router";
 // Frame of the window: waits for `connected`, then loads data; router (TechSpec 4.3, 2.2).
 // After `connected` it loads GET /api/consent; "Data notice" in the header of both screens opens UI-009 in mode "view"
 // when the notice is confirmed, else in mode "confirm" without a remembered action (TechSpec 2.11).
-// The server-down banner follows with its task.
+// "Export" in the header of UI-003 writes PLAN.md (TechSpec 2.13); after `200` MSG-010 shows in the workspace
+// (`windowStore.exported`); `409 plan_read_only` leads to MSG-005 through ApiClient. The server-down banner follows with
+// its task.
 
 export function App() {
   const api = useMemo(() => new ApiClient(windowStore), []);
@@ -51,7 +53,8 @@ export function App() {
       <AppHeader
         instance={instance}
         simulated={simulated}
-        workspace={route.name === "plan" ? { planTitle, readOnly } : undefined}
+        connected={connected}
+        workspace={route.name === "plan" ? { planTitle, readOnly, onExport: () => exportPlan(api, route.planId) } : undefined}
         onDataNotice={() => setDataNotice(consentConfirmed === true ? "view" : "confirm")}
       />
       {route.name === "projects" && <ProjectListScreen api={api} connected={connected} folderName={folderName} />}
@@ -72,5 +75,13 @@ export function App() {
       )}
       <ToastRegion />
     </RouterProvider>
+  );
+}
+
+/** POST /api/plans/:planId/export; other answers than `200` show their message elsewhere (MSG-005 through ApiClient). */
+function exportPlan(api: ApiClient, planId: string): void {
+  api.post(`/api/plans/${planId}/export`, exportPlanResponseSchema, {}).then(
+    (answer) => windowStore.planExported(planId, answer.relativePath),
+    () => undefined,
   );
 }

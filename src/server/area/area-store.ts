@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import type { AreaPaths } from "./area-paths";
-import { syncFolder, writeAndSync, writeJsonFileAtomic } from "./atomic-write";
+import { syncFolder, writeAndSync, writeFileAtomic, writeJsonFileAtomic } from "./atomic-write";
 import { appendChatLines, createChatFile } from "./chat-file";
 import { chatHeaderLineSchema, type ChatEventLine, type ChatHeaderLine, type ConsentFile, type NodeFile, type PlanFile, type ResultVersionFile, type SessionEntry } from "./file-schemas";
 import { LocalStateFiles, type RunFile } from "./local-state-files";
@@ -245,6 +245,16 @@ export class AreaStore {
   }
 
   /**
+   * Replaces the export `plans/<planId>/PLAN.md` of a loaded plan completely and atomically (TechSpec 2.13: temp file,
+   * `rename`); a file changed by hand or a link with this name is replaced, a link target never written. Returns the
+   * path relative to the project folder, with `/`.
+   */
+  async writeExport(planId: string, content: string): Promise<string> {
+    await writeFileAtomic(path.join(this.paths.planDir(planId), EXPORT_FILE), content);
+    return path.posix.join(".ramifold", "plans", planId, EXPORT_FILE);
+  }
+
+  /**
    * Loads a plan completely and checks it (TechSpec 2.3); the file stamp is recorded before reading, so that a change
    * during loading shows up as a deviation (TechSpec 2.12). null if the folder has no `plan.json` (aborted creation).
    */
@@ -260,6 +270,9 @@ export class AreaStore {
 }
 
 const PLAN_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** The export of a plan (TechSpec 2.13, 3.1); never read by Ramifold and not part of the stamp (PlanStamp). */
+const EXPORT_FILE = "PLAN.md";
 
 async function readdirOrEmpty(dir: string) {
   try {

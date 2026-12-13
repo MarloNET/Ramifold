@@ -21,6 +21,7 @@ import { AiRequestCoordinator } from "./plan/ai-request-coordinator";
 import { ChatService } from "./plan/chat-service";
 import { ConsentService } from "./plan/consent-service";
 import { EditLockRegistry } from "./plan/edit-lock-registry";
+import { ExportService } from "./plan/export-service";
 import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
 import { PlanRegistry } from "./plan/plan-registry";
@@ -123,6 +124,7 @@ const guard = new InstanceGuard({
         summaryService,
         aiDraftStore,
         editLockRegistry,
+        exportService: new ExportService({ planRegistry, writeQueue, areaStore, clock: systemClock }),
       }),
       errorReporter,
       webRoot,

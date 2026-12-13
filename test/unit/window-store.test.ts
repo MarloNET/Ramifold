@@ -203,3 +203,26 @@ describe("readOnlyPlans", () => {
     expect(store.getState().readOnlyPlans.has("01JDQ7Z8M3A6Y2W4X5V7T9RWP2")).toBe(false);
   });
 });
+
+// MSG-010 after a successful export in UI-003 (TechSpec 2.13, DER-66-01): the path of PLAN.md per plan until "Dismiss".
+describe("windowStore exported", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9RWP1";
+  const relativePath = `.ramifold/plans/${planId}/PLAN.md`;
+
+  it("starts without an export, holds the last export of a plan and is cleared with Dismiss", () => {
+    const store = createWindowStore();
+    expect(store.getState().exported).toBeNull();
+    store.planExported(planId, relativePath);
+    expect(store.getState().exported).toEqual({ planId, relativePath });
+    store.dismissExported();
+    expect(store.getState().exported).toBeNull();
+  });
+
+  it("a new export replaces the shown one", () => {
+    const store = createWindowStore();
+    const other = "01JDQ7Z8M3A6Y2W4X5V7T9RWP2";
+    store.planExported(planId, relativePath);
+    store.planExported(other, `.ramifold/plans/${other}/PLAN.md`);
+    expect(store.getState().exported).toEqual({ planId: other, relativePath: `.ramifold/plans/${other}/PLAN.md` });
+  });
+});

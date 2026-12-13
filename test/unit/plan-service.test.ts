@@ -38,6 +38,7 @@ const noSummary = {
   aiDraftStore: { get: () => null, nodeIdsWithDraft: () => new Set<string>() },
   editLockRegistry: { view: () => "free" as const },
 };
+const unusedExport = { export: async () => expect.unreachable() };
 const noSuggestions = {
   requestSuggestions: async () => expect.unreachable(),
   openSuggestions: () => null,
@@ -57,7 +58,7 @@ describe("PlanService.listPlans", () => {
         unreadable: { cause: "damaged", location: ".ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1P1/plan.json" },
       },
     ];
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, treeEditService: unusedTreeEdit, planRegistry: { list: async () => plans, getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() } });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, treeEditService: unusedTreeEdit, planRegistry: { list: async () => plans, getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() } });
     await expect(service.listPlans()).resolves.toEqual({ plans });
   });
 });
@@ -90,7 +91,7 @@ describe("PlanService.openPlan", () => {
       expect(id).toBe(planId);
       return { state: "writable" as const, planId, plan, stamp: {} as PlanStamp, detectedAt: null };
     };
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, treeEditService: unusedTreeEdit, planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: getLoaded, create: async () => expect.unreachable() } });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, treeEditService: unusedTreeEdit, planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: getLoaded, create: async () => expect.unreachable() } });
 
     const view = await service.openPlan(planId);
 
@@ -115,7 +116,7 @@ describe("PlanService.openPlan", () => {
     } as LoadedPlan;
     const service = new PlanService({
       resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator,
-      chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       aiDraftStore: { get: () => null, nodeIdsWithDraft: () => new Set([childId]) },
       treeEditService: unusedTreeEdit,
       planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: async () => ({ state: "writable" as const, planId, plan, stamp: {} as PlanStamp, detectedAt: null }), create: async () => expect.unreachable() },
@@ -126,7 +127,7 @@ describe("PlanService.openPlan", () => {
   it("passes on the errors of getChecked (404 plan_not_found, 409 plan_unreadable)", async () => {
     const error = new PlanUnreadableError({ title: "X", cause: "git_conflict", location: "l" });
     const service = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       treeEditService: unusedTreeEdit,
       planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: async () => Promise.reject(error), create: async () => expect.unreachable() },
     });
@@ -140,7 +141,7 @@ describe("PlanService.createPlan (TechSpec 2.3)", () => {
   function service() {
     const created: { title: string; objective: string }[] = [];
     const planService = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       treeEditService: unusedTreeEdit,
       planRegistry: {
         list: async () => expect.unreachable(),
@@ -240,7 +241,7 @@ describe("PlanService.openNode", () => {
     ]),
   } as LoadedPlan;
   const service = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       treeEditService: unusedTreeEdit,
     planRegistry: {
       list: async () => [],
@@ -289,7 +290,7 @@ describe("PlanService.openNode", () => {
     const backflowService = new PlanService({
       resultService: unusedResults,
       consentService: unusedConsent,
-      aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       treeEditService: unusedTreeEdit,
       planRegistry: {
         list: async () => [],
@@ -320,7 +321,7 @@ describe("PlanService.openNode", () => {
   it("passes on the errors of getChecked (404 plan_not_found, 409 plan_unreadable)", async () => {
     const error = new PlanUnreadableError({ title: "X", cause: "git_conflict", location: "l" });
     const failing = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       treeEditService: unusedTreeEdit,
       planRegistry: { list: async () => [], getLoaded: async () => expect.unreachable(), getChecked: async () => Promise.reject(error), create: async () => expect.unreachable() },
     });
@@ -336,7 +337,7 @@ describe("PlanService.addNode (TechSpec 2.4)", () => {
     const calls: unknown[] = [];
     const answer = { nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N5", tree: [] };
     const service = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: { ...unusedTreeEdit, addChild: async (...args) => (calls.push(args), answer) },
     });
@@ -346,7 +347,7 @@ describe("PlanService.addNode (TechSpec 2.4)", () => {
   });
 
   it("a body without title, objective or parentId is a schema error (400 bad_request)", async () => {
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const body of [{}, { parentId: "x", title: "T" }, { parentId: "x", objective: "" }, { title: "T", objective: "" }]) {
       await expect(service.addNode(planId, body)).rejects.toBeInstanceOf(ZodError);
     }
@@ -362,7 +363,7 @@ describe("PlanService.updateNode (TechSpec 2.4)", () => {
     const calls: unknown[] = [];
     const answer = { tree: [] };
     const service = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: { ...unusedTreeEdit, rename: async (...args) => (calls.push(args), answer) },
     });
@@ -374,7 +375,7 @@ describe("PlanService.updateNode (TechSpec 2.4)", () => {
     const calls: unknown[] = [];
     const answer = { tree: [] };
     const service = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: { ...unusedTreeEdit, changeObjective: async (...args) => (calls.push(args), answer) },
     });
@@ -383,7 +384,7 @@ describe("PlanService.updateNode (TechSpec 2.4)", () => {
   });
 
   it("not exactly one of title or objective, or another field, is a schema error (400 bad_request)", async () => {
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     const bodies = [{}, { title: 1 }, { objective: null }, { title: "T", objective: "O" }, { title: "T", parentId: "x" }, { objective: "O", parentId: "x" }, null];
     for (const body of bodies) {
       await expect(service.updateNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
@@ -400,7 +401,7 @@ describe("PlanService.moveNode (TechSpec 2.4)", () => {
     const calls: unknown[] = [];
     const answer = { tree: [], position: 1 };
     const service = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: { ...unusedTreeEdit, moveSibling: async (...args) => (calls.push(args), answer) },
     });
@@ -413,7 +414,7 @@ describe("PlanService.moveNode (TechSpec 2.4)", () => {
   });
 
   it("a body without a valid direction is a schema error (400 bad_request), e.g. a new parent instead", async () => {
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const body of [{}, { direction: "left" }, { direction: "UP" }, null, { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2" }]) {
       await expect(service.moveNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
@@ -429,7 +430,7 @@ describe("PlanService.getDeletionImpact and deleteNode (TechSpec 2.4)", () => {
     const answer = { nodeCount: 4, chatCount: 3, fixedPlanCount: 1 };
     const calls: unknown[] = [];
     const service = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: { ...unusedTreeEdit, deletionImpact: async (...args) => (calls.push(args), answer) },
     });
@@ -441,7 +442,7 @@ describe("PlanService.getDeletionImpact and deleteNode (TechSpec 2.4)", () => {
     const answer = { parentId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N0", tree: [] };
     const calls: unknown[] = [];
     const service = new PlanService({
-      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: { ...unusedTreeEdit, deleteSubtree: async (...args) => (calls.push(args), answer) },
     });
@@ -450,7 +451,7 @@ describe("PlanService.getDeletionImpact and deleteNode (TechSpec 2.4)", () => {
   });
 
   it("deleteNode: a body other than {} is a schema error (400 bad_request), nothing is deleted", async () => {
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const body of [null, [], { nodeId }, { recursive: false }]) {
       await expect(service.deleteNode(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
@@ -469,7 +470,7 @@ describe("PlanService.saveResult (TechSpec 2.5)", () => {
     const service = new PlanService({
       planRegistry: unusedRegistry,
       treeEditService: unusedTreeEdit,
-      consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       resultService: { ...unusedResults, saveResult: async (...args) => (calls.push(args), answer) },
     });
     await expect(service.saveResult(planId, nodeId, WINDOW, body)).resolves.toBe(answer);
@@ -477,7 +478,7 @@ describe("PlanService.saveResult (TechSpec 2.5)", () => {
   });
 
   it("a body outside the schema is a schema error (400 bad_request) and reaches no service", async () => {
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const invalid of [{}, null, { ...body, status: "open" }, { ...body, basis: "draft" }, { ...body, content: null }, { ...body, aiDraftId: undefined }]) {
       await expect(service.saveResult(planId, nodeId, WINDOW, invalid)).rejects.toBeInstanceOf(ZodError);
     }
@@ -488,7 +489,7 @@ describe("PlanService.saveResult (TechSpec 2.5)", () => {
     const service = new PlanService({
       planRegistry: unusedRegistry,
       treeEditService: unusedTreeEdit,
-      consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
       resultService: {
         ...unusedResults,
         acquireResultLock: async (...args) => (calls.push(["acquire", ...args]), { resultLock: "mine" as const }),
@@ -519,7 +520,7 @@ describe("PlanService consent (TechSpec 2.11)", () => {
       treeEditService: unusedTreeEdit,
       resultService: unusedResults,
       consentService: { ...unusedConsent, isConfirmed: async () => confirmed },
-      aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
     });
     await expect(service.getConsent()).resolves.toEqual({ confirmed });
   });
@@ -531,14 +532,14 @@ describe("PlanService consent (TechSpec 2.11)", () => {
       treeEditService: unusedTreeEdit,
       resultService: unusedResults,
       consentService: { ...unusedConsent, confirm: async () => void (calls += 1) },
-      aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
     });
     await expect(service.confirmConsent({ confirmed: true })).resolves.toEqual({ confirmed: true });
     expect(calls).toBe(1);
   });
 
   it("confirmConsent rejects any other body with a ZodError (400) and stores nothing", async () => {
-    const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit, resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary });
+    const service = new PlanService({ planRegistry: unusedRegistry, treeEditService: unusedTreeEdit, resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport });
     for (const body of [{}, { confirmed: false }, { confirmed: "true" }, { confirmed: true, extra: 1 }, null]) {
       await expect(service.confirmConsent(body)).rejects.toBeInstanceOf(ZodError);
     }
@@ -558,7 +559,7 @@ describe("PlanService abortAiRequest (TechSpec 2.6)", () => {
       treeEditService: unusedTreeEdit,
       resultService: unusedResults,
       consentService: unusedConsent,
-      aiRequestCoordinator: { abort, running: null }, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary,
+      aiRequestCoordinator: { abort, running: null }, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport,
     });
 
   it("aborts the request at the coordinator and answers {}", async () => {
@@ -587,7 +588,7 @@ describe("PlanService.requestSuggestions (TechSpec 2.9)", () => {
     const service = new PlanService({
       resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat,
       suggestionService: { ...noSuggestions, requestSuggestions: async (...args) => (calls.push(args), { requestId: "R" }) },
-      ...noSummary,
+      ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: unusedTreeEdit,
     });
@@ -611,7 +612,7 @@ describe("PlanService previewContext (TechSpec 2.8)", () => {
       aiRequestCoordinator: unusedCoordinator,
       chatService: { ...unusedChat, previewContext: async (planId: string, nodeId: string) => (calls.push([planId, nodeId]), preview) },
       suggestionService: noSuggestions,
-      ...noSummary,
+      ...noSummary, exportService: unusedExport,
     });
     await expect(service.previewContext("01JDQ7Z8M3A6Y2W4X5V7T9R9P1", "01JDQ7Z8M3A6Y2W4X5V7T9R9A4")).resolves.toEqual(preview);
     expect(calls).toEqual([["01JDQ7Z8M3A6Y2W4X5V7T9R9P1", "01JDQ7Z8M3A6Y2W4X5V7T9R9A4"]]);
@@ -630,7 +631,7 @@ describe("PlanService.acceptSuggestions (TechSpec 2.9)", () => {
     const service = new PlanService({
       resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat,
       suggestionService: { ...noSuggestions, accept: async (...args) => (calls.push(args), answer) },
-      ...noSummary,
+      ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: unusedTreeEdit,
     });
@@ -639,7 +640,7 @@ describe("PlanService.acceptSuggestions (TechSpec 2.9)", () => {
   });
 
   it("no entry or an entry without title, objective or suggestionId is a schema error (400 bad_request)", async () => {
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const body of [{}, { items: [] }, { items: [{ suggestionId: "x", title: "T" }] }, { items: [{ title: "T", objective: "" }] }]) {
       await expect(service.acceptSuggestions(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
     }
@@ -658,7 +659,7 @@ describe("PlanService.discardSuggestions (TechSpec 2.9)", () => {
     const service = new PlanService({
       resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat,
       suggestionService: { ...noSuggestions, discard: async (...args) => (calls.push(args), answer) },
-      ...noSummary,
+      ...noSummary, exportService: unusedExport,
       planRegistry: unusedRegistry,
       treeEditService: unusedTreeEdit,
     });
@@ -667,9 +668,31 @@ describe("PlanService.discardSuggestions (TechSpec 2.9)", () => {
   });
 
   it("a body without suggestionIds or with a non-string id is a schema error (400 bad_request)", async () => {
-    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+    const service = new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService: unusedExport, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
     for (const body of [{}, { suggestionIds: "x" }, { suggestionIds: [1] }]) {
       await expect(service.discardSuggestions(planId, nodeId, body)).rejects.toBeInstanceOf(ZodError);
+    }
+  });
+});
+
+describe("PlanService.exportPlan (TechSpec 2.13)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const unusedRegistry = { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() };
+  const serviceWith = (exportService: { export: (planId: string) => Promise<never> | Promise<{ relativePath: string; exportedAt: string }> }) =>
+    new PlanService({ resultService: unusedResults, consentService: unusedConsent, aiRequestCoordinator: unusedCoordinator, chatService: unusedChat, suggestionService: noSuggestions, ...noSummary, exportService, planRegistry: unusedRegistry, treeEditService: unusedTreeEdit });
+
+  it("checks the body {} and passes the export of ExportService through", async () => {
+    const calls: string[] = [];
+    const answer = { relativePath: `.ramifold/plans/${planId}/PLAN.md`, exportedAt: "2026-11-24T09:42:00.000Z" };
+    const service = serviceWith({ export: async (id) => (calls.push(id), answer) });
+    await expect(service.exportPlan(planId, {})).resolves.toBe(answer);
+    expect(calls).toEqual([planId]);
+  });
+
+  it("a body other than {} is a schema error (400 bad_request) before anything is exported", async () => {
+    const service = serviceWith(unusedExport);
+    for (const body of [{ format: "md" }, null, "x"]) {
+      await expect(service.exportPlan(planId, body)).rejects.toBeInstanceOf(ZodError);
     }
   });
 });

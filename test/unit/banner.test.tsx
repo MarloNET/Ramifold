@@ -5,6 +5,7 @@ import {
   Banner,
   BANNER_ICON,
   ChatIncompleteBanner,
+  ExportedBanner,
   ReadOnlyBanner,
   ResultLockedBanner,
   SaveFailedBanner,
@@ -216,5 +217,18 @@ describe("ReadOnlyBanner", () => {
   ])("names the node of the rejected action %o", (affected, line) => {
     const html = renderToStaticMarkup(<ReadOnlyBanner planTitle="Eigenes produktives RAG" affected={affected} />);
     expect(html).toContain(line);
+  });
+});
+
+// MSG-010 after the export (TechSpec 2.13, 2.16 AL-03; DER-66-01): success banner (`role="status"`) without a symbol,
+// with the path and "Dismiss".
+describe("ExportedBanner", () => {
+  it("shows MSG-010 with the path as a success banner without symbol and a Dismiss button", () => {
+    const html = renderToStaticMarkup(<ExportedBanner relativePath=".ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1PS/PLAN.md" onDismiss={() => undefined} />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('data-variant="success"');
+    expect(html).not.toContain("data-icon");
+    expect(html).toContain("Exported to .ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1PS/PLAN.md. Each export overwrites this file.");
+    expect(html).toMatch(/<button type="button" class="button">Dismiss<\/button>/);
   });
 });
