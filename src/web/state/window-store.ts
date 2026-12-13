@@ -8,6 +8,8 @@ import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEven
 // of the data notice (TechSpec 2.11), the failed write of a node action in UI-003 (MSG-002, TechSpec 2.0, 2.4) and the
 // plans in the state "read-only" (TechSpec 2.12): it lasts until Ramifold ends, there is no way back in the window.
 // The last export of this window (MSG-010, TechSpec 2.13) stays until "Dismiss" or the next export.
+// A chat answer of this window that ended with `external_change` (TechSpec 2.7, MSG-012) keeps its live parts as an
+// unsaved answer, shown with the mark "not saved" until Ramifold ends; it is in no file, so loading the node drops it.
 
 export type Connection = "connecting" | "connected" | "server_down";
 
@@ -19,6 +21,9 @@ type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause"
 
 /** The text parts of the running chat answer from `ai_chunk` (only the requesting window gets them, CC-07). */
 export type LiveAnswer = { requestId: string; messageId: string; seq: number; text: string; saved: boolean };
+
+/** The live parts of an own chat answer that was not saved because of a change from outside (MSG-012). */
+export type UnsavedAnswer = { planId: string; nodeId: string; messageId: string; text: string };
 
 /** A plan changed from outside (MSG-005): the node of the last rejected action ("Affected"), null without one. */
 export type ReadOnlyPlan = { affectedNodeId: string | null };
@@ -45,6 +50,8 @@ export type WindowState = {
   readOnlyPlans: ReadonlyMap<string, ReadOnlyPlan>;
   /** The last export of this window, shown as MSG-010 in UI-003 of its plan; null without one or after "Dismiss". */
   exported: Exported | null;
+  /** Own chat answers ended with `external_change`, at most one per plan (the plan is read-only afterwards). */
+  unsavedAnswers: readonly UnsavedAnswer[];
 };
 
 type Listener = () => void;
@@ -67,6 +74,7 @@ export function createWindowStore() {
     summaryFailure: null,
     readOnlyPlans: new Map(),
     exported: null,
+    unsavedAnswers: [],
   };
   const listeners = new Set<Listener>();
   const ownRequests = new Map<string, OwnRequest>();
@@ -82,6 +90,11 @@ export function createWindowStore() {
   const set = (next: Partial<WindowState>) => {
     state = { ...state, ...next };
     notify();
+  };
+  const planReadOnly = (planId: string, affectedNodeId: string | null) => {
+    const known = state.readOnlyPlans.get(planId);
+    if (known !== undefined && (affectedNodeId === null || affectedNodeId === known.affectedNodeId)) return;
+    set({ readOnlyPlans: new Map(state.readOnlyPlans).set(planId, { affectedNodeId }) });
   };
   const notifyOwnRequestEnded = (request: OwnRequest, end: AiRequestFinishedEvent) => {
     for (const listener of ownRequestEndedListeners) listener(request, end);
@@ -149,6 +162,12 @@ export function createWindowStore() {
       const request = ownRequests.get(event.requestId);
       if (request === undefined) unclaimedEnds.set(event.requestId, event);
       else ownRequests.delete(event.requestId);
+      const live = state.liveAnswer?.requestId === event.requestId ? state.liveAnswer : null;
+      // Only the requesting window has live parts; other windows learn the state on their next opening or save.
+      if (event.cause === "external_change" && live !== null) {
+        set({ unsavedAnswers: [...state.unsavedAnswers, { planId: event.planId, nodeId: event.nodeId, messageId: live.messageId, text: live.text }] });
+        planReadOnly(event.planId, null);
+      }
       set({
         ...(state.aiRequest?.requestId === event.requestId ? { aiRequest: null } : {}),
         ...(state.liveAnswer?.requestId === event.requestId ? { liveAnswer: null } : {}),
@@ -181,11 +200,7 @@ export function createWindowStore() {
      * The plan was changed from outside (TechSpec 2.12): `affectedNodeId` is the node of a rejected action; opening
      * (null) keeps the node of an earlier rejection.
      */
-    planReadOnly(planId: string, affectedNodeId: string | null) {
-      const known = state.readOnlyPlans.get(planId);
-      if (known !== undefined && (affectedNodeId === null || affectedNodeId === known.affectedNodeId)) return;
-      set({ readOnlyPlans: new Map(state.readOnlyPlans).set(planId, { affectedNodeId }) });
-    },
+    planReadOnly,
     /** `200` of POST …/export (TechSpec 2.13): MSG-010 with the path; a new export replaces the shown one. */
     planExported(planId: string, relativePath: string) {
       set({ exported: { planId, relativePath } });

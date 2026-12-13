@@ -226,3 +226,27 @@ describe("windowStore exported", () => {
     expect(store.getState().exported).toEqual({ planId: other, relativePath: `.ramifold/plans/${other}/PLAN.md` });
   });
 });
+
+// A chat answer of this window that ended with a change from outside (TechSpec 2.7, 2.12, MSG-012; task #142).
+describe("windowStore unsaved answers (DER-64-02)", () => {
+  const end = { requestId: request.requestId, planId: request.planId, nodeId: request.nodeId, kind: "chat" as const, outcome: "failed" as const, saved: false, reason: null };
+
+  it("an end with external_change keeps the live parts of the request as unsaved answer and marks the plan read-only", () => {
+    const store = createWindowStore();
+    store.aiChunk({ requestId: request.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9RWM1", seq: 1, text: "Teil 1 ", saved: true });
+    store.aiChunk({ requestId: request.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9RWM1", seq: 2, text: "Teil 2", saved: false });
+    store.aiRequestFinished({ ...end, cause: "external_change" });
+    expect(store.getState().liveAnswer).toBeNull();
+    expect(store.getState().unsavedAnswers).toEqual([{ planId: request.planId, nodeId: request.nodeId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9RWM1", text: "Teil 1 Teil 2" }]);
+    expect(store.getState().readOnlyPlans.get(request.planId)).toEqual({ affectedNodeId: null });
+  });
+
+  it("another cause, or an end without live parts in this window (other windows), keeps nothing", () => {
+    const store = createWindowStore();
+    store.aiChunk({ requestId: request.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9RWM1", seq: 1, text: "Teil", saved: false });
+    store.aiRequestFinished({ ...end, outcome: "incomplete", cause: "network" });
+    store.aiRequestFinished({ ...end, requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ09", cause: "external_change" });
+    expect(store.getState().unsavedAnswers).toEqual([]);
+    expect(store.getState().readOnlyPlans.size).toBe(0);
+  });
+});

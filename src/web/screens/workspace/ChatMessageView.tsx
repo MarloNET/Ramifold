@@ -21,6 +21,8 @@ import { messages } from "../../text/messages";
 // instead of the indicator and "Stop" (only shown, nothing is saved); "Send again" is `aria-disabled` and does nothing.
 // An answer of a rebuilt session has the system line MSG-008 directly before it, a quiet text line without symbol
 // (TechSpec 2.7, AL-01).
+// MSG-012 (TechSpec 2.12 "Zustandsabbildung"): a running answer whose live parts come with `saved: false`, and an answer
+// that ended with `external_change` (`notSaved`), carry the mark "not saved"; the latter with the cause.
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -41,14 +43,17 @@ export function ChatMessageView(props: {
   onStop?: (() => void) | null;
   /** "Send again" with the id of the question to send again. */
   onSendAgain?: (messageId: string) => void;
+  /** The answer ended with `external_change` and is shown from the live parts only (MSG-012). */
+  notSaved?: boolean;
 }) {
-  const { entry, running = null, onStop = null, onSendAgain } = props;
+  const { entry, running = null, onStop = null, onSendAgain, notSaved = false } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
   const serverDown = useServerDown();
   const isRunning = running !== null && entry.kind === "ai" && entry.status === "running";
   const stopped = isRunning && serverDown;
-  const text = !isRunning ? entry.text : live?.requestId === running.requestId ? live.text : "";
+  const ownLive = isRunning && live?.requestId === running.requestId ? live : null;
+  const text = !isRunning ? entry.text : (ownLive?.text ?? "");
   return (
     <>
       {entry.kind === "ai" && entry.sessionRebuilt && <p className="chat-system-line">{messages["MSG-008"]}</p>}
@@ -64,6 +69,11 @@ export function ChatMessageView(props: {
         {entry.kind === "ai" && entry.status === "aborted" && (
           <p className="chat-message__mark">
             <StatusBadge kind="aborted" cause={messages["MSG-015.aborted_by_planner"]} />
+          </p>
+        )}
+        {(notSaved || ownLive?.saved === false) && (
+          <p className="chat-message__mark">
+            <StatusBadge kind="not_saved" cause={notSaved ? messages["MSG-015.external_change"] : null} />
           </p>
         )}
         {isRunning && !stopped && (
