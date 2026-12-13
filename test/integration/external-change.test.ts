@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
@@ -71,13 +71,15 @@ afterEach(async () => {
   await fsp.rm(recordDir, { recursive: true, force: true });
 });
 
-type Window = { windowId: string; close(): void };
+type Window = { windowId: string; close(): void; events(name: string): Array<Record<string, unknown>> };
 type Client = { request(method: string, url: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> };
 
-async function start(): Promise<Client> {
-  running = await startRamifold({ folder: project.dir, env: { RAMIFOLD_FAKE_SCENARIO: "demo", RAMIFOLD_FAKE_RECORD_DIR: recordDir } });
+let window!: Window;
+
+async function start(scenario = "demo"): Promise<Client> {
+  running = await startRamifold({ folder: project.dir, env: { RAMIFOLD_FAKE_SCENARIO: scenario, RAMIFOLD_FAKE_RECORD_DIR: recordDir } });
   const { instanceId } = (await (await fetch(`${running.url}/api/instance`)).json()) as { instanceId: string };
-  const window = await openWindow(running.port);
+  window = await openWindow(running.port);
   windows.push(window);
   const url = running.url;
   return {
@@ -97,15 +99,17 @@ async function start(): Promise<Client> {
   };
 }
 
-/** A real SSE connection to GET /api/events; resolves after `connected` with the window id. */
+/** A real SSE connection to GET /api/events; resolves after `connected` with the window id and its events. */
 function openWindow(port: number): Promise<Window> {
   return new Promise((resolve, reject) => {
     const req = http.get({ host: "127.0.0.1", port, path: "/api/events" }, (res) => {
       let buffer = "";
+      const events = (name: string) =>
+        [...buffer.matchAll(/event: (\S+)\ndata: (.*)\n\n/g)].filter((match) => match[1] === name).map((match) => JSON.parse(match[2]!) as Record<string, unknown>);
       res.setEncoding("utf8").on("data", (chunk: string) => {
         buffer += chunk;
-        const data = /event: connected\ndata: (.*)\n\n/.exec(buffer)?.[1];
-        if (data !== undefined) resolve({ windowId: (JSON.parse(data) as { windowId: string }).windowId, close: () => req.destroy() });
+        const connected = events("connected")[0];
+        if (connected !== undefined) resolve({ windowId: connected.windowId as string, close: () => req.destroy(), events });
       });
     });
     req.on("error", reject);
@@ -291,4 +295,44 @@ describe("AC-REQ-074-01, AC-REQ-074-03: rejected writes after git pull and git c
     expect((plan.body.nodes as { title: string }[]).map((node) => node.title)).not.toContain("Hybrid Search");
     expect(await errorLog()).toBe("");
   });
+});
+
+// The chat at a change from outside (TechSpec 2.7 "Änderung von außen erkannt", 2.12; task #142).
+describe("AC-REQ-074-04, AC-REQ-074-05: the chat of 2.2 at a change by hand (task #142)", () => {
+  const QUESTION = "Welche Modelle sind lokal nutzbar?";
+
+  it("AC-REQ-074-04: a file changed by hand, then sending in 2.2: 409 plan_read_only, the agent gets no request, nothing written, no error log entry", async () => {
+    const client = await start();
+    expect((await client.request("GET", nodeRoute(ID.n22))).body.readOnly).toBeNull();
+    await retitle(ID.n21, "Chunking (von Hand)");
+    const afterChange = await checksums(planDir());
+
+    const sent = await client.request("POST", `${nodeRoute(ID.n22)}/chat/messages`, { text: QUESTION });
+
+    expect(sent).toEqual({ status: 409, body: { error: { code: "plan_read_only", details: { planId: PLAN_ID, planTitle: TITLE } } } });
+    expect(await agentRequests()).toEqual([]);
+    expect(await checksums(planDir())).toEqual(afterChange);
+    expect(await errorLog()).toBe("");
+  });
+
+  it("AC-REQ-074-05: an agent answering in 10 s, a file changed by hand during the run: the answer goes on with saved: false, the end is failed external_change, the checksums match the state after the change, no error log entry", async () => {
+    const client = await start("slow_10s");
+    const sent = await client.request("POST", `${nodeRoute(ID.n22)}/chat/messages`, { text: QUESTION });
+    expect(sent.status).toBe(202);
+    // The first parts are written (at the latest 1 s after each), then the change by hand.
+    await vi.waitFor(async () => expect((await fsp.readdir(path.join(planDir(), "chats"))).length).toBe(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(window.events("ai_chunk").length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+    await retitle(ID.n21, "Chunking (von Hand)");
+    const afterChange = await checksums(planDir());
+
+    await vi.waitFor(() => expect(window.events("ai_request_finished")).toHaveLength(1), { timeout: 20000, interval: 200 });
+
+    expect(window.events("ai_request_finished")[0]).toMatchObject({ outcome: "failed", cause: "external_change", saved: false, reason: null });
+    const chunks = window.events("ai_chunk");
+    expect(chunks).toHaveLength(10);
+    expect(chunks.at(-1)).toMatchObject({ saved: false });
+    expect(await checksums(planDir())).toEqual(afterChange);
+    expect(await errorLog()).toBe("");
+    expect((await client.request("GET", planRoute())).body.readOnly).toMatchObject({ cause: "external_change" });
+  }, 30000);
 });

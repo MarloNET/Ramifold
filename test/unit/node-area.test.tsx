@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatEntryDto } from "../../src/shared/api-schemas";
 import type { AiRequestInfo } from "../../src/shared/sse-events";
 import { ChatMessageView, formatChatTime } from "../../src/web/screens/workspace/ChatMessageView";
-import { shownChatEntries } from "../../src/web/screens/workspace/ChatSection";
+import { shownChatEntries, withUnsavedAnswer } from "../../src/web/screens/workspace/ChatSection";
 import { NodeHeader } from "../../src/web/screens/workspace/NodeHeader";
 import type { ApiClient } from "../../src/web/api/api-client";
 import { ResultSection } from "../../src/web/screens/workspace/ResultSection";
@@ -468,5 +468,71 @@ describe("ResultSection after a failed summary (DER-57-03, TechSpec 2.10 UI-003.
       const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} summaryFailure={summaryFailure} />);
       expect(html).not.toContain('role="alert"');
     }
+  });
+});
+
+// MSG-012 (TechSpec 2.7, 2.12; task #142): the mark "not saved" with circle-x at an answer not saved because of a change
+// from outside.
+/** A running answer typed as AI entry, so that spreads keep its fields. */
+const aiAnswer = (text = "") => runningAnswer(text) as Extract<ChatEntryDto, { kind: "ai" }>;
+
+describe("ChatMessageView not saved (DER-64-02, MSG-012)", () => {
+  const notSavedMark = /<p class="chat-message__mark"><span class="status-badge" data-kind="not_saved"><svg[^>]*data-icon="error"[^>]*>.*?<\/svg>not saved – The project was changed outside Ramifold\.<\/span><\/p>/;
+
+  it("an answer ended with external_change shows its text and the mark not saved with the cause, no Send again", () => {
+    const entry = { ...aiAnswer("Lokal nutzbar sind"), status: "complete" as const, resendable: false };
+    const html = renderToStaticMarkup(<ChatMessageView entry={entry} notSaved onSendAgain={() => undefined} />);
+    expect(html).toContain("<p>Lokal nutzbar sind</p>");
+    expect(html).toMatch(notSavedMark);
+    expect(html).not.toContain("Send again");
+  });
+
+  it("while running, live parts with saved: false show the mark not saved below the text", () => {
+    const live = { ...running, requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ03" };
+    windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M3", seq: 1, text: "Erster ", saved: true });
+    expect(renderToStaticMarkup(<ChatMessageView entry={aiAnswer()} running={live} />)).not.toContain('data-kind="not_saved"');
+    windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M3", seq: 2, text: "Teil", saved: false });
+    const html = renderToStaticMarkup(<ChatMessageView entry={aiAnswer()} running={live} />);
+    expect(html).toMatch(/<p>Erster Teil<\/p><\/div><p class="chat-message__mark"><span class="status-badge" data-kind="not_saved"><svg[^>]*data-icon="error"[^>]*>.*?<\/svg>not saved<\/span><\/p><div class="chat-message__running"/);
+    windowStore.aiRequestFinished({ requestId: live.requestId, planId: live.planId, nodeId: live.nodeId, kind: "chat", outcome: "complete", cause: null, saved: false, reason: null });
+  });
+
+  it("a saved answer has no mark not saved", () => {
+    const entry = { ...aiAnswer("Text"), status: "complete" as const };
+    expect(renderToStaticMarkup(<ChatMessageView entry={entry} />)).not.toContain("not_saved");
+  });
+});
+
+describe("withUnsavedAnswer (task #142)", () => {
+  const unsaved = { planId: PLAN_ID, nodeId: NODE.id, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M4", text: "Teil 1 Teil 2" };
+
+  it("without an unsaved answer the entries stay", () => {
+    const entries = [question];
+    expect(withUnsavedAnswer(entries, null)).toBe(entries);
+  });
+
+  it("nothing of the answer was saved: it comes after the chat with its live text, not resendable", () => {
+    expect(withUnsavedAnswer([question], unsaved)).toEqual([
+      question,
+      expect.objectContaining({ kind: "ai", id: unsaved.messageId, text: "Teil 1 Teil 2", status: "complete", cause: null, resendable: false }),
+    ]);
+  });
+
+  it("nothing of the answer was saved and the chat ends with the derived answer without id (incomplete): it is replaced", () => {
+    const derived = { ...aiAnswer(), id: null, replyTo: question.id, status: "incomplete" as const, cause: "instance_stopped" as const, resendable: true };
+    expect(withUnsavedAnswer([question, derived], unsaved)).toEqual([
+      question,
+      { ...derived, id: unsaved.messageId, text: "Teil 1 Teil 2", status: "complete", cause: null, resendable: false },
+    ]);
+  });
+
+  it("a saved part of the answer (loaded as incomplete) is replaced in place by the whole live text", () => {
+    const savedPart = { ...aiAnswer("Teil 1 "), id: unsaved.messageId, replyTo: question.id, at: "2026-11-24T10:42:00.000Z", status: "incomplete" as const, cause: "instance_stopped" as const, resendable: true, derived: false };
+    const later = { ...question, id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M5" };
+    expect(withUnsavedAnswer([question, savedPart, later], unsaved)).toEqual([
+      question,
+      { ...savedPart, text: "Teil 1 Teil 2", status: "complete", cause: null, resendable: false },
+      later,
+    ]);
   });
 });

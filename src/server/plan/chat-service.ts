@@ -71,9 +71,15 @@ type ChatRun = {
   startWritten: boolean;
   /** The writes of the answer during the run, one after another. */
   writes: Promise<void>;
-  /** Why parts are no longer written: the node was deleted, or a write failed (reported once). */
-  stopped: "node_deleted" | "save_failed" | null;
+  /** Why parts are no longer written: the node was deleted, the plan was changed from outside, or a write failed (reported once). */
+  stopped: "node_deleted" | "external_change" | "save_failed" | null;
 };
+
+/**
+ * The plan was changed from outside during the run (TechSpec 2.7 "Änderung von außen erkannt", 2.12): nothing written
+ * from the detection on, no session entry, not reported (the coordinator skips `external_change`).
+ */
+const EXTERNAL_CHANGE: AiRequestEnd = { outcome: "failed", cause: "external_change", saved: false, reason: null };
 
 /** Causes that mean "not sent" when no text part came (TechSpec 2.7 "Ende des Laufs (Chat)"). */
 const NOT_SENT_CAUSES: readonly CauseCode[] = ["not_authenticated", "agent_not_found"];
@@ -319,7 +325,7 @@ export class ChatService {
       try {
         if ((await this.writeChat(run, () => lines)) === null) run.stopped = "node_deleted";
       } catch (error) {
-        run.stopped = "save_failed";
+        run.stopped = error instanceof PlanReadOnlyError ? "external_change" : "save_failed";
         await this.reportWriteFailure(run, error);
       }
     });
@@ -348,8 +354,9 @@ export class ChatService {
    * End of the run (TechSpec 2.7 "Ende des Laufs (Chat)"), before the slot is freed: after the writes during the run,
    * the rest of the answer (`ai_start` if not written yet, the unwritten parts) and `ai_end`, or `planner_status
    * not_sent` for `not_authenticated`/`agent_not_found` without a text part (nothing when an `incomplete` answer was
-   * sent again); nothing if the node was deleted, and nothing more after a failed write (`saved: false`). Then the
-   * session entry by the rule of FIND-039.
+   * sent again); nothing if the node was deleted, and nothing more after a failed write (`saved: false`). A change from
+   * outside, found before any append of the run, ends it as `failed` `external_change` without a session entry. Then
+   * the session entry by the rule of FIND-039.
    */
   private async finish(run: ChatRun, result: AgentRunResult): Promise<AiRequestEnd> {
     try {
@@ -357,6 +364,7 @@ export class ChatService {
       run.writeTimer = null;
       await run.writes;
       if (run.stopped === "node_deleted") return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
+      if (run.stopped === "external_change") return EXTERNAL_CHANGE;
       const { outcome, cause } = outcomeOf(run, result);
       let saved = false;
       if (run.stopped === null) {
@@ -378,6 +386,7 @@ export class ChatService {
           }
           saved = true;
         } catch (error) {
+          if (error instanceof PlanReadOnlyError) return EXTERNAL_CHANGE;
           await this.reportWriteFailure(run, error);
         }
       }

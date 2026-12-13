@@ -4,7 +4,7 @@ import type { AiRequestInfo } from "../../../shared/sse-events";
 import type { ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { usePlanViewState } from "../../state/plan-view-store";
-import { aiRequestIn, useWindowState, windowStore } from "../../state/window-store";
+import { aiRequestIn, useWindowState, windowStore, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { isConsentRequired } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
@@ -22,6 +22,9 @@ import { ChatMessageView } from "./ChatMessageView";
 // "Send again" (TechSpec 2.7, 2.11; task #116) at the latest entry, if resendable: POST …/chat/resend with the id of the
 // question; if the data notice is not confirmed (also after `409 consent_required`), UI-009 opens first and the resend
 // follows after "Continue"; "Cancel"/ESC sends nothing. After `202` the node is loaded anew like after "Send".
+// Change from outside (TechSpec 2.7, 2.12, MSG-012; task #142): an own answer that ended with `external_change` is in no
+// file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
+// it was saved) with the mark "not saved".
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;
@@ -50,6 +53,33 @@ export function shownChatEntries(entries: readonly ChatEntryDto[], running: AiRe
   return [...entries, answer];
 }
 
+/**
+ * The entries with the unsaved answer of this window (`windowStore.unsavedAnswers`): it replaces the saved part of the
+ * answer with the same id or, if nothing of it was saved, the derived answer without id that the chat then ends with
+ * (TechSpec 2.7 "Projektion" (b)), else it comes at the end; null leaves the entries as they are.
+ */
+export function withUnsavedAnswer(entries: readonly ChatEntryDto[], unsaved: UnsavedAnswer | null): readonly ChatEntryDto[] {
+  if (unsaved === null) return entries;
+  const answers = entries.filter((entry): entry is Extract<ChatEntryDto, { kind: "ai" }> => entry.kind === "ai");
+  const latest = entries.at(-1);
+  const saved =
+    answers.find((entry) => entry.id === unsaved.messageId) ??
+    answers.find((entry) => entry === latest && entry.derived && entry.id === null);
+  const answer: ChatEntryDto = {
+    kind: "ai",
+    id: unsaved.messageId,
+    replyTo: saved?.replyTo ?? "",
+    text: unsaved.text,
+    at: saved?.at ?? null,
+    status: "complete",
+    cause: null,
+    sessionRebuilt: saved?.sessionRebuilt ?? false,
+    derived: saved?.derived ?? true,
+    resendable: false,
+  };
+  return saved === undefined ? [...entries, answer] : entries.map((entry) => (entry === saved ? answer : entry));
+}
+
 export function ChatSection(props: {
   api: ApiClient;
   nodeId: string;
@@ -68,7 +98,8 @@ export function ChatSection(props: {
   const sendingRef = useRef(false);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const running = aiRequestIn(aiRequest, planId, nodeId);
-  const entries = useMemo(() => shownChatEntries(props.entries, running), [props.entries, running]);
+  const unsaved = useWindowState((s) => s.unsavedAnswers.find((answer) => answer.planId === planId && answer.nodeId === nodeId) ?? null);
+  const entries = useMemo(() => withUnsavedAnswer(shownChatEntries(props.entries, running), unsaved), [props.entries, running, unsaved]);
   /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
   const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));
   const sectionRef = useRef<HTMLElement>(null);
@@ -131,6 +162,7 @@ export function ChatSection(props: {
             <ChatMessageView
               key={entry.id ?? `derived-${index}`}
               entry={entry}
+              notSaved={unsaved !== null && entry.id === unsaved.messageId}
               running={running}
               onStop={onStop}
               onSendAgain={(messageId) => void sendAgain(messageId)}
