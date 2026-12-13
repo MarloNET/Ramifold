@@ -41,7 +41,9 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // was opened, or `409 result_locked` `other_window` from taking it with an older view, UI-004.permission), the section
 // is in state UI-003.permission: the info banner MSG-011 with "Check again" at the top, beside the status pill the lock
 // with "being edited in another window", and "Edit result" and "Summarize with AI" `aria-disabled` and described by that
-// text; the saved result stays readable, title and objective stay editable (A-UX-05). There is no live update: only
+// text; the saved result stays readable, title and objective stay editable (A-UX-05). An AI draft of the node shows
+// below the saved result, read-only, with the UI-004 notice "AI draft, not saved yet" (AC-REQ-071-08, DER-62-06); the
+// notice with "Review AI draft" shows only while the lock is free. There is no live update: only
 // "Check again" (`GET …/result-lock`) or opening the node again changes the view; once the lock is free, the banner goes
 // and both actions are active, and the focus moves to "Edit result". Saving and discarding release the lock of the
 // window (task #137), so the section treats a `mine` of an older node detail as `free`. Only the running summary
@@ -260,6 +262,14 @@ export function ResultSection(props: {
       ) : (
         <div className="result-content">
           <MarkdownView text={result.content} />
+        </div>
+      )}
+      {aiDraft !== null && otherWindow && (
+        <div className="result-ai-draft">
+          <Banner variant="info">{messages["UI-004.aiDraft"]}</Banner>
+          <div className="result-ai-draft__content">
+            <MarkdownView text={aiDraft.content} />
+          </div>
         </div>
       )}
       {replaceDialog && (

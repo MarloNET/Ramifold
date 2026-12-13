@@ -989,7 +989,13 @@ code {
   color: var(--info);
 }
 
-.result-content {
+/* An AI draft that another window edits (UI-003.permission): below the saved result, read-only, framed like it. */
+.result-ai-draft {
+  margin-top: 16px;
+}
+
+.result-content,
+.result-ai-draft__content {
   max-width: 84ch;
   padding: 16px 20px;
   border: 1px solid var(--divider);
