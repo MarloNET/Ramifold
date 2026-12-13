@@ -36,7 +36,7 @@ if [ "$#" -eq 0 ]; then
     # Built in a temporary folder and moved at the end, so an aborted first call leaves no half demo folder.
     NEW="$ROOT/.demo/.rag-projekt-new"
     rm -rf "$NEW"
-    (cd "$ROOT" && npm run --silent seed -- "$NEW" --scenario default)
+    (cd "$ROOT" && node --import tsx tools/seed/seed.ts "$NEW" --scenario default)
     git -C "$NEW" init --quiet --initial-branch=main
     git -C "$NEW" add -A
     git -C "$NEW" -c user.name="Ramifold Demo" -c user.email="demo@ramifold.invalid" -c commit.gpgsign=false \
