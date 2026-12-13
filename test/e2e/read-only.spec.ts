@@ -5,6 +5,7 @@ import type { Page, Request } from "@playwright/test";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
+import { startRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 import { expect, ramifoldTest } from "./fixtures";
 
@@ -453,4 +454,117 @@ test("DER-63-06 (UI-010): found while the replace dialog is open, it stays open 
   await expect(dialog).toHaveCount(0);
   await expectMsg005(windowBanner(page), "2 Retrieval");
   await expect(button(page, "Summarize with AI")).toHaveAttribute("aria-disabled", "true");
+});
+
+// Task #141: after a restart the state on disk counts (AC-REQ-074-02); another plan stays writable (AC-REQ-074-06).
+
+/** In a clone 2.2 gets the fixed plan "Modell X" (AC-REQ-074-01), is committed, and `git pull` brings it to the project folder. */
+async function pullFixedPlanModelX(project: TempProject) {
+  const clone = await createTempProject();
+  try {
+    await clone.git("clone", "--quiet", project.dir, "repo");
+    const repo = path.join(clone.dir, "repo");
+    await clone.git("-C", repo, "config", "user.email", "test@example.invalid");
+    await clone.git("-C", repo, "config", "user.name", "Ramifold Test");
+    const id = "01JDQ7Z8M3A6Y2W4X5V7T9RRF1";
+    const dir = path.join(repo, ".ramifold", "plans", RAG.planId, "results", RAG.n22);
+    await fsp.mkdir(dir, { recursive: true });
+    const version = { id, nodeId: RAG.n22, status: "fixed", content: "Modell X", createdAt: "2026-11-05T10:00:00.000Z" };
+    await fsp.writeFile(path.join(dir, `${id}.json`), `${JSON.stringify(version, null, 2)}\n`);
+    await clone.git("-C", repo, "add", "-A");
+    await clone.git("-C", repo, "commit", "--quiet", "-m", "Modell X");
+    await project.git("pull", "--quiet", "--no-rebase", repo, "main");
+  } finally {
+    await clone.cleanup();
+  }
+}
+
+const resultSection = (page: Page) => page.getByRole("region", { name: "Result" });
+
+/** "Edit result", the text, "Save as concept"; resolves with the status of the answer. */
+async function saveAsConcept(page: Page, text: string): Promise<number> {
+  await button(page, "Edit result").click();
+  await page.getByRole("textbox", { name: "Result (Markdown)" }).fill(text);
+  const answer = page.waitForResponse((response) => response.url().endsWith("/results"));
+  await button(page, "Save as concept").click();
+  return (await answer).status();
+}
+
+test("AC-REQ-074-02: after the rejection from AC-REQ-074-01, a restart loads the pulled state: 2.2 shows the fixed plan Modell X, and Hybrid-Suche is saved as concept of 2", async ({
+  page,
+  project,
+  ramifold,
+}) => {
+  await seed(project);
+  await openPlan(page);
+  await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
+  await pullFixedPlanModelX(project);
+  const afterPull = await checksums(planDir(project));
+  expect(await saveAsConcept(page, "Hybrid-Suche")).toBe(409);
+  await expectMsg005(windowBanner(page), "2 Retrieval");
+  expect(await checksums(planDir(project))).toEqual(afterPull);
+
+  await page.goto("about:blank");
+  await ramifold.stop();
+  const restarted = await startRamifold({ folder: project.dir });
+  try {
+    await page.goto(`${restarted.url}/plans/${RAG.planId}`);
+    await expect(heading(page)).toHaveText(RAG.title);
+    await expect(readOnlyMark(page)).toHaveCount(0);
+
+    await openNode(page, "2.2 Embedding-Modell, Fixed plan", "2.2 Embedding-Modell");
+    await expect(resultSection(page).getByText("Modell X")).toBeVisible();
+    await expect(resultSection(page).locator(".status-badge")).toHaveText("Fixed plan");
+
+    await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
+    expect(await saveAsConcept(page, "Hybrid-Suche")).toBe(201);
+    await expect(page.locator(".toast").filter({ hasText: "Saved as concept" })).toBeVisible();
+    await expect(resultSection(page).getByText("Hybrid-Suche")).toBeVisible();
+    await expect(resultSection(page).locator(".status-badge")).toHaveText("Concept");
+    await expect(row(page, "2 Retrieval, Concept")).toBeVisible();
+    await expect(windowBanner(page)).toHaveCount(0);
+    await expect(readOnlyMark(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+
+    // Before and after: the pulled files stay unchanged; only the new version of 2 is added.
+    const after = await checksums(planDir(project));
+    expect(Object.fromEntries(Object.keys(afterPull).map((key) => [key, after[key]]))).toEqual(afterPull);
+    expect(Object.keys(after).filter((key) => !(key in afterPull)).every((key) => key.startsWith(path.join("results", RAG.n2)))).toBe(true);
+    expect(await errorLog(project)).toBe("");
+  } finally {
+    await page.goto("about:blank");
+    await restarted.stop();
+  }
+});
+
+test("AC-REQ-074-06: a file of Monitoring-Konzept changed by hand while running, saving a result as concept in Eigenes produktives RAG succeeds", async ({
+  page,
+  project,
+}) => {
+  await seed(project);
+  await page.goto("/");
+  await page.getByRole("link", { name: "Monitoring-Konzept" }).click();
+  await expect(heading(page)).toHaveText("Monitoring-Konzept");
+  const monitoringDir = areaPaths(project.dir).planDir(MONITORING.planId);
+  await retitle(path.join(monitoringDir, "nodes", `${MONITORING.root}.json`), "Monitoring-Konzept (von Hand)");
+  const monitoringAfterChange = await checksums(monitoringDir);
+
+  // Opening Monitoring-Konzept again finds the change: that plan is read-only.
+  await page.getByRole("link", { name: "Projects" }).click();
+  await page.getByRole("link", { name: "Monitoring-Konzept" }).click();
+  await expect(readOnlyMark(page)).toBeVisible();
+
+  await page.getByRole("link", { name: "Projects" }).click();
+  await page.getByRole("link", { name: RAG.title }).click();
+  await expect(heading(page)).toHaveText(RAG.title);
+  await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
+  expect(await saveAsConcept(page, "Hybrid-Suche")).toBe(201);
+
+  await expect(page.locator(".toast").filter({ hasText: "Saved as concept" })).toBeVisible();
+  await expect(resultSection(page).getByText("Hybrid-Suche")).toBeVisible();
+  await expect(resultSection(page).locator(".status-badge")).toHaveText("Concept");
+  await expect(windowBanner(page)).toHaveCount(0);
+  await expect(readOnlyMark(page)).toHaveCount(0);
+  expect(await checksums(monitoringDir)).toEqual(monitoringAfterChange);
+  expect(await errorLog(project)).toBe("");
 });
