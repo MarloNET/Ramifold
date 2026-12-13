@@ -33,6 +33,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
   const failedOpenShown = useRef(false);
   const detailsButtons = useRef(new Map<string, HTMLButtonElement>());
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
+  const agentProblem = useWindowState((s) => s.agentProblem);
   const serverDown = useServerDown();
 
   usePageTitle(folderName === null ? null : messages["UI-001.pageTitle"](folderName));
@@ -74,7 +75,7 @@ export function ProjectListScreen(props: { api: ApiClient; connected: boolean; f
         <h1>{messages["UI-001.heading"]}</h1>
         {plans !== null && plans.length > 0 && newProjectButton}
       </div>
-      <AgentFindingBanner status={agentStatus} />
+      <AgentFindingBanner status={agentStatus} problem={agentProblem} />
       {loadFailed && <Banner variant="error">{messages["UI-001.error"]}</Banner>}
       {plans === null && !loadFailed && <p className="loading-text">{messages["UI-001.loading"]}</p>}
       {plans !== null && plans.length === 0 && (

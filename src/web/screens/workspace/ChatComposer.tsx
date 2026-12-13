@@ -1,5 +1,7 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { z } from "zod";
 import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema } from "../../../shared/api-schemas";
+import { AGENT_UNAVAILABLE_CAUSES, type AgentUnavailableCause } from "../../../shared/codes";
 import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
@@ -22,6 +24,8 @@ import { ContextPanel } from "./ContextPanel";
 // plan is read-only (TechSpec 2.12) "Send" and "Suggest sub-items" are `aria-disabled` and do nothing; the text stays in
 // the field to copy, and "Show context" stays usable. server-down (TechSpec 2.2): "Send", "Suggest sub-items" and "Show
 // context" (it loads from Ramifold) are `aria-disabled` and do nothing; the text stays in the field to select and copy.
+// `409 agent_unavailable` (Claude Code missing or too old by the check before the request, TechSpec 2.6) rejects "Send"
+// and "Suggest sub-items" before saving: MSG-001 in the variant on request (`windowStore.agentProblem`), the text stays.
 // Other error banners and MSG-003 follow with their tasks.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
@@ -108,6 +112,11 @@ export function ChatComposer(props: {
   };
 
   const saveFailed = (error: unknown) => {
+    const agentCause = agentUnavailableCauseOf(error);
+    if (agentCause !== null) {
+      windowStore.setAgentProblem(agentCause);
+      return;
+    }
     if (isNodeNotFound(error)) {
       planViewStore.nodeGone(planId, nodeId);
       return;
@@ -177,4 +186,12 @@ export function ChatComposer(props: {
 /** `409 consent_required`: the data notice is not confirmed (any more); also used by "Send again" in ChatSection. */
 export function isConsentRequired(error: unknown): boolean {
   return error instanceof ApiError && error.body?.error.code === "consent_required";
+}
+
+const agentUnavailableDetailsSchema = z.object({ cause: z.enum(AGENT_UNAVAILABLE_CAUSES) });
+
+/** The cause of `409 agent_unavailable` (TechSpec 2.0, 2.6); null for every other answer. Also used by ChatSection. */
+export function agentUnavailableCauseOf(error: unknown): AgentUnavailableCause | null {
+  if (!(error instanceof ApiError) || error.body?.error.code !== "agent_unavailable") return null;
+  return agentUnavailableDetailsSchema.safeParse(error.body.error.details).data?.cause ?? null;
 }

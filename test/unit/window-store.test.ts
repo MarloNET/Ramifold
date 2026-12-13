@@ -250,3 +250,43 @@ describe("windowStore unsaved answers (DER-64-02)", () => {
     expect(store.getState().readOnlyPlans.size).toBe(0);
   });
 });
+
+// MSG-001 on request (TechSpec 2.7; DER-35-05, DER-35-07): own `not_sent` and `409 agent_unavailable` set the finding of
+// this window; an own end that reached Claude Code clears it; ends of other windows and failed suggestions keep it.
+describe("windowStore agentProblem", () => {
+  const { requestId, planId, nodeId } = request;
+  const own = { kind: "chat" as const, planId, nodeId };
+  const end = (outcome: "complete" | "incomplete" | "not_sent" | "failed", cause: "not_authenticated" | "agent_not_found" | "network" | null) =>
+    ({ requestId, ...own, outcome, cause, saved: true, reason: null }) as const;
+
+  it.each(["not_authenticated", "agent_not_found"] as const)("is %s after an own chat end not_sent, also before the 202", (cause) => {
+    const store = createWindowStore();
+    store.ownRequestStarted(requestId, own);
+    store.aiRequestFinished(end("not_sent", cause));
+    expect(store.getState().agentProblem).toBe(cause);
+
+    const early = createWindowStore();
+    early.aiRequestFinished(end("not_sent", cause));
+    expect(early.getState().agentProblem).toBeNull();
+    early.ownRequestStarted(requestId, own);
+    expect(early.getState().agentProblem).toBe(cause);
+  });
+
+  it("ignores the not_sent end of another window", () => {
+    const store = createWindowStore();
+    store.aiRequestFinished(end("not_sent", "not_authenticated"));
+    expect(store.getState().agentProblem).toBeNull();
+  });
+
+  it.each([["complete", null], ["incomplete", "network"]] as const)("clears after an own %s end; a failed end keeps it", (outcome, cause) => {
+    const store = createWindowStore();
+    store.setAgentProblem("agent_too_old");
+    store.ownRequestStarted(requestId, { ...own, kind: "suggest" });
+    store.aiRequestFinished({ ...end("failed", "not_authenticated"), kind: "suggest" });
+    expect(store.getState().agentProblem).toBe("agent_too_old");
+
+    store.ownRequestStarted("second", own);
+    store.aiRequestFinished({ ...end(outcome, cause), requestId: "second" });
+    expect(store.getState().agentProblem).toBeNull();
+  });
+});

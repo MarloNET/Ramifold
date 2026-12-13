@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { InstanceInfoDto } from "../../shared/api-schemas";
+import type { AgentUnavailableCause } from "../../shared/codes";
 import type { SaveFailureCause } from "../api/api-client";
 import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEvent } from "../../shared/sse-events";
 
@@ -10,6 +11,9 @@ import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEven
 // The last export of this window (MSG-010, TechSpec 2.13) stays until "Dismiss" or the next export.
 // A chat answer of this window that ended with `external_change` (TechSpec 2.7, MSG-012) keeps its live parts as an
 // unsaved answer, shown with the mark "not saved" until Ramifold ends; it is in no file, so loading the node drops it.
+// A finding about Claude Code from a request of this window (MSG-001 on request, TechSpec 2.7 UI-003.error): from
+// `409 agent_unavailable` and from an own chat end `not_sent`; it shows at once only in this window and goes once an own
+// request reaches Claude Code (DER-35-07).
 
 export type Connection = "connecting" | "connected" | "server_down";
 
@@ -24,6 +28,9 @@ export type LiveAnswer = { requestId: string; messageId: string; seq: number; te
 
 /** The live parts of an own chat answer that was not saved because of a change from outside (MSG-012). */
 export type UnsavedAnswer = { planId: string; nodeId: string; messageId: string; text: string };
+
+/** Finding about Claude Code from a request of this window: missing or too old (`409`) or not signed in / not started. */
+export type AgentProblem = AgentUnavailableCause | "not_authenticated";
 
 /** A plan changed from outside (MSG-005): the node of the last rejected action ("Affected"), null without one. */
 export type ReadOnlyPlan = { affectedNodeId: string | null };
@@ -52,6 +59,8 @@ export type WindowState = {
   exported: Exported | null;
   /** Own chat answers ended with `external_change`, at most one per plan (the plan is read-only afterwards). */
   unsavedAnswers: readonly UnsavedAnswer[];
+  /** The finding about Claude Code from this window's last rejected request (MSG-001 on request); null without one. */
+  agentProblem: AgentProblem | null;
 };
 
 type Listener = () => void;
@@ -75,6 +84,7 @@ export function createWindowStore() {
     readOnlyPlans: new Map(),
     exported: null,
     unsavedAnswers: [],
+    agentProblem: null,
   };
   const listeners = new Set<Listener>();
   const ownRequests = new Map<string, OwnRequest>();
@@ -97,6 +107,9 @@ export function createWindowStore() {
     set({ readOnlyPlans: new Map(state.readOnlyPlans).set(planId, { affectedNodeId }) });
   };
   const notifyOwnRequestEnded = (request: OwnRequest, end: AiRequestFinishedEvent) => {
+    // `not_sent`: Claude Code did not take the request; complete, incomplete or aborted: it did (TechSpec 2.7).
+    if (end.outcome === "not_sent" && (end.cause === "agent_not_found" || end.cause === "not_authenticated")) set({ agentProblem: end.cause });
+    else if (end.outcome !== "failed" && end.outcome !== "not_sent" && state.agentProblem !== null) set({ agentProblem: null });
     for (const listener of ownRequestEndedListeners) listener(request, end);
   };
   return {
@@ -192,6 +205,10 @@ export function createWindowStore() {
     },
     setSaveFailure(saveFailure: SaveFailure | null) {
       set({ saveFailure });
+    },
+    /** `409 agent_unavailable` of an own request (TechSpec 2.6 precondition 5): MSG-001 in this window. */
+    setAgentProblem(agentProblem: AgentProblem) {
+      set({ agentProblem });
     },
     setSummaryFailure(summaryFailure: SummaryFailure | null) {
       if (state.summaryFailure !== summaryFailure) set({ summaryFailure });

@@ -13,11 +13,15 @@ export const messages = {
   "AppHeader.export": "Export",
   "Banner.dismiss": "Dismiss",
 
-  // MSG-001, variants after the start (finding of `connected`); the variants on request follow with task #98.
+  // MSG-001, variants after the start (finding of `connected`) and on request (`409 agent_unavailable`, chat `not_sent`);
+  // "too old" is the same text at the start and on request.
   "MSG-001.startNotFound":
     "Claude Code was not found. Install Claude Code, then send your message again. If Ramifold still cannot find it, start Ramifold again from a new terminal. Planning without AI still works.",
   "MSG-001.tooOld":
     'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.',
+  "MSG-001.notInstalled":
+    "Claude Code is not installed. Install Claude Code, then send your message again. If Ramifold still cannot find it, start Ramifold again from a new terminal.",
+  "MSG-001.notSignedIn": 'Claude Code is not signed in. Open a terminal, run "claude" and sign in, then send your message again.',
 
   // MSG-002 with the short text of its cause (uiux-design.md "Ursachen beim Speichern", KL-01; `unknown` KL-04). Every
   // short text ends with its own full stop, which is the one after "<cause>".

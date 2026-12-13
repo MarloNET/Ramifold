@@ -50,7 +50,8 @@ import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 // expandable area ("Show plan"/"Hide plan", initially open, window-local; only CSS and `data-plan-open`).
 // Selecting a node opens it (TechSpec 2.4): "Loading node…" in the node area until GET /api/plans/:planId/nodes/:nodeId,
 // then node header, objective, result and chat. Only the node area scrolls; tree and header stay. The banner area
-// below the objective shows MSG-001 for a negative finding about Claude Code from `connected` (TechSpec 2.6, REQ-004).
+// below the objective shows MSG-001 for a negative finding about Claude Code from `connected` or, in the variant on
+// request, from a request of this window (`windowStore.agentProblem`, TechSpec 2.6, 2.7, REQ-004).
 // "Add child" in the node header opens UI-006; after `201` the new node is selected and the toast "Node added" shows.
 // "Rename" opens UI-006 in mode "Rename"; after `200` the tree and the header show the new title, the selection stays
 // and the toast "Saved" shows. "Edit objective" opens UI-006 in mode "Edit objective"; after `200` the block "Objective"
@@ -123,6 +124,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const node = usePlanViewState((s) => s.node);
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
+  const agentProblem = useWindowState((s) => s.agentProblem);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const ownsRunningRequest = useWindowState((s) => s.aiRequest !== null && windowStore.isOwnRequest(s.aiRequest.requestId));
   const saveFailure = useWindowState((s) => s.saveFailure);
@@ -431,7 +433,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               />
             )}
             <ObjectiveSection objective={node.node.objective} />
-            <AgentFindingBanner status={agentStatus} />
+            <AgentFindingBanner status={agentStatus} problem={agentProblem} />
             {suggestFailure?.nodeId === node.node.id && <SuggestionsFailedBanner cause={suggestFailure.cause} />}
             {chatIncomplete?.nodeId === node.node.id && <ChatIncompleteBanner cause={chatIncomplete.cause} />}
             <ResultSection
