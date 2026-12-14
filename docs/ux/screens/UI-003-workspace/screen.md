@@ -126,7 +126,7 @@ Das Eingabefeld hat einen Platzhalter „Ask a question or have the result chang
 - **Ohne Symbol:** Systemzeile MSG-008, Absender „You“, Zeitangaben, Leerzustände („No result yet.“, „No messages yet.“, „No objective.“), Lade- und Wartetexte, Banner-Schaltfläche „Dismiss“. „Show plan“ / „Hide plan“: `chevron-right` / `chevron-down` (Auf-/Zuklappen). Brotkrumen-Trenner in der Kopfzeile: `chevron-right`, dekorativ.
 
 ## Bekannte Abweichungen im Mockup
-- Nicht gezeichnet, aber hier festgelegt: Ladezustände, „read-only“, „server-down“, einspaltiges Layout unter 1024 px (Schublade), eingeklappte Spalten, Rückfrage „Discard draft“.
+- Nicht gezeichnet, aber hier festgelegt: Ladezustände, geöffnete Ergebnis-Schublade unter 1024 px. Im Mockup `read-only` sind nur die sichtbaren Sperren dargestellt (Marke, Banner, deaktivierte Buttons).
 - `default.png`: „Send“ ist deaktiviert, weil das Eingabefeld leer ist (nicht wegen einer laufenden Anfrage).
 - „Copy“ und „Regenerate“ aus dem Entwurfs-Mockup des Owners sind bewusst nicht enthalten (keine Anforderung).
 - Die Beispielinhalte (Titel, Chat, Zeiten) sind fiktiv.
@@ -147,4 +147,4 @@ Offene Dialoge zeigen zusätzlich MSG-013 im Dialogbanner; Bestätigungsaktionen
 
 
 ## Artefakte
-Quellen und Bilder liegen unter `docs/ux/redesign/` (`UI-003-*.html/png`, `UI-004-*`, `UI-005-*`, `UI-009-*`, `dialog-standard`; Look „Werkbank“, Stand Entwurf 0.5): `default` (1440 px), `default.1280` (1280 px), `more-menu` (⋯-Menü offen), `use-in-result-menu` („Use in result“-Menü offen). Weitere Zustände (`permission`, `summarizing`, `error`, `empty`, `narrow`) sind in `uiux-design.md`, Abschnitt „Redesign Workspace“, mit Status „gezeichnet“ oder „nur Text“ geführt.
+Quellen und Bilder liegen unter `docs/ux/redesign/` (`UI-003-*.html/png`, `UI-004-*`, `UI-005-*`, `UI-009-*`, `dialog-standard`; Look „Werkbank“, Stand Entwurf 0.5): `default` (1440 px), `default.1280` (1280 px), `more-menu` (⋯-Menü offen), `use-in-result-menu` („Use in result“-Menü offen), `permission`, `summarizing`, `error`, `empty`, `read-only`, `server-down`, `collapsed`, `narrow.800` (800 px). Zustände ohne Bild (`loading`, Ergebnis-Schublade offen) sind nur als Text beschrieben.
