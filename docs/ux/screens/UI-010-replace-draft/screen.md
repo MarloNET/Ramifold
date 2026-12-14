@@ -1,6 +1,6 @@
 # UI-010 – Ergebnisentwurf ersetzen? (Bestätigungsdialog)
 
-- Öffnet nur, wenn etwas Ungespeichertes ersetzt würde: in UI-003 bei KI-Entwurf (und bei „Use in result“, siehe Variante), in UI-004 bei KI-Entwurf oder bei Ergebnisbearbeitung mit geändertem bzw. eingegebenem Text. Das gilt auch, wenn der Editor in UI-004 den unveränderten gespeicherten Text zeigt, der Knoten aber einen KI-Entwurf hat. Bei leerem Feld oder unverändertem gespeichertem Text in UI-004 ohne KI-Entwurf startet die Anfrage ohne diesen Dialog (FIND-2, Korrekturrunde 2).
+- Öffnet nur, wenn etwas Ungespeichertes ersetzt würde: in UI-003 (Ergebnis-Spalte, „Summarize with AI“) bei KI-Entwurf **oder** bei Ergebnisbearbeitung, deren Text vom gespeicherten Ergebnis abweicht, auch bei geschlossenem Editor (AL-23; z. B. 2.2 mit Bearbeitung „Hybrid-Suche, überarbeitet“, Editor geschlossen; und bei „Use in result“, siehe Variante), in UI-004 bei KI-Entwurf oder bei Ergebnisbearbeitung mit geändertem bzw. eingegebenem Text. Das gilt auch, wenn der Editor in UI-004 den unveränderten gespeicherten Text zeigt, der Knoten aber einen KI-Entwurf hat. Bei leerem Feld oder unverändertem gespeichertem Text in UI-004 ohne KI-Entwurf startet die Anfrage ohne diesen Dialog (FIND-2, Korrekturrunde 2).
 - Zweck: Vor einer neuen Zusammenfassung bestätigen lassen, dass ein vorhandener Ergebnisentwurf ersetzt werden darf.
 - Flows: FLOW-005 (geöffnet aus UI-003 oder UI-004, seit 0.4.7)
 - Anforderungen: REQ-073 (Regeln 2, 4, 5), REQ-041, REQ-075 (Regeln 2, 4); AC-REQ-073-*, AC-REQ-075-07 bis -11
@@ -39,7 +39,7 @@ Keine.
 
 | Aktion | Auslöser | Voraussetzung / Rolle | Ergebnis bei Erfolg | Ergebnis bei Fehler | Navigation danach |
 |---|---|---|---|---|---|
-| Summarize and replace | Primärbutton | KI-Anfrage zulässig (REQ-069, REQ-004, REQ-030) | Zusammenfassung wird angefordert; Entwurf bleibt bis zum Eingang des neuen KI-Entwurfs unverändert, Ergebnis in allen Fenstern nur lesbar | MSG-001 / MSG-003 / MSG-005; Fehler der Zusammenfassung: MSG-016 (Entwurf bleibt) | **die Ansicht, aus der UI-010 geöffnet wurde:** UI-004 (Zustand `disabled`, Text bleibt lesbar sichtbar, AC-REQ-073-06) bzw. UI-003 (Laufanzeige; nur bei KI-Entwurf ohne Ergebnisbearbeitung) |
+| Summarize and replace | Primärbutton | KI-Anfrage zulässig (REQ-069, REQ-004, REQ-030) | Zusammenfassung wird angefordert; Entwurf bleibt bis zum Eingang des neuen KI-Entwurfs unverändert, Ergebnis in allen Fenstern nur lesbar | MSG-001 / MSG-003 / MSG-005; Fehler der Zusammenfassung: MSG-016 (Entwurf bleibt) | **die Ansicht, aus der UI-010 geöffnet wurde:** UI-004 (im Bearbeiten-Modus Zustand `disabled`, im Lesen-Modus Zustand „Lesen-Modus, Anfrage läuft“, siehe UI-004; Text bleibt lesbar sichtbar, AC-REQ-073-06) bzw. UI-003 (Laufanzeige `UI-003.summarizing`; bei KI-Entwurf oder bei Ergebnisbearbeitung mit abweichendem Text, AL-23) |
 | Keep my draft / ESC | Button (Initialfokus), Taste (nur Zusammenfassung; in der Variante „Keep my changes“, siehe oben) | – | keine Anfrage, Entwurf unverändert | – | Ursprungsansicht (UI-004 bzw. UI-003); Fokus zurück auf „Summarize with AI“ |
 
 ## Zustände
