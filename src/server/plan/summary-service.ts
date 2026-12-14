@@ -12,7 +12,7 @@ import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-requ
 import { contextNodes } from "./chat-service";
 import { projectChat } from "./chat-projection";
 import type { EditLockRegistry } from "./edit-lock-registry";
-import { NodeNotFoundError, ReplaceConfirmationRequiredError } from "./plan-errors";
+import { NodeNotFoundError, ReplaceConfirmationRequiredError, ResultLockedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTree } from "./tree-model";
 
@@ -21,9 +21,10 @@ import { buildTree } from "./tree-model";
 // session or plan a new one-time session; the task goes only over stdin. A fork that ends with `session_unknown` gets
 // exactly one fallback run with the whole chat, run by the coordinator from `fallbackContext` (TechSpec 2.8). While the request runs, the result of the node is
 // `summary_running` (EditLockRegistry). A complete, non-empty result becomes the AI draft of the instance (AiDraftStore);
-// result status, chat and `sessions.json` stay unchanged. An existing AI draft needs `replaceConfirmed` (dialog UI-010
-// in web-ui); the lock between windows, and with it the confirmation for this window's result edit, follow with
-// feature #12.
+// result status, chat and `sessions.json` stay unchanged. Server rule after option E (TechSpec 2.10): (1) the lock of
+// another window refuses the request with `409 result_locked other_window`; (2) an existing AI draft needs
+// `replaceConfirmed` (dialog UI-010 in web-ui); (3) the lock of this window is no reason for a 409, because only the
+// window knows the text of its result edit.
 
 export class SummaryService {
   private readonly clock: Clock;
@@ -35,7 +36,7 @@ export class SummaryService {
       aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
       agent: { kind: string; capabilities: { canForkSession: boolean } };
       aiDraftStore: Pick<AiDraftStore, "get" | "set">;
-      editLockRegistry: Pick<EditLockRegistry, "setSummaryRunning" | "clearSummaryRunning">;
+      editLockRegistry: Pick<EditLockRegistry, "view" | "setSummaryRunning" | "clearSummaryRunning">;
       clock?: Clock;
     },
   ) {
@@ -43,9 +44,9 @@ export class SummaryService {
   }
 
   /**
-   * POST …/summary/request (TechSpec 2.6, 2.10): the preconditions of the coordinator with the additional check of
-   * step 2 (an AI draft exists and `replaceConfirmed` is not true → `409 replace_confirmation_required`); answers once
-   * the process runs (`202`).
+   * POST …/summary/request (TechSpec 2.6, 2.10): the preconditions of the coordinator with the additional checks of
+   * step 2 (rule 1: another window holds the lock → `409 result_locked other_window`; rule 2: an AI draft exists and
+   * `replaceConfirmed` is not true → `409 replace_confirmation_required`); answers once the process runs (`202`).
    */
   async requestSummary(planId: string, nodeId: string, windowId: string, input: RequestSummaryRequestDto): Promise<RequestSummaryResponseDto> {
     let running = false;
@@ -56,6 +57,7 @@ export class SummaryService {
         nodeId,
         windowId,
         check: () => {
+          if (this.deps.editLockRegistry.view(planId, nodeId, windowId) === "other_window") throw new ResultLockedError("other_window");
           if (this.deps.aiDraftStore.get(planId, nodeId) !== null && input.replaceConfirmed !== true) {
             throw new ReplaceConfirmationRequiredError();
           }

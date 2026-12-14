@@ -10,13 +10,22 @@ import {
 } from "../../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../../shared/validation-rules";
 import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
-import { Banner, NodeDeletedBanner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
+import {
+  AgentFindingBanner,
+  AiRequestRunningBanner,
+  Banner,
+  NodeDeletedBanner,
+  ReadOnlyBanner,
+  SaveFailedBanner,
+  type ReadOnlyNotice,
+} from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { ModalDialog } from "../../components/ModalDialog";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
-import { useServerDown } from "../../state/window-store";
+import { useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 
 // UI-004 result editor (docs/ux/screens/UI-004-result-editor/screen.md, TechSpec 2.5, 2.16) in the node area, instead
 // of objective, result and chat: node head "<number> <title>", info banner, field "Result (Markdown)" left and "Preview"
@@ -42,7 +51,11 @@ import { messages } from "../../text/messages";
 // are `aria-disabled` and do nothing, and Ctrl/Cmd+S has no effect; MSG-005 stands above the editor (WorkspaceScreen).
 // A save rejected with `404 node_not_found` shows MSG-004 instead of MSG-002 (REQ-071). server-down (TechSpec 2.2,
 // UI-004 `server-down`): like read-only, the field is only readable and the actions are disabled; MSG-013 stands above
-// the header (App). The state during a summary (UI-004.disabled) follows with its task.
+// the header (App). "Summarize with AI" (SummarizeAction, TechSpec 2.10 "Auslösen") stands in the foot right of
+// "Discard draft": UI-010 only if something unsaved would be replaced (`needsReplaceConfirmation` with this edit),
+// otherwise the request starts at once; the view stays UI-004. Its MSG-003 and MSG-001 show at the top of the editor,
+// `404 node_not_found` shows MSG-004 and other failures MSG-002 (UI-004.error). The state during a summary
+// (UI-004.disabled) follows with its task.
 
 const PREVIEW_DELAY_MS = 250;
 
@@ -51,15 +64,21 @@ export function ResultEditor(props: {
   planId: string;
   node: { id: string; number: string | null; title: string };
   saved: NodeDetailDto["result"];
+  /** The AI draft of the node in the instance, as loaded (UI-010 before "Summarize with AI", D-1). */
+  aiDraft: NodeDetailDto["aiDraft"];
   edit: ResultEdit;
+  /** After `202` of the summary request. */
+  onSummaryRequested: () => void;
   onSaved: (saved: SaveResultResponseDto) => void;
   /** Discarding ends the editor without saving. */
   onClose: () => void;
   /** MSG-005 while the plan is read-only, null otherwise. */
   readOnly?: ReadOnlyNotice | null;
 }) {
-  const { api, planId, node, edit, onSaved, onClose, readOnly = null } = props;
+  const { api, planId, node, aiDraft, edit, onSaved, onSummaryRequested, onClose, readOnly = null } = props;
   const serverDown = useServerDown();
+  const agentProblem = useWindowState((s) => s.agentProblem);
+  const summarizeRejection = useSummarizeRejection(node.id);
   const locked = readOnly !== null || serverDown;
   const { originalText, basis, aiDraftId } = edit;
   const [text, setText] = useState(edit.text);
@@ -133,6 +152,12 @@ export function ResultEditor(props: {
     onClose();
   };
 
+  /** A failed "Summarize with AI" (UI-004.error): MSG-004 for a deleted node, MSG-002 otherwise; the text stays. */
+  const summarizeFailed = (error: unknown) => {
+    if (isNodeNotFound(error)) setNodeNotFound(true);
+    else setSaveFailure(saveFailureCauseOf(error));
+  };
+
   const discard = () => {
     if (savingRef.current || locked) return;
     if (text === originalText) void close();
@@ -156,6 +181,8 @@ export function ResultEditor(props: {
 
   return (
     <section className="result-editor" aria-labelledby="result-editor-heading">
+      {summarizeRejection !== null && <AiRequestRunningBanner {...summarizeRejection} />}
+      {agentProblem !== null && <AgentFindingBanner status={null} problem={agentProblem} />}
       {nodeNotFound && <NodeDeletedBanner />}
       {saveFailure !== null && <SaveFailedBanner cause={saveFailure} />}
       <header className="node-header">
@@ -209,6 +236,21 @@ export function ResultEditor(props: {
           <Icon name="discard-draft" />
           {messages["UI-004.discardDraft"]}
         </button>
+        <SummarizeAction
+          api={api}
+          planId={planId}
+          node={node}
+          aiDraft={aiDraft}
+          edit={{ ...edit, text }}
+          readOnly={readOnly}
+          disabled={saving}
+          onRequested={() => {
+            setSaveFailure(null);
+            setNodeNotFound(false);
+            onSummaryRequested();
+          }}
+          onFailed={summarizeFailed}
+        />
         <span className="result-editor__status">{messages["UI-004.unsavedDraft"]}</span>
         <span className="result-editor__spacer" />
         <button

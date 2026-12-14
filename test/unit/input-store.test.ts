@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { chatInputKey, createInputStore, resultEditKey, suggestionCardKey, suggestionCardsPrefix } from "../../src/web/state/input-store";
+import {
+  chatInputKey,
+  createInputStore,
+  needsReplaceConfirmation,
+  resultEditKey,
+  suggestionCardKey,
+  suggestionCardsPrefix,
+  type ResultEdit,
+} from "../../src/web/state/input-store";
 
 // inputStore (TechSpec 2.0 "Fenster-lokale Eingaben", A-UX-04; DER-42-06): inputs per key, `beforeunload` question
 // only while an input is not empty.
@@ -25,7 +33,7 @@ describe("inputStore", () => {
     store.set(key, "");
     expect(unload()).toBe(false);
   });
-  it("UI-010 (TechSpec 2.10): hasResultEdit is true only while the window edits the result of exactly that node", () => {
+  it("TechSpec 2.5 \"Begriffe\": hasResultEdit (a result edit exists) is true only while the window edits the result of exactly that node", () => {
     const { store } = setup();
     expect(store.hasResultEdit("P", "A")).toBe(false);
     store.set(chatInputKey("P", "A"), "Entwurf");
@@ -84,5 +92,46 @@ describe("inputStore", () => {
     store.deletePrefix(suggestionCardsPrefix("P", "B"));
     store.set(chatInputKey("P", "A"), "");
     expect(unload()).toBe(false);
+  });
+});
+
+describe("needsReplaceConfirmation (TechSpec 2.5 \"Begriffe\", D-1, AL-09; DER-59-04, DER-59-09, DER-59-10)", () => {
+  const SAVED = "Hybrid-Suche";
+  const aiDraft = { draftId: "D1", content: "## KI-Entwurf", createdAt: "2026-11-24T09:00:00.000Z" };
+  const edit = (basis: ResultEdit["basis"], text: string): ResultEdit => {
+    const originalText = basis === "ai_draft" ? aiDraft.content : basis === "saved" ? SAVED : "";
+    return { text, basis, aiDraftId: basis === "ai_draft" ? aiDraft.draftId : null, originalText };
+  };
+
+  it("UI-003 (edit null): only an AI draft of the node counts", () => {
+    expect(needsReplaceConfirmation(null, null)).toBe(false);
+    expect(needsReplaceConfirmation(aiDraft, null)).toBe(true);
+  });
+
+  it("examples of 2.5 with the saved concept and without an AI draft: unchanged false, a word added true, all text deleted false", () => {
+    expect(needsReplaceConfirmation(null, edit("saved", SAVED))).toBe(false);
+    expect(needsReplaceConfirmation(null, edit("saved", `${SAVED}, überarbeitet`))).toBe(true);
+    expect(needsReplaceConfirmation(null, edit("saved", ""))).toBe(false);
+    expect(needsReplaceConfirmation(null, edit("saved", "   \n "))).toBe(false);
+  });
+
+  it("D-1: with an AI draft in the instance every edit needs the confirmation, also unchanged or empty", () => {
+    for (const text of [SAVED, `${SAVED}, überarbeitet`, "", "  "]) {
+      expect(needsReplaceConfirmation(aiDraft, edit("saved", text))).toBe(true);
+    }
+    for (const text of ["", "  ", "Erste Idee"]) expect(needsReplaceConfirmation(aiDraft, edit("empty", text))).toBe(true);
+  });
+
+  it("node without result (basis empty): empty or blank field false, typed text true", () => {
+    expect(needsReplaceConfirmation(null, edit("empty", ""))).toBe(false);
+    expect(needsReplaceConfirmation(null, edit("empty", "   "))).toBe(false);
+    expect(needsReplaceConfirmation(null, edit("empty", "Erste Idee"))).toBe(true);
+  });
+
+  it("an edit that started from an AI draft always counts (b), unchanged, changed, emptied, even if the draft is gone in the view", () => {
+    for (const text of [aiDraft.content, `${aiDraft.content} mehr`, "", " "]) {
+      expect(needsReplaceConfirmation(null, edit("ai_draft", text))).toBe(true);
+      expect(needsReplaceConfirmation(aiDraft, edit("ai_draft", text))).toBe(true);
+    }
   });
 });

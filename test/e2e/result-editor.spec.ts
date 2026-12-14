@@ -282,9 +282,11 @@ test("UI-004 keyboard (DER-30-05): Ctrl/Cmd+S saves as concept without the brows
   expect(await saveShortcutPrevented(page)).toBe(false);
 
   await editResult(page).click();
-  // Tab order: field, preview, "Discard draft", "Save as concept", "Save as fixed plan".
+  // Tab order: field, preview, "Discard draft", "Summarize with AI" (since design v0.4.7), "Save as concept",
+  // "Save as fixed plan".
   await expect(resultField(page)).toBeFocused();
-  for (const next of [preview(page), discardDraft(page), saveAsConcept(page), primaryButton(page)]) {
+  const summarize = page.getByRole("button", { name: "Summarize with AI" });
+  for (const next of [preview(page), discardDraft(page), summarize, saveAsConcept(page), primaryButton(page)]) {
     await page.keyboard.press("Tab");
     await expect(next).toBeFocused();
   }

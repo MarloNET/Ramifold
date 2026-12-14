@@ -2,6 +2,8 @@
 // memory of this window. They survive changing the node and going to the project list and back, not a reload. As
 // long as one of them is not empty, the window asks the browser's question on `beforeunload`.
 
+import type { NodeDetailDto } from "../../shared/api-schemas";
+
 type UnloadTarget = { addEventListener(type: "beforeunload", listener: (event: BeforeUnloadEvent) => void): void };
 
 export type InputStore = ReturnType<typeof createInputStore>;
@@ -46,7 +48,10 @@ export function createInputStore(target: UnloadTarget | null) {
     hasInput(): boolean {
       return inputs.size > 0;
     },
-    /** True while this window edits the result of the node (UI-010 before "Summarize with AI", TechSpec 2.10). */
+    /**
+     * True while this window has a result edit of the node ("Ergebnisbearbeitung besteht", TechSpec 2.5 "Begriffe");
+     * whether it is unsaved decides `needsReplaceConfirmation`.
+     */
     hasResultEdit(planId: string, nodeId: string): boolean {
       return inputs.has(resultEditKey(planId, nodeId));
     },
@@ -58,6 +63,18 @@ export function createInputStore(target: UnloadTarget | null) {
     event.returnValue = "";
   });
   return store;
+}
+
+/**
+ * Whether "Summarize with AI" must ask with UI-010 first (TechSpec 2.5 "Begriffe", 2.10 "Auslösen" step 3; D-1, AL-09):
+ * something unsaved would be replaced, that is (a) the node has an AI draft, also while the editor shows the saved text,
+ * (b) the edit started from an AI draft, or (c) its text is not empty after trimming and differs from the original.
+ * The only place of this rule; UI-003 calls it with `edit = null`.
+ */
+export function needsReplaceConfirmation(aiDraft: NodeDetailDto["aiDraft"], edit: ResultEdit | null): boolean {
+  if (aiDraft !== null) return true;
+  if (edit === null) return false;
+  return edit.basis === "ai_draft" || (edit.text.trim() !== "" && edit.text !== edit.originalText);
 }
 
 /** Key of the chat input of a node (UI-003 "Message"). */
