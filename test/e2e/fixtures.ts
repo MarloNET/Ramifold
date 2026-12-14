@@ -4,7 +4,8 @@ import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 
 // Playwright fixture per test: own project folder (seed scenario), own Ramifold instance on a free port,
-// baseURL of that instance. Requests to other hosts than the instance are blocked (no network). Console errors
+// baseURL of that instance. Requests to other hosts than the instance are blocked (no network); a request to a target
+// outside 127.0.0.1 and localhost fails the test (REQ-056). Console errors
 // (for example CSP violations) fail the test, except the ones a test expects (`expectedConsoleErrors`, for example the
 // browser line of a forced error response).
 
@@ -34,11 +35,16 @@ export const ramifoldTest = base.extend<RamifoldFixtures>({
   },
   baseURL: async ({ ramifold }, use) => use(ramifold.url),
   context: async ({ context }, use) => {
+    // REQ-056 (task #145): a request to any target other than 127.0.0.1 and localhost fails the test.
+    const externalRequests: string[] = [];
     await context.route("**/*", (route) => {
-      const { hostname } = new URL(route.request().url());
+      const url = route.request().url();
+      const { hostname } = new URL(url);
+      if (hostname !== "127.0.0.1" && hostname !== "localhost") externalRequests.push(url);
       return hostname === "127.0.0.1" ? route.fallback() : route.abort();
     });
     await use(context);
+    expect(externalRequests, "requests to targets outside 127.0.0.1 and localhost (REQ-056)").toEqual([]);
   },
   page: async ({ page, expectedConsoleErrors }, use) => {
     const consoleErrors: string[] = [];
