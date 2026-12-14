@@ -1,10 +1,15 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { areaPaths } from "../../src/server/area/area-paths";
+import { AreaStore } from "../../src/server/area/area-store";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { WriteQueue } from "../../src/server/area/write-queue";
 import { ExportService } from "../../src/server/plan/export-service";
 import { PlanReadOnlyError, SaveFailedError } from "../../src/server/plan/plan-errors";
 import type { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { errnoError } from "../helpers/fault-fs";
+import { createTempProject } from "../helpers/temp-project";
 
 // ExportService (TechSpec 2.13, 2.0 "Prüfreihenfolge", 2.12, 2.14): renders the saved state with renderExport and
 // replaces PLAN.md in one write job of the plan's WriteQueue after the stamp check. A read-only plan and a deviating
@@ -15,7 +20,9 @@ const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
 const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R1N0";
 const NOW = new Date("2026-11-24T09:42:00.000Z");
 
-function setup(options: { state?: "writable" | "read_only"; stampMatches?: boolean; writeError?: Error } = {}) {
+function setup(
+  options: { state?: "writable" | "read_only"; stampMatches?: boolean; writeError?: Error; areaStore?: Pick<AreaStore, "writeExport"> } = {},
+) {
   const plan = {
     planId: PLAN_ID,
     title: "Eigenes produktives RAG",
@@ -45,7 +52,7 @@ function setup(options: { state?: "writable" | "read_only"; stampMatches?: boole
     }),
   } as unknown as Pick<PlanRegistry, "getLoaded" | "markReadOnly">;
   const written: { planId: string; content: string }[] = [];
-  const areaStore = {
+  const areaStore = options.areaStore ?? {
     writeExport: vi.fn(async (planId: string, content: string) => {
       if (options.writeError !== undefined) throw options.writeError;
       written.push({ planId, content });
@@ -112,4 +119,32 @@ describe("ExportService.export", () => {
     await expect(service.export(PLAN_ID)).rejects.toBe(unexpected);
     expect(report).not.toHaveBeenCalled();
   });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "AC-REQ-049-04: with a Ramifold area that is not writable the export is 500 save_failed no_permission and the existing PLAN.md stays byte-identical, without a temporary file",
+    async () => {
+      const project = await createTempProject();
+      const paths = areaPaths(project.dir);
+      const planDir = paths.planDir(PLAN_ID);
+      const exportFile = path.join(planDir, "PLAN.md");
+      await fsp.mkdir(planDir, { recursive: true });
+      await fsp.writeFile(exportFile, "# Earlier export\n\nHand note.\n");
+      const before = await fsp.readFile(exportFile);
+      await fsp.chmod(planDir, 0o555);
+      try {
+        const { service, written } = setup({ areaStore: new AreaStore(paths) });
+
+        const error = await service.export(PLAN_ID).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(SaveFailedError);
+        expect((error as SaveFailedError).details).toEqual({ cause: "no_permission" });
+        expect(written).toEqual([]);
+        expect(Buffer.compare(await fsp.readFile(exportFile), before)).toBe(0);
+        expect(await fsp.readdir(planDir)).toEqual(["PLAN.md"]);
+      } finally {
+        await fsp.chmod(planDir, 0o755);
+        await project.cleanup();
+      }
+    },
+  );
 });

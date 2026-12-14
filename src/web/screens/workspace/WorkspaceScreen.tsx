@@ -93,7 +93,8 @@ import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 // disabled. The loaded state stays as it is: nothing is loaded again because of the state.
 // After "Export" in the header (TechSpec 2.13) the success banner MSG-010 with the path of PLAN.md stands at the top of
 // the node area (`windowStore.exported` of this plan), also while another node is selected, until "Dismiss" or the
-// next export.
+// next export. A failed export shows MSG-002 with its cause there instead (`windowStore.saveFailure` without a node,
+// UI-003.error), until the next attempt of a writing action or another node.
 // server-down (TechSpec 2.2, UI-003 `server-down`): MSG-013 stands above the header (App); the loaded state stays as it
 // is, and every action that needs Ramifold is `aria-disabled` in its section, without a message of its own.
 
@@ -365,6 +366,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       </aside>
       <main className="workspace__node">
         {readOnly !== null && <ReadOnlyBanner {...readOnly} />}
+        {saveFailure?.planId === planId && saveFailure.nodeId === null && <SaveFailedBanner cause={saveFailure.cause} />}
         {exported !== null && <ExportedBanner relativePath={exported.relativePath} onDismiss={() => windowStore.dismissExported()} />}
         {summaryNodeDeleted && goneNodeId !== selectedNodeId && <Banner variant="error">{messages["MSG-004"]}</Banner>}
         {selectedNodeId === null ? null : node === null ? (

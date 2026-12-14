@@ -17,8 +17,11 @@ import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEven
 
 export type Connection = "connecting" | "connected" | "server_down";
 
-/** A failed write of this window in UI-003 (move, send, suggest, summarize), shown as MSG-002 above the node head. */
-export type SaveFailure = { planId: string; nodeId: string; cause: SaveFailureCause };
+/**
+ * A failed write of this window in UI-003 (move, send, suggest, summarize, export), shown as MSG-002 above the node head;
+ * `nodeId` null for the export, which has no node (TechSpec 2.13): shown whichever node is selected.
+ */
+export type SaveFailure = { planId: string; nodeId: string | null; cause: SaveFailureCause };
 
 /** The failed end of an own summary for the shown node (MSG-016 or MSG-004). */
 type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause" | "reason">;
