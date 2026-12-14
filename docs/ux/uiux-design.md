@@ -59,6 +59,7 @@ Slice 0.1 von Ramifold, Änderung am Arbeitsbereich (UI-003) nach deinen Wünsch
 5. **In „read-only“ (Vorhaben von außen geändert) ist „Use in result“ gesperrt** (A-UX-31, Auslegung von REQ-075 Regel 6, die „read-only“ nicht nennt, und REQ-074). *Beispiel:* Nach `git pull` zeigt UI-003 das Banner „changed outside Ramifold“; an der Antwort von 10:31 ist „Use in result“ abgeblendet mit dem Grund im Tooltip, wie „Edit result“ seit 0.4.8. *Wenn falsch:* Die Übernahme wäre auch dort möglich, der Editor liefe mit gesperrtem Speichern (REQ-074: der Text bliebe im Fenster, aber nicht speicherbar).
 6. **Zähler bei eingeklapptem Baum nur im Tooltip** (A-UX-32): „Expand plan, 3 of 12 fixed“. *Beispiel:* Baum auf 52 px eingeklappt → das Symbol zeigt beim Zeigen und für Screenreader „3 of 12 fixed“; sichtbar steht der Zähler wieder, sobald der Baum offen ist. *Wenn falsch:* Der Zähler bräuchte einen eigenen Platz im 52-px-Streifen.
 
+7. **„New“ erscheint nur nach „Append as section“ plus Speichern in diesem Fenster** (A-UX-33, Auslegung der Requirements-Formulierung „am zuletzt gespeicherten Abschnitt“, die als Obergrenze gilt; Ramifold speichert keine Abschnittsgrenzen und vergleicht keine Versionen, A-19). *Beispiel:* Du hängst die Antwort von 10:31 an 2 „Retrieval“ an und speicherst → „New“ steht am Anfang des angehängten Abschnitts, bis du „Seen“ klickst oder den Knoten neu öffnest. Nach „Edit“, „Replace result“, Speichern einer KI-Zusammenfassung oder Speichern in einem anderen Fenster erscheint keine Markierung; ebenso nicht, wenn du die Anfangszeile des Abschnitts vor dem Speichern geändert hast (keine geratene Stelle). Die Markierung gibt es nur in diesem Fenster, nirgends gespeichert. *Wenn falsch:* Eine Markierung auch nach anderem Speichern bräuchte gespeicherte Abschnittsgrenzen oder einen Versionsvergleich (nicht in 0.1).
 ### Weitere Annahmen
 - Schließen eines Dialogs (Close, Esc, Kreuz) verwirft nie; „Discard draft“ ist eine eigene, bestätigte Aktion (A-UX-21).
 - Nicht markierte Vorschläge bleiben bei „Add selected“ offen; „Discard“ je Vorschlag und „Discard all“ gibt es extra (A-UX-26).
@@ -114,7 +115,7 @@ Das Design (Gate „Wie“) freigeben. Das Requirements-Delta v0.5 und die kriti
 
 ### Lesetipps
 - `screens/UI-003-workspace/screen.md`: Zeile „Use in result“ und Abschnitt Responsive (wichtigste Verhaltensänderung).
-- Abschnitt 11.2 dieses Dokuments: Annahmen A-UX-20 bis A-UX-32; Abschnitt 11.7: Abgleich Requirements v0.5 gegen Design.
+- Abschnitt 11.2 dieses Dokuments: Annahmen A-UX-20 bis A-UX-33; Abschnitt 11.7: Abgleich Requirements v0.5 gegen Design.
 - `screens/UI-010-replace-draft/screen.md`, Abschnitt „Variante“: der einzige Ort, an dem etwas endgültig verworfen wird.
 - `screens/UI-004-result-editor/screen.md`: Verhalten von Close, Esc und „Discard draft“.
 
@@ -408,6 +409,7 @@ UI-001, UI-002, UI-011 unverändert. Der Zähler „x of n fixed“ steht **neu 
 | A-UX-29 | Sprache bleibt Englisch (LP-09, REQ-068); Status bleiben Concept / Fixed plan / No result yet; explizites Festlegen bleibt | Owner (Fragen A–C) | alle |
 | A-UX-31 | In „read-only“ (REQ-074) bleibt „Use in result“ gesperrt, mit Grund; REQ-075 Regel 6 nennt diesen Fall nicht, verbietet ihn aber nicht (Übernahme wäre nicht speicherbar; wie „Edit result“ seit 0.4.8) | **Auslegung des Designers**, im Freigabe-Briefing Punkt 5 zur Prüfung | UI-003 |
 | A-UX-32 | Zähler bei eingeklapptem Baum nur im Tooltip/zugänglichen Namen von „Expand plan“ („Expand plan, 3 of 12 fixed“) | **Auslegung des Designers**, im Freigabe-Briefing Punkt 6 zur Prüfung | UI-003 |
+| A-UX-33 | „New“ nach dem Speichern: nur nach „Append as section“ plus Speichern in **diesem** Fenster, am Anfang des angehängten Abschnitts; nicht auffindbar oder nicht eindeutig = keine Markierung; nach jedem anderen Speichern (Edit, Replace result, KI-Zusammenfassung, anderes Fenster) keine; nur Ansicht im Fenster, nirgends gespeichert, nicht in anderen Fenstern; kommt mit dem Text aus, den das Fenster selbst kennt (A-19). Beispiel siehe UI-003 | **Auslegung des Designers** (Vorschlag Software Architect, Product Owner trägt mit; Requirements-Formulierung „am zuletzt gespeicherten Abschnitt“ bleibt Obergrenze; MAR-2122), im Freigabe-Briefing Punkt 7 | UI-003 |
 
 ### 11.3 Nicht enthalten
 Vorhabenliste UI-001, Verlauf früherer Fassungen (UI-003 „History“), Sprachwechsel, neues Statusmodell, Drag & Drop, „Copy“/„Regenerate“, „In Unterknoten aufteilen“.
@@ -460,3 +462,6 @@ Alle Stellen sind erfüllt; die Spalte „Nachgezogen“ nennt, was in dieser Ru
 - Block E: (1) Sperre von „Use in result“ nur bei laufender Zusammenfassung desselben Knotens, Grund sichtbar; (2) „Discard draft“ mit Rückfrage bei abweichendem Text; (3) Herkunft nicht in der Metazeile von UI-003.
 - A-UX-30 vom Owner bestätigt; A-UX-22, -23, -27 nachgezogen; A-UX-31 und -32 neu (Auslegung). Briefing: Punkt 2 „Wenn falsch“ trifft nur auf Alternative (c) zu (KI-Entwurf bleibt neben der Übernahme bestehen), nicht auf (a); die Entscheidung des Owners ist getroffen, daher keine „Wenn falsch“-Frage mehr.
 - Mockups `redesign/*.html/png` ohne Herkunftsangabe neu gerendert, `UI-003-summarizing` mit „Summary running“.
+
+### 11.9 Changelog Klärung H-2 (2026-12-14, MAR-2122)
+- „New“-Markierung festgelegt (A-UX-33): nur nach „Append as section“ plus Speichern in diesem Fenster, sonst keine; `UI-003/screen.md` Datentabelle neu gefasst, Briefing Punkt 7. UI-004 unverändert (Speichern setzt die Markierung in UI-003). Mockups unverändert (kein Bild zeigt die Markierung).
