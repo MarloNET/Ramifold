@@ -3,7 +3,9 @@
 # requirements 5.2, RAMIFOLD_AGENT=fake) in its own network namespace and captures every packet there with tcpdump.
 # The namespace has only loopback and a dummy interface that carries the default routes: nothing leaves the machine,
 # and every attempt to reach a target outside it is in the capture. Expects 0 TCP or UDP packets other than
-# 127.0.0.1 <-> 127.0.0.1 (lock check, browser, test runner); DNS counts as a finding, also on loopback.
+# loopback <-> loopback (127.0.0.0/8, ::1: lock check at 127.0.0.1, browser, test runner, the foreign test page of
+# REQ-058 at 127.0.0.2); DNS counts as a finding, also on loopback (git in test steps needs a configured identity,
+# otherwise it looks up the host name).
 # Linux only; needs passwordless sudo, ip, tcpdump, setpriv, `npm run build` and the Playwright Chromium. The
 # environment goes to `playwright test` unchanged (ci.yml passes ANTHROPIC_API_KEY, TMPDIR and
 # RAMIFOLD_TEST_KEEP_PROJECTS for test/nfr/no-credentials.sh); arguments go to `playwright test`.
@@ -16,7 +18,7 @@ cd "$(dirname "$0")/../.."
 ns="ramifold-nfr-$$"
 work="$(mktemp -d)"
 capture_pid=""
-finding_filter="(tcp or udp) and not (src host 127.0.0.1 and dst host 127.0.0.1 and not port 53)"
+finding_filter="(tcp or udp) and not (((src net 127.0.0.0/8 and dst net 127.0.0.0/8) or (src host ::1 and dst host ::1)) and not port 53)"
 
 in_ns() { sudo ip netns exec "$ns" "$@"; }
 
@@ -74,4 +76,4 @@ local_packets="$(count_packets "$work/run.pcap" "tcp and src host 127.0.0.1 and 
 findings="$(tcpdump -n -r "$work/run.pcap" "$finding_filter" 2> /dev/null)"
 [ -z "$findings" ] || { echo "$findings" >&2; fail "packets to targets outside the machine or DNS (see above)"; }
 
-echo "no-transfer: E2E run passed; $local_packets packets 127.0.0.1 <-> 127.0.0.1, 0 packets to other targets, 0 DNS"
+echo "no-transfer: E2E run passed; $local_packets packets 127.0.0.1 <-> 127.0.0.1, 0 packets outside loopback to other targets, 0 DNS"

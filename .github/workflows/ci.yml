@@ -81,6 +81,9 @@ jobs:
           ANTHROPIC_API_KEY="sk-ant-api03-$(node -e "process.stdout.write(require('node:crypto').randomBytes(93).toString('base64url').replace(/[-_]/g, 'x').slice(0, 93))")AA"
           export ANTHROPIC_API_KEY
           export TMPDIR="$RUNNER_TEMP/projects" RAMIFOLD_TEST_KEEP_PROJECTS=1
+          # Test steps run git commit and clone; without an identity git looks up the host name (DNS in the capture).
+          git config --global user.name "Ramifold CI"
+          git config --global user.email ci@example.invalid
           mkdir -p "$TMPDIR"
           test/nfr/no-transfer.sh
           test/nfr/no-credentials.sh "$TMPDIR"
