@@ -1,0 +1,100 @@
+# Release package (TechSpec 4.7 "Release", ADR-002, Baseline section 10; REQ-066): builds ramifold-<x.y.z>.tgz from
+# the version tag v<x.y.z>, checks its content, installs it globally and starts it until TERM-001 (at most 5 s), then
+# attaches it to the GitHub Release. The version is set only here; the repository keeps 0.0.0-dev.
+# workflow_dispatch is the fallback for a release whose creation did not trigger workflows; with dry_run it is the
+# trial run on a test tag: everything except the upload.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag, e.g. v0.1.0"
+        required: true
+        type: string
+      dry_run:
+        description: "Trial run: build and check the package, do not upload it"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Build, check and upload the installation package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "Tag '$TAG' is not of the form v<x.y.z>." >&2
+            exit 1
+          fi
+          echo "VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      # Only in the working directory of this run, no commit; before the build, which embeds the version.
+      - run: npm version "$VERSION" --no-git-tag-version
+      - run: npm run build
+      - run: npm run test:integration
+      - run: npm pack
+      - name: Check the package content
+        run: |
+          set -euo pipefail
+          tar -tzf "ramifold-$VERSION.tgz" > "$RUNNER_TEMP/content.txt"
+          for file in dist/web/index.html dist/server/ramifold-server.mjs bin/ramifold.cjs THIRD_PARTY_NOTICES.md; do
+            grep -qx "package/$file" "$RUNNER_TEMP/content.txt" || { echo "Missing in the package: $file" >&2; exit 1; }
+          done
+      - name: Install the package and start it until TERM-001 (at most 5 s)
+        run: |
+          set -euo pipefail
+          npm install -g "./ramifold-$VERSION.tgz"
+          project="$(mktemp -d)"
+          log="$RUNNER_TEMP/start.log"
+          start=$(date +%s%N)
+          RAMIFOLD_AGENT=fake ramifold "$project" --port 0 > "$log" 2>&1 &
+          pid=$!
+          until grep -q "^Open http://127.0.0.1:[0-9]* in your browser\.$" "$log"; do
+            kill -0 "$pid" 2>/dev/null || { cat "$log"; echo "ramifold ended before TERM-001." >&2; exit 1; }
+            if [ $(( ($(date +%s%N) - start) / 1000000 )) -gt 10000 ]; then cat "$log"; echo "No TERM-001 after 10 s." >&2; exit 1; fi
+            sleep 0.05
+          done
+          elapsed_ms=$(( ($(date +%s%N) - start) / 1000000 ))
+          kill "$pid"
+          cat "$log"
+          echo "Start until TERM-001: ${elapsed_ms} ms"
+          grep -qx "Ramifold is running for $(cd "$project" && pwd -P)" "$log"
+          [ "$elapsed_ms" -le 5000 ] || { echo "Start took ${elapsed_ms} ms, more than 5 s (REQ-066)." >&2; exit 1; }
+      - name: Upload the package to the release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "ramifold-$VERSION.tgz" --clobber
+      - name: Keep the package of a trial run
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ramifold-${{ env.VERSION }}
+          path: ramifold-${{ env.VERSION }}.tgz
+          retention-days: 7

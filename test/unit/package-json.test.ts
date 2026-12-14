@@ -24,6 +24,28 @@ describe("package.json and .gitignore (TechSpec 4.7)", () => {
     expect(pkg.devDependencies["@ibm/plex-mono"]).toBeUndefined();
   });
 
+  it("THIRD_PARTY_NOTICES.md contains the IBM Plex license with copyright line and the full Lucide license", async () => {
+    const notices = await fsp.readFile(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8");
+    const plex = (await fsp.readFile(path.join(root, "src/web/assets/fonts/IBM-Plex-LICENSE.txt"), "utf8")).trimEnd();
+    const lucide = (await fsp.readFile(path.join(root, "node_modules/lucide-react/LICENSE"), "utf8")).trimEnd();
+    expect(plex).toContain("Copyright © 2017 IBM Corp.");
+    expect(plex).toContain("SIL OPEN FONT LICENSE Version 1.1");
+    expect(notices).toContain(plex);
+    expect(lucide).toContain("ISC License");
+    expect(lucide).toContain("The MIT License (MIT) (for the icons listed above)");
+    expect(notices).toContain(lucide);
+  });
+
+  it("README.md names the prerequisites, the one install command and the start command (REQ-066)", async () => {
+    const readme = await fsp.readFile(path.join(root, "README.md"), "utf8");
+    expect(readme).toContain("Node.js 24 or newer");
+    expect(readme).toContain("Claude Code v2.1.248 or newer");
+    expect(readme).toContain(
+      "npm install -g https://github.com/MarloNET/Ramifold/releases/download/v<x.y.z>/ramifold-<x.y.z>.tgz",
+    );
+    expect(readme).toContain("ramifold [folder]");
+  });
+
   it("ignores dist/ in Git", async () => {
     const gitignore = await fsp.readFile(path.join(root, ".gitignore"), "utf8");
     expect(gitignore.split("\n")).toContain("dist/");
