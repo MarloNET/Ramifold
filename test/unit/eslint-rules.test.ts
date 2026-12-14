@@ -36,6 +36,12 @@ describe("ESLint import rules", () => {
     ["lucide-react outside Icon.tsx", "src/web/components/X.tsx", 'import { X } from "lucide-react";'],
     ["Icon.tsx imports the alias TriangleAlert", "src/web/components/Icon.tsx", 'import { TriangleAlert } from "lucide-react";'],
     ["Icon.tsx imports the alias Trash2", "src/web/components/Icon.tsx", 'import { Trash2 } from "lucide-react";'],
+    // Only ClaudeCodeAdapter knows Claude Code; everything else uses AgentPort (REQ-065 no. 8, TechSpec 2.6).
+    ["agent-gateway imports the Claude Code adapter", "src/server/agent/agent-gateway.ts", 'import { ClaudeCodeAdapter } from "./claude-code/claude-code-adapter";'],
+    ["plan imports claude-args", "src/server/plan/x.ts", 'import { buildClaudeArgs } from "../agent/claude-code/claude-args";'],
+    ["context imports the stream parser", "src/server/context/x.ts", 'import { StreamJsonParser } from "../agent/claude-code/stream-json-parser";'],
+    ["area imports the version check", "src/server/area/x.ts", 'import { checkClaudeVersion } from "../agent/claude-code/version-check";'],
+    ["startup imports the failure classifier", "src/server/startup/x.ts", 'import { classifyAgentFailure } from "../agent/claude-code/failure-classifier";'],
   ])("fails when %s", async (_name, filePath, code) => {
     expect(await restrictedImportErrors(filePath, code)).toBe(1);
   });
@@ -47,6 +53,9 @@ describe("ESLint import rules", () => {
     ["plan imports events", "src/server/plan/x.ts", 'import { WindowHub } from "../events/window-hub";'],
     ["area uses node:fs", "src/server/area/x.ts", 'import fsp from "node:fs/promises";'],
     ["web imports src/shared", "src/web/x.ts", 'import { codes } from "../shared/codes";'],
+    ["the composition root wires the Claude Code adapter", "src/server/ramifold-server.ts", 'import { ClaudeCodeAdapter } from "./agent/claude-code/claude-code-adapter";'],
+    ["the adapter imports its own folder", "src/server/agent/claude-code/claude-code-adapter.ts", 'import { buildClaudeArgs } from "./claude-args";'],
+    ["agent-gateway imports AgentPort", "src/server/agent/agent-gateway.ts", 'import type { AgentPort } from "./agent-port";'],
     ["Icon.tsx imports canonical exports", "src/web/components/Icon.tsx", 'import { TriangleExclamationPoint, Trash } from "lucide-react";'],
   ])("allows that %s", async (_name, filePath, code) => {
     expect(await restrictedImportErrors(filePath, code)).toBe(0);

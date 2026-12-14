@@ -3,7 +3,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 // Import rules of TechSpec 4.1 (direction of dependencies), 2.15 (http -> plan only via plan-service,
-// node:fs only in area) and 2.16 (lucide-react only in Icon.tsx, no alias exports).
+// node:fs only in area), 2.16 (lucide-react only in Icon.tsx, no alias exports) and REQ-065 no. 8 (Claude Code only behind AgentPort).
 
 const FS_MODULES = ["fs", "node:fs", "fs/promises", "node:fs/promises"];
 const IO_MODULES = [...FS_MODULES, "child_process", "node:child_process", "net", "node:net", "http", "node:http"];
@@ -15,6 +15,11 @@ const noServer = { regex: "(^|/)server(/|$)", message: "web and shared import no
 const noWeb = { regex: "(^|/)web(/|$)", message: "Server code imports nothing from src/web (TechSpec 4.1)." };
 /** Forbids imports of the given src/server modules (direction of dependencies, TechSpec 4.1). */
 const noModules = (modules, message) => ({ regex: `(^|/)(${modules.join("|")})(/|$)`, message });
+/** Only ClaudeCodeAdapter knows Claude Code; the rest uses AgentPort (REQ-065 no. 8). Imports inside the folder stay relative. */
+const noClaudeCode = {
+  regex: "(^|/)claude-code/",
+  message: "Only src/server/agent/claude-code knows Claude Code; use AgentPort (REQ-065 no. 8, TechSpec 2.6).",
+};
 
 const restrict = (paths, patterns = []) => ["error", { paths, patterns }];
 
@@ -57,14 +62,14 @@ export default tseslint.config(
   },
   {
     files: ["src/server/**"],
-    rules: { "no-restricted-imports": restrict(noFs(), [noWeb]) },
+    rules: { "no-restricted-imports": restrict(noFs(), [noWeb, noClaudeCode]) },
   },
   {
     files: ["src/server/area/**"],
     rules: {
       "no-restricted-imports": restrict(
         [],
-        [noWeb, noModules(["http", "plan", "events"], "area imports neither http, plan nor events (TechSpec 4.1).")],
+        [noWeb, noClaudeCode, noModules(["http", "plan", "events"], "area imports neither http, plan nor events (TechSpec 4.1).")],
       ),
     },
   },
@@ -73,6 +78,7 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": restrict(noFs(), [
         noWeb,
+        noClaudeCode,
         {
           regex: "(^|/)plan/(?!plan-service$)",
           message: "http uses only plan/plan-service from src/server/plan (TechSpec 2.15, ADR-004).",
@@ -84,7 +90,7 @@ export default tseslint.config(
   {
     files: ["src/server/plan/**"],
     rules: {
-      "no-restricted-imports": restrict(noFs(), [noWeb, noModules(["http"], "plan does not import http (TechSpec 4.1).")]),
+      "no-restricted-imports": restrict(noFs(), [noWeb, noClaudeCode, noModules(["http"], "plan does not import http (TechSpec 4.1).")]),
     },
   },
   {
@@ -92,6 +98,7 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": restrict(noFs(), [
         noWeb,
+        noClaudeCode,
         { regex: "(^|/)(http|plan)(/|$)", message: "events imports neither http nor plan (TechSpec 4.1)." },
       ]),
     },
@@ -101,6 +108,7 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": restrict(noFs(), [
         noWeb,
+        noClaudeCode,
         { regex: "(^|/)plan(/|$)", message: "agent knows no plan (TechSpec 4.1)." },
         noModules(["http", "events"], "agent imports neither http nor events; it reports via callbacks (TechSpec 4.1)."),
       ]),
@@ -111,8 +119,14 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": restrict(noFs(IO_MODULES), [
         noWeb,
+        noClaudeCode,
         noModules(["http", "plan", "events"], "context imports neither http, plan nor events (TechSpec 4.1)."),
       ]),
     },
+  },
+  {
+    // The composition root is the one place that constructs the Claude Code adapter behind AgentPort.
+    files: ["src/server/ramifold-server.ts"],
+    rules: { "no-restricted-imports": restrict(noFs(), [noWeb]) },
   },
 );
