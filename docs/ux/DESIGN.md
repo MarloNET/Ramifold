@@ -66,7 +66,7 @@ Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Er
 | Spalten ein-/ausklappen | chevrons-left / chevrons-right | text-muted | „Collapse plan“ / „Expand plan“ / „Collapse result“ / „Expand result“ |
 | Ergebnis groß öffnen | maximize-2 | text-muted | „Open result in large view“ |
 | Ergebnisbearbeitung vorhanden | file-pen | info | Text „You have unsaved changes to this result.“ steht daneben |
-| „Use in result“ | chevron-down | primary | Text steht daneben |
+| „Use in result“ | corner-down-right | primary | Text steht daneben |
 | Neues Vorhaben | folder-plus | on-primary | Text „New project“ steht daneben |
 | Ergebnis bearbeiten | pencil | text | Text steht daneben |
 | Zusammenfassen | sparkles | text | Text steht daneben |
@@ -78,7 +78,7 @@ Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Er
 | Kontext anzeigen | eye | text | Text steht daneben |
 | Export | download | text | Text steht daneben |
 | Knoten löschen | trash-2 | error | Text „Delete“ / „Delete permanently“ steht daneben |
-| Entwurf verwerfen | file-x | error | Text „Discard draft“ steht daneben |
+| Verwerfen (KI-Entwurf „Discard draft“ in UI-004; Vorschlag „Discard“ je Vorschlag in UI-005; „Discard all“ in UI-005 ohne Symbol) | file-x | error | Text „Discard draft“ steht daneben; in UI-005 Icon-Button mit zugänglichem Namen „Discard“ (Tooltip), bewusst **nicht** `trash-2` (das bleibt „Knoten löschen“) |
 | Auf-/Zuklappen | chevron-right / chevron-down | tree-muted | `aria-expanded` |
 | Auf-/Zuklappen der Planspalte („Show plan“ / „Hide plan“, unter 1024 px) | chevron-right (zu) / chevron-down (offen) | text | Text steht daneben, `aria-expanded`; Anfangszustand **„zu“** (Schaltfläche „Show plan“, `aria-expanded="false"`; seit 0.5, vorher „offen“); der Zähler „x of n fixed“ steht sichtbar in der Leiste, geschlossen und offen gleich; siehe `UI-003` |
 | Brotkrumen-Trenner (Kopfzeile) | chevron-right | text-muted | dekorativ (`aria-hidden`), keine eigene Bedeutung; die Reihenfolge trägt die Navigationsrolle (`nav`) |
