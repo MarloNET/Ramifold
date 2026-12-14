@@ -33,5 +33,6 @@ node -e '
 '
 
 node_modules/.bin/vitest run --project unit --project integration
-node_modules/.bin/playwright test
+# Chromium only: this script proves the operation without network; the engines are covered by the CI job E2E.
+node_modules/.bin/playwright test --project chromium
 echo "offline.sh: all tests passed without network"

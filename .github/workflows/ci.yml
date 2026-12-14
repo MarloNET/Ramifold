@@ -1,6 +1,7 @@
-# CI for every pull request (TechSpec 6, Baseline section 11): lint, typecheck, unit tests, smoke E2E with
-# Playwright report, integration tests with real temp folders and real git on Ubuntu and macOS, and the start
-# with ./start.sh from a fresh clone. No Claude Code: RAMIFOLD_AGENT=fake / fake-claude.
+# CI for every pull request (TechSpec 6, Baseline section 11): lint, typecheck, unit tests, all E2E tests in Chromium,
+# Firefox and WebKit at 1280 x 800 with one Playwright report per engine (REQ-067), integration tests with real temp
+# folders and real git on Ubuntu and macOS, and the start with ./start.sh from a fresh clone. No Claude Code:
+# RAMIFOLD_AGENT=fake / fake-claude.
 name: CI
 
 on:
@@ -17,7 +18,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Lint, typecheck, unit, smoke E2E
+    name: Lint, typecheck, unit
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -30,17 +31,36 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:unit
+
+  e2e:
+    # REQ-067 (TechSpec 5): the Playwright engines stand in for the current major version of Chrome/Chromium, Firefox
+    # and Safari; one job and one report per engine.
+    name: E2E (${{ matrix.engine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: npm run build
-      - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
+      - name: Install ${{ matrix.engine }} for Playwright
+        run: npx playwright install --with-deps ${{ matrix.engine }}
       - name: Allow the Chromium sandbox (Ubuntu 24.04 restricts unprivileged user namespaces)
+        if: ${{ matrix.engine == 'chromium' }}
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --project ${{ matrix.engine }}
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.engine }}
           path: playwright-report/
           retention-days: 14
 
@@ -85,7 +105,8 @@ jobs:
           git config --global user.name "Ramifold CI"
           git config --global user.email ci@example.invalid
           mkdir -p "$TMPDIR"
-          test/nfr/no-transfer.sh
+          # The network proof runs in Chromium; the engines themselves are covered by the job E2E.
+          test/nfr/no-transfer.sh --project chromium
           test/nfr/no-credentials.sh "$TMPDIR"
 
   integration:
