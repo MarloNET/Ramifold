@@ -31,5 +31,7 @@ export async function createTempProject(options: { git?: boolean; scenario?: key
     await git("config", "commit.gpgsign", "false");
   }
   if (options.scenario !== undefined) await SEED_SCENARIOS[options.scenario]!(dir);
-  return { dir, git, cleanup: () => fsp.rm(dir, { recursive: true, force: true }) };
+  // RAMIFOLD_TEST_KEEP_PROJECTS: the folders stay for the scan of the Ramifold areas after the run (test/nfr/no-credentials.sh).
+  const keep = !!process.env.RAMIFOLD_TEST_KEEP_PROJECTS;
+  return { dir, git, cleanup: async () => (keep ? undefined : fsp.rm(dir, { recursive: true, force: true })) };
 }
