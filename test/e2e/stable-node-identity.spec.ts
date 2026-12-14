@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // Stable node identity (REQ-016): chat and result stay with their node when siblings are swapped, a node is renamed
 // and a sibling before them is deleted. TechSpec 2.4 (AC-REQ-016-01), 3.1; story #29, task #88.
@@ -166,6 +166,7 @@ test("AC-REQ-016-01: after swapping, renaming 2.1 and deleting a sibling before 
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
+  await expectNoAxeViolations(page);
   expect(await rowNames(page)).toEqual([
     ROOT_ROW,
     "1 Datenquellen und Ingestion, No result yet",

@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
 
 // Chats survive a restart of Ramifold and the loss of the session data of Claude Code, and each node has its own chat
 // (task #111, story #43). AC-REQ-018-01 to -03; TechSpec 2.7 (chat, projection), 3.1 (chat file format 1), 3.2
@@ -126,6 +126,7 @@ async function expectChat(page: Page, expected: Message[]) {
     await expect(shown.locator("time")).toHaveAttribute("datetime", message.at);
     await expect(shown.locator("time")).toHaveText(message.time);
   }
+  await expectNoAxeViolations(page);
 }
 
 /** Runs of fake-claude so far (one record file per request). */

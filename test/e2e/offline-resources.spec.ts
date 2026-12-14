@@ -1,6 +1,6 @@
 import type { Request } from "@playwright/test";
 import { DEFAULT_SEED } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // REQ-056 (TechSpec 2.16, 5 row REQ-056; task #145): the interface loads everything from its own origin. All requests
 // of the browser are recorded while the project list, the workspace, a node with Markdown chat and the result editor
@@ -23,6 +23,7 @@ test("all requests stay on the own origin; IBM Plex comes from the bundle, symbo
   await expect(page.getByRole("log").getByRole("table")).toBeVisible();
   await page.getByRole("button", { name: "Edit result", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Result (Markdown)" })).toBeVisible();
+  await expectNoAxeViolations(page);
   await page.evaluate(() => document.fonts.ready);
 
   const origin = new URL(baseURL!).origin;
