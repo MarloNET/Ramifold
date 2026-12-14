@@ -30,7 +30,7 @@ import {
 import { Icon } from "../../components/Icon";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
-import { planViewStore, siblingPlace, usePlanViewState } from "../../state/plan-view-store";
+import { planViewStore, siblingPlace, usePlanViewState, type PlanViewStore } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ChatComposer } from "./ChatComposer";
@@ -69,7 +69,8 @@ import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
 // arrive before the `202` (two connections), so ends of requests are remembered until their `202`. An answer of this
 // window that ends `incomplete` shows the warning banner MSG-007 with its cause in the banner area until another node is
-// selected or a chat message is sent (again); "Send again" works like "Send" (task #116).
+// selected or a chat message is sent (again); "Send again" works like "Send" (task #116). An end with
+// `reason: "node_deleted"` shows MSG-004 if the window still shows the node (task #268).
 // "Summarize with AI" (TechSpec 2.10): once `ai_request_finished` of this window's summary arrives with `complete`, the
 // node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). Every
 // window marks the tree row of a completed summary with "Draft". Saving the AI draft drops it from the shown node at
@@ -103,6 +104,19 @@ export const unreadablePlanNavigationStateSchema = z.object({
   unreadablePlan: planUnreadableDetailsSchema.extend({ planId: z.string() }),
 });
 export type UnreadablePlanNavigationState = z.infer<typeof unreadablePlanNavigationStateSchema>;
+
+/**
+ * End of this window's chat request with `reason: "node_deleted"` (TechSpec 2.7 "Ende des Laufs (Chat)", DER-61-04):
+ * MSG-004 the same way as for "Send" (N-28), only if the window still shows the node; the tree is not reloaded.
+ */
+export function chatEndedOnDeletedNode(
+  views: Pick<PlanViewStore, "showsNode" | "nodeGone">,
+  planId: string,
+  nodeId: string,
+  end: Pick<AiRequestFinishedEvent, "reason">,
+) {
+  if (end.reason === "node_deleted" && views.showsNode(planId, nodeId)) views.nodeGone(planId, nodeId);
+}
 
 export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; planId: string; folderName: string | null }) {
   const { api, connected, planId, folderName } = props;
@@ -245,6 +259,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     const { nodeId } = request;
     if (request.kind === "chat") {
       reloadNode(nodeId);
+      chatEndedOnDeletedNode(planViewStore, planId, nodeId, end);
       if (end.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId, cause: end.cause });
     } else if (request.kind === "suggest") {
       if (end.outcome === "complete") reloadNode(nodeId);
