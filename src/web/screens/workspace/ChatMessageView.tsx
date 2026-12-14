@@ -10,8 +10,8 @@ import { messages } from "../../text/messages";
 // ("Nov 24, 10:42") and text as Markdown (MarkdownView, REQ-048). A derived answer without time shows no time (TechSpec
 // 2.7, MAR-1553). An `incomplete` answer carries the mark "incomplete – <cause>" below the parts delivered so far; an
 // answer without text shows no text body (DER-47-01). The latest entry, if `resendable` (an `incomplete` answer or a
-// question `not_sent`), offers "Send again", which sends its question again (TechSpec 2.7, DER-47-02). The mark "not
-// sent" follows with task #98.
+// question `not_sent`), offers "Send again", which sends its question again (TechSpec 2.7, DER-47-02). A question
+// `not_sent` carries the mark "not sent – <cause>" (DER-35-05); it stays when the question is no longer the latest.
 // A stopped answer keeps its text with the "aborted" mark and cause (REQ-021).
 // The running answer shows the text delivered so far and below it the running indicator "AI request running in <Nr>
 // <Titel>" with the symbol `ai-running` (`role="status"`, TechSpec 2.7 "Laufanzeige", DER-44-01) and "Stop" only in
@@ -66,6 +66,11 @@ export function ChatMessageView(props: {
           {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
         </div>
         {text !== "" && <MarkdownView text={text} />}
+        {entry.kind === "planner" && entry.status === "not_sent" && (
+          <p className="chat-message__mark">
+            <StatusBadge kind="not_sent" cause={entry.cause === null ? null : messages[`MSG-015.${entry.cause}`]} />
+          </p>
+        )}
         {entry.kind === "ai" && entry.status === "aborted" && (
           <p className="chat-message__mark">
             <StatusBadge kind="aborted" cause={messages["MSG-015.aborted_by_planner"]} />

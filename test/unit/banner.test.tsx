@@ -69,6 +69,23 @@ describe("AgentFindingBanner", () => {
   });
 });
 
+// MSG-001 on request (TechSpec 2.7 UI-003.error; DER-35-03 to DER-35-05): the finding of a request of this window wins
+// over the start variant of `connected`.
+describe("AgentFindingBanner with a finding of a request", () => {
+  it.each([
+    ["agent_not_found", "Claude Code is not installed. Install Claude Code, then send your message again. If Ramifold still cannot find it, start Ramifold again from a new terminal."],
+    ["agent_too_old", 'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.'],
+    ["not_authenticated", 'Claude Code is not signed in. Open a terminal, run "claude" and sign in, then send your message again.'],
+  ] as const)("shows the variant on request for %s, also over a start finding", (problem, text) => {
+    for (const status of ["ok", "not_found", null] as const) {
+      const html = renderToStaticMarkup(<AgentFindingBanner status={status} problem={problem} />);
+      expect(html.match(/role="alert"/g)).toHaveLength(1);
+      expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+      expect(html).toContain(text.replaceAll('"', "&quot;"));
+    }
+  });
+});
+
 // MSG-007 after a chat answer ended incomplete (TechSpec 2.7 UI-003.error; DER-47-01).
 describe("ChatIncompleteBanner", () => {
   it.each([

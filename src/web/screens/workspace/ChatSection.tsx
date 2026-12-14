@@ -6,7 +6,7 @@ import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { usePlanViewState } from "../../state/plan-view-store";
 import { aiRequestIn, useWindowState, windowStore, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
-import { isConsentRequired } from "./ChatComposer";
+import { agentUnavailableCauseOf, isConsentRequired } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
 
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
@@ -21,7 +21,8 @@ import { ChatMessageView } from "./ChatMessageView";
 // state it has; the answer shows when the node is opened again (the requesting window reloads it).
 // "Send again" (TechSpec 2.7, 2.11; task #116) at the latest entry, if resendable: POST …/chat/resend with the id of the
 // question; if the data notice is not confirmed (also after `409 consent_required`), UI-009 opens first and the resend
-// follows after "Continue"; "Cancel"/ESC sends nothing. After `202` the node is loaded anew like after "Send".
+// follows after "Continue"; "Cancel"/ESC sends nothing. After `202` the node is loaded anew like after "Send";
+// `409 agent_unavailable` shows MSG-001 in the variant on request (task #98).
 // Change from outside (TechSpec 2.7, 2.12, MSG-012; task #142): an own answer that ended with `external_change` is in no
 // file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
 // it was saved) with the mark "not saved".
@@ -143,6 +144,8 @@ export function ChatSection(props: {
         windowStore.setConsentConfirmed(false);
         setPendingResend(messageId);
       }
+      const agentCause = agentUnavailableCauseOf(error);
+      if (agentCause !== null) windowStore.setAgentProblem(agentCause);
     } finally {
       sendingRef.current = false;
     }

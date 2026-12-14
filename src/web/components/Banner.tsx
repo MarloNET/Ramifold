@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { CauseCode } from "../../shared/codes";
 import type { SaveFailureCause } from "../api/api-client";
 import type { AgentFindingDto } from "../../shared/sse-events";
+import type { AgentProblem } from "../state/window-store";
 import type { AiRequestRejection } from "../state/plan-view-store";
 import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
@@ -34,12 +35,19 @@ const AGENT_FINDING_TEXT: Partial<Record<AgentFindingDto["status"], string>> = {
   too_old: messages["MSG-001.tooOld"],
 };
 
+const AGENT_PROBLEM_TEXT: Record<AgentProblem, string> = {
+  agent_not_found: messages["MSG-001.notInstalled"],
+  agent_too_old: messages["MSG-001.tooOld"],
+  not_authenticated: messages["MSG-001.notSignedIn"],
+};
+
 /**
- * MSG-001 after the start in UI-001 and UI-003 (TechSpec 2.3, 2.16): an error banner for the negative finding of
- * `connected` ("not found", "too old"); `checking` and `ok` show nothing.
+ * MSG-001 in UI-001 and UI-003 (TechSpec 2.3, 2.7, 2.16): an error banner for the finding of a request of this window
+ * (variant on request: "not installed", "too old", "not signed in"), else for the negative finding of `connected` (start
+ * variant "not found", "too old"); `checking` and `ok` without a finding of a request show nothing.
  */
-export function AgentFindingBanner({ status }: { status: AgentFindingDto["status"] | null }) {
-  const text = status === null ? undefined : AGENT_FINDING_TEXT[status];
+export function AgentFindingBanner({ status, problem = null }: { status: AgentFindingDto["status"] | null; problem?: AgentProblem | null }) {
+  const text = problem !== null ? AGENT_PROBLEM_TEXT[problem] : status === null ? undefined : AGENT_FINDING_TEXT[status];
   return text === undefined ? null : <Banner variant="error">{text}</Banner>;
 }
 
