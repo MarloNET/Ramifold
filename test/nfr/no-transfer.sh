@@ -65,9 +65,11 @@ stop_capture "$work/control.pcap"
 
 start_capture "$work/run.pcap"
 rc=0
-# As the calling user with the calling environment (sudo resets PATH even with --preserve-env).
+# As the calling user with the calling environment (sudo resets PATH even with --preserve-env). Without
+# GITHUB_EVENT_PATH: in a GitHub pull request the Playwright runner itself would `git fetch` the base commit from
+# github.com for its report (not Ramifold, but a DNS finding in the capture).
 sudo --preserve-env ip netns exec "$ns" setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
-  env "PATH=$PATH" "HOME=$HOME" node_modules/.bin/playwright test "$@" || rc=$?
+  env -u GITHUB_EVENT_PATH "PATH=$PATH" "HOME=$HOME" node_modules/.bin/playwright test "$@" || rc=$?
 stop_capture "$work/run.pcap"
 
 [ "$rc" -eq 0 ] || fail "the E2E run failed (exit code $rc)"
