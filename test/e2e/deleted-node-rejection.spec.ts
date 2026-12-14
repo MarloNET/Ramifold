@@ -10,6 +10,11 @@ const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9P1";
 const NODE_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9A5";
 const MESSAGE = "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.";
 
+// Every test starts an instance and two browser windows and runs an axe scan. Under CPU load the traces show every wait
+// condition met, but the sum of these steps (server start, navigations, axe scans of up to 8 s) passes the default
+// 30 s budget (bug #324); the budget is set for that work, not for a wait.
+test.describe.configure({ timeout: 90_000 });
+
 test.beforeEach(async ({ project }) => {
   await writeSeedArea(project.dir);
   await writeSeedPlan(project.dir, {

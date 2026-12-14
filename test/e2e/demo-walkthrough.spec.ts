@@ -34,6 +34,9 @@ async function attachScreenshot(page: Page, name: string) {
 }
 
 test("demo plan: open, edit a node, chat with the simulated AI, save as concept, export to PLAN.md", async ({ page, project }) => {
+  // The whole walkthrough with an AI run, two axe scans and four screenshots: under CPU load the traces show every wait
+  // condition met, but the steps together pass the default 30 s budget (bug #324).
+  test.setTimeout(90_000);
   // Project list: both demo plans are readable; the header shows "Simulated AI".
   await page.goto("/");
   await expect(page.getByRole("banner").getByText("Simulated AI", { exact: true })).toBeVisible();
