@@ -6,24 +6,24 @@
 - Rollen: Planer. Nur der Planer macht Vorschläge zu Knoten (LP-03).
 - Gerät(e): Desktop ab 1280 px; darunter Dialog füllt die Breite
 - Stand: **Entwurf zur Änderung MAR-2096**, Freigabe ausstehend (bis dahin gilt v0.4.8). UI-005 ist ein **Dialog der Größe M (640 px)** über UI-003 und liegt nicht mehr als Panel im Chat.
-- Artefakte: `suggestions-dialog.png` (Quelle `.html`, Viewport 1440 px, Look „Werkbank“)
+- Artefakte: `../../redesign/UI-005-suggestions-dialog.png` (Quelle `.html`, Viewport 1440 px, Look „Werkbank“)
 
 ## Screen-Konzept
 - Hauptaufgabe: KI-Vorschläge für Unterpunkte prüfen, anpassen und gezielt übernehmen.
 - Nutzung: gelegentlich, wenige Vorschläge, Tastatur; der Chat dahinter bleibt stabil.
 - Primär: Liste der Vorschläge mit Häkchen; Aktion „Add selected (n)“ ganz rechts.
-- Sekundär: „Select all“, „Close“, „Discard“ je Vorschlag, „Discard all“.
+- Sekundär: Checkbox „Select all“, „Close“, „Discard“ je Vorschlag, „Discard all“.
 - Bei Bedarf: Fehlertexte unter dem Titel, Rückfrage bei „Discard all“ mit geänderten Vorschlägen.
 - Muster: Dialog M mit Auswahlliste (Zeile = Häkchen, Titel und Auftrag direkt bearbeitbar), Fußleiste rechts mit primär ganz rechts.
 - Akzent: keiner.
 
 ## Aufbau
-Kopf: „Suggested sub-items“, Knoten „<Nr> <Titel>“, Schließen-Kreuz. Hinweiszeile: „<n> suggestions from the AI. Nothing is added to the plan until you add it. Suggestions you do not add stay open.“ Liste: je Vorschlag eine Zeile mit Häkchen („Select suggestion <n>“), Feld „Title“, Feld „Objective“ und Icon-Button „Discard“ (`trash-2`, Name „Discard suggestion <n>“). Fußleiste: links „Select all“ (Textbutton; wechselt zu „Select none“, wenn alle markiert sind) und „Discard all“ (Textbutton), rechts „Close“ und **„Add selected (n)“** (primär). Beim Öffnen sind **alle Vorschläge markiert**.
+Kopf: Titel „Suggested sub-items for <Nr> <Titel>“, Schließen-Kreuz. Hinweiszeile: „<n> suggestions from the AI. Nothing is added to the plan until you add it. Suggestions you do not add stay open.“ Liste: je Vorschlag eine Zeile mit Häkchen („Select suggestion <n>“), Feld „Title“, Feld „Objective“ und Icon-Button „Discard“ (`trash-2`, Name „Discard suggestion <n>“). Fußleiste: links die Checkbox „Select all“ mit Zähler „<k> of <n> selected“ (Zustand gemischt, wenn nur ein Teil markiert ist; Klick markiert alle bzw. entfernt alle Häkchen) und „Discard all“, rechts „Close“ und **„Add selected (n)“** (primär). Beim Öffnen sind **alle Vorschläge markiert**.
 
 ## Angezeigte Daten
 | Element | Inhalt | Quelle | Hinweise |
 |---|---|---|---|
-| Kopf | „Suggested sub-items“, „<Nr> <Titel>“ | Knoten | – |
+| Kopf | „Suggested sub-items for <Nr> <Titel>“ | Knoten | – |
 | Hinweiszeile | siehe Aufbau; n aktualisiert sich | Vorschlagsliste der Instanz | zeigt Vorschläge in jedem Fenster der Instanz (REQ-071) |
 | Vorschlag | Häkchen, Feld „Title (required)“, Feld „Objective“ (vorbelegt mit KI-Vorschlag), „Discard“ | Vorschlag | Reihenfolge der KI |
 
@@ -39,7 +39,7 @@ Kopf: „Suggested sub-items“, Knoten „<Nr> <Titel>“, Schließen-Kreuz. Hi
 | Aktion | Auslöser | Voraussetzung / Rolle | Ergebnis bei Erfolg | Ergebnis bei Fehler | Navigation danach |
 |---|---|---|---|---|---|
 | Add selected (n) | Primärbutton ganz rechts (Tastatur: Strg/Cmd+Enter; Enter im Feld „Title“ macht keinen Zeilenwechsel und löst nichts aus) | n ≥ 1 markiert, alle markierten Titel gültig | Die markierten Knoten werden **in Reihenfolge der Vorschläge** als letzte Kinder angelegt (Status „No result yet“, leerer Chat; REQ-038/-039); sie verschwinden aus der Liste; **nicht markierte bleiben offen**; Statusmeldung „Added <n> sub-items“; sind keine mehr offen, schließt der Dialog (Toast „No suggestions left“) | mindestens ein markierter Titel ungültig: nichts wird angelegt, Fokus auf das erste ungültige Feld, Meldung „Fix the titles marked above to add the selection.“; Speichern scheitert: MSG-002; von außen geändert: MSG-005; n = 0: Button `aria-disabled` | bleibt; nach dem letzten Vorschlag UI-003 |
-| Select all / Select none | Textbutton | – | alle Häkchen gesetzt bzw. entfernt (entspricht „Accept all“ nach REQ-040 mit anschließendem „Add selected“) | – | – |
+| Select all | Checkbox „Select all“ mit Zähler („<k> of <n> selected“), Zustand gemischt (`aria-checked="mixed"`) | – | alle Häkchen gesetzt bzw. entfernt (entspricht „Accept all“ nach REQ-040 mit anschließendem „Add selected“) | – | – |
 | Discard (je Vorschlag) | Icon-Button | – | Vorschlag entfernt, ohne Rückfrage; Fokus auf den nächsten Vorschlag | – | – |
 | Discard all | Textbutton | – | alle Vorschläge entfernt; Rückfrage (Größe S: „Discard all suggestions? / Keep / Discard all“) **nur wenn Vorschläge geändert wurden**; danach Dialog schließt | – | UI-003 |
 | Close | Button, Schließen-Kreuz, Esc | – | Dialog schließt, **alle offenen Vorschläge bleiben erhalten** (REQ-037, #125); in UI-003 steht „Show suggestions (n)“ neben „Suggest sub-items“; auch beim Knotenwechsel bleiben sie erhalten | – | UI-003 |

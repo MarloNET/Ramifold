@@ -308,3 +308,4 @@ body.ws{height:100vh;overflow:hidden;display:flex;flex-direction:column}
 .dialog .more-det summary .i{width:16px;height:16px}
 .dialog .more-det .inner{padding:0 14px 8px;font-size:.92rem;color:var(--text-muted)}
 .dialog .more-det.open{background:var(--bg-subtle,#F7F8FA)}
+.ws-result .rhead .btn.icon[aria-disabled=true]{opacity:.4}

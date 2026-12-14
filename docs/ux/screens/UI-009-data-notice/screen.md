@@ -5,7 +5,7 @@
 - Anforderungen: REQ-030, LP-06; AC-REQ-030-01 bis AC-REQ-030-07
 - Rollen: Planer
 - Gerät(e): Desktop ab 1280 px
-- Artefakte: `data-notice.png` (aufgeklappt) und `data-notice-collapsed.png` (Modus Bestätigung; Quellen `.html`, Viewport 1440 px, Look „Werkbank“)
+- Artefakte: `../../redesign/UI-009-data-notice.png` (aufgeklappt) und `../../redesign/UI-009-data-notice-collapsed.png` (Modus Bestätigung; Quellen `.html`, Viewport 1440 px, Look „Werkbank“)
 
 ## Screen-Konzept
 - Hauptaufgabe: Vor der ersten KI-Anfrage verstehen, wohin Inhalte gehen, und das bestätigen.
