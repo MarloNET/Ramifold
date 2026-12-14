@@ -271,7 +271,8 @@ test.describe("DER-54-04 (UI-005 Aktionen): failed save and change from outside"
 
     const banner = panel(page).getByRole("alert");
     await expect(banner).toHaveText(
-      '"Eigenes produktives RAG" was changed outside Ramifold. What this window shows may be out of date. Nothing was saved, and this project is read-only until you restart Ramifold. Copy any text you want to keep now: restarting discards everything that is not saved, including the text in this window. Reloading this window is not enough. Then restart Ramifold in the terminal to load the changed version.',
+      '"Eigenes produktives RAG" was changed outside Ramifold. What this window shows may be out of date. Nothing was saved, and this project is read-only until you restart Ramifold. Copy any text you want to keep now: restarting discards everything that is not saved, including the text in this window. Reloading this window is not enough. Then restart Ramifold in the terminal to load the changed version.' +
+        "Affected: 2 Retrieval",
     );
     await expect(banner.locator("[data-icon]")).toHaveAttribute("data-icon", "error");
     await expect(cards(page)).toHaveCount(3);

@@ -11,12 +11,13 @@ import {
 } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { titleRule, type ValidationRuleName } from "../../../shared/validation-rules";
-import { ApiError, type ApiClient } from "../../api/api-client";
-import { Banner } from "../../components/Banner";
+import { ApiError, isNodeNotFound, type ApiClient } from "../../api/api-client";
+import { Banner, NodeDeletedBanner, ReadOnlyBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { ModalDialog } from "../../components/ModalDialog";
 import { showToast } from "../../components/ToastRegion";
 import { inputStore, suggestionCardKey } from "../../state/input-store";
+import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // UI-005 sub-item suggestions (TechSpec 2.9, screen.md UI-005). loading: while a suggestion request runs for the node,
@@ -45,9 +46,14 @@ import { messages } from "../../text/messages";
 // "Back to node" (task #125, `SuggestionsToggle`): a text button next to the node title while the node has open
 // suggestions and no suggestion request runs for it; it hides the panel and then reads "Show suggestions (n)", which
 // shows it again. Hiding discards nothing: the suggestions stay in the instance and changed cards in the inputStore.
+// read-only (TechSpec 2.12, UI-005 "Zustand read-only"): while the plan is read-only the banner of the panel shows
+// MSG-005, "Accept", "Accept all", "Discard", "Discard all" and "Discard" in the question are `aria-disabled` and do
+// nothing; the cards keep their text to read and copy. server-down (TechSpec 2.2, UI-005): the same actions and "Stop"
+// are `aria-disabled`, the cards keep their text; MSG-013 stands above the header and in the question.
 
 type CardValues = { title: string; objective: string };
 type AcceptEntry = { suggestion: SuggestionDto; values: CardValues };
+type PanelError = { kind: "node-not-found" } | { kind: "message"; text: string };
 
 /** The fields of a card: its window-local input (`stored`, JSON) or else the suggestion. */
 function cardValues(suggestion: SuggestionDto, stored: string): CardValues {
@@ -76,8 +82,10 @@ export function SuggestionsPanel(props: {
   onSuggestionGone: () => void;
   /** `save_failed` after nodes were created: load tree and suggestions anew; the open suggestions, null if not loaded. */
   onPartlyAccepted: () => Promise<readonly SuggestionDto[] | null>;
+  /** MSG-005 while the plan is read-only, null otherwise. */
+  readOnly?: ReadOnlyNotice | null;
 }) {
-  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onDiscarded, onSuggestionGone, onPartlyAccepted } = props;
+  const { api, planId, nodeId, suggestions, running, onStop, onAccepted, onDiscarded, onSuggestionGone, onPartlyAccepted, readOnly = null } = props;
   /** The suggestion being accepted, or null. */
   const [accepting, setAccepting] = useState<string | null>(null);
   /** An "Accept all" request runs. */
@@ -91,10 +99,11 @@ export function SuggestionsPanel(props: {
   // Guards against a second request before the state update renders (double click).
   const acceptingRef = useRef(false);
   const [titleErrors, setTitleErrors] = useState<ReadonlyMap<string, ValidationRuleName>>(new Map());
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PanelError | null>(null);
   const titleInputs = useRef(new Map<string, HTMLInputElement>());
   /** After a card was accepted: the place of the card whose title gets the focus. */
   const focusPlace = useRef<number | null>(null);
+  const serverDown = useServerDown();
 
   useEffect(() => {
     const place = focusPlace.current;
@@ -154,6 +163,10 @@ export function SuggestionsPanel(props: {
       if (!all && created !== undefined) showToast(messages["UI-005.added"](created.number, created.title));
       if (accepted.remaining.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
     } catch (failure) {
+      if (isNodeNotFound(failure)) {
+        setError({ kind: "node-not-found" });
+        return;
+      }
       if (!(failure instanceof ApiError) || failure.body === null) return;
       const { code, details } = failure.body.error;
       if (code === "validation_failed") {
@@ -173,7 +186,7 @@ export function SuggestionsPanel(props: {
             if (remaining?.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
           });
         }
-        setError(errorText(code, details));
+        setError({ kind: "message", text: errorText(code, details) });
       }
     } finally {
       acceptingRef.current = false;
@@ -214,8 +227,12 @@ export function SuggestionsPanel(props: {
       onDiscarded(remaining);
       if (remaining.length === 0) showToast(messages["UI-005.noSuggestionsLeft"]);
     } catch (failure) {
+      if (isNodeNotFound(failure)) {
+        setError({ kind: "node-not-found" });
+        return;
+      }
       if (!(failure instanceof ApiError) || failure.body === null) return;
-      setError(errorText(failure.body.error.code, failure.body.error.details));
+      setError({ kind: "message", text: errorText(failure.body.error.code, failure.body.error.details) });
     } finally {
       acceptingRef.current = false;
       setDiscarding(false);
@@ -237,7 +254,7 @@ export function SuggestionsPanel(props: {
           {messages["UI-003.aiRequestRunning"](running.nodeNumber, running.nodeTitle)}
         </p>
         {onStop !== null && (
-          <button type="button" className="button" onClick={onStop}>
+          <button type="button" className="button" aria-disabled={serverDown || undefined} onClick={() => !serverDown && onStop()}>
             <Icon name="stop" />
             {messages["UI-003.stop"]}
           </button>
@@ -245,8 +262,17 @@ export function SuggestionsPanel(props: {
       </div>
     );
   }
-  if (suggestions === null || suggestions.length === 0) return error === null ? null : <Banner variant="error">{error}</Banner>;
-  const busy = accepting !== null || acceptingAll || discarding;
+  const errorBanner =
+    readOnly !== null ? (
+      <ReadOnlyBanner {...readOnly} />
+    ) : error === null ? null : error.kind === "node-not-found" ? (
+      <NodeDeletedBanner />
+    ) : (
+      <Banner variant="error">{error.text}</Banner>
+    );
+  if (suggestions === null || suggestions.length === 0) return error === null ? null : errorBanner;
+  // Disabled while a request of the panel runs and while the plan is read-only.
+  const busy = accepting !== null || acceptingAll || discarding || readOnly !== null || serverDown;
   return (
     <section className="node-section suggestions" aria-labelledby="suggestions-heading">
       <div className="node-section__head">
@@ -269,7 +295,7 @@ export function SuggestionsPanel(props: {
         </div>
       </div>
       <p className="suggestions__hint">{messages["UI-005.count"](suggestions.length)}</p>
-      {error !== null && <Banner variant="error">{error}</Banner>}
+      {errorBanner}
       {suggestions.map((suggestion, index) => (
         <SuggestionCard
           key={suggestion.suggestionId}
@@ -293,6 +319,7 @@ export function SuggestionsPanel(props: {
         <ModalDialog
           title={messages["UI-005.discardAllTitle"]}
           onClose={() => setConfirmDiscardAll(false)}
+          banner={readOnly === null ? undefined : <ReadOnlyBanner {...readOnly} />}
           footer={
             <>
               <Button className="button" onPress={() => setConfirmDiscardAll(false)} autoFocus>
@@ -300,7 +327,9 @@ export function SuggestionsPanel(props: {
               </Button>
               <Button
                 className="button button--primary"
+                aria-disabled={readOnly !== null || serverDown || undefined}
                 onPress={() => {
+                  if (readOnly !== null || serverDown) return;
                   setConfirmDiscardAll(false);
                   void discard(suggestions.map((suggestion) => suggestion.suggestionId), null);
                 }}
@@ -384,13 +413,12 @@ function SuggestionCard(props: {
   );
 }
 
-/** Text of the banner after a failed accept or discard: MSG-005 for a read-only plan, MSG-004 for a deleted node, else MSG-002. */
+/** Text of the banner after a failed accept or discard: MSG-005 for a read-only plan, else MSG-002. */
 function errorText(code: string, details: unknown): string {
   if (code === "plan_read_only") {
     const planTitle = planReadOnlyDetailsSchema.safeParse(details).data?.planTitle;
     if (planTitle !== undefined) return messages["MSG-005"](planTitle);
   }
-  if (code === "node_not_found") return messages["MSG-004"];
   const cause = code === "save_failed" ? saveFailedDetailsSchema.safeParse(details).data?.cause : undefined;
   return messages["MSG-002"](messages[`MSG-002.${cause ?? "unknown"}`]);
 }

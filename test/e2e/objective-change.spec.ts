@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
 
 // A changed objective is part of the context from the next AI request on and creates no result version (task #84,
 // story #26). AC-REQ-013-01, AC-REQ-013-02; TechSpec 2.4 ("Auftrag ändern"), 2.8 (context), 6 (fake-claude recording).
@@ -96,6 +96,7 @@ async function editObjective(page: Page, objective: string) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await expect(objectiveBlock(page).getByText(objective, { exact: true })).toBeVisible();
+  await expectNoAxeViolations(page);
 }
 
 /** The recorded runs of fake-claude, in order. */

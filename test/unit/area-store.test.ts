@@ -283,3 +283,37 @@ describe("AreaStore: deleting the files of a node (TechSpec 2.4 \"Löschen\", 2.
     vi.restoreAllMocks();
   });
 });
+
+describe("AreaStore.writeExport (TechSpec 2.13, DER-66-02)", () => {
+  const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
+  const planDir = () => path.join(project.dir, ".ramifold", "plans", planId);
+
+  beforeEach(async () => {
+    await writePlanFiles(project.dir, { planId, rootNodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R1N0", title: "RAG", createdAt: "2026-11-03T10:00:00.000Z" });
+  });
+
+  it("writes plans/<planId>/PLAN.md and returns its path relative to the project folder; no temp file left", async () => {
+    const relativePath = await new AreaStore(areaPaths(project.dir)).writeExport(planId, "# RAG\n");
+    expect(relativePath).toBe(`.ramifold/plans/${planId}/PLAN.md`);
+    expect(await fsp.readFile(path.join(project.dir, relativePath), "utf8")).toBe("# RAG\n");
+    expect((await fsp.readdir(planDir())).sort()).toEqual(["PLAN.md", "nodes", "plan.json"]);
+  });
+
+  it("replaces an existing PLAN.md completely, also one changed by hand, with a new file (rename)", async () => {
+    const file = path.join(planDir(), "PLAN.md");
+    await fsp.writeFile(file, "# RAG\n\nvon Hand ergänzt, viel länger als der neue Export\n");
+    const before = await fsp.stat(file);
+    await new AreaStore(areaPaths(project.dir)).writeExport(planId, "# RAG\n");
+    expect(await fsp.readFile(file, "utf8")).toBe("# RAG\n");
+    expect((await fsp.stat(file)).ino).not.toBe(before.ino);
+  });
+
+  it("replaces a link named PLAN.md by the file and never writes to its target", async () => {
+    const target = path.join(project.dir, "outside.md");
+    await fsp.writeFile(target, "outside\n");
+    await fsp.symlink(target, path.join(planDir(), "PLAN.md"));
+    await new AreaStore(areaPaths(project.dir)).writeExport(planId, "# RAG\n");
+    expect(await fsp.readFile(target, "utf8")).toBe("outside\n");
+    expect((await fsp.lstat(path.join(planDir(), "PLAN.md"))).isSymbolicLink()).toBe(false);
+  });
+});

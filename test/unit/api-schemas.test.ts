@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { errorBodySchema, instanceInfoSchema, planListResponseSchema } from "../../src/shared/api-schemas";
+import {
+  errorBodySchema,
+  exportPlanRequestSchema,
+  exportPlanResponseSchema,
+  instanceInfoSchema,
+  planListResponseSchema,
+} from "../../src/shared/api-schemas";
 import { connectedEventSchema, formatSseEvent } from "../../src/shared/sse-events";
 
 describe("apiSchemas", () => {
@@ -33,6 +39,15 @@ describe("apiSchemas", () => {
     expect(errorBodySchema.safeParse({ error: { code: "unsupported_media_type" } }).success).toBe(true);
     expect(errorBodySchema.safeParse({ error: { code: "save_failed", details: { cause: "disk_full" } } }).success).toBe(true);
     expect(errorBodySchema.safeParse({ error: { code: "teapot" } }).success).toBe(false);
+  });
+
+  it("export (TechSpec 2.13): request only `{}`, answer with the path of PLAN.md and the time in UTC", () => {
+    expect(exportPlanRequestSchema.safeParse({}).success).toBe(true);
+    expect(exportPlanRequestSchema.safeParse({ format: "md" }).success).toBe(false);
+    const answer = { relativePath: ".ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1PS/PLAN.md", exportedAt: "2026-11-24T09:42:00.000Z" };
+    expect(exportPlanResponseSchema.parse(answer)).toEqual(answer);
+    expect(exportPlanResponseSchema.safeParse({ ...answer, exportedAt: "2026-11-24 10:42" }).success).toBe(false);
+    expect(exportPlanResponseSchema.safeParse({ exportedAt: answer.exportedAt }).success).toBe(false);
   });
 });
 

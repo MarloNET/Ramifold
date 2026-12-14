@@ -40,7 +40,9 @@ export function connectEventStream(
   });
   source.addEventListener(SSE_EVENT_AI_REQUEST_FINISHED, (event) => {
     const parsed = aiRequestFinishedEventSchema.safeParse(dataOf(event));
-    if (!parsed.success) return;
+    // Ramifold ends (TechSpec 2.7 "Ramifold geordnet beendet": no reaction, the window is server-down): the running
+    // answer and its live text stay, so server-down shows them as "incomplete" (TechSpec 2.2).
+    if (!parsed.success || parsed.data.cause === "instance_stopped") return;
     store.aiRequestFinished(parsed.data);
     for (const listener of finishedListeners) listener(parsed.data);
   });

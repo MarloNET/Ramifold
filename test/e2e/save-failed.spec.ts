@@ -293,7 +293,7 @@ test("UI-007.error (DER-67-01, DER-67-04): Delete permanently in the read-only a
   await expect(treeRow(page, "2 Retrieval, No result yet")).toHaveCount(0);
 });
 
-test("UI-007.error (DER-67-06): Delete permanently with 500 internal_error → MSG-002 with the cause unknown; 409 plan_read_only shows no MSG-002", async ({
+test("UI-007.error (DER-67-06): Delete permanently with 500 internal_error → MSG-002 with the cause unknown; 409 plan_read_only shows MSG-005 instead of MSG-002", async ({
   page,
 }) => {
   const nodeUrl = `**/api/plans/${PLAN.planId}/nodes/${ID.n2}`;
@@ -309,14 +309,15 @@ test("UI-007.error (DER-67-06): Delete permanently with 500 internal_error → M
   await expect(treeRow(page, "2 Retrieval, No result yet")).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // MSG-005 (read-only plan) follows with its task; MSG-002 must not stand in for it (TechSpec 2.0).
+  // A read-only plan shows MSG-005 (task #140); MSG-002 must not stand in for it (TechSpec 2.0).
   await page.unrouteAll();
   await failOnce(page, nodeUrl, "DELETE", 409, { code: "plan_read_only" });
   const answer = page.waitForResponse((response) => response.request().method() === "DELETE");
   await deletePermanently.click();
   expect((await answer).status()).toBe(409);
   await expect(deletePermanently).not.toHaveAttribute("aria-busy", "true");
-  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.getByRole("alert")).toContainText("was changed outside Ramifold.");
+  await expect(dialog.getByRole("alert")).not.toContainText("Your change was not saved.");
   await expect(treeRow(page, "2 Retrieval, No result yet")).toBeVisible();
 });
 

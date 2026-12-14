@@ -44,6 +44,50 @@ jobs:
           path: playwright-report/
           retention-days: 14
 
+  no-transfer-no-credentials:
+    # REQ-061 and REQ-059 with the simulated agent (issue #147, TechSpec 5): the E2E suite in a network namespace with
+    # packet capture, then gitleaks and a search for the invented check value in ANTHROPIC_API_KEY over every .ramifold/.
+    name: No transfer, no credentials (E2E in network namespace, gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Chromium for Playwright, tcpdump and gitleaks
+        run: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium
+          command -v tcpdump || sudo apt-get install -y --no-install-recommends tcpdump
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Allow the Chromium sandbox (Ubuntu 24.04 restricts unprivileged user namespaces)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: E2E run in a network namespace with capture, then scan of the Ramifold areas
+        run: |
+          set -euo pipefail
+          # Invented check value in the format of an Anthropic API key, new for every run; never a real credential.
+          ANTHROPIC_API_KEY="sk-ant-api03-$(node -e "process.stdout.write(require('node:crypto').randomBytes(93).toString('base64url').replace(/[-_]/g, 'x').slice(0, 93))")AA"
+          export ANTHROPIC_API_KEY
+          export TMPDIR="$RUNNER_TEMP/projects" RAMIFOLD_TEST_KEEP_PROJECTS=1
+          # Test steps run git commit and clone; without an identity git looks up the host name (DNS in the capture).
+          git config --global user.name "Ramifold CI"
+          git config --global user.email ci@example.invalid
+          mkdir -p "$TMPDIR"
+          test/nfr/no-transfer.sh
+          test/nfr/no-credentials.sh "$TMPDIR"
+
   integration:
     name: Integration (${{ matrix.os }})
     strategy:
@@ -61,6 +105,32 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test:integration
+
+  offline:
+    # REQ-056, REQ-064 (task #145): unit, integration and E2E tests in a network namespace without any connection.
+    name: Tests without network (test/nfr/offline.sh)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Allow unprivileged user namespaces (network namespace and Chromium sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: test/nfr/offline.sh
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-offline
+          path: playwright-report/
+          retention-days: 14
 
   start-from-clone:
     name: ./start.sh from a fresh clone

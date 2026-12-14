@@ -68,6 +68,27 @@ describe("MarkdownView", () => {
     expect(render(`[go](${url})`)).toContain(`<a href="${url}" target="_blank" rel="noopener noreferrer">go</a>`);
   });
 
+  it("a corpus of links and images: javascript: never becomes a link, only http:, https:, mailto: in a new tab, images only as links (REQ-060)", () => {
+    const corpus = [
+      '<a href="javascript:alert(1)">html</a> [inline](javascript:alert%282%29) <javascript:alert(3)> [ref][r] [Ref][R2]',
+      "![bad](javascript:alert(4)) ![pic](https://example.com/p.png) [s](https://example.com) [p](http://example.com) [m](mailto:a@example.com)",
+      "",
+      "[r]: javascript:alert(5)",
+      "[R2]: JaVaScRiPt:alert(6)",
+    ].join("\n");
+    const html = render(corpus);
+    expect(html).not.toMatch(/javascript:[^<]*"|<img|<script/i);
+    expect(html).toContain("&lt;a href=&quot;javascript:alert(1)&quot;&gt;html&lt;/a&gt;");
+    const hrefs = [...html.matchAll(/<a ([^>]*)>/g)].map(([, attrs]) => attrs);
+    expect(hrefs.map((attrs) => /href="([^"]*)"/.exec(attrs!)?.[1])).toEqual([
+      "https://example.com/p.png",
+      "https://example.com",
+      "http://example.com",
+      "mailto:a@example.com",
+    ]);
+    for (const attrs of hrefs) expect(attrs).toMatch(/target="_blank".*rel="noopener noreferrer"/);
+  });
+
   it("an image becomes a link with the image symbol and the alt text; no img element (DER-34-01)", () => {
     const html = render("Sketch: ![Architektur](https://example.com/a.png)");
     expect(html).not.toContain("<img");

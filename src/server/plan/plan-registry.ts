@@ -4,21 +4,30 @@ import type { AreaStore } from "../area/area-store";
 import type { PlanStamp } from "../area/plan-stamp";
 import type { NodeFile, ResultVersionFile } from "../area/file-schemas";
 import type { LoadedPlan } from "../area/plan-validator";
-import { WriteQueue } from "../area/write-queue";
+import { ExternalChangeError, WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { newId } from "../ids";
 import type { ErrorReporter } from "../observability/error-reporter";
-import { PlanNotFoundError, PlanUnreadableError, SaveFailedError } from "./plan-errors";
+import { PlanNotFoundError, PlanReadOnlyError, PlanUnreadableError, SaveFailedError } from "./plan-errors";
 import { nodeRefOf } from "./tree-model";
 
 // Loaded plans and their runtime state (TechSpec 2.3 "Laden", 3.3 PlanRuntime, REQ-006, REQ-072, REQ-074). A plan is
 // loaded completely at the first listing (or when it is first asked for), checked, and kept until Ramifold ends.
 // An unreadable plan stays unreadable until the restart and is reported exactly once (terminal and error log).
+// A plan whose files were changed from outside (stamp check, TechSpec 2.12) is read-only until the restart, for all
+// windows; it keeps its loaded state and is never loaded again. That is reported nowhere (REQ-063).
 
 const PLAN_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 export type PlanRuntime =
-  | { state: "writable" | "read_only"; planId: string; plan: LoadedPlan; stamp: PlanStamp }
+  | {
+      state: "writable" | "read_only";
+      planId: string;
+      plan: LoadedPlan;
+      stamp: PlanStamp;
+      /** When the change from outside was detected; null while the plan is writable. */
+      detectedAt: string | null;
+    }
   | {
       state: "unreadable";
       planId: string;
@@ -87,6 +96,34 @@ export class PlanRegistry {
   }
 
   /**
+   * GET /api/plans/:planId and GET …/nodes/:nodeId (TechSpec 2.12 "Prüfauftrag beim Öffnen"): like `getLoaded`, and for
+   * a writable plan a check job in the plan's WriteQueue compares the stamp with the files; on a deviation the plan
+   * becomes read-only (`markReadOnly`). The job runs after all jobs enqueued before, so it never falls between an own
+   * write and the refresh of the stamp (FIND-024). A read-only plan is not compared again.
+   */
+  async getChecked(planId: string): Promise<Extract<PlanRuntime, { state: "writable" | "read_only" }>> {
+    const runtime = await this.getLoaded(planId);
+    if (runtime.state === "writable") {
+      await this.writeQueue.run(planId, async () => {
+        if (runtime.state === "writable" && !(await runtime.stamp.matchesDisk())) this.markReadOnly(planId);
+      });
+    }
+    return runtime;
+  }
+
+  /**
+   * The plan was changed from outside (TechSpec 2.12 "Bei Abweichung"): read-only until Ramifold ends, for all windows,
+   * with the time of the detection; the loaded state stays. No terminal line and no error log entry (REQ-063). A plan
+   * already read-only keeps its time.
+   */
+  markReadOnly(planId: string): void {
+    const runtime = this.plans.get(planId);
+    if (runtime === undefined || runtime.state !== "writable") return;
+    runtime.state = "read_only";
+    runtime.detectedAt = isoNow(this.clock);
+  }
+
+  /**
    * POST /api/plans (TechSpec 2.3): writes the root node (`position: "a0"`) and then `plan.json` in one write job of the
    * new plan, then loads the plan with its stamp in the same job, so it is `writable` before the answer. The title is
    * already checked and trimmed (`titleRule`); same titles of several plans are allowed. Not affected by read-only
@@ -125,7 +162,7 @@ export class PlanRegistry {
   async writeNodes(planId: string, nodeId: string, build: (plan: LoadedPlan) => NodeFile[]): Promise<LoadedPlan> {
     const runtime = await this.getLoaded(planId);
     const { plan } = runtime;
-    return this.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
+    return this.write(runtime, nodeId, async (touch) => {
       for (const node of build(plan)) {
         touch(`nodes/${node.id}.json`);
         await this.deps.areaStore.writeNode(planId, node);
@@ -135,7 +172,7 @@ export class PlanRegistry {
         if (node.parentId === null) plan.title = node.title;
       }
       return plan;
-    }).catch(rethrowSaveFailed);
+    });
   }
 
   /**
@@ -155,7 +192,7 @@ export class PlanRegistry {
     const runtime = await this.getLoaded(planId);
     const { plan } = runtime;
     const { areaStore } = this.deps;
-    return this.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
+    return this.write(runtime, nodeId, async (touch) => {
       const nodeIds = select(plan);
       const chatFiles = await areaStore.chatFilesByNode(planId);
       for (const nodeId of nodeIds) {
@@ -174,7 +211,7 @@ export class PlanRegistry {
       }
       await areaStore.syncPlanFolders(planId);
       return plan;
-    }).catch(rethrowSaveFailed);
+    });
   }
 
   /**
@@ -186,13 +223,39 @@ export class PlanRegistry {
   async writeResultVersion(planId: string, nodeId: string, build: (plan: LoadedPlan) => ResultVersionFile): Promise<LoadedPlan> {
     const runtime = await this.getLoaded(planId);
     const { plan } = runtime;
-    return this.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
+    return this.write(runtime, nodeId, async (touch) => {
       const version = build(plan);
       touch(`results/${version.nodeId}/${version.id}.json`);
       await this.deps.areaStore.writeResultVersion(planId, version);
       plan.results.set(version.nodeId, [...(plan.results.get(version.nodeId) ?? []), version]);
       return plan;
-    }).catch(rethrowSaveFailed);
+    });
+  }
+
+  /**
+   * A write job of a loaded plan with `nodeId` as the node of the action (TechSpec 2.0 "Prüfreihenfolge", 2.12, 2.14):
+   * a read-only plan is `409 plan_read_only` without a new comparison, before and inside the job; a stamp deviating
+   * from the files makes the plan read-only and is `409 plan_read_only` with nothing written; a write error becomes
+   * `SaveFailedError` after WriteQueue has reported it.
+   */
+  private async write<T>(
+    runtime: Extract<PlanRuntime, { state: "writable" | "read_only" }>,
+    nodeId: string,
+    job: (touch: (relPath: string) => void) => Promise<T>,
+  ): Promise<T> {
+    const { planId, plan } = runtime;
+    const readOnly = () => new PlanReadOnlyError(planId, plan.title);
+    if (runtime.state === "read_only") throw readOnly();
+    try {
+      return await this.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
+        if (runtime.state === "read_only") throw readOnly();
+        return job(touch);
+      });
+    } catch (error) {
+      if (!(error instanceof ExternalChangeError)) rethrowSaveFailed(error);
+      this.markReadOnly(planId);
+      throw readOnly();
+    }
   }
 
   /** The runtime of a plan, loaded at most once; null if there is no plan folder with `plan.json`. */
@@ -212,7 +275,7 @@ export class PlanRegistry {
     if (loaded === null) return null;
     const { check, stamp } = loaded;
     const runtime: PlanRuntime = check.readable
-      ? { state: "writable", planId, plan: check.plan, stamp }
+      ? { state: "writable", planId, plan: check.plan, stamp, detectedAt: null }
       : {
           state: "unreadable",
           planId,

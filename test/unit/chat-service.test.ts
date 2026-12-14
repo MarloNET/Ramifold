@@ -46,7 +46,8 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
   const chunks: Array<{ windowId: string; event: AiChunkEvent }> = [];
   const specs: AgentRunSpec[] = [];
   let endRun!: (result: AgentRunResult) => void;
-  const planRegistry = { getLoaded: async () => ({ state: "writable" as const, planId: PLAN_ID, plan, stamp: null as never }) };
+  const runtime = { state: "writable" as "writable" | "read_only", planId: PLAN_ID, plan, stamp: null as never, detectedAt: null };
+  const planRegistry = { getLoaded: async () => runtime, markReadOnly: () => undefined };
   const errorReporter = { report: async (report: ErrorReport) => void reports.push(report) };
   const coordinator = new AiRequestCoordinator({
     projectFolder: "/work/project",
@@ -100,7 +101,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
     await vi.waitFor(() => expect(specs).toHaveLength(count + 1));
   };
   const chatLines = () => [...files.values()][0]?.lines ?? [];
-  return { service, coordinator, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines };
+  return { service, coordinator, runtime, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines };
 }
 
 const failed = (cause: Extract<AgentRunResult, { outcome: "failed" }>["cause"]): AgentRunResult => ({
@@ -344,6 +345,76 @@ describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)'
     expect(t.sessions).toEqual([]);
     expect(t.finished).toEqual([expect.objectContaining({ outcome: "complete", saved: false })]);
     expect(t.reports).toEqual([{ kind: "internal_error", detail: "TypeError" }]);
+  });
+
+  it("the plan became read-only during the run (TechSpec 2.12): no further part is appended, saved: false, nothing reported (REQ-063)", async () => {
+    const t = setup();
+    await t.send();
+    const before = [...t.chatLines()];
+    t.runtime.state = "read_only";
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, ["Teil"], SESSION);
+    expect(t.chatLines()).toEqual(before);
+    expect(t.sessions).toEqual([]);
+    expect(t.finished).toEqual([{ ...t.finished[0], outcome: "failed", cause: "external_change", saved: false, reason: null }]);
+    expect(t.reports).toEqual([]);
+  });
+
+  it("DER-64-02: the stamp deviates before parts are appended (TechSpec 2.7, 2.12): the plan becomes read-only, later parts go with saved: false and are never appended, failed external_change, no session entry, nothing reported", async () => {
+    const t = setup();
+    let matches = true;
+    let markedReadOnly = 0;
+    t.runtime.stamp = { matchesDisk: async () => matches, refresh: async () => undefined } as never;
+    t.service["deps"].planRegistry.markReadOnly = () => {
+      markedReadOnly++;
+      t.runtime.state = "read_only";
+    };
+    await t.send();
+    const spec = t.specs[0]!;
+    spec.onText("Teil 1 ");
+    await sleep(CHAT_TEXT_WRITE_INTERVAL_MS + 100);
+    const beforeChange = [...t.chatLines()];
+    expect(beforeChange.map((line) => line.t)).toEqual(["planner_message", "ai_start", "ai_text"]);
+    // The change from outside: the next append finds the deviation.
+    matches = false;
+    spec.onText("Teil 2 ");
+    await sleep(CHAT_TEXT_WRITE_INTERVAL_MS + 100);
+    spec.onText("Teil 3");
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, [], SESSION);
+    expect(t.chatLines()).toEqual(beforeChange);
+    expect(markedReadOnly).toBe(1);
+    expect(t.chunks.map(({ event }) => [event.text, event.saved])).toEqual([
+      ["Teil 1 ", true],
+      ["Teil 2 ", true],
+      ["Teil 3", false],
+    ]);
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", cause: "external_change", saved: false, reason: null })]);
+    expect(t.sessions).toEqual([]);
+    expect(t.reports).toEqual([]);
+  });
+
+  it("DER-64-02: the stamp deviates only at the end: nothing of the answer is appended, failed external_change, no session entry, nothing reported", async () => {
+    const t = setup();
+    t.service["deps"].planRegistry.markReadOnly = () => void (t.runtime.state = "read_only");
+    await t.send();
+    const before = [...t.chatLines()];
+    t.runtime.stamp = { matchesDisk: async () => false, refresh: async () => undefined } as never;
+    await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" }, ["Teil"], SESSION);
+    expect(t.chatLines()).toEqual(before);
+    expect(t.runtime.state).toBe("read_only");
+    expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", cause: "external_change", saved: false, reason: null })]);
+    expect(t.sessions).toEqual([]);
+    expect(t.reports).toEqual([]);
+  });
+
+  it("AC-REQ-074-04: the stamp deviates before the question is appended: 409 plan_read_only, the agent gets no request, nothing written, nothing reported", async () => {
+    const t = setup();
+    t.runtime.stamp = { matchesDisk: async () => false, refresh: async () => undefined } as never;
+    t.service["deps"].planRegistry.markReadOnly = () => void (t.runtime.state = "read_only");
+    await expect(t.send()).rejects.toMatchObject({ code: "plan_read_only" });
+    expect(t.specs).toEqual([]);
+    expect(t.files.size).toBe(0);
+    expect(t.coordinator.running).toBeNull();
+    expect(t.reports).toEqual([]);
   });
 });
 

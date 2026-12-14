@@ -12,7 +12,7 @@ import type { AreaStore } from "../area/area-store";
 import { ChatFileWithoutNewlineError } from "../area/chat-file";
 import type { ChatEventLine } from "../area/file-schemas";
 import type { LoadedChat, LoadedPlan } from "../area/plan-validator";
-import type { WriteQueue } from "../area/write-queue";
+import { ExternalChangeError, type WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, contextFingerprint, contextWithHistory, type ContextNode } from "../context/context-builder";
 import type { ChatEntry } from "../context/history-messages";
@@ -23,7 +23,7 @@ import type { WindowHub } from "../events/window-hub";
 import type { ErrorReporter } from "../observability/error-reporter";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat, type RunningChat } from "./chat-projection";
-import { NodeNotFoundError, NotResendableError, SaveFailedError, ValidationFailedError } from "./plan-errors";
+import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
@@ -71,9 +71,15 @@ type ChatRun = {
   startWritten: boolean;
   /** The writes of the answer during the run, one after another. */
   writes: Promise<void>;
-  /** Why parts are no longer written: the node was deleted, or a write failed (reported once). */
-  stopped: "node_deleted" | "save_failed" | null;
+  /** Why parts are no longer written: the node was deleted, the plan was changed from outside, or a write failed (reported once). */
+  stopped: "node_deleted" | "external_change" | "save_failed" | null;
 };
+
+/**
+ * The plan was changed from outside during the run (TechSpec 2.7 "Änderung von außen erkannt", 2.12): nothing written
+ * from the detection on, no session entry, not reported (the coordinator skips `external_change`).
+ */
+const EXTERNAL_CHANGE: AiRequestEnd = { outcome: "failed", cause: "external_change", saved: false, reason: null };
 
 /** Causes that mean "not sent" when no text part came (TechSpec 2.7 "Ende des Laufs (Chat)"). */
 const NOT_SENT_CAUSES: readonly CauseCode[] = ["not_authenticated", "agent_not_found"];
@@ -84,7 +90,7 @@ export class ChatService {
 
   constructor(
     private readonly deps: {
-      planRegistry: Pick<PlanRegistry, "getLoaded">;
+      planRegistry: Pick<PlanRegistry, "getLoaded" | "markReadOnly">;
       /** The write queue shared with PlanRegistry, so chat writes and other writes of a plan run one after another. */
       writeQueue: Pick<WriteQueue, "write">;
       areaStore: Pick<AreaStore, "createChat" | "appendChat" | "readSessionEntry" | "writeSessionEntry">;
@@ -319,7 +325,7 @@ export class ChatService {
       try {
         if ((await this.writeChat(run, () => lines)) === null) run.stopped = "node_deleted";
       } catch (error) {
-        run.stopped = "save_failed";
+        run.stopped = error instanceof PlanReadOnlyError ? "external_change" : "save_failed";
         await this.reportWriteFailure(run, error);
       }
     });
@@ -348,8 +354,9 @@ export class ChatService {
    * End of the run (TechSpec 2.7 "Ende des Laufs (Chat)"), before the slot is freed: after the writes during the run,
    * the rest of the answer (`ai_start` if not written yet, the unwritten parts) and `ai_end`, or `planner_status
    * not_sent` for `not_authenticated`/`agent_not_found` without a text part (nothing when an `incomplete` answer was
-   * sent again); nothing if the node was deleted, and nothing more after a failed write (`saved: false`). Then the
-   * session entry by the rule of FIND-039.
+   * sent again); nothing if the node was deleted, and nothing more after a failed write (`saved: false`). A change from
+   * outside, found before any append of the run, ends it as `failed` `external_change` without a session entry. Then
+   * the session entry by the rule of FIND-039.
    */
   private async finish(run: ChatRun, result: AgentRunResult): Promise<AiRequestEnd> {
     try {
@@ -357,6 +364,7 @@ export class ChatService {
       run.writeTimer = null;
       await run.writes;
       if (run.stopped === "node_deleted") return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
+      if (run.stopped === "external_change") return EXTERNAL_CHANGE;
       const { outcome, cause } = outcomeOf(run, result);
       let saved = false;
       if (run.stopped === null) {
@@ -378,6 +386,7 @@ export class ChatService {
           }
           saved = true;
         } catch (error) {
+          if (error instanceof PlanReadOnlyError) return EXTERNAL_CHANGE;
           await this.reportWriteFailure(run, error);
         }
       }
@@ -388,8 +397,12 @@ export class ChatService {
     }
   }
 
-  /** A failed write of the answer: WriteQueue reported `save_failed`; an error without errno is `internal_error` with its class (TechSpec 2.14, CR-214-04). */
+  /**
+   * A failed write of the answer: WriteQueue reported `save_failed`; an error without errno is `internal_error` with its
+   * class (TechSpec 2.14, CR-214-04). A write refused for a read-only plan is reported nowhere (REQ-063).
+   */
   private async reportWriteFailure(run: ChatRun, error: unknown): Promise<void> {
+    if (error instanceof PlanReadOnlyError) return;
     if (this.saveFailed(error) === error) {
       const detail = error instanceof Error ? error.constructor.name : "Error";
       await this.deps.errorReporter.report({ kind: "internal_error", detail }).catch(() => undefined);
@@ -415,12 +428,17 @@ export class ChatService {
   /**
    * One write job of the plan's WriteQueue: the node must still exist (else null, nothing written); the first lines of a
    * node create its chat file, later ones are appended to the chat of the node (TechSpec 2.14: earliest `createdAt`,
-   * then smallest `chatId`). The loaded plan takes the lines over after the write. Returns the chat id.
+   * then smallest `chatId`). The loaded plan takes the lines over after the write. Returns the chat id. A read-only plan
+   * and a stamp deviating from the files (the plan becomes read-only) are `PlanReadOnlyError` with nothing written
+   * (TechSpec 2.12).
    */
   private async writeChat(run: ChatRun, build: () => ChatEventLine[]): Promise<string | null> {
     const runtime = await this.deps.planRegistry.getLoaded(run.planId);
     const { plan } = runtime;
-    return this.deps.writeQueue.write(run.planId, runtime.stamp, () => nodeRefOf(plan, run.nodeId), async (touch) => {
+    const readOnly = () => new PlanReadOnlyError(run.planId, plan.title);
+    if (runtime.state === "read_only") throw readOnly();
+    const written = this.deps.writeQueue.write(run.planId, runtime.stamp, () => nodeRefOf(plan, run.nodeId), async (touch) => {
+      if (runtime.state === "read_only") throw readOnly();
       if (!plan.nodes.some((node) => node.id === run.nodeId)) return null;
       const lines = build();
       const chat = plan.chats.get(run.nodeId);
@@ -435,6 +453,11 @@ export class ChatService {
       await this.deps.areaStore.appendChat(run.planId, chat.chatId, lines);
       chat.events.push(...lines);
       return chat.chatId;
+    });
+    return written.catch((error: unknown) => {
+      if (!(error instanceof ExternalChangeError)) throw error;
+      this.deps.planRegistry.markReadOnly(run.planId);
+      throw readOnly();
     });
   }
 

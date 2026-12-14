@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { ChatEntryDto } from "../../src/shared/api-schemas";
 import type { AiRequestInfo } from "../../src/shared/sse-events";
 import { ChatMessageView, formatChatTime } from "../../src/web/screens/workspace/ChatMessageView";
-import { shownChatEntries } from "../../src/web/screens/workspace/ChatSection";
+import { shownChatEntries, withUnsavedAnswer } from "../../src/web/screens/workspace/ChatSection";
 import { NodeHeader } from "../../src/web/screens/workspace/NodeHeader";
 import type { ApiClient } from "../../src/web/api/api-client";
 import { ResultSection } from "../../src/web/screens/workspace/ResultSection";
 import { windowStore } from "../../src/web/state/window-store";
+import { messages } from "../../src/web/text/messages";
 
 // Display units of the node area of UI-003 (task #78): NodeHeader, ResultSection, ChatMessageView; the running
 // indicator in the chat (task #112).
@@ -118,6 +119,67 @@ describe("ResultSection", () => {
     expect(html).toContain(`data-icon="${icon}"`);
     expect(html).toContain("Hybride Suche");
     expect(html).not.toContain("No result yet.");
+  });
+});
+
+describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
+  const result = { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "## Embedding", savedAt: "2026-11-24T10:00:00.000Z" };
+
+  it("DER-62-01: other_window shows MSG-011 with Check again, the lock note, and Edit result and Summarize with AI aria-disabled and described by the note", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="other_window" />);
+    expect(html).toContain(messages["MSG-011"]);
+    expect(html).toContain("Check again");
+    const note = /<span class="result-lock-note" id="([^"]+)"><svg[^>]*data-icon="locked"[^>]*>[\s\S]*?being edited in another window<\/span>/.exec(html);
+    expect(note).not.toBeNull();
+    for (const action of ["Edit result", "Summarize with AI"]) {
+      expect(html).toMatch(new RegExp(`<button type="button" class="button"[^>]*aria-disabled="true" aria-describedby="${note![1]}">[\\s\\S]*?${action}</button>`));
+    }
+    // The saved result stays readable; the MSG-011 banner comes before the head of the section.
+    expect(html).toContain("Embedding");
+    expect(html.indexOf(messages["MSG-011"])).toBeLessThan(html.indexOf('id="result-heading"'));
+  });
+
+  it.each(["free", "mine"] as const)("%s shows no MSG-011, no lock note, and both actions are active", (resultLock) => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock={resultLock} />);
+    expect(html).not.toContain(messages["MSG-011"]);
+    expect(html).not.toContain("being edited in another window");
+    expect(html).not.toContain("aria-disabled");
+  });
+
+  const aiDraft = { draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R1D1", content: "## Draft", createdAt: "2026-11-24T11:00:00.000Z" };
+
+  it.each([
+    ["free", true],
+    ["mine", true],
+    ["other_window", false],
+  ] as const)("FIND-251-03: with an AI draft and %s the notice with Review AI draft shows: %s (TechSpec 2.5: only while free)", (resultLock, shown) => {
+    // UI-003 shows only without an edit of this window, and saving or discarding released its lock (DER-62-05): a mine
+    // from a node detail loaded during the edit is from before the release and counts as free.
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} aiDraft={aiDraft} resultLock={resultLock} />);
+    expect(html.includes(messages["UI-003.aiDraftNotice"])).toBe(shown);
+    expect(html.includes(messages["UI-003.reviewAiDraft"])).toBe(shown);
+  });
+
+  const running = { requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId: NODE.id, nodeNumber: "2", nodeTitle: "Retrieval", kind: "summarize" as const };
+
+  it("DER-62-04: summary_running while the summary runs disables Edit result and Summarize with AI without MSG-011", () => {
+    windowStore.aiRequestStarted(running);
+    try {
+      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="summary_running" />);
+      expect(html).not.toContain(messages["MSG-011"]);
+      expect(html.match(/aria-disabled="true"/g)).toHaveLength(2);
+      expect(html).toMatch(/aria-disabled="true">[\s\S]*?Edit result<\/button>/);
+      expect(html).toMatch(/aria-disabled="true">[\s\S]*?Summarize with AI<\/button>/);
+    } finally {
+      windowStore.aiRequestFinished({ requestId: running.requestId, planId: PLAN_ID, nodeId: NODE.id, kind: "summarize", outcome: "failed", cause: "network", saved: false, reason: null });
+    }
+  });
+
+  it("FIND-251-01: summary_running from the node detail no longer disables the actions once no summary of the node runs (TechSpec 2.10 Ende)", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="summary_running" />);
+    expect(html).not.toContain("aria-disabled");
+    expect(html).not.toContain("AI request running");
+    expect(html).not.toContain(messages["MSG-011"]);
   });
 });
 
@@ -406,5 +468,71 @@ describe("ResultSection after a failed summary (DER-57-03, TechSpec 2.10 UI-003.
       const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} summaryFailure={summaryFailure} />);
       expect(html).not.toContain('role="alert"');
     }
+  });
+});
+
+// MSG-012 (TechSpec 2.7, 2.12; task #142): the mark "not saved" with circle-x at an answer not saved because of a change
+// from outside.
+/** A running answer typed as AI entry, so that spreads keep its fields. */
+const aiAnswer = (text = "") => runningAnswer(text) as Extract<ChatEntryDto, { kind: "ai" }>;
+
+describe("ChatMessageView not saved (DER-64-02, MSG-012)", () => {
+  const notSavedMark = /<p class="chat-message__mark"><span class="status-badge" data-kind="not_saved"><svg[^>]*data-icon="error"[^>]*>.*?<\/svg>not saved – The project was changed outside Ramifold\.<\/span><\/p>/;
+
+  it("an answer ended with external_change shows its text and the mark not saved with the cause, no Send again", () => {
+    const entry = { ...aiAnswer("Lokal nutzbar sind"), status: "complete" as const, resendable: false };
+    const html = renderToStaticMarkup(<ChatMessageView entry={entry} notSaved onSendAgain={() => undefined} />);
+    expect(html).toContain("<p>Lokal nutzbar sind</p>");
+    expect(html).toMatch(notSavedMark);
+    expect(html).not.toContain("Send again");
+  });
+
+  it("while running, live parts with saved: false show the mark not saved below the text", () => {
+    const live = { ...running, requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ03" };
+    windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M3", seq: 1, text: "Erster ", saved: true });
+    expect(renderToStaticMarkup(<ChatMessageView entry={aiAnswer()} running={live} />)).not.toContain('data-kind="not_saved"');
+    windowStore.aiChunk({ requestId: live.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M3", seq: 2, text: "Teil", saved: false });
+    const html = renderToStaticMarkup(<ChatMessageView entry={aiAnswer()} running={live} />);
+    expect(html).toMatch(/<p>Erster Teil<\/p><\/div><p class="chat-message__mark"><span class="status-badge" data-kind="not_saved"><svg[^>]*data-icon="error"[^>]*>.*?<\/svg>not saved<\/span><\/p><div class="chat-message__running"/);
+    windowStore.aiRequestFinished({ requestId: live.requestId, planId: live.planId, nodeId: live.nodeId, kind: "chat", outcome: "complete", cause: null, saved: false, reason: null });
+  });
+
+  it("a saved answer has no mark not saved", () => {
+    const entry = { ...aiAnswer("Text"), status: "complete" as const };
+    expect(renderToStaticMarkup(<ChatMessageView entry={entry} />)).not.toContain("not_saved");
+  });
+});
+
+describe("withUnsavedAnswer (task #142)", () => {
+  const unsaved = { planId: PLAN_ID, nodeId: NODE.id, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M4", text: "Teil 1 Teil 2" };
+
+  it("without an unsaved answer the entries stay", () => {
+    const entries = [question];
+    expect(withUnsavedAnswer(entries, null)).toBe(entries);
+  });
+
+  it("nothing of the answer was saved: it comes after the chat with its live text, not resendable", () => {
+    expect(withUnsavedAnswer([question], unsaved)).toEqual([
+      question,
+      expect.objectContaining({ kind: "ai", id: unsaved.messageId, text: "Teil 1 Teil 2", status: "complete", cause: null, resendable: false }),
+    ]);
+  });
+
+  it("nothing of the answer was saved and the chat ends with the derived answer without id (incomplete): it is replaced", () => {
+    const derived = { ...aiAnswer(), id: null, replyTo: question.id, status: "incomplete" as const, cause: "instance_stopped" as const, resendable: true };
+    expect(withUnsavedAnswer([question, derived], unsaved)).toEqual([
+      question,
+      { ...derived, id: unsaved.messageId, text: "Teil 1 Teil 2", status: "complete", cause: null, resendable: false },
+    ]);
+  });
+
+  it("a saved part of the answer (loaded as incomplete) is replaced in place by the whole live text", () => {
+    const savedPart = { ...aiAnswer("Teil 1 "), id: unsaved.messageId, replyTo: question.id, at: "2026-11-24T10:42:00.000Z", status: "incomplete" as const, cause: "instance_stopped" as const, resendable: true, derived: false };
+    const later = { ...question, id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M5" };
+    expect(withUnsavedAnswer([question, savedPart, later], unsaved)).toEqual([
+      question,
+      { ...savedPart, text: "Teil 1 Teil 2", status: "complete", cause: null, resendable: false },
+      later,
+    ]);
   });
 });

@@ -1,6 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AgentFindingBanner, Banner, BANNER_ICON, ChatIncompleteBanner, SaveFailedBanner, SuggestionsFailedBanner, SummaryFailedBanner } from "../../src/web/components/Banner";
+import {
+  AgentFindingBanner,
+  AiRequestRunningBanner,
+  Banner,
+  BANNER_ICON,
+  ChatIncompleteBanner,
+  ExportedBanner,
+  ReadOnlyBanner,
+  ResultLockedBanner,
+  SaveFailedBanner,
+  SuggestionsFailedBanner,
+  SummaryFailedBanner,
+} from "../../src/web/components/Banner";
+import { ServerDownBanner } from "../../src/web/components/ServerDownBanner";
 import { messages } from "../../src/web/text/messages";
 
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
@@ -56,6 +69,23 @@ describe("AgentFindingBanner", () => {
   });
 });
 
+// MSG-001 on request (TechSpec 2.7 UI-003.error; DER-35-03 to DER-35-05): the finding of a request of this window wins
+// over the start variant of `connected`.
+describe("AgentFindingBanner with a finding of a request", () => {
+  it.each([
+    ["agent_not_found", "Claude Code is not installed. Install Claude Code, then send your message again. If Ramifold still cannot find it, start Ramifold again from a new terminal."],
+    ["agent_too_old", 'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.'],
+    ["not_authenticated", 'Claude Code is not signed in. Open a terminal, run "claude" and sign in, then send your message again.'],
+  ] as const)("shows the variant on request for %s, also over a start finding", (problem, text) => {
+    for (const status of ["ok", "not_found", null] as const) {
+      const html = renderToStaticMarkup(<AgentFindingBanner status={status} problem={problem} />);
+      expect(html.match(/role="alert"/g)).toHaveLength(1);
+      expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+      expect(html).toContain(text.replaceAll('"', "&quot;"));
+    }
+  });
+});
+
 // MSG-007 after a chat answer ended incomplete (TechSpec 2.7 UI-003.error; DER-47-01).
 describe("ChatIncompleteBanner", () => {
   it.each([
@@ -99,6 +129,16 @@ describe("SuggestionsFailedBanner", () => {
   it("Stop (aborted_by_planner) shows no banner", () => {
     expect(renderToStaticMarkup(<SuggestionsFailedBanner cause="aborted_by_planner" />)).toBe("");
   });
+
+  it("unknown after an error of the saving at the end (DER-67-08, N-26): MSG-015 with the short text of unknown", () => {
+    const html = renderToStaticMarkup(<SuggestionsFailedBanner cause="unknown" />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(
+      "The AI request failed. Cause: An unknown error occurred. Details are in the terminal and the error log. The plan is unchanged. Try again.",
+    );
+  });
 });
 
 // MSG-016 after a failed summary (TechSpec 2.10 UI-003.error / UI-004.error; DER-57-03).
@@ -134,6 +174,16 @@ describe("SummaryFailedBanner", () => {
   it("Stop (aborted_by_planner) shows no banner", () => {
     expect(renderToStaticMarkup(<SummaryFailedBanner cause="aborted_by_planner" />)).toBe("");
   });
+
+  it("unknown after an error of the saving at the end (DER-67-08, N-26): MSG-016 with the short text of unknown", () => {
+    const html = renderToStaticMarkup(<SummaryFailedBanner cause="unknown" />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-variant="error"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(
+      "The AI request failed. Cause: An unknown error occurred. Details are in the terminal and the error log. Your draft and the saved result are unchanged. Try again.",
+    );
+  });
 });
 
 // MSG-002 after a failed write (TechSpec 2.0, 2.16; DER-67-01, DER-67-06): error banner with circle-x and the short
@@ -151,5 +201,86 @@ describe("SaveFailedBanner", () => {
     expect(html).toContain('data-variant="error"');
     expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
     expect(html).toContain(`Your change was not saved. Cause: ${shortText} Your input is still here; you can try again.`);
+  });
+});
+
+// MSG-011 in UI-003.permission (TechSpec 2.5, 2.16; DER-62-01, DER-62-02).
+describe("ResultLockedBanner", () => {
+  it("is an info banner with the text of MSG-011 and the button Check again with refresh-cw", () => {
+    const html = renderToStaticMarkup(<ResultLockedBanner onCheckAgain={() => undefined} />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('data-variant="info"');
+    expect(html).toContain(
+      "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
+    );
+    expect(html).toMatch(/<button type="button" class="button"><svg[^>]*data-icon="check-again"[^>]*>[\s\S]*Check again<\/button>/);
+  });
+});
+
+// MSG-005 in the state "read-only" (TechSpec 2.12, 2.16; task #140): error banner (`role="alert"`, `circle-x`) with the
+// title of the plan, and "Affected: <number> <title>" when the rejected action was about a node.
+describe("ReadOnlyBanner", () => {
+  const text = messages["MSG-005"]("Eigenes produktives RAG");
+
+  it("shows MSG-005 with the title of the plan as an error banner", () => {
+    const html = renderToStaticMarkup(<ReadOnlyBanner planTitle="Eigenes produktives RAG" affected={null} />);
+    expect(html).toContain('role="alert"');
+    expect(html.match(/data-icon="([^"]+)"/g)).toEqual(['data-icon="error"']);
+    expect(html).toContain(text.replaceAll('"', "&quot;"));
+    expect(html).not.toContain("Affected");
+  });
+
+  it.each([
+    [{ number: "2", title: "Retrieval" }, "Affected: 2 Retrieval"],
+    [{ number: null, title: "Eigenes produktives RAG" }, "Affected: Eigenes produktives RAG"],
+  ])("names the node of the rejected action %o", (affected, line) => {
+    const html = renderToStaticMarkup(<ReadOnlyBanner planTitle="Eigenes produktives RAG" affected={affected} />);
+    expect(html).toContain(line);
+  });
+});
+
+// MSG-010 after the export (TechSpec 2.13, 2.16 AL-03; DER-66-01): success banner (`role="status"`) without a symbol,
+// with the path and "Dismiss".
+describe("ExportedBanner", () => {
+  it("shows MSG-010 with the path as a success banner without symbol and a Dismiss button", () => {
+    const html = renderToStaticMarkup(<ExportedBanner relativePath=".ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1PS/PLAN.md" onDismiss={() => undefined} />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('data-variant="success"');
+    expect(html).not.toContain("data-icon");
+    expect(html).toContain("Exported to .ramifold/plans/01JDQ7Z8M3A6Y2W4X5V7T9R1PS/PLAN.md. Each export overwrites this file.");
+    expect(html).toMatch(/<button type="button" class="button">Dismiss<\/button>/);
+  });
+});
+
+describe("ServerDownBanner (MSG-013, TechSpec 2.2)", () => {
+  const MSG_013 =
+    "Ramifold is no longer running. Start it again in the terminal, then reload this window or open the address it shows. This window does not reconnect by itself, even if Ramifold starts again on the same port. Text you typed stays in this window; copy it before you reload or close it.";
+
+  it("is an error alert with circle-x, the wording of Design v0.4.6 and no close button", () => {
+    const html = renderToStaticMarkup(<ServerDownBanner />);
+    expect(messages["MSG-013"]).toBe(MSG_013);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-icon="error"');
+    expect(html).toContain(MSG_013);
+    expect(html).not.toContain("<button");
+  });
+
+  it("stands in its full-width container above the header in the window", () => {
+    expect(renderToStaticMarkup(<ServerDownBanner window />)).toMatch(/^<div class="server-down-banner"><div class="banner" data-variant="error" role="alert">/);
+    expect(renderToStaticMarkup(<ServerDownBanner />)).toMatch(/^<div class="banner"/);
+  });
+});
+
+describe("AiRequestRunningBanner (MSG-003, TechSpec 2.7 UI-003.disabled)", () => {
+  it.each([
+    ["message", "2.2", "AI request running in 2.2 Embedding-Modell. Your message was not sent."],
+    ["request", "2.2", "AI request running in 2.2 Embedding-Modell. Your request was not sent."],
+    ["request", null, "AI request running in Embedding-Modell. Your request was not sent."],
+  ] as const)("variant %s, number %s: warning banner with role alert and the wording of MSG-003", (variant, nodeNumber, text) => {
+    const html = renderToStaticMarkup(<AiRequestRunningBanner variant={variant} nodeNumber={nodeNumber} nodeTitle="Embedding-Modell" />);
+    expect(html).toContain('data-variant="warn"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-icon="warning"');
+    expect(html).toContain(text);
   });
 });

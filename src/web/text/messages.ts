@@ -7,14 +7,21 @@ export const messages = {
   "AppHeader.dataNotice": "Data notice",
   "AppHeader.simulatedAi": "Simulated AI",
   "AppHeader.simulatedAiTooltip": "AI answers are simulated and do not come from a real AI.",
+  "AppHeader.readOnly": "Read-only",
   "AppHeader.breadcrumb": "Breadcrumb",
   "AppHeader.projects": "Projects",
+  "AppHeader.export": "Export",
+  "Banner.dismiss": "Dismiss",
 
-  // MSG-001, variants after the start (finding of `connected`); the variants on request follow with task #98.
+  // MSG-001, variants after the start (finding of `connected`) and on request (`409 agent_unavailable`, chat `not_sent`);
+  // "too old" is the same text at the start and on request.
   "MSG-001.startNotFound":
     "Claude Code was not found. Install Claude Code, then send your message again. If Ramifold still cannot find it, start Ramifold again from a new terminal. Planning without AI still works.",
   "MSG-001.tooOld":
     'Claude Code is too old. Ramifold needs version v2.1.248 or newer. Planning without AI still works. To use AI, open a terminal and run "claude update", then send your message again.',
+  "MSG-001.notInstalled":
+    "Claude Code is not installed. Install Claude Code, then send your message again. If Ramifold still cannot find it, start Ramifold again from a new terminal.",
+  "MSG-001.notSignedIn": 'Claude Code is not signed in. Open a terminal, run "claude" and sign in, then send your message again.',
 
   // MSG-002 with the short text of its cause (uiux-design.md "Ursachen beim Speichern", KL-01; `unknown` KL-04). Every
   // short text ends with its own full stop, which is the one after "<cause>".
@@ -24,18 +31,33 @@ export const messages = {
   "MSG-002.disk_full": "The disk is full.",
   "MSG-002.file_system_error": "A file system error occurred. Details are in the terminal and the error log.",
   "MSG-002.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
-  // MSG-005 (read-only, TechSpec 2.12) with the title of the plan; the line "Affected: …" follows with task #139.
+  // MSG-003 (REQ-069, TechSpec 2.7 UI-003.disabled) with number and title of the node of the running request: "message"
+  // after "Send", "request" after "Suggest sub-items" and "Summarize with AI".
+  "MSG-003.message": (number: string | null, title: string) =>
+    `AI request running in ${number === null ? title : `${number} ${title}`}. Your message was not sent.`,
+  "MSG-003.request": (number: string | null, title: string) =>
+    `AI request running in ${number === null ? title : `${number} ${title}`}. Your request was not sent.`,
+  // MSG-005 (read-only, TechSpec 2.12) with the title of the plan, and the line "Affected: …" when the rejected action
+  // was about a node (the root without number).
   "MSG-005": (planTitle: string) =>
     `"${planTitle}" was changed outside Ramifold. What this window shows may be out of date. Nothing was saved, and this project is read-only until you restart Ramifold. Copy any text you want to keep now: restarting discards everything that is not saved, including the text in this window. Reloading this window is not enough. Then restart Ramifold in the terminal to load the changed version.`,
+  "MSG-005.affected": (number: string | null, title: string) => (number === null ? `Affected: ${title}` : `Affected: ${number} ${title}`),
   "MSG-004": "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
   // MSG-007 (only chat messages) with the short text of its cause (MSG-015.<code>), which ends with its own full stop.
   "MSG-007": (cause: string) => `The AI answer is incomplete. Cause: ${cause} Your message is kept; use "Send again" to ask again.`,
   "MSG-008": "Session was rebuilt from the saved chat history.",
   "MSG-009": "The AI returned no usable suggestions. The plan is unchanged. Try again.",
+  // MSG-010 after the export (TechSpec 2.13) with the path of PLAN.md relative to the project folder.
+  "MSG-010": (relativePath: string) => `Exported to ${relativePath}. Each export overwrites this file.`,
+  "MSG-011":
+    "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
   // "Try again." (H-01, AC-REQ-004-03). The short texts `MSG-015.<code>` are also the causes of MSG-007 and of the marks
   // at chat messages ("incomplete – <cause>").
+  // MSG-013 (server-down, TechSpec 2.2): permanent banner above the header and in open dialogs.
+  "MSG-013":
+    "Ramifold is no longer running. Start it again in the terminal, then reload this window or open the address it shows. This window does not reconnect by itself, even if Ramifold starts again on the same port. Text you typed stays in this window; copy it before you reload or close it.",
   "MSG-015": (cause: string) => `The AI request failed. Cause: ${cause} The plan is unchanged. Try again.`,
   "MSG-015.notAuthenticated":
     'The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.',
@@ -83,6 +105,8 @@ export const messages = {
   "UI-001.columnCreated": "Created",
   "UI-001.untitled": "(untitled)",
   "UI-001.pageTitle": (folderName: string) => `Projects – ${folderName} – Ramifold`,
+  // Prefix of the page title in the state server-down (A-UX-16).
+  "pageTitle.stopped": (title: string) => `Stopped – ${title}`,
   "UI-001.columnActions": "Actions",
   "UI-001.notReadable": "Not readable",
   "UI-001.details": "Details",
@@ -139,6 +163,8 @@ export const messages = {
   "UI-003.nodeDeleted": "Node deleted",
   "UI-003.editResult": "Edit result",
   "UI-003.summarizeWithAi": "Summarize with AI",
+  "UI-003.beingEditedInAnotherWindow": "being edited in another window",
+  "UI-003.checkAgain": "Check again",
   "UI-003.backflow": (children: readonly { number: string; title: string }[]) => {
     const names = children.map((child) => `${child.number} ${child.title}`).join(", ");
     return children.length === 1

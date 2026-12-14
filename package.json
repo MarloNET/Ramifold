@@ -28,7 +28,9 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:perf": "playwright test --config playwright.perf.config.ts",
+    "test:nfr": "vitest run --project nfr --reporter=verbose"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

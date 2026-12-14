@@ -1,11 +1,13 @@
 import {
   abortAiRequestRequestSchema,
+  acquireResultLockRequestSchema,
   acceptSuggestionsRequestSchema,
   discardSuggestionsRequestSchema,
   addNodeRequestSchema,
   confirmConsentRequestSchema,
   createPlanRequestSchema,
   deleteNodeRequestSchema,
+  exportPlanRequestSchema,
   moveNodeRequestSchema,
   releaseResultLockRequestSchema,
   requestSuggestionsRequestSchema,
@@ -24,11 +26,14 @@ import {
   type CreatePlanResponseDto,
   type DeleteNodeResponseDto,
   type DeletionImpactDto,
+  type ExportPlanResponseDto,
   type MoveNodeResponseDto,
   type NodeDetailDto,
   type PlanListResponseDto,
   type PlanViewDto,
+  type ReadOnlyInfoDto,
   type ReleaseResultLockResponseDto,
+  type ResultLockResponseDto,
   type RequestSuggestionsResponseDto,
   type RequestSummaryResponseDto,
   type SaveResultResponseDto,
@@ -42,6 +47,7 @@ import { computeBackflow } from "./backflow";
 import type { ChatService } from "./chat-service";
 import type { ConsentService } from "./consent-service";
 import type { EditLockRegistry } from "./edit-lock-registry";
+import type { ExportService } from "./export-service";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import type { ResultService } from "./result-service";
@@ -57,12 +63,12 @@ import { buildTree, buildTreeDto, latestResultVersion } from "./tree-model";
 export class PlanService {
   constructor(
     private readonly deps: {
-      planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "create">;
+      planRegistry: Pick<PlanRegistry, "list" | "getLoaded" | "getChecked" | "create">;
       treeEditService: Pick<
         TreeEditService,
         "addChild" | "rename" | "changeObjective" | "moveSibling" | "deletionImpact" | "deleteSubtree"
       >;
-      resultService: Pick<ResultService, "saveResult" | "releaseResultLock">;
+      resultService: Pick<ResultService, "saveResult" | "acquireResultLock" | "resultLock" | "releaseResultLock">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
       chatService: Pick<ChatService, "sendMessage" | "resendMessage" | "chatView" | "previewContext">;
@@ -70,6 +76,7 @@ export class PlanService {
       summaryService: Pick<SummaryService, "requestSummary">;
       aiDraftStore: Pick<AiDraftStore, "get" | "nodeIdsWithDraft">;
       editLockRegistry: Pick<EditLockRegistry, "view">;
+      exportService: Pick<ExportService, "export">;
     },
   ) {}
 
@@ -79,13 +86,20 @@ export class PlanService {
   }
 
   /**
-   * GET /api/plans/:planId (TechSpec 2.3, v0.15, N-10): the loaded plan with its tree in tree order; `getLoaded` throws
-   * `PlanNotFoundError` (404) or `PlanUnreadableError` (409). The stamp check when opening (`readOnly`, TechSpec 2.12)
-   * follows with task #139; until then `readOnly` is null.
+   * GET /api/plans/:planId (TechSpec 2.3, v0.15, N-10): the loaded plan with its tree in tree order; `getChecked` throws
+   * `PlanNotFoundError` (404) or `PlanUnreadableError` (409). The stamp check when opening (TechSpec 2.12): a change from
+   * outside is still `200`, with `readOnly` and the loaded state from memory.
    */
   async openPlan(planId: string): Promise<PlanViewDto> {
-    const { plan } = await this.deps.planRegistry.getLoaded(planId);
-    return { planId, title: plan.title, createdAt: plan.createdAt, readOnly: null, nodes: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)) };
+    const runtime = await this.deps.planRegistry.getChecked(planId);
+    const { plan } = runtime;
+    return {
+      planId,
+      title: plan.title,
+      createdAt: plan.createdAt,
+      readOnly: readOnlyInfo(runtime),
+      nodes: buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)),
+    };
   }
 
   /**
@@ -139,18 +153,32 @@ export class PlanService {
 
   /**
    * POST /api/plans/:planId/nodes/:nodeId/results (TechSpec 2.5): checks the body (schema → 400) and saves the result
-   * as a new version.
+   * of window `windowId` as a new version.
    */
-  async saveResult(planId: string, nodeId: string, body: unknown): Promise<SaveResultResponseDto> {
-    return this.deps.resultService.saveResult(planId, nodeId, saveResultRequestSchema.parse(body));
+  async saveResult(planId: string, nodeId: string, windowId: string, body: unknown): Promise<SaveResultResponseDto> {
+    return this.deps.resultService.saveResult(planId, nodeId, windowId, saveResultRequestSchema.parse(body));
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): checks the body `{}` (schema → 400) and takes the
+   * lock of the result for window `windowId`.
+   */
+  async acquireResultLock(planId: string, nodeId: string, windowId: string, body: unknown): Promise<ResultLockResponseDto> {
+    acquireResultLockRequestSchema.parse(body);
+    return this.deps.resultService.acquireResultLock(planId, nodeId, windowId);
+  }
+
+  /** GET /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5, "Check again"): the lock from the view of `windowId`. */
+  async getResultLock(planId: string, nodeId: string, windowId: string): Promise<ResultLockResponseDto> {
+    return this.deps.resultService.resultLock(planId, nodeId, windowId);
   }
 
   /**
    * DELETE /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): checks the body (schema → 400) and ends the
-   * edit; with `discardAiDraftId` the AI draft it started from is removed.
+   * edit of window `windowId`, which frees its lock; with `discardAiDraftId` the AI draft it started from is removed.
    */
-  async releaseResultLock(planId: string, nodeId: string, body: unknown): Promise<ReleaseResultLockResponseDto> {
-    await this.deps.resultService.releaseResultLock(planId, nodeId, releaseResultLockRequestSchema.parse(body));
+  async releaseResultLock(planId: string, nodeId: string, windowId: string, body: unknown): Promise<ReleaseResultLockResponseDto> {
+    await this.deps.resultService.releaseResultLock(planId, nodeId, windowId, releaseResultLockRequestSchema.parse(body));
     return {};
   }
 
@@ -158,12 +186,13 @@ export class PlanService {
    * GET /api/plans/:planId/nodes/:nodeId (TechSpec 2.4, 2.5): node with number, objective, current result and chat as
    * saved in the files, with the running chat request of the node (`running`, TechSpec 2.7), the backflow note
    * computed on every load (`computeBackflow`, REQ-046), the open suggestions of the instance (TechSpec 2.9), the AI
-   * draft of the instance, `resultLock` (so far only `summary_running` or `free`) and the running AI request if it
-   * concerns the node; `NodeNotFoundError` (404) for an unknown node. The stamp check when opening (`readOnly`) follows
-   * with its task; until then it has its empty value.
+   * draft of the instance, `resultLock` from the view of window `windowId` (TechSpec 2.5) and the running AI request if it
+   * concerns the node; `NodeNotFoundError` (404) for an unknown node. The stamp check when opening (TechSpec 2.12) as
+   * for `openPlan`: `readOnly` with the loaded state from memory.
    */
-  async openNode(planId: string, nodeId: string): Promise<NodeDetailDto> {
-    const { plan } = await this.deps.planRegistry.getLoaded(planId);
+  async openNode(planId: string, nodeId: string, windowId: string): Promise<NodeDetailDto> {
+    const runtime = await this.deps.planRegistry.getChecked(planId);
+    const { plan } = runtime;
     const tree = buildTree(plan);
     const treeNode = tree.find((node) => node.id === nodeId);
     const file = plan.nodes.find((node) => node.id === nodeId);
@@ -187,9 +216,9 @@ export class PlanService {
       chat: this.deps.chatService.chatView(planId, nodeId, plan.chats.get(nodeId) ?? null),
       aiDraft: this.deps.aiDraftStore.get(planId, nodeId),
       suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),
-      resultLock: this.deps.editLockRegistry.view(planId, nodeId),
+      resultLock: this.deps.editLockRegistry.view(planId, nodeId, windowId),
       aiRequest: running?.planId === planId && running.nodeId === nodeId ? running : null,
-      readOnly: null,
+      readOnly: readOnlyInfo(runtime),
     };
   }
 
@@ -251,6 +280,15 @@ export class PlanService {
     return this.deps.chatService.previewContext(planId, nodeId);
   }
 
+  /**
+   * POST /api/plans/:planId/export (TechSpec 2.13): checks the body `{}` (schema → 400) and writes PLAN.md anew from
+   * the saved state; `200` with the path relative to the project folder and the export time.
+   */
+  async exportPlan(planId: string, body: unknown): Promise<ExportPlanResponseDto> {
+    exportPlanRequestSchema.parse(body);
+    return this.deps.exportService.export(planId);
+  }
+
   /** GET /api/consent (TechSpec 2.11): whether the data notice is confirmed in this project folder. */
   async getConsent(): Promise<ConsentDto> {
     return { confirmed: await this.deps.consentService.isConfirmed() };
@@ -275,4 +313,9 @@ export class PlanService {
     await this.deps.aiRequestCoordinator.abort(requestId);
     return {};
   }
+}
+
+/** `ReadOnlyInfo` of a loaded plan (TechSpec 2.3, 2.12): null while it is writable. */
+function readOnlyInfo(runtime: { state: "writable" | "read_only"; detectedAt: string | null }): ReadOnlyInfoDto | null {
+  return runtime.state === "read_only" && runtime.detectedAt !== null ? { cause: "external_change", detectedAt: runtime.detectedAt } : null;
 }

@@ -297,6 +297,8 @@ const sessionEntry = (sessionId: string) => ({
 });
 const sessionsFile = () => path.join(projectFolder, ".ramifold", "local", "sessions.json");
 const readSessions = async () => (JSON.parse(await fsp.readFile(sessionsFile(), "utf8")) as { sessions: Record<string, unknown> }).sessions;
+const LOCK_WINDOW = "01JDQ7Z8M3A6Y2W4X5V7T9R8W1";
+const OTHER_WINDOW = "01JDQ7Z8M3A6Y2W4X5V7T9R8W2";
 const draft = (content: string) => ({ draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R8D1", content, createdAt: "2026-11-04T10:00:00.000Z" });
 
 describe("DELETE /api/plans/:planId/nodes/:nodeId – runtime data and running AI request (task #87)", () => {
@@ -314,6 +316,8 @@ describe("DELETE /api/plans/:planId/nodes/:nodeId – runtime data and running A
     for (const nodeId of [ID.n1, ID.chunking, ID.reranking]) t.aiDraftStore.set(PLAN_ID, nodeId, draft(`draft ${nodeId}`));
     for (const nodeId of [ID.n1, ID.n2, ID.embedding]) t.suggestionStore.replace(PLAN_ID, nodeId, [{ title: "Vorschlag", objective: "" }]);
     for (const nodeId of [ID.n3, ID.embedding]) t.editLockRegistry.setSummaryRunning(PLAN_ID, nodeId);
+    // Window locks (task #136): one in the subtree, one outside it.
+    for (const nodeId of [ID.reranking, ID.n1]) t.editLockRegistry.acquire(PLAN_ID, nodeId, LOCK_WINDOW);
     const n1Suggestions = t.suggestionStore.list(PLAN_ID, ID.n1);
 
     expect((await remove(t, ID.n2)).statusCode).toBe(200);
@@ -322,11 +326,12 @@ describe("DELETE /api/plans/:planId/nodes/:nodeId – runtime data and running A
     for (const nodeId of subtree) {
       expect(t.aiDraftStore.get(PLAN_ID, nodeId)).toBeNull();
       expect(t.suggestionStore.list(PLAN_ID, nodeId)).toEqual([]);
-      expect(t.editLockRegistry.view(PLAN_ID, nodeId)).toBe("free");
+      expect(t.editLockRegistry.view(PLAN_ID, nodeId, OTHER_WINDOW)).toBe("free");
     }
     expect(t.aiDraftStore.get(PLAN_ID, ID.n1)).toEqual(draft(`draft ${ID.n1}`));
     expect(t.suggestionStore.list(PLAN_ID, ID.n1)).toEqual(n1Suggestions);
-    expect(t.editLockRegistry.view(PLAN_ID, ID.n3)).toBe("summary_running");
+    expect(t.editLockRegistry.view(PLAN_ID, ID.n3, OTHER_WINDOW)).toBe("summary_running");
+    expect(t.editLockRegistry.view(PLAN_ID, ID.n1, OTHER_WINDOW)).toBe("other_window");
     // All chats of the subtree, also the second chat of Embedding-Modell; node 1 keeps its entry unchanged.
     expect(await readSessions()).toEqual({ [CHAT.n1]: sessionEntry("s-n1") });
   });

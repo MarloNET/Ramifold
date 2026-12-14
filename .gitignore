@@ -1,4 +1,8 @@
+.claude/worktrees/
+.delivery-tmp/
+.delivery-evidence/
 node_modules/
 dist/
 test-results/
 playwright-report/
+.demo/

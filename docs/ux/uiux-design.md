@@ -71,6 +71,31 @@ Vorhabenliste UI-001 bleibt unverändert (kein Zähler dort); kein Verlauf früh
 
 ### Was sich geändert hat
 Gegenüber 0.4.8: Layout und Dialoge wie oben; neue Aktion „Use in result“; Tastatur Enter statt Strg/Cmd+Enter im Chat; Datenabfluss-Hinweis (UI-009) auf einen Satz mit aufklappbaren Details gekürzt, Inhalt vollständig (REQ-030); UI-004 und UI-005 sind Dialoge. Alle Bilder liegen unter `redesign/`; die PNGs unter `screens/*/` zeigen bis zur Freigabe noch 0.4.8.
+**Version 0.4.8 (Delta):** siehe [`briefing-delta-v0.4.8.md`](briefing-delta-v0.4.8.md): „Stop“ in der Laufanzeige der Zusammenfassung im Abschnitt „Result“ von UI-003 (Klarstellung innerhalb REQ-021, AC-REQ-021-02).
+
+**Version 0.4.7 (Delta):** siehe [`briefing-delta-v0.4.7.md`](briefing-delta-v0.4.7.md): Bedienweg „Summarize with AI“ aus dem Editor UI-004 und erneutes Öffnen eines Knotens mit Ergebnisbearbeitung (Design-Klarstellung innerhalb REQ-073).
+
+**Version 0.4.6 (keine Verhaltensänderung):** Meldungen bei Vorschlägen und Zusammenfassung nennen bei nicht angemeldetem Claude Code jetzt den Schritt zur Anmeldung. *Beispiel:* „The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.“ Alle anderen Ursachen bleiben wie bisher („… Try again.“). Außerdem ein Satz zur Planspalte widerspruchsfrei gemacht: beim Knotenwechsel bleibt der gewählte Zustand erhalten.
+
+**Version 0.4.5 (keine Verhaltensänderung):** Unter 1024 px (starker Zoom) ist der Baum beim Öffnen eines Vorhabens sichtbar („Hide plan“) und bleibt so, wie der Planer ihn gewählt hat. Warnbanner werden Screenreadern wie Fehlerbanner gemeldet.
+
+**Version 0.4.4 (keine Verhaltensänderung):** Die Icon-Tabelle ist jetzt vollständig: jede Stelle mit Symbol hat Symbol und Farbe, jede Stelle ohne Symbol steht ausdrücklich unter „Bewusst ohne Symbol“. Warnbanner (MSG-003, -007, -009) `triangle-alert`; Erfolgsbanner MSG-010 und Toasts kein Symbol; Marke „not saved“ (MSG-012) `circle-x`. Keine neuen Elemente, kein Mockup geändert.
+
+**Version 0.4.3 (keine Verhaltensänderung):** Icon-Zuordnung des Löschdialogs eindeutig: Kopf von UI-007 `triangle-alert` (Warnsymbol, wie im Mockup), Fehlerbanner im Dialog `circle-x`. Weitere Angaben der Icon-Tabelle an die Mockups angeglichen (UI-010, UI-011, „Save as fixed plan“). Keine neuen Elemente, kein Mockup geändert.
+
+**Version 0.4.2 (keine Verhaltensänderung)**, gegenüber 0.4.1 (Commit `e68b12d`), drei Lücken aus Cross-Check und Review:
+- **Icon-Tabelle vollständig (DL-01):** Jedes Symbol steht mit Bedeutung in `DESIGN.md`. Drei Doppelbedeutungen aufgelöst: „Check again“ `refresh-cw` (statt `undo-2`, bleibt „Send again“), „New project“ `folder-plus` (statt `plus`, bleibt „Add child“), „Discard draft“ `file-x` (statt `trash-2`, bleibt „Delete“). „Draft“ im Baum bekam ein kleines Symbol (REQ-062). Umsetzung: nur Einträge in `ICON_MAP`.
+- **Ein Tooltip je Baumzeile (DL-02):** bei gekürztem Titel „<voller Titel> · <Statuswort>“ (z. B. „Embedding-Modell · Concept“), sonst nur das Statuswort.
+- **Zugänglicher Name der Baumzeile (X2 (3)):** feste Reihenfolge „Nummer Titel, Statuswort, Draft, +n, AI running“, nur sichtbare Elemente, z. B. „2.2 Embedding-Modell, Concept, Draft, +3“. Konkretisierung innerhalb REQ-062; keine neuen Elemente, IDs oder Flows.
+- Briefing gekürzt: fünf kritische Annahmen; die übrigen stehen unter „Weitere Annahmen“ (nichts entfernt).
+
+**Version 0.4 (Look „Werkbank“, keine Verhaltensänderung)**, gegenüber 0.3.1 (Commit `7e47484`):
+- **Look und Schriften:** „Werkbank“ (deine Wahl), IBM Plex statt Inter und JetBrains Mono, Lucide statt Material Symbols, Petrol `#0B6073`; frei lizenziert (OFL 1.1, ISC), mitgeliefert ohne CDN (REQ-056).
+- **Mockups und Konzept:** alle Stitch-Mockups durch HTML/PNG ersetzt (neu: UI-006 `default`; Vorher-Bilder: [Stand 0.3.1](https://github.com/MarloNET/Ramifold/tree/7e47484/docs/ux/screens)); Screen-Konzept in jedem `screen.md`.
+- **Baum:** Status als Symbol mit Tooltip, Knotenaktionen als Icon-Zeile, Überschrift „Plan“ entfällt sichtbar, Beispielknoten 2.2.1 neu.
+- Unverändert: Inventar, Flows, Daten, Aktionen, Zustände, Rollen, Wortlaute, Annahmen und Entscheidungen.
+
+**Version 0.3 und 0.3.1** (letzter Stand, den der Owner sah; nach den Cross-Checks, ohne neue Flows oder Screens): Claude-Code-Fehlerfälle mit „not sent“ und „Send again“, Änderung von außen (Erkennung auch beim Öffnen, `PLAN.md` zählt nicht), Datenabfluss-Hinweis, Terminal-Fehler, Abweisungsseite, „Simulated AI“, Seitentitel je Instanz, Baumrolle treegrid.
 
 ### Deine Entscheidungen
 Nur eine: das **Requirements-Delta v0.5** (REQ-075 bis -077 und die Ausnahme zu REQ-073) freigeben. *Empfehlung:* ja, die Abweichung ist klein, bestätigt wird ausdrücklich und nichts Gespeichertes geht verloren.

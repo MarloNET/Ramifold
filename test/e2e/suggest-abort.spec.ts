@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
 
 // Proof that an abort of the coding agent during "Suggest sub-items" is reported and leaves the tree unchanged
 // (task #117, story #47): MSG-015 with cause `agent_exited`, plan data byte-equal before and after the request.
@@ -78,6 +78,7 @@ test("AC-REQ-028-04: the agent aborts during Suggest sub-items; MSG-015 reports 
     .getByRole("alert")
     .filter({ hasText: "The AI request failed. Cause: Claude Code stopped unexpectedly. The plan is unchanged. Try again." });
   await expect(failed).toBeVisible({ timeout: 10_000 });
+  await expectNoAxeViolations(page);
   await expect(failed).toHaveAttribute("data-variant", "error");
   await expect(page.getByRole("region", { name: "Suggested sub-items" })).toHaveCount(0);
 

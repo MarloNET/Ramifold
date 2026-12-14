@@ -64,15 +64,16 @@ async function scan(planDir: string): Promise<Map<string, StampEntry>> {
     } catch {
       return;
     }
-    for (const dirent of dirents) {
-      const relPath = relDir === "" ? dirent.name : `${relDir}/${dirent.name}`;
-      if (isIgnored(relPath)) continue;
-      if (dirent.isDirectory()) await walk(relPath);
-      else {
+    // The entries of a folder are read in parallel, so that the comparison stays within 50 ms for 200 nodes (REQ-053).
+    await Promise.all(
+      dirents.map(async (dirent) => {
+        const relPath = relDir === "" ? dirent.name : `${relDir}/${dirent.name}`;
+        if (isIgnored(relPath)) return;
+        if (dirent.isDirectory()) return walk(relPath);
         const stats = await fsp.lstat(path.join(planDir, relPath)).catch(() => null);
         if (stats !== null) entries.set(relPath, toEntry(stats));
-      }
-    }
+      }),
+    );
   };
   await walk("");
   return entries;

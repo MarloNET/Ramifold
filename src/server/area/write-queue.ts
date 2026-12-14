@@ -7,6 +7,17 @@ import { ChatFileWithoutNewlineError } from "./chat-file";
 // and check jobs when opening run in the order they were enqueued; a job ends only after its stamp is refreshed.
 // Jobs of different plans do not wait for each other.
 
+/**
+ * The stamp of the plan differs from the files before a write job (TechSpec 2.12 "Bei Abweichung"): nothing was
+ * written. Not a write error, so WriteQueue reports nothing (REQ-063); the owner of the job marks the plan read-only.
+ */
+export class ExternalChangeError extends Error {
+  constructor(readonly planId: string) {
+    super(`The files of plan ${planId} were changed from outside.`);
+    this.name = "ExternalChangeError";
+  }
+}
+
 export class WriteQueue {
   private readonly tails = new Map<string, Promise<void>>();
 
@@ -27,17 +38,19 @@ export class WriteQueue {
   }
 
   /**
-   * Write job (TechSpec 2.12): the job announces each path it is about to touch (relative to the plan folder) with
-   * `touch`; afterwards the stamp is refreshed for all of them, also if the job fails midway, so that own writes never
-   * count as a change from outside. The stamp comparison before writing follows with task #139.
+   * Write job (TechSpec 2.12): first the stamp is compared with the files; on a deviation nothing is written and the
+   * job fails with `ExternalChangeError`. Then the job announces each path it is about to touch (relative to the plan
+   * folder) with `touch`; afterwards the stamp is refreshed for all of them, also if the job fails midway, so that own
+   * writes never count as a change from outside. `stamp` is null only when a plan is created.
    */
   write<T>(
     planId: string,
-    stamp: Pick<PlanStamp, "refresh"> | null,
+    stamp: Pick<PlanStamp, "matchesDisk" | "refresh"> | null,
     subject: () => { nodeId: string; nodeNumber: string | null } | null,
     job: (touch: (relPath: string) => void) => Promise<T>,
   ): Promise<T> {
     return this.run(planId, async () => {
+      if (stamp !== null && !(await stamp.matchesDisk())) throw new ExternalChangeError(planId);
       const touched: string[] = [];
       try {
         try {

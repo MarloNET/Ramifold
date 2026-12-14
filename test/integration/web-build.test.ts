@@ -22,6 +22,27 @@ describe("web build", () => {
     expect(actual).toEqual(expected);
   });
 
+  it("contains no URL except the own origin (REQ-056, task #145)", async () => {
+    // Strings in the libraries that are never fetched: XML and JSON schema identifiers and links in error messages.
+    const identifiers = [
+      "http://www.w3.org/",
+      "http://json-schema.org/",
+      "https://json-schema.org/",
+      "https://react.dev/errors/",
+      "https://github.com/syntax-tree/",
+    ];
+    const web = path.join(root, "dist/web");
+    const found: string[] = [];
+    for (const file of await fsp.readdir(web, { recursive: true })) {
+      if (!/\.(html|css|js)$/.test(file)) continue;
+      const text = await fsp.readFile(path.join(web, file), "utf8");
+      for (const [url] of text.matchAll(/https?:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s"'`)]*/gi)) {
+        if (!identifiers.some((prefix) => url.startsWith(prefix))) found.push(`${file}: ${url}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
   it("references the fonts by URL, not as data: URL", async () => {
     const assets = path.join(root, "dist/web/assets");
     const css = (await fsp.readdir(assets)).filter((f) => f.endsWith(".css"));

@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { PlanStamp } from "../../src/server/area/plan-stamp";
+import { writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 
 // TechSpec 2.12 "Datei-Stempel": relative path -> {size, mtimeMs, ctimeMs, ino} for all files under plans/<planId>/,
@@ -82,5 +83,33 @@ describe("PlanStamp", () => {
     } finally {
       await fsp.chmod(path.join(planDir, "nodes"), 0o755);
     }
+  });
+});
+
+// TechSpec 2.12 "Prüfhinweise", REQ-053: the comparison with `stat` takes at most 50 ms for a plan with 200 nodes.
+describe("PlanStamp measurement (TechSpec 2.12, REQ-053)", () => {
+  it("matchesDisk compares a plan with 200 nodes, results and chats in at most 50 ms (95 % of 20 runs)", async () => {
+    const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R2P0";
+    const id = (i: number) => `01JDQ7Z8M3A6Y2W4X5V7T9${String(i).padStart(4, "0")}`;
+    const nodes = Array.from({ length: 200 }, (_, i) => ({ id: id(i), parentId: i === 0 ? null : id(Math.floor((i - 1) / 4)), title: `Node ${i}` }));
+    const createdAt = "2026-11-20T08:00:00.000Z";
+    await writeSeedPlan(project.dir, {
+      planId,
+      createdAt,
+      nodes,
+      results: nodes.slice(0, 100).map((node, i) => ({ id: id(1000 + i), nodeId: node.id, status: "concept" as const, content: "Text", createdAt })),
+      chats: nodes.slice(0, 50).map((node, i) => ({ id: id(2000 + i), nodeId: node.id, createdAt, events: [] })),
+    });
+    const stamp = await PlanStamp.capture(areaPaths(project.dir), planId);
+    expect(stamp.paths()).toHaveLength(351);
+    await stamp.matchesDisk();
+    const durations: number[] = [];
+    for (let run = 0; run < 20; run += 1) {
+      const start = performance.now();
+      await expect(stamp.matchesDisk()).resolves.toBe(true);
+      durations.push(performance.now() - start);
+    }
+    durations.sort((a, b) => a - b);
+    expect(durations[18]!).toBeLessThanOrEqual(50);
   });
 });

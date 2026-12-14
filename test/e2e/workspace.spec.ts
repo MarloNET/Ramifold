@@ -171,7 +171,7 @@ test("UI-003.loading (DER-19-02): Loading plan… in the tree, node area empty; 
 
   const plan = page.getByRole("complementary", { name: "Plan" });
   await expect(plan.getByText("Loading plan…")).toBeVisible();
-  await expect(page.locator("[data-icon]").filter({ visible: true })).toHaveCount(1); // only "Simulated AI"
+  await expect(page.locator("[data-icon]").filter({ visible: true })).toHaveCount(2); // only "Simulated AI" and "Export" (task #148) in the header
   await expect(page.getByRole("main")).toBeEmpty();
   await expect(tree(page)).toHaveCount(0);
   await expectNoAxeViolations(page, "UI-003.loading");
@@ -337,8 +337,10 @@ test("UI-003 keyboard (DER-19-05): one tab stop, arrows, Home/End, Enter opens t
   const retrieval = treeRow(page, "2 Retrieval, Concept");
   const chunking = treeRow(page, "2.1 Chunking, Fixed plan");
 
-  // Header -> tree: one tab stop.
+  // Header -> tree: one tab stop. "Export" (task #148) is the last element of the header.
   await page.getByRole("banner").getByRole("link", { name: "Data notice" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Export", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(root).toBeFocused();
   await page.keyboard.press("Tab");

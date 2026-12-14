@@ -14,12 +14,16 @@ import {
 
 // SSE streams of the windows (TechSpec 2.2). Window ids, `connected` with the running AI request and the finding about
 // Claude Code (2.6), ping, the events `ai_request_started` and `ai_request_finished` to all windows (2.6), and the text
-// parts `ai_chunk` only to the requesting window (2.7, CC-07).
+// parts `ai_chunk` only to the requesting window (2.7, CC-07). Once the stream of a window ended, it reports
+// `windowClosed` to the EditLockRegistry, which releases the locks of the window after 2 s (2.5); ids are never reused.
 
 export type EventStream = {
   write(chunk: string): unknown;
   on(event: "close", listener: () => void): unknown;
 };
+
+/** Told when the SSE stream of a window ended (implemented by EditLockRegistry, TechSpec 2.5). */
+export type WindowClosedListener = { windowClosed(windowId: string): void };
 
 /** Finding about the agent (implemented by AgentGateway). */
 export type AgentFindingSource = {
@@ -38,7 +42,14 @@ export class WindowHub {
   private readonly connected = new Set<string>();
   private aiRequest: AiRequestInfo | null = null;
 
-  constructor(private readonly instance: { instanceId: string; simulated: boolean; agent: AgentFindingSource }) {}
+  constructor(
+    private readonly instance: {
+      instanceId: string;
+      simulated: boolean;
+      agent: AgentFindingSource;
+      editLockRegistry?: WindowClosedListener;
+    },
+  ) {}
 
   /**
    * Registers the stream of a new window and returns the new window id. `connected` follows once the first check of
@@ -53,8 +64,9 @@ export class WindowHub {
     stream.on("close", () => {
       clearInterval(ping);
       clearTimeout(wait);
-      this.windows.delete(windowId);
+      if (!this.windows.delete(windowId)) return;
       this.connected.delete(windowId);
+      this.instance.editLockRegistry?.windowClosed(windowId);
     });
     const waited = new Promise<void>((resolve) => {
       wait = setTimeout(resolve, CONNECTED_WAIT_MS);

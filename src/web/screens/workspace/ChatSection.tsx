@@ -4,9 +4,9 @@ import type { AiRequestInfo } from "../../../shared/sse-events";
 import type { ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { usePlanViewState } from "../../state/plan-view-store";
-import { aiRequestIn, useWindowState, windowStore } from "../../state/window-store";
+import { aiRequestIn, useWindowState, windowStore, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
-import { isConsentRequired } from "./ChatComposer";
+import { agentUnavailableCauseOf, isConsentRequired } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
 
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
@@ -21,7 +21,11 @@ import { ChatMessageView } from "./ChatMessageView";
 // state it has; the answer shows when the node is opened again (the requesting window reloads it).
 // "Send again" (TechSpec 2.7, 2.11; task #116) at the latest entry, if resendable: POST …/chat/resend with the id of the
 // question; if the data notice is not confirmed (also after `409 consent_required`), UI-009 opens first and the resend
-// follows after "Continue"; "Cancel"/ESC sends nothing. After `202` the node is loaded anew like after "Send".
+// follows after "Continue"; "Cancel"/ESC sends nothing. After `202` the node is loaded anew like after "Send";
+// `409 agent_unavailable` shows MSG-001 in the variant on request (task #98).
+// Change from outside (TechSpec 2.7, 2.12, MSG-012; task #142): an own answer that ended with `external_change` is in no
+// file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
+// it was saved) with the mark "not saved".
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;
@@ -50,6 +54,33 @@ export function shownChatEntries(entries: readonly ChatEntryDto[], running: AiRe
   return [...entries, answer];
 }
 
+/**
+ * The entries with the unsaved answer of this window (`windowStore.unsavedAnswers`): it replaces the saved part of the
+ * answer with the same id or, if nothing of it was saved, the derived answer without id that the chat then ends with
+ * (TechSpec 2.7 "Projektion" (b)), else it comes at the end; null leaves the entries as they are.
+ */
+export function withUnsavedAnswer(entries: readonly ChatEntryDto[], unsaved: UnsavedAnswer | null): readonly ChatEntryDto[] {
+  if (unsaved === null) return entries;
+  const answers = entries.filter((entry): entry is Extract<ChatEntryDto, { kind: "ai" }> => entry.kind === "ai");
+  const latest = entries.at(-1);
+  const saved =
+    answers.find((entry) => entry.id === unsaved.messageId) ??
+    answers.find((entry) => entry === latest && entry.derived && entry.id === null);
+  const answer: ChatEntryDto = {
+    kind: "ai",
+    id: unsaved.messageId,
+    replyTo: saved?.replyTo ?? "",
+    text: unsaved.text,
+    at: saved?.at ?? null,
+    status: "complete",
+    cause: null,
+    sessionRebuilt: saved?.sessionRebuilt ?? false,
+    derived: saved?.derived ?? true,
+    resendable: false,
+  };
+  return saved === undefined ? [...entries, answer] : entries.map((entry) => (entry === saved ? answer : entry));
+}
+
 export function ChatSection(props: {
   api: ApiClient;
   nodeId: string;
@@ -68,23 +99,32 @@ export function ChatSection(props: {
   const sendingRef = useRef(false);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const running = aiRequestIn(aiRequest, planId, nodeId);
-  const entries = useMemo(() => shownChatEntries(props.entries, running), [props.entries, running]);
+  const unsaved = useWindowState((s) => s.unsavedAnswers.find((answer) => answer.planId === planId && answer.nodeId === nodeId) ?? null);
+  const entries = useMemo(() => withUnsavedAnswer(shownChatEntries(props.entries, running), unsaved), [props.entries, running, unsaved]);
   /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
   const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));
   const sectionRef = useRef<HTMLElement>(null);
-  const shown = useRef<{ nodeId: string; count: number; liveLength: number; atEnd: boolean } | null>(null);
+  /** `atEnd`: the planner has not scrolled up since the end was last in view; `top`: the last known scroll position. */
+  const shown = useRef<{ nodeId: string; count: number; liveLength: number; atEnd: boolean; top: number } | null>(null);
 
   useLayoutEffect(() => {
     const scroller = scrollContainer(sectionRef.current!);
     const previous = shown.current;
     const opened = previous === null || previous.nodeId !== nodeId;
     const grown = !opened && (entries.length > previous.count || liveLength > previous.liveLength);
-    if (opened || (grown && previous.atEnd)) scroller.scrollTop = scroller.scrollHeight;
-    shown.current = { nodeId, count: entries.length, liveLength, atEnd: isAtEnd(scroller) };
+    const toEnd = opened || (grown && previous.atEnd);
+    if (toEnd) scroller.scrollTop = scroller.scrollHeight;
+    // Content that grows below without a new message (e.g. "Stop" after `202`) moves the end away, but the planner has
+    // not scrolled up: "at the end" stays as it was (issue #262).
+    shown.current = { nodeId, count: entries.length, liveLength, atEnd: toEnd || previous!.atEnd || isAtEnd(scroller), top: scroller.scrollTop };
     // The document scrolls below 1024 px; its scroll events go to the window.
     const target = scroller === document.scrollingElement ? window : scroller;
+    // Only scrolling up leaves the end; a scroll event that comes after such growth (scrollTop unchanged) does not.
     const remember = () => {
-      if (shown.current !== null) shown.current.atEnd = isAtEnd(scroller);
+      const current = shown.current;
+      if (current === null) return;
+      current.atEnd = isAtEnd(scroller) || (current.atEnd && scroller.scrollTop >= current.top);
+      current.top = scroller.scrollTop;
     };
     target.addEventListener("scroll", remember, { passive: true });
     return () => target.removeEventListener("scroll", remember);
@@ -104,6 +144,8 @@ export function ChatSection(props: {
         windowStore.setConsentConfirmed(false);
         setPendingResend(messageId);
       }
+      const agentCause = agentUnavailableCauseOf(error);
+      if (agentCause !== null) windowStore.setAgentProblem(agentCause);
     } finally {
       sendingRef.current = false;
     }
@@ -123,6 +165,7 @@ export function ChatSection(props: {
             <ChatMessageView
               key={entry.id ?? `derived-${index}`}
               entry={entry}
+              notSaved={unsaved !== null && entry.id === unsaved.messageId}
               running={running}
               onStop={onStop}
               onSendAgain={(messageId) => void sendAgain(messageId)}

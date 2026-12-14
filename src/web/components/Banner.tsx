@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import type { CauseCode } from "../../shared/codes";
 import type { SaveFailureCause } from "../api/api-client";
 import type { AgentFindingDto } from "../../shared/sse-events";
+import type { AgentProblem } from "../state/window-store";
+import type { AiRequestRejection } from "../state/plan-view-store";
 import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
 
@@ -33,13 +35,28 @@ const AGENT_FINDING_TEXT: Partial<Record<AgentFindingDto["status"], string>> = {
   too_old: messages["MSG-001.tooOld"],
 };
 
+const AGENT_PROBLEM_TEXT: Record<AgentProblem, string> = {
+  agent_not_found: messages["MSG-001.notInstalled"],
+  agent_too_old: messages["MSG-001.tooOld"],
+  not_authenticated: messages["MSG-001.notSignedIn"],
+};
+
 /**
- * MSG-001 after the start in UI-001 and UI-003 (TechSpec 2.3, 2.16): an error banner for the negative finding of
- * `connected` ("not found", "too old"); `checking` and `ok` show nothing.
+ * MSG-001 in UI-001 and UI-003 (TechSpec 2.3, 2.7, 2.16): an error banner for the finding of a request of this window
+ * (variant on request: "not installed", "too old", "not signed in"), else for the negative finding of `connected` (start
+ * variant "not found", "too old"); `checking` and `ok` without a finding of a request show nothing.
  */
-export function AgentFindingBanner({ status }: { status: AgentFindingDto["status"] | null }) {
-  const text = status === null ? undefined : AGENT_FINDING_TEXT[status];
+export function AgentFindingBanner({ status, problem = null }: { status: AgentFindingDto["status"] | null; problem?: AgentProblem | null }) {
+  const text = problem !== null ? AGENT_PROBLEM_TEXT[problem] : status === null ? undefined : AGENT_FINDING_TEXT[status];
   return text === undefined ? null : <Banner variant="error">{text}</Banner>;
+}
+
+/**
+ * MSG-003 after an AI action while an AI request of the instance runs (TechSpec 2.7 UI-003.disabled, 2.16): warning
+ * banner (`role="alert"`, `triangle-alert`) "AI request running in <Nr> <Titel>. Your message|request was not sent."
+ */
+export function AiRequestRunningBanner({ variant, nodeNumber, nodeTitle }: AiRequestRejection) {
+  return <Banner variant="warn">{messages[`MSG-003.${variant}`](nodeNumber, nodeTitle)}</Banner>;
 }
 
 /**
@@ -74,10 +91,68 @@ export function SummaryFailedBanner({ cause }: { cause: CauseCode }) {
 }
 
 /**
+ * MSG-011 in UI-003.permission (TechSpec 2.5, REQ-071): info banner while the result is being edited in another
+ * window, with "Check again" (`check-again`), which checks the lock anew without reloading; `aria-disabled` while the
+ * window is server-down (TechSpec 2.2).
+ */
+export function ResultLockedBanner({ onCheckAgain, disabled = false }: { onCheckAgain: () => void; disabled?: boolean }) {
+  return (
+    <Banner variant="info">
+      <div className="banner__with-action">
+        <span>{messages["MSG-011"]}</span>
+        <button type="button" className="button" aria-disabled={disabled || undefined} onClick={() => !disabled && onCheckAgain()}>
+          <Icon name="check-again" />
+          {messages["UI-003.checkAgain"]}
+        </button>
+      </div>
+    </Banner>
+  );
+}
+
+/**
  * MSG-002 after a failed write (TechSpec 2.0, 2.16): error banner with the short text of the cause ("Ursachen beim
  * Speichern", KL-01; `unknown` for an unexpected error, KL-04). In the dialogs UI-002, UI-006, UI-007, above the node head
  * of UI-003 and at the top of UI-004; the input stays, and sending again is the retry.
  */
 export function SaveFailedBanner({ cause }: { cause: SaveFailureCause }) {
   return <Banner variant="error">{messages["MSG-002"](messages[`MSG-002.${cause}`])}</Banner>;
+}
+
+/**
+ * MSG-010 after a successful export (TechSpec 2.13, 2.16 AL-03): success banner without a symbol with the path of
+ * PLAN.md relative to the project folder and "Dismiss"; it stays until it is dismissed.
+ */
+export function ExportedBanner({ relativePath, onDismiss }: { relativePath: string; onDismiss: () => void }) {
+  return (
+    <Banner variant="success">
+      <div className="banner__with-action">
+        <span>{messages["MSG-010"](relativePath)}</span>
+        <button type="button" className="button" onClick={onDismiss}>
+          {messages["Banner.dismiss"]}
+        </button>
+      </div>
+    </Banner>
+  );
+}
+
+/** MSG-004 for an action on a node deleted in another window (REQ-071). */
+export function NodeDeletedBanner() {
+  return <Banner variant="error">{messages["MSG-004"]}</Banner>;
+}
+
+/** What MSG-005 names: the plan and the node of the rejected action, null when the state was found on opening. */
+export type ReadOnlyNotice = { planTitle: string; affected: { number: string | null; title: string } | null };
+
+/**
+ * MSG-005 in the state "read-only" (TechSpec 2.12, 2.16): permanent error banner without a close button, above the node
+ * head of UI-003, at the top of UI-004 and in the dialogs UI-005, UI-006, UI-007, UI-010; with "Affected: <number>
+ * <title>" as its own line when the rejected action was about a node.
+ */
+export function ReadOnlyBanner({ planTitle, affected }: ReadOnlyNotice) {
+  return (
+    <Banner variant="error">
+      <p className="banner__line">{messages["MSG-005"](planTitle)}</p>
+      {affected !== null && <p className="banner__line">{messages["MSG-005.affected"](affected.number, affected.title)}</p>}
+    </Banner>
+  );
 }
