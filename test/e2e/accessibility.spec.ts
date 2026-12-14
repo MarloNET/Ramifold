@@ -1,9 +1,8 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { DEFAULT_SEED, UNREADABLE_SEED } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
 
 // Proof of the selected WCAG 2.2 AA criteria of REQ-062 (task #162, TechSpec 2.16 and 5): every flow of Requirements
 // 5.2 driven only with the keyboard (2.1.1), with visible focus at every stop (2.4.7) in reading order (2.4.3), an axe
@@ -81,7 +80,7 @@ async function openPlan(page: Page) {
   await expect(heading(page, DEFAULT_SEED.rag.title)).toBeVisible();
 }
 
-const isFocused =(target: Locator) => target.evaluateAll((elements) => elements.some((e) => e === document.activeElement));
+const isFocused = (target: Locator) => target.evaluateAll((elements) => elements.some((e) => e === document.activeElement));
 
 /** Presses Tab (or Shift+Tab) until the target has the focus, checking the visible focus at every stop. */
 async function tabTo(page: Page, target: Locator, key: "Tab" | "Shift+Tab" = "Tab") {
@@ -108,8 +107,7 @@ async function openWithKeyboard(page: Page, row: string, title: string, key: "Ar
 
 /** Checks a view: no axe violation (4.1.2, 1.4.3 and the other axe rules) and nothing beyond the window width (1.4.4). */
 async function checkView(page: Page, view: string) {
-  const axe = await new AxeBuilder({ page }).analyze();
-  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) })), view).toEqual([]);
+  await expectNoAxeViolations(page, view);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${view}: horizontal overflow of the page`).toBeLessThanOrEqual(0);
   const { width } = page.viewportSize()!;
@@ -263,15 +261,52 @@ for (const viewport of VIEWPORTS) {
         await page.keyboard.press("Escape");
         await expect(button(page, "Show context")).toBeFocused();
 
-        // Flow 5: suggest sub-items and accept them all.
+        // Flow 5: suggest sub-items; change a card and accept it, discard a card, Discard all with its question.
         await tabTo(page, button(page, "Suggest sub-items"), "Shift+Tab");
         await page.keyboard.press("Enter");
         const suggestions = page.getByRole("region", { name: "Suggested sub-items" });
-        await expect(suggestions.getByRole("group")).toHaveCount(3, { timeout: 10_000 });
+        const cards = suggestions.getByRole("group");
+        const card = (n: number) => suggestions.getByRole("group", { name: `Suggestion ${n}`, exact: true });
+        await expect(cards).toHaveCount(3, { timeout: 10_000 });
         await checkView(page, "UI-005.default");
+        await tabTo(page, card(1).getByRole("textbox", { name: "Title (required)" }), "Shift+Tab");
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.type("Anforderungen klären");
+        await checkView(page, "UI-005.default (card changed)");
+        await tabTo(page, button(card(1), "Accept"));
+        await page.keyboard.press("Enter");
+        await expect(treeRow(page, "1.4 Anforderungen klären, No result yet")).toBeVisible();
+        await expect(cards).toHaveCount(2);
+        await tabTo(page, button(card(1), "Discard"));
+        await page.keyboard.press("Enter");
+        await expect(cards).toHaveCount(1);
+        await expect(card(1).getByRole("textbox", { name: "Title (required)" })).toHaveValue("Plan verification");
+        await tabTo(page, card(1).getByRole("textbox", { name: "Objective" }));
+        await page.keyboard.press("End");
+        await page.keyboard.type(" Mit Testfällen.");
+        await tabTo(page, button(suggestions, "Discard all"), "Shift+Tab");
+        await page.keyboard.press("Enter");
+        const question = page.getByRole("dialog", { name: "Discard all suggestions?" });
+        await expect(button(question, "Keep")).toBeFocused();
+        await checkView(page, "UI-005.default (Discard all question)");
+        await page.keyboard.press("Enter");
+        await expect(question).toHaveCount(0);
+        await expect(cards).toHaveCount(1);
+        await expect(button(suggestions, "Discard all")).toBeFocused();
+        await page.keyboard.press("Enter");
+        await tabTo(page, button(question, "Discard"));
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("status").filter({ hasText: "No suggestions left" })).toBeVisible();
+        await expect(suggestions).toHaveCount(0);
+
+        // Flow 5: suggest again and accept them all.
+        await tabTo(page, button(page, "Suggest sub-items"));
+        await page.keyboard.press("Enter");
+        await expect(cards).toHaveCount(3, { timeout: 10_000 });
         await tabTo(page, button(suggestions, "Accept all"), "Shift+Tab");
         await page.keyboard.press("Enter");
-        await expect(treeRow(page, "1.4 Clarify requirements, No result yet")).toBeVisible();
+        await expect(treeRow(page, "1.5 Clarify requirements, No result yet")).toBeVisible();
+        await expect(treeRow(page, "1.7 Plan verification, No result yet")).toBeVisible();
 
         // Flow 6: write the result of 1 and save it as fixed plan.
         await tabTo(page, button(page, "Edit result"), "Shift+Tab");

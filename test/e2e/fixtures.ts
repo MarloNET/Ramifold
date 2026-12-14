@@ -58,9 +58,9 @@ export const ramifoldTest = base.extend<RamifoldFixtures>({
 });
 
 /** axe scan of the current view: no violation (REQ-062, TechSpec 5: axe in every E2E test). */
-export async function expectNoAxeViolations(page: Page) {
+export async function expectNoAxeViolations(page: Page, message?: string) {
   const axe = await new AxeBuilder({ page }).analyze();
-  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
+  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) })), message).toEqual([]);
 }
 
 export { expect };
