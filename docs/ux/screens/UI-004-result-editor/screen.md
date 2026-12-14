@@ -70,7 +70,7 @@ Neuladen/Schließen des Browser-Fensters: Browser-Rückfrage, Text geht sonst ve
 | success | Dialog schließt, Toast | nur Text | „Saved as concept“ / „Saved as fixed plan“ |
 
 ## Responsive und Barrierefreiheit
-- Ab 1024 px: Dialog L wie beschrieben. Darunter (Zoom, REQ-062): Dialog füllt das Fenster (Vollbild), Editor und Vorschau stehen hinter den Tabs „Edit“ / „Preview“ (`role=tablist`), die Fußleiste bricht um, die primäre Aktion bleibt zuerst im Lesefluss der Fußleiste rechts bzw. unten.
+- Ab 1024 px: Dialog L wie beschrieben. Darunter (Zoom 150 % und 200 %, REQ-062, UI-003 „Responsive“): Dialog füllt das Fenster (Vollbild; 1024–1279 px: 92 % der Breite), Editor und Vorschau stehen hinter den Tabs „Edit“ / „Preview“ (`role=tablist`), die Fußleiste bricht um, die primäre Aktion bleibt zuerst im Lesefluss der Fußleiste rechts bzw. unten.
 - Dialog: `role=dialog`, `aria-modal`, Fokusfalle, Hintergrund `inert`, Titel per `aria-labelledby`. Fokus beim Öffnen: Lesen → Schließen-Button; Bearbeiten → Feld „Result (Markdown)“. Beim Schließen zurück zum Auslöser.
 - Feld mit sichtbarem Label; Vorschau `aria-live="off"`, per Tab als Bereich „Preview“ erreichbar. Tab-Reihenfolge der Fußleiste (Bearbeiten): Summarize with AI → Discard draft → Close → Save as concept → Save as fixed plan. Beim Öffnen von UI-010 geht der Fokus auf „Keep my draft“ (Zusammenfassung) bzw. „Keep my changes“ (Variante „Use in result“); beim Schließen zurück auf „Summarize with AI“. Beginn und Ende der Laufanzeige meldet das Banner (`role=status`), Fehler MSG-016 `role=alert`.
 - Strg/Cmd+S speichert als „Concept“ (A-UX-12; nicht im Mockup). Esc = „Close“ (behält die Ergebnisbearbeitung).

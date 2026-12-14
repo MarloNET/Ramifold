@@ -77,7 +77,7 @@ Jeder Screen hat ein aktuelles Bild; alle elf Screens (UI-001 bis UI-011) und di
 
 **Version 0.4.6 (keine Verhaltensänderung):** Meldungen bei Vorschlägen und Zusammenfassung nennen bei nicht angemeldetem Claude Code jetzt den Schritt zur Anmeldung. *Beispiel:* „The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.“ Alle anderen Ursachen bleiben wie bisher („… Try again.“). Außerdem ein Satz zur Planspalte widerspruchsfrei gemacht: beim Knotenwechsel bleibt der gewählte Zustand erhalten.
 
-**Version 0.4.5 (keine Verhaltensänderung):** Unter 1024 px (starker Zoom) ist der Baum beim Öffnen eines Vorhabens sichtbar („Hide plan“) und bleibt so, wie der Planer ihn gewählt hat. Warnbanner werden Screenreadern wie Fehlerbanner gemeldet.
+**Version 0.4.5 (keine Verhaltensänderung; erster Satz abgelöst durch Design 0.5, MAR-2129: Anfangszustand unter 1024 px ist jetzt „zu“):** Unter 1024 px (starker Zoom) ist der Baum beim Öffnen eines Vorhabens sichtbar („Hide plan“) und bleibt so, wie der Planer ihn gewählt hat. Warnbanner werden Screenreadern wie Fehlerbanner gemeldet.
 
 **Version 0.4.4 (keine Verhaltensänderung):** Die Icon-Tabelle ist jetzt vollständig: jede Stelle mit Symbol hat Symbol und Farbe, jede Stelle ohne Symbol steht ausdrücklich unter „Bewusst ohne Symbol“. Warnbanner (MSG-003, -007, -009) `triangle-alert`; Erfolgsbanner MSG-010 und Toasts kein Symbol; Marke „not saved“ (MSG-012) `circle-x`. Keine neuen Elemente, kein Mockup geändert.
 

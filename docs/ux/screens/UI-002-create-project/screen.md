@@ -43,7 +43,7 @@ Validierung beim Klick auf „Create project“ (nicht beim Tippen); danach Fehl
 | permission / empty / success | nicht anwendbar (success = Dialog schließt, Toast) | – | – |
 
 ## Responsive und Barrierefreiheit
-Modal mit Fokus-Falle (`role="dialog"`, `aria-modal`, Titel als `aria-labelledby`); Tab-Reihenfolge Title → Objective → Cancel → Create project; ESC schließt; Pflichtfeld im Label „(required)“. Unter 1024 px Breite: Dialog füllt die Breite abzüglich 16 px.
+Modal mit Fokus-Falle (`role="dialog"`, `aria-modal`, Titel als `aria-labelledby`); Tab-Reihenfolge Title → Objective → Cancel → Create project; ESC schließt; Pflichtfeld im Label „(required)“. Unter 1024 px Breite: Dialog füllt die Breite (UI-003 „Responsive“; 1024–1279 px: 92 % der Breite für M/L).
 
 ## Bekannte Abweichungen im Mockup
 keine.

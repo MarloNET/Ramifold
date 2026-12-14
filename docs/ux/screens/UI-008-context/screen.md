@@ -49,4 +49,4 @@ keine. Der Aufbau des Kontexttextes („RULES / ANCESTORS / SIBLINGS / THIS NODE
 Der Kontexttext ist englisch/technisch und wird nicht lokalisiert; Inhalte des Planers erscheinen unverändert.
 
 ## Änderung MAR-2096 (Entwurf, Freigabe ausstehend)
-Seitenpanel rechts, **überlagert die Ergebnis-Spalte** von UI-003 (der Chat bleibt sichtbar und bedienbar); Esc oder „Close“ schließt, Fokus zurück auf „Show context“. Unter 1024 px füllt das Panel die Breite. Inhalt und Zustände unverändert.
+Seitenpanel rechts, **überlagert die Ergebnis-Spalte** von UI-003 (**modal wie bisher**: `role="dialog"`, Fokusfalle, Hintergrund gesperrt; der Chat bleibt sichtbar, ist aber bis zum Schließen nicht bedienbar); Esc oder „Close“ schließt, Fokus zurück auf „Show context“. Unter 1024 px füllt das Panel die Breite. Inhalt und Zustände unverändert.

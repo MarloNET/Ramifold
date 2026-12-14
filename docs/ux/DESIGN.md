@@ -80,7 +80,7 @@ Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Er
 | Knoten löschen | trash-2 | error | Text „Delete“ / „Delete permanently“ steht daneben |
 | Entwurf verwerfen | file-x | error | Text „Discard draft“ steht daneben |
 | Auf-/Zuklappen | chevron-right / chevron-down | tree-muted | `aria-expanded` |
-| Auf-/Zuklappen der Planspalte („Show plan“ / „Hide plan“, unter 1024 px) | chevron-right (zu) / chevron-down (offen) | text | Text steht daneben, `aria-expanded`; Anfangszustand „offen“ (Schaltfläche „Hide plan“), siehe `UI-003` |
+| Auf-/Zuklappen der Planspalte („Show plan“ / „Hide plan“, unter 1024 px) | chevron-right (zu) / chevron-down (offen) | text | Text steht daneben, `aria-expanded`; Anfangszustand **„zu“** (Schaltfläche „Show plan“, `aria-expanded="false"`; seit 0.5, vorher „offen“); der Zähler „x of n fixed“ steht sichtbar in der Leiste, geschlossen und offen gleich; siehe `UI-003` |
 | Brotkrumen-Trenner (Kopfzeile) | chevron-right | text-muted | dekorativ (`aria-hidden`), keine eigene Bedeutung; die Reihenfolge trägt die Navigationsrolle (`nav`) |
 | **Erfolg** (Banner MSG-010 „Exported to …“, alle Toasts) | **kein Symbol** | – | Der Text trägt die Aussage (Banner zusätzlich in success-Farben); `circle-check` bleibt „Fixed plan“ vorbehalten |
 
