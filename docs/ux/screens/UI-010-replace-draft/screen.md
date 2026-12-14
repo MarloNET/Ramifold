@@ -26,12 +26,16 @@
 - Akzent: keiner.
 
 ## Angezeigte Daten
+Die Variante „Replace with the chat answer?“ hat dieselbe Struktur; Wortlaut, Auslöser und Aktionen stehen im Abschnitt „Variante“ oben und gelten hier ebenso („Variante: siehe oben“).
+
 Zusammenfassung: Titel „Replace the unsaved draft?“; Text „<Nr> <Titel> has an unsaved draft. If you summarize again, the new AI draft replaces it as soon as it arrives. Until then your draft stays untouched.“ (im Mockup mit „2 Retrieval“).
 
 ## Eingaben und Validierung
 Keine.
 
 ## Aktionen
+(Variante „Replace with the chat answer?“: siehe Abschnitt „Variante“ oben; dort stehen „Keep my changes“ (Initialfokus, Esc) und „Replace with chat answer“.)
+
 | Aktion | Auslöser | Voraussetzung / Rolle | Ergebnis bei Erfolg | Ergebnis bei Fehler | Navigation danach |
 |---|---|---|---|---|---|
 | Summarize and replace | Primärbutton | KI-Anfrage zulässig (REQ-069, REQ-004, REQ-030) | Zusammenfassung wird angefordert; Entwurf bleibt bis zum Eingang des neuen KI-Entwurfs unverändert, Ergebnis in allen Fenstern nur lesbar | MSG-001 / MSG-003 / MSG-005; Fehler der Zusammenfassung: MSG-016 (Entwurf bleibt) | **die Ansicht, aus der UI-010 geöffnet wurde:** UI-004 (Zustand `disabled`, Text bleibt lesbar sichtbar, AC-REQ-073-06) bzw. UI-003 (Laufanzeige; nur bei KI-Entwurf ohne Ergebnisbearbeitung) |
@@ -40,7 +44,7 @@ Keine.
 ## Zustände
 | Zustand | Darstellung | Artefakt | Text / Microcopy |
 |---|---|---|---|
-| default | Dialog mit Warnsymbol | default.png | siehe oben |
+| default (Zusammenfassung) | Dialog mit Warnsymbol | `default.png` (Stand 0.4.8; Variante „Use in result“: `../../redesign/UI-010-replace-with-chat-answer.png`) | siehe oben |
 | loading / error / empty / validation / permission / success / disabled | nicht anwendbar (Dialog schließt sofort, Folgezustände in UI-003/UI-004) | – | – |
 
 ## Responsive und Barrierefreiheit

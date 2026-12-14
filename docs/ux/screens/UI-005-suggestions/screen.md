@@ -49,7 +49,7 @@ Kopf: Titel „Suggested sub-items for <Nr> <Titel>“, Schließen-Kreuz. Hinwei
 ## Zustände
 | Zustand | Darstellung | Artefakt | Text / Microcopy |
 |---|---|---|---|
-| default | Liste mit Karten | default.png | siehe oben |
+| default | Liste mit Karten | `../../redesign/UI-005-suggestions-dialog.png` | siehe oben |
 | loading | Nach „Suggest sub-items“: in der Chat-Spalte Status „AI request running in <Nr> <Titel>“ + „Stop“ (Should); der Dialog öffnet erst, wenn Vorschläge da sind | nur Text | – |
 | empty | Alle Vorschläge übernommen/verworfen: Dialog schließt, UI-003 dahinter | – | Toast „No suggestions left“ |
 | error | Keine verwertbare Liste: Warnbanner MSG-009 (`triangle-alert`); Fehler: Fehlerbanner MSG-015 (in der Chat-Spalte, nicht im Dialog) (`circle-x`) („The AI request failed. Cause: <cause>. The plan is unchanged. Try again.“; bei Ursache `not_authenticated` statt „Try again.“ der Schritt zur Anmeldung, Wortlaut siehe MSG-015; kein „Send again“), nach „Stop“ kein Banner; Claude Code: MSG-001 (`circle-x`); läuft anderswo: MSG-003 (`triangle-alert`) | nur Text | siehe Meldungen |

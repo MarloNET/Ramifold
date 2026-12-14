@@ -18,7 +18,7 @@
 <div class="ws-ai"><div class="ws-meta"><b>AI</b> · Dec 14, 10:24</div><p>Alle drei stehen unter MIT oder Apache 2.0. Ich würde mit <code>bge-m3</code> starten, weil es Hybrid-Suche (dicht und spärlich) in einem Modell abdeckt.</p></div>
 <div class="ws-you"><div class="ws-meta">You · Dec 14, 10:31</div>Was kostet der Betrieb ungefähr?</div>
 <div class="ws-ai"><div class="ws-meta"><b>AI</b> · Dec 14, 10:31</div><p>Auf einer einzelnen GPU mit 16 GB laufen alle drei. Für den Prototypen reicht eine CPU-Instanz; die Latenz liegt dann bei einigen hundert Millisekunden pro Anfrage.</p><p>Wichtig für die Kosten:</p><ul><li>Dimension 1024 (bge-m3) braucht etwa ein Drittel mehr Index-Speicher als 768.</li><li>Batch-Indexierung läuft nachts, die Abfrage-Latenz bleibt unberührt.</li></ul>
-<div class="msg-acts"><button class="btn sm" aria-haspopup="menu" aria-expanded="false" aria-disabled="true">Use in result<svg class="i " aria-hidden="true"><use href="#chevron-down"/></svg></button></div></div>
+<div class="msg-acts"><button class="btn sm" aria-haspopup="menu" aria-expanded="false" aria-disabled="true" title="Not available: this result is being edited in another window">Use in result<svg class="i " aria-hidden="true"><use href="#chevron-down"/></svg></button></div></div>
 </div></div>
 <div class="ws-composer"><div class="inner"><div class="ws-chips"><button class="btn sm"><svg class="i " aria-hidden="true"><use href="#list-tree"/></svg>Suggest sub-items</button><button class="btn sm"><svg class="i " aria-hidden="true"><use href="#eye"/></svg>Show context</button></div>
 <div class="ws-input"><label class="sr" for="msg" style="position:absolute;left:-9999px">Message</label><textarea id="msg" rows="2"></textarea><button class="btn primary" aria-disabled="true"><svg class="i " aria-hidden="true"><use href="#send"/></svg>Send</button></div><div class="hint">Enter sends, Shift+Enter adds a line.</div></div></div>
@@ -31,7 +31,7 @@
 <h3>Kandidaten</h3>
 <ul><li><code>BAAI/bge-m3</code>: Hybrid-Suche, 1024 Dimensionen, MIT</li><li><code>intfloat/multilingual-e5-large</code>: Baseline, 1024 Dimensionen, MIT</li><li><code>jina-embeddings-v2-base-de</code>: 768 Dimensionen, Apache 2.0</li></ul>
 <div class="fresh"><div class="fh">New, 10:40<button>Seen</button></div><h3>Lizenz und Betrieb</h3><ul><li>Alle drei Modelle sind frei nutzbar (MIT bzw. Apache 2.0).</li><li>Für den Prototypen genügt eine CPU-Instanz.</li></ul></div></div>
-<div class="rfoot"><button class="btn sm" aria-disabled="true"><svg class="i " aria-hidden="true"><use href="#sparkles"/></svg>Summarize with AI</button><span class="hint" style="align-self:center;margin:0">being edited in another window</span></div></section>
+<div class="rfoot"><button class="btn sm" aria-disabled="true" title="Not available: this result is being edited in another window"><svg class="i " aria-hidden="true"><use href="#sparkles"/></svg>Summarize with AI</button><span class="hint" style="align-self:center;margin:0;white-space:nowrap">Edited in another window</span></div></section>
 </div>
 
 </body></html>

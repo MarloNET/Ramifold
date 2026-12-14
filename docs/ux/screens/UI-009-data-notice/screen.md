@@ -40,7 +40,7 @@ Ansichtsmodus (Aufruf über „Data notice“): gleicher Text, **ohne** Checkbox
 ## Zustände
 | Zustand | Darstellung | Artefakt | Text / Microcopy |
 |---|---|---|---|
-| default (Bestätigung) | Checkbox leer, „Continue“ deaktiviert | default.png | siehe oben |
+| default (Bestätigung) | Checkbox leer, „Continue“ deaktiviert | `../../redesign/UI-009-data-notice-collapsed.png` | siehe oben |
 | Ansichtsmodus | nur Text/Layout wie default ohne Checkbox | nur Text | „You confirmed this notice for this project folder.“ |
 | loading | „Continue“ zeigt „Saving…“ | nur Text | – |
 | error | Banner im Dialog mit Symbol `circle-x` | nur Text | MSG-002 |

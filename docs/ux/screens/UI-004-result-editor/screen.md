@@ -76,7 +76,7 @@ Neuladen/Schließen des Browser-Fensters: Browser-Rückfrage, Text geht sonst ve
 
 ## Bekannte Abweichungen im Mockup
 - Das Mockup des Bearbeiten-Modus zeigt „Close“ statt „Cancel“, „Save as fixed plan“ ausgeschrieben und „Discard draft“ links neben „Summarize with AI“ (Runde 2).
-- Nicht gezeichnet: Vollbild-Variante unter 1024 px, `empty`, `error`, `disabled` (Layout wie Bearbeiten-Modus mit Banner).
+- Nicht gezeichnet (Dialogstandard L, Text legt es fest): Vollbild-Variante unter 1024 px, `empty`, `error`, `disabled` (Layout wie Bearbeiten-Modus mit Banner).
 - Beispieltext fiktiv; das Bild-Link-Beispiel zeigt die Darstellung nach REQ-061 (nur Text).
 
 ## Annahmen und offene Fragen
