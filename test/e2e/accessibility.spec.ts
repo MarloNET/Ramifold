@@ -408,7 +408,8 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
     test.use({ scenario: "default", expectedConsoleErrors: [/409/] });
 
     test("Save as fixed plan carries status-fixed; MSG-010 and MSG-008 have no symbol; a forced 409 shows MSG-003 with warning", async ({ page, project }) => {
-      // Run 1 answers, run 2 (resuming the session of 1) does not know the session, run 3 rebuilds it (MSG-008).
+      // Run 1 answers, run 2 (resuming the session of 1) does not know the session, run 3 rebuilds it (MSG-008). Run 1
+      // shows MSG-008 as well: the seeded chat has messages but no session (TechSpec 2.8), so it starts with history.
       const demo = fakeScenarios.demo!.default;
       await writeScenario(project.dir, { requests: [demo, fakeScenarios.session_unknown_then_ok!.requests[0]], default: demo });
       await page.goto(`/plans/${DEFAULT_SEED.rag.planId}`);
@@ -423,9 +424,12 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
       await expect(page.getByRole("log")).toContainText(DEMO_LINE, { timeout: 10_000 });
       await message(page).fill("Und welche Größen?");
       await button(page, "Send").click();
-      const systemLine = page.getByRole("log").getByText(MSG_008, { exact: true });
-      await expect(systemLine).toBeVisible({ timeout: 10_000 });
-      await expect(systemLine.locator("[data-icon]")).toHaveCount(0);
+      // The field is emptied on the `202`: until then "Send" would do nothing (one request at a time).
+      await expect(message(page)).toHaveValue("");
+      // The line of run 3 is the second one; it is written while run 3 runs, so "Send" is disabled until run 3 ends.
+      const systemLines = page.getByRole("log").getByText(MSG_008, { exact: true });
+      await expect(systemLines).toHaveCount(2, { timeout: 10_000 });
+      await expect(systemLines.locator("[data-icon]")).toHaveCount(0);
 
       await page.route(/\/chat\/messages$/, (route) =>
         route.fulfill({
@@ -437,6 +441,8 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
         }),
       );
       await message(page).fill("Noch eine Frage");
+      // A running answer is shown only while its request runs, so after the second line this is the end of run 3.
+      await expect(button(page, "Send")).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
       await button(page, "Send").click();
       const msg003 = page.getByRole("alert").filter({ hasText: "AI request running in 2.2 Embedding-Modell. Your message was not sent." });
       await expect(msg003.locator("[data-icon]")).toHaveAttribute("data-icon", "warning");
