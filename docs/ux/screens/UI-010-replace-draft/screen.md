@@ -3,18 +3,18 @@
 - Öffnet nur, wenn etwas Ungespeichertes ersetzt würde: in UI-003 bei KI-Entwurf (und bei „Use in result“, siehe Variante), in UI-004 bei KI-Entwurf oder bei Ergebnisbearbeitung mit geändertem bzw. eingegebenem Text. Das gilt auch, wenn der Editor in UI-004 den unveränderten gespeicherten Text zeigt, der Knoten aber einen KI-Entwurf hat. Bei leerem Feld oder unverändertem gespeichertem Text in UI-004 ohne KI-Entwurf startet die Anfrage ohne diesen Dialog (FIND-2, Korrekturrunde 2).
 - Zweck: Vor einer neuen Zusammenfassung bestätigen lassen, dass ein vorhandener Ergebnisentwurf ersetzt werden darf.
 - Flows: FLOW-005 (geöffnet aus UI-003 oder UI-004, seit 0.4.7)
-- Anforderungen: REQ-073 (Regel 2), REQ-041; AC-REQ-073-*
+- Anforderungen: REQ-073 (Regeln 2, 4, 5), REQ-041, REQ-075 (Regeln 2, 4); AC-REQ-073-*, AC-REQ-075-07 bis -11
 - Rollen: Planer
 - Gerät(e): Desktop ab 1280 px
-- Stand: **Entwurf zur Änderung MAR-2096**: Dialog Größe S (480 px), Buttons rechts, die sichere Wahl „Keep my draft“ links neben dem Primärbutton (Initialfokus auf der sicheren Wahl). Neue Variante „Replace with the chat answer?“ (REQ-075, vorgeschlagen), siehe Abschnitt „Variante“.
+- Stand: **Entwurf zur Änderung MAR-2096**: Dialog Größe S (480 px), Buttons rechts, die sichere Wahl „Keep my draft“ links neben dem Primärbutton (Initialfokus auf der sicheren Wahl). Neue Variante „Replace with the chat answer?“ (REQ-075, Requirements v0.5, freigegeben), siehe Abschnitt „Variante“.
 - Artefakte: Zusammenfassung: `default.png` (Stand v0.4.8, wird mit der Freigabe des Redesigns neu gerendert; Quelle `default.html`, Viewport 1366 px, gerendert 2026-11-24); Variante „Use in result“: `../../redesign/UI-010-replace-with-chat-answer.png` (Quelle `.html`, Viewport 1440 px, Entwurf 0.5)
 
-## Variante „Replace with the chat answer?“ (Entwurf 0.5, REQ-075 vorgeschlagen)
-- **Öffnet**, wenn „Use in result“ (UI-003) etwas Ungespeichertes ersetzen würde: (a) bei **„Append as section“ und „Replace result“**, wenn für den Knoten ein **ungespeicherter KI-Entwurf** besteht (A-UX-27/-30); (b) bei **„Replace result“**, wenn eine Ergebnisbearbeitung mit geändertem Text besteht. „Append as section“ an eine bestehende Ergebnisbearbeitung ohne KI-Entwurf hängt ohne Rückfrage an.
+## Variante „Replace with the chat answer?“ (Entwurf 0.5, REQ-075 freigegeben mit Requirements v0.5)
+- **Öffnet**, wenn „Use in result“ (UI-003) etwas Ungespeichertes ersetzen würde: (a) bei **„Append as section“ und „Replace result“**, wenn für den Knoten ein **ungespeicherter KI-Entwurf** besteht, auch unbearbeitet (A-UX-27/-30; AC-REQ-075-10, -11); (b) bei **„Replace result“**, wenn in diesem Fenster eine Ergebnisbearbeitung besteht, deren Text vom gespeicherten Ergebnis abweicht (AC-REQ-075-08, -09). „Append as section“ an eine bestehende Ergebnisbearbeitung ohne KI-Entwurf hängt ohne Rückfrage an.
 - **Wortlaut (einziger):** Titel „Replace the unsaved changes?“; Text „<Nr> <Titel> has unsaved changes or an unsaved AI draft. If you continue, the chat answer replaces them in the editor. Nothing is saved yet.“; Buttons: sichere Wahl „Keep my changes“ (Initialfokus), Primärbutton „Replace with chat answer“. Größe S (480 px), `role="alertdialog"`.
-- **„Replace with chat answer“:** Die Ergebnisbearbeitung bzw. der KI-Entwurf des Knotens wird **verworfen** (ausdrücklich bestätigt; nichts Gespeichertes geht verloren). Ausgangstext im Editor: bei „Replace result“ der Text der Antwort; bei „Append as section“ das **gespeicherte Ergebnis** (nicht der Text des KI-Entwurfs) plus die Antwort am Ende. UI-004 öffnet im Bearbeiten-Modus mit der Marke „Unsaved changes“ und der Metazeile „Started from the message of <Uhrzeit>“. Nichts wird gespeichert.
+- **„Replace with chat answer“:** Mit der Bestätigung werden der KI-Entwurf des Knotens (**in allen Fenstern**; ein anderes Fenster zeigt ihn nach erneutem Öffnen nicht mehr, sondern das gespeicherte Ergebnis nur lesbar mit MSG-011, AC-REQ-073-11) und die Ergebnisbearbeitung dieses Fensters **sofort verworfen** (REQ-073 Regel 5; nichts Gespeichertes geht verloren, Versionen unverändert). Ausgangstext im Editor: bei „Replace result“ der Text der Antwort; bei „Append as section“ das **gespeicherte Ergebnis** (nicht der Text des KI-Entwurfs) plus die Antwort am Ende. UI-004 öffnet im Bearbeiten-Modus mit der Marke „Unsaved changes“ und der Metazeile „Started from the message of <Uhrzeit>“. Nichts wird gespeichert.
 - **„Keep my changes“ / Esc:** nichts geschieht, KI-Entwurf und Ergebnisbearbeitung bleiben unverändert; Fokus zurück auf den Auslöser „Use in result“ in UI-003.
-- **Offen für das Requirements-Delta (Product Owner):** REQ-073 hält den KI-Entwurf, bis die daraus entstandene Ergebnisbearbeitung gespeichert oder verworfen wird. Das Design verwirft ihn hier **sofort nach ausdrücklicher Bestätigung**, weil Dialogtext und Ausgangstext sonst zwei Quellen mischen würden. Weicht das Delta ab, ändert sich nur dieser Absatz.
+- **Entschieden (A-UX-30, vom Owner bestätigt mit Requirements v0.5, MAR-2101):** Die Ausnahme von REQ-073 Regel 1 steht jetzt in REQ-073 Regel 5: die bestätigte Übernahme verwirft den KI-Entwurf samt Änderungen sofort, weil Dialogtext und Ausgangstext sonst zwei Quellen mischen würden. Der Text eines KI-Entwurfs ist nie Ausgangstext (REQ-075 Regel 2).
 
 ## Screen-Konzept
 - Hauptaufgabe: Bestätigen, dass ein vorhandener Entwurf durch eine neue Zusammenfassung ersetzt werden darf.
@@ -54,8 +54,8 @@ Keine.
 keine. Der Hintergrund zeigt Beispielinhalt (abgedunkelt); der Dialog nennt im Mockup „2 Retrieval“ als Beispiel.
 
 ## Annahmen und offene Fragen
-- A-UX-27/-30 (Variante „Use in result“): Rückfrage auch bei „Append as section“ mit KI-Entwurf; Bestätigung durch den Product Owner liegt vor, Owner-Freigabe mit dem Delta v0.5 ausstehend.
-- Verwerfen des KI-Entwurfs bei „Replace with chat answer“: siehe Variante, offen für das Delta.
+- A-UX-27/-30 (Variante „Use in result“): Rückfrage auch bei „Append as section“ mit KI-Entwurf; **vom Owner mit den Requirements v0.5 bestätigt**.
+- Verwerfen des KI-Entwurfs bei „Replace with chat answer“: entschieden (REQ-073 Regel 5), siehe Variante. Keine offene Frage.
 
 ## Ergänzung Runde 2
 Zustand „read-only“ (MSG-005): „Summarize and replace“ deaktiviert. Siehe UI-003.

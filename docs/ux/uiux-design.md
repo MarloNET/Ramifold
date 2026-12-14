@@ -6,25 +6,27 @@
 |---|---|
 | Projekt | Ramifold |
 | Slice | 0.1 (erster Slice; kein früheres Design) |
-| Version | 0.5-Entwurf (Redesign Workspace, MAR-2096, Branch `design/MAR-2096`, Freigabe ausstehend; freigegeben und gültig bleibt 0.4.8); 0.4.8 („Stop“ der Zusammenfassung in UI-003 „Result“, MAR-1970, auf Basis 0.4.7, Commit `c4801b6`; Klarstellung innerhalb REQ-021, Requirements unverändert); 0.4.7 (Bedienweg „Summarize with AI“ aus UI-004, erneutes Öffnen, MAR-1895, auf Basis 0.4.6, Commit `5f68ce7`; Design-Klarstellung innerhalb REQ-073, Requirements unverändert); 0.4.6 (Wortlaut MSG-015/-016 bei nicht angemeldet, H-01; Satz Planspalte, H-08; MAR-1410/MAR-1411, auf Basis 0.4.5, Commit `e3b6051`; keine Verhaltensänderung); 0.4.5 (Klarstellung FIND-028, MAR-1406/MAR-1407, auf Basis 0.4.4, Commit `3b6215f`; keine Verhaltensänderung); 0.4.4 (Design-Lücke DL-04, Icon-Tabelle vollständig, MAR-1403, auf Basis 0.4.3, Commit `ff5b241`; keine Verhaltensänderung); 0.4.3 (Design-Lücke DL-03, MAR-1400, auf Basis 0.4.2, Commit `4a87ff1`; keine Verhaltensänderung); 0.4.2 (Design-Lücken DL-01, DL-02, X2 (3), MAR-1396, auf Basis 0.4.1, Commit `e68b12d`; keine Verhaltensänderung); 0.4.1 (Review-Befunde FIND-PO-V1/-V2, MAR-1391, auf Basis 0.4, Commit `118b2ea`; 0.4 = visuelle Überarbeitung nach den neuen Design-Regeln, MAR-1390; Basis: 0.3.1, Commit `7e47484`; keine Verhaltensänderung) |
-| Status | **Entwurf; Änderung MAR-2096 (Redesign Workspace, Entwurf 0.5) in Arbeit, siehe Abschnitt 11**, zur Prüfung durch den Product Owner und anschließend Gate „Wie“; Look „Werkbank“ vom Owner gewählt (2026-11-24) |
+| Version | 0.5-Entwurf (Redesign Workspace, MAR-2096, Branch `design/MAR-2096`, Freigabe ausstehend; freigegeben und gültig bleibt 0.4.8; Runde MAR-2117: an Requirements v0.5 angeglichen, `origin/main` mit Design 0.4.8 zusammengeführt); 0.4.8 („Stop“ der Zusammenfassung in UI-003 „Result“, MAR-1970, auf Basis 0.4.7, Commit `c4801b6`; Klarstellung innerhalb REQ-021, Requirements unverändert); 0.4.7 (Bedienweg „Summarize with AI“ aus UI-004, erneutes Öffnen, MAR-1895, auf Basis 0.4.6, Commit `5f68ce7`; Design-Klarstellung innerhalb REQ-073, Requirements unverändert); 0.4.6 (Wortlaut MSG-015/-016 bei nicht angemeldet, H-01; Satz Planspalte, H-08; MAR-1410/MAR-1411, auf Basis 0.4.5, Commit `e3b6051`; keine Verhaltensänderung); 0.4.5 (Klarstellung FIND-028, MAR-1406/MAR-1407, auf Basis 0.4.4, Commit `3b6215f`; keine Verhaltensänderung); 0.4.4 (Design-Lücke DL-04, Icon-Tabelle vollständig, MAR-1403, auf Basis 0.4.3, Commit `ff5b241`; keine Verhaltensänderung); 0.4.3 (Design-Lücke DL-03, MAR-1400, auf Basis 0.4.2, Commit `4a87ff1`; keine Verhaltensänderung); 0.4.2 (Design-Lücken DL-01, DL-02, X2 (3), MAR-1396, auf Basis 0.4.1, Commit `e68b12d`; keine Verhaltensänderung); 0.4.1 (Review-Befunde FIND-PO-V1/-V2, MAR-1391, auf Basis 0.4, Commit `118b2ea`; 0.4 = visuelle Überarbeitung nach den neuen Design-Regeln, MAR-1390; Basis: 0.3.1, Commit `7e47484`; keine Verhaltensänderung) |
+| Status | **Entwurf; Änderung MAR-2096 (Redesign Workspace, Entwurf 0.5, an Requirements v0.5 angeglichen) in Arbeit, siehe Abschnitt 11**, zur Prüfung durch den Product Owner und anschließend Gate „Wie“; Look „Werkbank“ vom Owner gewählt (2026-11-24) |
 | Klassifizierung | Material |
 | Autor | UI/UX Designer (Agent), Design-Tasks MAR-1372, MAR-1375, MAR-1382, MAR-1388, MAR-1390, MAR-1396, MAR-1403, MAR-1407, MAR-1411, MAR-1895, MAR-1970 |
 | Datum | 2026-11-24 |
 | Branch / PR | `design/MAR-1970` / Draft Pull Request gegen `main` (Commit siehe Übergabe in der Task) |
-| Quellen | Product Brief v0.2 (`docs/product/product-brief.md`, Commit `af886be`); Requirements v0.4 (`docs/product/requirements.md`, Commit `3c85c33`, Gate „Was“ freigegeben); Marktrecherche `docs/product/product-research.md` (nicht verbindlich) |
+| Quellen | Product Brief v0.2 (`docs/product/product-brief.md`, Commit `af886be`); Requirements v0.5 (`docs/product/requirements.md`, Commit `ee00ffb`, vom Owner am 2026-12-14 freigegeben; Basis von 0.4.8: v0.4, Commit `3c85c33`); Marktrecherche `docs/product/product-research.md` (nicht verbindlich) |
 | `ui-constraints` | **v3**, Paperclip-Dokument `ui-constraints` an MAR-1379, Revision `40c3d77d-5c9d-428f-bb02-cb564c6123db` (Software Architect, Entwurf); Baseline v0.3 (`architecture-baseline` Revision `b9cbb5f4-110b-4439-80ff-d508511be2bd`, `adrs` Revision `a97d389a-86f0-444b-858f-fdb08a397498`); Frontend: React + TypeScript mit React Aria Components (ADR-001); Abgleich in Abschnitt 8 |
 | Werkzeug | Mockups als statisches HTML/CSS, gerendert nach PNG (`mockups/base.css`, `mockups/icons.svg`, `mockups/fonts/`). Die früheren Stitch-Mockups sind ersetzt; `stitch-log.md` bleibt als Historie (Projekt `17557905236438839052`, Budget 26/40, nicht mehr verwendet) |
 | Sprache | Dokumente Deutsch; **Oberflächentexte Englisch** (REQ-068, LP-09); Beispielinhalte (Titel, Aufträge, Chat) deutsch, weil der Planer auf Deutsch plant |
 
 ## Freigabe-Briefing
 
-*Gilt für den Entwurf 0.5 (Redesign Workspace, MAR-2096). Das Briefing der freigegebenen Fassung 0.4.8 liegt in `briefing-v0.4.8.md`; hier steht nur, was neu oder geändert ist.*
+*Gilt für den Entwurf 0.5 (Redesign Workspace, MAR-2096), angeglichen an die vom Owner freigegebenen Requirements v0.5 (MAR-2117). Das Briefing der freigegebenen Fassung 0.4.8 liegt in `briefing-v0.4.8.md`; hier steht nur, was gegenüber 0.4.8 neu oder geändert ist. Deine Entscheidungen zu den Requirements (kritische Annahmen 1 bis 4 von v0.5) sind getroffen und werden hier nicht erneut gefragt.*
 
 ### Kurzfassung
-Slice 0.1 von Ramifold, Änderung am Arbeitsbereich (UI-003) nach deinen Wünschen: Baum, Chat und Ergebnis stehen als drei Spalten nebeneinander, jede scrollt für sich; das Ergebnis lässt sich in einem großen Dialog lesen und bearbeiten (UI-004); Vorschläge kommen als Dialog statt oben in den Chat (UI-005). Neu ist „Use in result“: Eine KI-Antwort lässt sich direkt in die Ergebnisbearbeitung übernehmen. Oberfläche bleibt Englisch, Status bleiben Concept / Fixed plan / No result yet. **Freigabe geht erst nach dem Requirements-Delta v0.5 (REQ-075 bis -077).**
+Slice 0.1 von Ramifold, Änderung am Arbeitsbereich (UI-003) nach deinen Wünschen: Baum, Chat und Ergebnis stehen als drei Spalten nebeneinander, jede scrollt für sich; das Ergebnis lässt sich in einem großen Dialog lesen und bearbeiten (UI-004); Vorschläge kommen als Dialog statt oben in den Chat (UI-005). Neu ist „Use in result“: Eine KI-Antwort lässt sich direkt in die Ergebnisbearbeitung übernehmen. Oberfläche bleibt Englisch, Status bleiben Concept / Fixed plan / No result yet. Seit der Freigabe der Requirements v0.5 ist das Design daran angeglichen: Die Übernahme sperrt nur noch, solange für denselben Knoten eine Zusammenfassung läuft; „Discard draft“ fragt nach, sobald der Text vom gespeicherten Ergebnis abweicht; die Herkunft einer Übernahme steht nur im Editor, solange das Fenster offen ist. **Zu entscheiden ist nur die Freigabe des Designs (Gate „Wie“); offene Fragen gibt es nicht.**
 
 ![UI-003 Arbeitsbereich: Baum, Chat, Ergebnis](redesign/UI-003-default.png)
+
+![UI-003 Zusammenfassung läuft: „Stop“ und gesperrtes „Use in result“ mit Grund](redesign/UI-003-summarizing.png)
 
 ![UI-003 „Use in result“-Menü](redesign/UI-003-use-in-result-menu.png)
 
@@ -46,18 +48,26 @@ Slice 0.1 von Ramifold, Änderung am Arbeitsbereich (UI-003) nach deinen Wünsch
 | Enter sendet (Frage I) | Enter sendet, Umschalt+Enter = Zeilenumbruch | „Was kostet der Betrieb?“ + Enter geht sofort los |
 | Zähler „x of n fixed“ bleibt (Frage M) | Im Baumkopf von UI-003, nicht in der Vorhabenliste | „3 of 12 fixed“ |
 
-### Kritische Annahmen – bitte einzeln bestätigen
-1. **„Use in result“ speichert nichts und ruft die KI nicht.** Es öffnet nur die Ergebnisbearbeitung dieses Fensters (kein „AI draft“; den gibt es weiter nur bei „Summarize with AI“). *Beispiel:* „Replace result“ an der Antwort von 10:31 zeigt deren Text im Editor; das gespeicherte Ergebnis bleibt, bis du speicherst. *Wenn falsch:* Direktes Speichern würde Concept/Fixed plan umgehen und eine Rückfrage zum Überschreiben brauchen. (A-UX-20, REQ-075 vorgeschlagen; UI-003, UI-004)
-2. **„Replace with chat answer“ verwirft sofort.** Gibt es schon einen KI-Entwurf oder geänderten Text, fragt UI-010 einmal nach; „Replace with chat answer“ verwirft dann den KI-Entwurf und die Bearbeitung endgültig. Bei „Append as section“ ist der Ausgangstext immer das gespeicherte Ergebnis. *Beispiel:* KI-Entwurf von der Zusammenfassung liegt vor, du übernimmst eine Chat-Antwort mit „Replace“: nach Bestätigung ist der KI-Entwurf weg. *Wenn falsch:* Es müssten zwei Textquellen nebeneinander gepflegt werden. Das weicht von REQ-073 ab und braucht dort eine Ausnahme. (A-UX-30, UI-010)
-3. **Enter sendet im Chat.** Gefahr: Ein versehentliches Enter schickt eine halbfertige Nachricht und verbraucht Nutzungslimit. *Beispiel:* „Vergleiche bge-m3 mit“ + Enter geht ab; Umschalt+Enter wäre der Zeilenumbruch. (A-UX-24)
-4. **Spaltenbreiten und Einklappzustand bleiben im Browser** (nur Layout, keine Inhalte, je Instanz). *Beispiel:* Du ziehst das Ergebnis auf 560 px; nach Neuladen bleibt es so. *Wenn falsch:* Das Layout startet immer mit 400 px. (A-UX-22, REQ-077 vorgeschlagen)
-5. **Zähler „x of n fixed“.** Du hast ihn behalten; wie x und n gezählt werden, legt das Delta fest (REQ-076). *Beispiel:* „3 of 12 fixed“ = drei Knoten mit Fixed plan von zwölf. (A-UX-23)
+### Kritische Annahmen
+**Bereits von dir entschieden** (Requirements v0.5, MAR-2101; das Design setzt es um, du musst nichts mehr bestätigen):
+1. **„Use in result“ speichert nichts und ruft die KI nicht** (A-UX-20, REQ-075 Regel 5). *Beispiel:* „Append as section“ an der Antwort von 10:31 zeigt im Editor das Konzept „## Auswahl / bge-m3 als Kandidat“, eine Leerzeile und „## Kosten / Selbst gehostet ca. 40 € im Monat“; gespeichert ist erst nach „Save as concept“ etwas (2 Versionen statt 1).
+2. **Eine bestätigte Übernahme verwirft den KI-Entwurf samt Änderungen sofort, in allen Fenstern; Ausgangstext ist nie der Text des KI-Entwurfs** (A-UX-30, REQ-073 Regel 5, REQ-075 Regeln 2 und 4). *Beispiel:* Für 2 „Retrieval“ (gespeichert „Hybrid-Suche“) liegt ein KI-Entwurf mit deinem Zusatz „BM25 als Fallback“; du hängst „Reranking mit Cross-Encoder“ an und bestätigst in UI-010 → der Editor zeigt „Hybrid-Suche“, Leerzeile, „Reranking mit Cross-Encoder“; der KI-Entwurf ist weg, auch im zweiten Fenster, das beim erneuten Öffnen das Konzept nur lesbar zeigt („edited in another window“). Lehnst du ab („Keep my changes“), bleibt alles. *Wenn falsch:* Das trifft nur auf Alternative (c) zu (KI-Entwurf bleibt neben der Übernahme bestehen): Dann müssten zwei Textquellen nebeneinander gepflegt werden. Bei (a) (Übernahme als normale Bearbeitung des KI-Entwurfs, Herkunft gemischt) entfiele nur die Ausnahme in REQ-073 Regel 5; (b) sperrt die Übernahme bei KI-Entwurf. Du hast den Vorschlag angenommen.
+3. **Die Herkunft wird nicht gespeichert** (A-16): „Started from the message of 10:31“ steht nur im Editor, solange das Fenster mit der Ergebnisbearbeitung offen ist; die Zeile „Saved 10:40“ in UI-003 trägt nie eine Herkunft. *Beispiel:* Nach „Save as concept“ und Neuladen steht dort nur „Saved 10:52“.
+4. **Layout-Einstellungen nur im Browser** (A-UX-22, REQ-077). *Beispiel:* Du ziehst das Ergebnis auf 560 px und klappst den Baum ein; nach Neuladen und Neustart unter derselben Adresse bleibt es so; in Firefox startet es mit 400 px und ausgeklapptem Baum. Blockiert der Browser das Speichern, gilt die Einstellung bis zum Neuladen, ohne Meldung.
+
+**Neu in dieser Runde, Auslegung des Designs (bitte bei der Design-Freigabe mit prüfen):**
+5. **In „read-only“ (Vorhaben von außen geändert) ist „Use in result“ gesperrt** (A-UX-31, Auslegung von REQ-075 Regel 6, die „read-only“ nicht nennt, und REQ-074). *Beispiel:* Nach `git pull` zeigt UI-003 das Banner „changed outside Ramifold“; an der Antwort von 10:31 ist „Use in result“ abgeblendet mit dem Grund im Tooltip, wie „Edit result“ seit 0.4.8. *Wenn falsch:* Die Übernahme wäre auch dort möglich, der Editor liefe mit gesperrtem Speichern (REQ-074: der Text bliebe im Fenster, aber nicht speicherbar).
+6. **Zähler bei eingeklapptem Baum nur im Tooltip** (A-UX-32): „Expand plan, 3 of 12 fixed“. *Beispiel:* Baum auf 52 px eingeklappt → das Symbol zeigt beim Zeigen und für Screenreader „3 of 12 fixed“; sichtbar steht der Zähler wieder, sobald der Baum offen ist. *Wenn falsch:* Der Zähler bräuchte einen eigenen Platz im 52-px-Streifen.
 
 ### Weitere Annahmen
 - Schließen eines Dialogs (Close, Esc, Kreuz) verwirft nie; „Discard draft“ ist eine eigene, bestätigte Aktion (A-UX-21).
 - Nicht markierte Vorschläge bleiben bei „Add selected“ offen; „Discard“ je Vorschlag und „Discard all“ gibt es extra (A-UX-26).
 - Unter 1024 px (Zoom ab 150 %) ist das Ergebnis eine Schublade von rechts, Dialoge füllen das Fenster (A-UX-25).
 - Hinweise für den ganzen Knoten stehen als Streifen über Chat und Ergebnis, Fehler einer Aktion an ihrer Stelle (A-UX-28).
+- „Use in result“ bleibt nutzbar, während eine Chatanfrage oder eine Anfrage in einem anderen Knoten läuft; gesperrt nur bei laufender Zusammenfassung desselben Knotens, bei Bearbeitung in einem anderen Fenster, bei in einem anderen Fenster gelöschtem Knoten (und in „read-only“, A-UX-31). Der Grund steht sichtbar (REQ-075 Regel 6, A-UX-27).
+- „Discard draft“ fragt nach, sobald der Text vom gespeicherten Ergebnis abweicht, auch bei einem unbearbeiteten KI-Entwurf (bei „No result yet“: sobald der Text nicht leer ist); Verlassen (Chat, anderer Knoten) verwirft nie, Schließen des Fensters und Beenden von Ramifold sind kein Verlassen (REQ-073 Regel 4, A-UX-21).
+- Zähler „x of n fixed“: n = alle Knoten einschließlich Wurzel und eingeklappter, x = gespeicherte „Fixed plan“; keine Entwürfe oder offenen Vorschläge; im selben Fenster sofort aktuell, in anderen Fenstern beim erneuten Öffnen; nicht in der Vorhabenliste (REQ-076, A-UX-23).
+- Breite der Ergebnis-Spalte 320 bis 640 px, Standard 400 px; Baum und Ergebnis standardmäßig ausgeklappt; ungültige gemerkte Werte gelten als nicht vorhanden; 1280 px bei 100 % Zoom ist die Mindestbreite, bei 125/150/200 % Zoom bleiben Baum („Show plan“), Chat mit Eingabe und Ergebnis (Schublade) erreichbar; Übernahme und Trenner sind per Tastatur bedienbar (REQ-077, REQ-062, REQ-067, A-UX-25).
 
 ### Entscheidungen der Agenten
 | Entscheidung | Verworfene Alternative | Warum | Umkehrbar |
@@ -71,6 +81,8 @@ Vorhabenliste UI-001 bleibt unverändert (kein Zähler dort); kein Verlauf früh
 
 ### Was sich geändert hat
 Gegenüber 0.4.8: Layout und Dialoge wie oben; neue Aktion „Use in result“; Tastatur Enter statt Strg/Cmd+Enter im Chat; Datenabfluss-Hinweis (UI-009) auf einen Satz mit aufklappbaren Details gekürzt, Inhalt vollständig (REQ-030); UI-004 und UI-005 sind Dialoge. Alle Bilder liegen unter `redesign/`; die PNGs unter `screens/*/` zeigen bis zur Freigabe noch 0.4.8.
+
+**Runde MAR-2117 (Angleichung an Requirements v0.5, ohne neuen Screen und ohne Änderung am Look):** (1) „Use in result“ sperrt nur noch bei laufender Zusammenfassung desselben Knotens (Grund sichtbar, Bild `redesign/UI-003-summarizing.png`: „Summary running“); (2) „Discard draft“ fragt nach, sobald der Text vom gespeicherten Ergebnis abweicht, auch bei unbearbeitetem KI-Entwurf; (3) „Saved 10:40“ in UI-003 ohne Herkunftsangabe (alle Bilder unter `redesign/` neu gerendert). Außerdem die Zählregeln des Zählers, die Regeln zum Merken im Browser und die Zuordnung zu REQ- und AC-IDs ergänzt (Abschnitt 9, 11.7). Das Design 0.4.8 mit dem „Stop“ der Zusammenfassung (UI-003 „Result“, Bild `redesign/UI-003-summarizing.png`) bleibt erhalten.
 **Version 0.4.8 (Delta):** siehe [`briefing-delta-v0.4.8.md`](briefing-delta-v0.4.8.md): „Stop“ in der Laufanzeige der Zusammenfassung im Abschnitt „Result“ von UI-003 (Klarstellung innerhalb REQ-021, AC-REQ-021-02).
 
 **Version 0.4.7 (Delta):** siehe [`briefing-delta-v0.4.7.md`](briefing-delta-v0.4.7.md): Bedienweg „Summarize with AI“ aus dem Editor UI-004 und erneutes Öffnen eines Knotens mit Ergebnisbearbeitung (Design-Klarstellung innerhalb REQ-073).
@@ -98,11 +110,11 @@ Gegenüber 0.4.8: Layout und Dialoge wie oben; neue Aktion „Use in result“; 
 **Version 0.3 und 0.3.1** (letzter Stand, den der Owner sah; nach den Cross-Checks, ohne neue Flows oder Screens): Claude-Code-Fehlerfälle mit „not sent“ und „Send again“, Änderung von außen (Erkennung auch beim Öffnen, `PLAN.md` zählt nicht), Datenabfluss-Hinweis, Terminal-Fehler, Abweisungsseite, „Simulated AI“, Seitentitel je Instanz, Baumrolle treegrid.
 
 ### Deine Entscheidungen
-Nur eine: das **Requirements-Delta v0.5** (REQ-075 bis -077 und die Ausnahme zu REQ-073) freigeben. *Empfehlung:* ja, die Abweichung ist klein, bestätigt wird ausdrücklich und nichts Gespeichertes geht verloren.
+Das Design (Gate „Wie“) freigeben. Das Requirements-Delta v0.5 und die kritischen Annahmen 1 bis 4 hast du am 2026-12-14 entschieden; dazu gibt es keine offene Frage. *Empfehlung:* freigeben; prüfe bei Bedarf nur die beiden Auslegungen 5 und 6.
 
 ### Lesetipps
 - `screens/UI-003-workspace/screen.md`: Zeile „Use in result“ und Abschnitt Responsive (wichtigste Verhaltensänderung).
-- Abschnitt 11.2 dieses Dokuments: Annahmen A-UX-20 bis A-UX-30.
+- Abschnitt 11.2 dieses Dokuments: Annahmen A-UX-20 bis A-UX-32; Abschnitt 11.7: Abgleich Requirements v0.5 gegen Design.
 - `screens/UI-010-replace-draft/screen.md`, Abschnitt „Variante“: der einzige Ort, an dem etwas endgültig verworfen wird.
 - `screens/UI-004-result-editor/screen.md`: Verhalten von Close, Esc und „Discard draft“.
 
@@ -141,14 +153,14 @@ Nur eine: das **Requirements-Delta v0.5** (REQ-075 bis -077 und die Ausnahme zu 
 |---|---|---|---|---|---|---|
 | UI-001 | Vorhabenliste | Vorhaben listen, öffnen, anlegen | Planer | REQ-005, -006, -072, -004 | default, empty (Mockup); loading, error (inkl. MSG-001, MSG-013), disabled (Text) | `screens/UI-001-project-list/` |
 | UI-002 | Vorhaben anlegen (Dialog) | Titel/Auftrag erfassen | Planer | REQ-005 | default (Mockup); loading, error, validation (Text/Muster) | `screens/UI-002-create-project/` |
-| UI-003 | Arbeitsbereich (drei Spalten: Baum, Chat, Ergebnis) | Baum bearbeiten, Knoten mit Chat und Ergebnis | Planer | REQ-007–016, -017–024, -027–030, -036, -041–046, -048, -049, -061, -069, -071, -073, -074, **-075, -076, -077 (vorgeschlagen)** | Entwurf 0.5 (`redesign/UI-003-*.png`): default (1440/1280), more-menu, use-in-result-menu, empty, error, permission, summarizing, read-only, server-down, collapsed, narrow.800 (Mockup); loading, Ergebnis-Schublade < 1024 px, success (Text). Stand 0.4.8: `screens/UI-003-workspace/*.png` | `screens/UI-003-workspace/` |
-| UI-004 | Ergebnis lesen und bearbeiten (Dialog L, seit Entwurf 0.5; vorher Seite „Ergebnis bearbeiten“) | Ergebnis groß lesen, als Markdown bearbeiten, als Concept oder Fixed plan speichern, Ergebnisbearbeitung verwerfen | Planer | REQ-041–046, -073, -003, **-075 (vorgeschlagen)** | Entwurf 0.5: Lesen, Bearbeiten, Rückfrage „Discard draft“ (Mockup `redesign/UI-004-*.png`); loading, empty, error, validation, disabled, read-only, server-down, Vollbild < 1024 px, success (Text). Stand 0.4.8: Mockup `default` | `screens/UI-004-result-editor/` |
+| UI-003 | Arbeitsbereich (drei Spalten: Baum, Chat, Ergebnis) | Baum bearbeiten, Knoten mit Chat und Ergebnis | Planer | REQ-007–016, -017–024, -027–030, -036, -041–046, -048, -049, -061, -069, -071, -073, -074, -075, -076, -077 (v0.5) | Entwurf 0.5 (`redesign/UI-003-*.png`): default (1440/1280), more-menu, use-in-result-menu, empty, error, permission, summarizing, read-only, server-down, collapsed, narrow.800 (Mockup); loading, Ergebnis-Schublade < 1024 px, success (Text). Stand 0.4.8: `screens/UI-003-workspace/*.png` | `screens/UI-003-workspace/` |
+| UI-004 | Ergebnis lesen und bearbeiten (Dialog L, seit Entwurf 0.5; vorher Seite „Ergebnis bearbeiten“) | Ergebnis groß lesen, als Markdown bearbeiten, als Concept oder Fixed plan speichern, Ergebnisbearbeitung verwerfen | Planer | REQ-041–046, -073, -003, -075 (v0.5) | Entwurf 0.5: Lesen, Bearbeiten, Rückfrage „Discard draft“ (Mockup `redesign/UI-004-*.png`); loading, empty, error, validation, disabled, read-only, server-down, Vollbild < 1024 px, success (Text). Stand 0.4.8: Mockup `default` | `screens/UI-004-result-editor/` |
 | UI-005 | Unterpunkt-Vorschläge (Dialog M, seit Entwurf 0.5) | Vorschläge prüfen, ändern, übernehmen, verwerfen | Planer | REQ-037–040 | Entwurf 0.5: default (Mockup `redesign/UI-005-suggestions-dialog.png`); „Discard“ je Vorschlag, „Discard all“-Rückfrage, loading, empty, error, validation (Text) | `screens/UI-005-suggestions/` |
 | UI-006 | Knoten-Formular (Dialog) | Knoten anlegen, umbenennen, Auftrag ändern | Planer | REQ-011–013 | default, validation (Mockup); loading, error (Text) | `screens/UI-006-node-form/` |
 | UI-007 | Knoten löschen (Dialog) | Folgen zeigen, bestätigen | Planer | REQ-015 | default (Mockup); loading, error (Text) | `screens/UI-007-delete-node/` |
 | UI-008 | Kontext anzeigen (Panel) | gesendeten Kontext lesen | Planer | REQ-036 | default (Mockup); loading, error (Text) | `screens/UI-008-context/` |
 | UI-009 | Datenabfluss-Hinweis (Dialog M) | Bestätigung vor erster KI-Anfrage; Ansicht | Planer | REQ-030 | Entwurf 0.5: aufgeklappt, zugeklappt (Mockup `redesign/UI-009-data-notice*.png`); Ansichtsmodus, loading, error (Text) | `screens/UI-009-data-notice/` |
-| UI-010 | Ergebnisentwurf ersetzen (Dialog S) | Ersetzen bestätigen (Zusammenfassung; Variante „Replace with the chat answer?“ bei „Use in result“) | Planer | REQ-073, **-075 (vorgeschlagen)** | default (Mockup, Stand 0.4.8); Variante „Replace with chat answer“ (Mockup `redesign/UI-010-replace-with-chat-answer.png`) | `screens/UI-010-replace-draft/` |
+| UI-010 | Ergebnisentwurf ersetzen (Dialog S) | Ersetzen bestätigen (Zusammenfassung; Variante „Replace with the chat answer?“ bei „Use in result“) | Planer | REQ-073, -075 (v0.5) | default (Mockup, Stand 0.4.8); Variante „Replace with chat answer“ (Mockup `redesign/UI-010-replace-with-chat-answer.png`) | `screens/UI-010-replace-draft/` |
 | UI-011 | Vorhaben nicht lesbar (Dialog) | Ursache und nächster Schritt | Planer | REQ-072 | default (Mockup) | `screens/UI-011-project-unreadable/` |
 
 Zählregel: UI-001 bis UI-011 sind stabil; keine zurückgezogenen IDs.
@@ -293,9 +305,9 @@ Der Owner-Hinweis (`gate-wie-hinweise`) und REQ-024 legen fest: In 0.1 wird von 
 | REQ-037, -038, -039, -040 | FLOW-004 | UI-005 | |
 | REQ-041 | FLOW-005 | UI-003, UI-004, UI-010 | Entwurf 0.5: UI-004 als Dialog |
 | REQ-042, -043, -044 | FLOW-005 | UI-004 | |
-| REQ-075 (vorgeschlagen) | FLOW-005 | UI-003 („Use in result“, Menü), UI-004 (Bearbeiten-Modus, Marke „Unsaved changes“), UI-010 (Variante „Replace with the chat answer?“) | Entwurf 0.5; Freigabe mit Requirements-Delta v0.5 |
-| REQ-076 (vorgeschlagen) | – | UI-003 (Zähler „x of n fixed“ im Baumkopf) | Owner: Zähler bleibt; Definition von x/n liefert das Delta |
-| REQ-077 (vorgeschlagen) | – | UI-003 (Breite und Einklappzustand der Spalten, nur im Browser gemerkt) | Entwurf 0.5 |
+| REQ-075 (v0.5) | FLOW-005 | UI-003 („Use in result“, Menü), UI-004 (Bearbeiten-Modus, Marke „Unsaved changes“), UI-010 (Variante „Replace with the chat answer?“) | Entwurf 0.5; Freigabe mit Requirements-Delta v0.5 | AC-REQ-075-01 bis -16: siehe 11.7
+| REQ-076 (v0.5) | – | UI-003 (Zähler „x of n fixed“ im Baumkopf) | AC-REQ-076-01 bis -10: siehe 11.7 |
+| REQ-077 (v0.5) | – | UI-003 (Breite und Einklappzustand der Spalten, nur im Browser gemerkt) | AC-REQ-077-01 bis -12: siehe 11.7 |
 | REQ-045 | FLOW-005 | keine eigene UI (Version entsteht beim Speichern, nur aktuelle Version sichtbar) | ohne UI |
 | REQ-046 | FLOW-005 | UI-003 (Banner) | |
 | REQ-048 | FLOW-003/-005 | UI-003, UI-004 (Markdown inkl. Bilddarstellung als Link, `DESIGN.md`) | |
@@ -367,7 +379,7 @@ Entfallene Anforderungen REQ-026 und REQ-047: kein Design. Nicht abgedeckte Anfo
 
 ## 11. Änderung MAR-2096: Redesign Workspace (Entwurf 0.5, Freigabe ausstehend)
 
-**Status:** Entwurf auf `design/MAR-2096`, nach Einordnung des Product Owners (MAR-2097). Bis zur Freigabe gilt Design v0.4.8. Klassifikation „Material“. **Requirements-Delta v0.5 steht aus**; REQ-075 bis REQ-077 sind **vorgeschlagen, Freigabe ausstehend**. Das Design darf erst nach dem Delta freigegeben werden.
+**Status:** Entwurf auf `design/MAR-2096`, nach Einordnung des Product Owners (MAR-2097). Bis zur Freigabe gilt Design v0.4.8. Klassifikation „Material“. **Requirements v0.5 sind vom Owner freigegeben (2026-12-14, MAR-2101, Commit `ee00ffb`)**; REQ-075 bis REQ-077 gelten. Das Design (Runde MAR-2117) ist daran angeglichen; die Design-Freigabe (Gate „Wie“) steht aus.
 
 ### 11.1 Betroffene Screens (neu gefasst)
 | Screen | Änderung |
@@ -383,17 +395,19 @@ UI-001, UI-002, UI-011 unverändert. Der Zähler „x of n fixed“ steht **neu 
 ### 11.2 Neue Annahmen und Entscheidungen
 | ID | Annahme / Entscheidung | Status | Wirkt in |
 |---|---|---|---|
-| A-UX-20 | „Use in result“ erzeugt eine **Ergebnisbearbeitung dieses Fensters** (kein KI-Entwurf, kein KI-Aufruf, nichts wird gespeichert); „Append as section“ hängt ans Ende, „Replace result“ ersetzt | Empfehlung Product Owner, REQ-075 vorgeschlagen | UI-003, UI-004, UI-010 |
+| A-UX-20 | „Use in result“ erzeugt eine **Ergebnisbearbeitung dieses Fensters** (kein KI-Entwurf, kein KI-Aufruf, nichts wird gespeichert); „Append as section“ hängt ans Ende, „Replace result“ ersetzt | Empfehlung Product Owner; mit Requirements v0.5 vom Owner freigegeben (REQ-075, A-14) | UI-003, UI-004, UI-010 |
 | A-UX-21 | Schließen von UI-004 (Close, Esc, Kreuz) verwirft nie; „Discard draft“ ist eigene, bestätigte Aktion | folgt REQ-073 | UI-004 |
-| A-UX-22 | Spaltenbreite und Einklappzustand nur im Browser gemerkt, je Instanz (REQ-077, vorgeschlagen); „New“-Markierung nicht gespeichert | Owner (Frage J, L), REQ vorgeschlagen | UI-003 |
-| A-UX-23 | Zähler „x of n fixed“ im Baumkopf von UI-003; Definition von x und n liefert REQ-076 (vorgeschlagen) | **Owner: Zähler bleibt**, Definition im Delta v0.5 | UI-003 |
+| A-UX-22 | Breite der Ergebnis-Spalte (320–640 px, Standard 400 px) und Einklappzustand von Baum und Ergebnis (Standard ausgeklappt) nur im Browser gemerkt, je Browser und Adresse (REQ-077); ungültige Werte = Standard; ohne Browser-Speicher keine Meldung; „New“-Markierung nicht gespeichert | **Owner bestätigt** (Frage J, L; Requirements v0.5, kritische Annahme 4, A-17) | UI-003 |
+| A-UX-23 | Zähler „x of n fixed“ im Baumkopf von UI-003 (n = alle Knoten mit Wurzel, auch eingeklappte; x = gespeicherte „Fixed plan“; keine Entwürfe/Vorschläge); im selben Fenster sofort, in anderen beim erneuten Öffnen; nicht in UI-001 (REQ-076, A-18) | **Owner: Zähler bleibt**; Definition mit Requirements v0.5 freigegeben | UI-003 |
 | A-UX-24 | Enter sendet, Umschalt+Enter = Zeilenumbruch; kein Senden während IME-Komposition; Risiko: versehentliches Senden verbraucht Nutzungslimit | Owner (Frage I) | UI-003 |
 | A-UX-25 | Ausweichlayout: 1024–1279 px Baum eingeklappt; < 1024 px einspaltig mit Baum-Bereich, Ergebnis-Schublade, Vollbild-Dialoge; Trenner per Tastatur bedienbar (WCAG 2.1.1, 2.5.7) | Design, Vorgabe Product Owner | UI-003, UI-004 |
 | A-UX-26 | Nicht markierte Vorschläge in UI-005 bleiben bei „Add selected“ offen (**korrigiert** die frühere Aussage „werden verworfen“) | Auslegung REQ-037/#125 | UI-005 |
-| A-UX-27 | Bei bestehendem KI-Entwurf verlangt auch „Append as section“ UI-010; bei „Replace result“ zusätzlich bei geänderter Ergebnisbearbeitung (siehe auch A-UX-30) | **bestätigt durch Product Owner** (MAR-2098); Owner-Freigabe mit dem Delta | UI-003, UI-010 |
-| A-UX-30 | „Replace with chat answer“ in UI-010 **verwirft den KI-Entwurf und die Ergebnisbearbeitung sofort** (ausdrücklich bestätigt). Ausgangstext bei „Append as section“ ist das **gespeicherte Ergebnis** (bei bestehender Ergebnisbearbeitung ohne KI-Entwurf: deren Text), nie der Text des KI-Entwurfs. Weicht von REQ-073 ab (KI-Entwurf bleibt bis zum Speichern/Verwerfen der daraus entstandenen Ergebnisbearbeitung) | offen: Product Owner nimmt die Frage ins Delta v0.5 auf | UI-003, UI-010 |
+| A-UX-27 | Bei bestehendem KI-Entwurf verlangt auch „Append as section“ UI-010; bei „Replace result“ zusätzlich bei einer Ergebnisbearbeitung mit vom gespeicherten Ergebnis abweichendem Text (REQ-075 Regel 4 a/b) | **bestätigt** durch Product Owner (MAR-2098) und Owner (Requirements v0.5) | UI-003, UI-010 |
+| A-UX-30 | „Replace with chat answer“ in UI-010 **verwirft den KI-Entwurf (in allen Fenstern) und die Ergebnisbearbeitung dieses Fensters sofort** (ausdrücklich bestätigt). Ausgangstext ist **nie der Text des KI-Entwurfs**: bei „Append as section“ das gespeicherte Ergebnis bzw. der Text einer Ergebnisbearbeitung ohne KI-Entwurf. Entspricht REQ-073 Regel 5 und REQ-075 Regeln 2 und 4 | **vom Owner bestätigt (Requirements v0.5, MAR-2101, kritische Annahme 2: Vorschlag angenommen, keine der Alternativen (a), (b), (c))**; früher „weicht von REQ-073 ab, offen“, erledigt | UI-003, UI-004, UI-010 |
 | A-UX-28 | Banner-Streifen oberhalb Chat und Ergebnis für Knoten-/Vorhabenzustände (MSG-005, -011, -013, -001); Aktionsfehler an ihrer Stelle; keine neuen Meldungen | Owner (Frage K) | UI-003 |
 | A-UX-29 | Sprache bleibt Englisch (LP-09, REQ-068); Status bleiben Concept / Fixed plan / No result yet; explizites Festlegen bleibt | Owner (Fragen A–C) | alle |
+| A-UX-31 | In „read-only“ (REQ-074) bleibt „Use in result“ gesperrt, mit Grund; REQ-075 Regel 6 nennt diesen Fall nicht, verbietet ihn aber nicht (Übernahme wäre nicht speicherbar; wie „Edit result“ seit 0.4.8) | **Auslegung des Designers**, im Freigabe-Briefing Punkt 5 zur Prüfung | UI-003 |
+| A-UX-32 | Zähler bei eingeklapptem Baum nur im Tooltip/zugänglichen Namen von „Expand plan“ („Expand plan, 3 of 12 fixed“) | **Auslegung des Designers**, im Freigabe-Briefing Punkt 6 zur Prüfung | UI-003 |
 
 ### 11.3 Nicht enthalten
 Vorhabenliste UI-001, Verlauf früherer Fassungen (UI-003 „History“), Sprachwechsel, neues Statusmodell, Drag & Drop, „Copy“/„Regenerate“, „In Unterknoten aufteilen“.
@@ -410,4 +424,39 @@ Gezeichnet (Referenz-Mockups, `docs/ux/redesign/`, Look „Werkbank“; seit Run
 ### 11.6 Changelog
 - 0.5-Entwurf (2026-12-14, MAR-2096): Redesign Workspace wie oben. Texte in `screens/UI-003` bis `UI-010` und `DESIGN.md` aktualisiert; Freigabe-Briefing folgt mit der finalen Fassung nach dem Requirements-Delta.
 - 0.5-Entwurf Runde 3 (2026-12-14, MAR-2096, Punkte N-01 bis N-05 aus MAR-2099): `permission`-Mockup mit abgeblendeten Aktionen und Kurztext „Edited in another window“ (N-01); „Use in result“-Ausgangstext mit/ohne KI-Entwurf geklärt (N-02); Artefaktspalten UI-005/-009/-010 auf `redesign/` (N-03); UI-010-Variante in den Tabellen verwiesen (N-04); Ergebnis-Schublade gezeichnet (`UI-003-narrow.800-drawer`); Freigabe-Briefing neu nach `approval-briefing` mit Bildern, altes Briefing in `briefing-v0.4.8.md` (N-05).
-- 0.5-Entwurf Runde 2 (2026-12-14, MAR-2096, Befunde F-01 bis F-12 der Prüfung MAR-2098): Menütexte „Use in result“ auf „result editor“ umgestellt (kein „AI draft“, F-01); UI-010-Variante in Mockup und `screen.md` vereinheitlicht, Verhalten bei KI-Entwurf festgelegt (A-UX-30, offen für das Delta, F-02); UI-009-Mockups nennen „the project files the AI reads“ (F-03); „Open result in large view“ in allen UI-003-Mockups (F-04); Abschnitte 3, 4, 5, 6, 9 und Annahmen A-UX-01/-03/-08 nachgezogen, REQ-075 bis -077 in der Traceability (F-05); A-UX-30 aufgenommen (F-06); UI-004: Feld „Result (Markdown)“, Rückfrage „Keep editing / Discard draft“, „Discard draft“ im Mockup, Artefaktpfade, „Close“ nach „Use in result“ (F-07); A-UX-23 und 11.1 korrigiert (F-08); UI-005 `screen.md` an das Mockup angeglichen (Checkbox „Select all“, Titel „Suggested sub-items for <Nr> <Titel>“, F-09); UI-003 narrow: Baum anfangs zu („Show plan“, F-10); `DESIGN.md` bereinigt (F-11); `permission`: Stift abgeblendet mit Tooltip (F-12). `flows/flow.svg` geprüft: Beschriftungen bleiben gültig, der Weg „Use in result“ ist nicht gezeichnet und folgt mit der finalen Fassung.
+- 0.5-Entwurf Runde 2 (2026-12-14, MAR-2096, Befunde F-01 bis F-12 der Prüfung MAR-2098): Menütexte „Use in result“ auf „result editor“ umgestellt (kein „AI draft“, F-01); UI-010-Variante in Mockup und `screen.md` vereinheitlicht, Verhalten bei KI-Entwurf festgelegt (A-UX-30, damals offen für das Delta, F-02; inzwischen vom Owner bestätigt, siehe 11.8); UI-009-Mockups nennen „the project files the AI reads“ (F-03); „Open result in large view“ in allen UI-003-Mockups (F-04); Abschnitte 3, 4, 5, 6, 9 und Annahmen A-UX-01/-03/-08 nachgezogen, REQ-075 bis -077 in der Traceability (F-05); A-UX-30 aufgenommen (F-06); UI-004: Feld „Result (Markdown)“, Rückfrage „Keep editing / Discard draft“, „Discard draft“ im Mockup, Artefaktpfade, „Close“ nach „Use in result“ (F-07); A-UX-23 und 11.1 korrigiert (F-08); UI-005 `screen.md` an das Mockup angeglichen (Checkbox „Select all“, Titel „Suggested sub-items for <Nr> <Titel>“, F-09); UI-003 narrow: Baum anfangs zu („Show plan“, F-10); `DESIGN.md` bereinigt (F-11); `permission`: Stift abgeblendet mit Tooltip (F-12). `flows/flow.svg` geprüft: Beschriftungen bleiben gültig, der Weg „Use in result“ ist nicht gezeichnet und folgt mit der finalen Fassung.
+
+### 11.7 Abgleich Requirements v0.5 gegen Design (Runde MAR-2117)
+Alle Stellen sind erfüllt; die Spalte „Nachgezogen“ nennt, was in dieser Runde geändert wurde. Konflikte mit den Requirements: **keine**. Auslegungen, die die Requirements offenlassen: A-UX-31, A-UX-32.
+
+| REQ / AC | Erfüllt in (Screen, Zustand) | Nachgezogen |
+|---|---|---|
+| REQ-075, AC-01, -03 | UI-003 „Use in result“ (Append/Replace), UI-004 Bearbeiten-Modus mit Marke „Unsaved changes“ | Ausgangstext, Leerzeile und Herkunft präzisiert |
+| AC-REQ-075-02, -05 | nichts gespeichert; „Save as concept“ in UI-004 erzeugt die Version | – |
+| AC-REQ-075-04 | Ausgangstext leer („No result yet“): beide Einträge = Text der Antwort, keine Leerzeile | ergänzt |
+| AC-REQ-075-06 | kein „Use in result“ an Nachrichten des Planers und an Antworten „incomplete“, „aborted“, „not saved“ oder ohne Text | „not saved“ ergänzt |
+| AC-REQ-075-07 | „Append as section“ an Ergebnisbearbeitung ohne KI-Entwurf: ohne Rückfrage, Text der Bearbeitung ist Ausgangstext | – |
+| AC-REQ-075-08, -09 | UI-010-Variante, Fall (b): „Replace result“ bei abweichender Ergebnisbearbeitung; „Keep my changes“ / „Replace with chat answer“ | – |
+| AC-REQ-075-10, -11 | UI-010-Variante, Fall (a): KI-Entwurf, auch unbearbeitet; Ausgangstext nie der KI-Entwurf; Entwurf in allen Fenstern verworfen | A-UX-30 entschieden |
+| AC-REQ-075-12 | UI-003 `permission`: „Use in result“ gesperrt, Kurztext „Edited in another window“, MSG-011 | – |
+| AC-REQ-075-13 | UI-003 `summarizing`: gesperrt mit Kurztext „Summary running“ | **Block E (1)**, Mockup ergänzt |
+| AC-REQ-075-14 | gesperrt nur bei Zusammenfassung desselben Knotens; bei Chatanfrage/anderem Knoten nutzbar (`default`: Anfrage läuft, Button aktiv) | **Block E (1)** |
+| AC-REQ-075-15 | Übernahme ohne Datenabfluss-Hinweis, keine KI | ausdrücklich ergänzt |
+| AC-REQ-075-16 | gelöschter Knoten in anderem Fenster: gesperrt, MSG-004 | ergänzt |
+| REQ-076, AC-01 bis -10 | UI-003 Baumkopf „x of n fixed“; Wurzel und eingeklappte Knoten zählen; keine Entwürfe/Vorschläge (-06); aktuell nach Speichern, Anlegen, Übernahme von Vorschlägen, Löschen (-02 bis -05, -07, -08); andere Fenster beim erneuten Öffnen (-09); nicht in UI-001 (-10) | Zählregeln ausgeschrieben, A-UX-32 |
+| REQ-077, AC-01 bis -12 | UI-003 Trenner (320–640, Standard 400, Tastatur), „Collapse/Expand plan/result“; Standard ausgeklappt (-01); gemerkt über Neuladen/Neustart (-02, -03); Grenzen (-04); je Browser/Adresse (-05, -06); Knoten-Klappzustand nicht gemerkt (-07, REQ-009); nur Layout im Browser (-08); Browser ohne Speicher: keine Meldung (-09); ungültiger Wert = 400 (-10); Zoom: gemerkte Werte bleiben (-11); andere Fenster nach Neuladen (-12) | Regeln ausgeschrieben |
+| REQ-073 Regel 4, AC-08 bis -10 | UI-004 und UI-003 „Discard draft“; Close/Esc, Wechsel von Chat oder Knoten verwerfen nie | **Block E (2)** |
+| REQ-073 Regel 5, AC-11 | UI-010-Variante; andere Fenster nach erneutem Öffnen: Ergebnis nur lesbar, MSG-011 | A-UX-30 entschieden |
+| REQ-071, AC-09 | UI-003 `permission`; verworfener KI-Entwurf in keinem Fenster verfügbar | ergänzt |
+| REQ-042 | UI-004 (Text aus KI-Entwurf, eigener Text oder Übernahme) | – |
+| REQ-039, AC-03 | UI-005 „Add selected (n)“, nicht ausgewählte bleiben offen (A-UX-26) | – |
+| REQ-062 | Tastatur für Übernahme und Trenner (Pfeile, Umschalt+Pfeile, Home/End); Zoom 125 % (1024–1279 px, Baum eingeklappt, „Expand plan“), 150 % und 200 % (< 1024 px: „Show plan“, Chat mit Eingabe, Ergebnis als Schublade) | Zoomstufen ausdrücklich |
+| REQ-067 | 1280 px bei 100 % Zoom als Mindestbreite; darunter nur durch Zoom, ohne Zusage bei 100 % | Wortlaut „bei 100 % Zoom“ |
+| REQ-075 A-16 | Metazeile „Saved <Uhrzeit>“ ohne Herkunft; „Started from the message of …“ nur im Editor, solange das Fenster offen ist | **Block E (3)**, Mockups neu gerendert |
+| REQ-021 (#259) | „Stop“ in der Laufanzeige der Zusammenfassung (UI-003 Ergebnis-Spalte, UI-004 `disabled`), erhalten aus 0.4.8 | Merge geprüft |
+
+### 11.8 Changelog Runde MAR-2117 (2026-12-14)
+- `origin/main` (Design 0.4.8) in `design/MAR-2096` zusammengeführt (Merge-Commit, kein Rebase); Konflikte in `uiux-design.md`, `UI-003/screen.md`, `UI-004/screen.md` so gelöst, dass das „Stop“ der Zusammenfassung und die Zustandsbilder erhalten bleiben; die Versionshistorie 0.4.x bleibt im Briefing.
+- Block E: (1) Sperre von „Use in result“ nur bei laufender Zusammenfassung desselben Knotens, Grund sichtbar; (2) „Discard draft“ mit Rückfrage bei abweichendem Text; (3) Herkunft nicht in der Metazeile von UI-003.
+- A-UX-30 vom Owner bestätigt; A-UX-22, -23, -27 nachgezogen; A-UX-31 und -32 neu (Auslegung). Briefing: Punkt 2 „Wenn falsch“ trifft nur auf Alternative (c) zu (KI-Entwurf bleibt neben der Übernahme bestehen), nicht auf (a); die Entscheidung des Owners ist getroffen, daher keine „Wenn falsch“-Frage mehr.
+- Mockups `redesign/*.html/png` ohne Herkunftsangabe neu gerendert, `UI-003-summarizing` mit „Summary running“.
