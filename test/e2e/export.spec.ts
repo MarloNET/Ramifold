@@ -253,3 +253,90 @@ test.describe("server-down", () => {
     await attachScreenshot(page, "UI-003.server-down");
   });
 });
+
+test.describe("export errors (task #149)", () => {
+  // The browser logs the failed answers of the export as console errors.
+  test.use({ expectedConsoleErrors: [/status of (500|409)/] });
+
+  const MSG_002_NO_PERMISSION =
+    "Your change was not saved. Cause: Ramifold has no permission to write to the project folder. Your input is still here; you can try again.";
+  const nodeArea = (page: Page) => page.locator(".workspace__node");
+  const errorLog = (projectFolder: string) => fsp.readFile(path.join(projectFolder, ".ramifold", "local", "errors.log"), "utf8").catch(() => "");
+
+  /** Makes every folder of the Ramifold area read-only; the returned function removes the write protection again. */
+  async function protectArea(projectFolder: string): Promise<() => Promise<void>> {
+    const root = path.join(projectFolder, ".ramifold");
+    const entries = await fsp.readdir(root, { recursive: true, withFileTypes: true });
+    const folders = [root, ...entries.filter((e) => e.isDirectory()).map((e) => path.join(e.parentPath, e.name))];
+    for (const folder of folders) await fsp.chmod(folder, 0o555);
+    return async () => {
+      for (const folder of folders) await fsp.chmod(folder, 0o755);
+    };
+  }
+
+  test("UI-003.error, AC-REQ-049-04, DER-66-03: Export into a read-only Ramifold area shows MSG-002 with its cause above the node head; the existing PLAN.md stays byte-identical", async ({
+    page,
+    project,
+  }) => {
+    await openPlan(page);
+    await exportNow(page);
+    await exportedBanner(page).getByRole("button", { name: "Dismiss" }).click();
+    const before = await fsp.readFile(planFile(project.dir));
+    const planDir = path.dirname(planFile(project.dir));
+    const filesBefore = (await fsp.readdir(planDir)).sort();
+
+    const unprotect = await protectArea(project.dir);
+    try {
+      const answer = page.waitForResponse((response) => response.url().endsWith("/export"));
+      await exportButton(page).click();
+      expect((await answer).status()).toBe(500);
+
+      const banner = nodeArea(page).getByRole("alert");
+      await expect(banner).toHaveText(MSG_002_NO_PERMISSION);
+      await expect(banner).toHaveAttribute("data-variant", "error");
+      await expect(banner.locator("[data-icon]")).toHaveAttribute("data-icon", "error");
+      // Above the node head: before the heading of the node in the node area.
+      await expect(heading(page)).toHaveText(PLAN.title);
+      expect(await banner.evaluate((el) => Boolean(el.compareDocumentPosition(document.querySelector("h1")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+      await expect(exportedBanner(page)).toHaveCount(0);
+      expect(Buffer.compare(await fsp.readFile(planFile(project.dir)), before)).toBe(0);
+      expect((await fsp.readdir(planDir)).sort()).toEqual(filesBefore);
+      await expectNoAxeViolations(page);
+      await attachScreenshot(page, "UI-003.error");
+    } finally {
+      await unprotect();
+    }
+
+    // Exporting again after the protection is removed is the retry: MSG-002 goes, MSG-010 comes.
+    await exportNow(page);
+    await expect(nodeArea(page).getByRole("alert")).toHaveCount(0);
+    await expect(exportedBanner(page)).toBeVisible();
+  });
+
+  test("UI-003.read-only, DER-66-03: Export after an unnoticed change from outside is rejected with 409 plan_read_only and MSG-005; PLAN.md stays byte-identical, no error log entry", async ({
+    page,
+    project,
+  }) => {
+    await openPlan(page);
+    await exportNow(page);
+    await exportedBanner(page).getByRole("button", { name: "Dismiss" }).click();
+    const before = await fsp.readFile(planFile(project.dir));
+    const nodeFile = path.join(project.dir, ".ramifold", "plans", PLAN.planId, "nodes", `${ID.n1}.json`);
+    await fsp.writeFile(nodeFile, (await fsp.readFile(nodeFile, "utf8")).replace("Datenquellen", "Quellen"));
+
+    const answer = page.waitForResponse((response) => response.url().endsWith("/export"));
+    await exportButton(page).click();
+    expect((await answer).status()).toBe(409);
+
+    const banner = nodeArea(page).getByRole("alert");
+    await expect(banner).toContainText(`"${PLAN.title}" was changed outside Ramifold.`);
+    await expect(banner).not.toContainText("Affected:");
+    await expect(banner).not.toContainText("Your change was not saved.");
+    await expect(page.getByRole("banner").getByText("Read-only", { exact: true })).toBeVisible();
+    await expect(exportButton(page)).toHaveAttribute("aria-disabled", "true");
+    await expect(exportedBanner(page)).toHaveCount(0);
+    expect(Buffer.compare(await fsp.readFile(planFile(project.dir)), before)).toBe(0);
+    expect(await errorLog(project.dir)).toBe("");
+    await expectNoAxeViolations(page);
+  });
+});
