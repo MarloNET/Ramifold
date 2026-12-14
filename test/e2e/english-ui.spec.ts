@@ -25,6 +25,7 @@ const TYPED = {
   title: "Umbenannt von außen",
   rename: "Modell",
   suggestion: "Anforderungen klären",
+  followUp: "Und für englische Texte?",
 };
 
 type CollectFixtures = {
@@ -304,7 +305,7 @@ test.describe("AI requests", () => {
   test.describe("a failing request", () => {
     test.use({ ramifoldEnv: { ...GERMAN_SYSTEM, RAMIFOLD_FAKE_SCENARIO: "usage_limit" } });
 
-    test("MSG-007, MSG-015 and MSG-016 after the AI failed (REQ-029, REQ-063)", async ({ page, project, ramifold, texts, collect, initialContents }) => {
+    test("MSG-007, MSG-015 and MSG-016 after the AI failed (REQ-028, REQ-063)", async ({ page, project, ramifold, texts, collect, initialContents }) => {
       await page.goto(`/plans/${rag.planId}`);
       await openNode(page, "1 Datenquellen und Ingestion, No result yet", "1 Datenquellen und Ingestion");
       await page.getByRole("textbox", { name: "Message" }).fill(TYPED.message);
@@ -317,6 +318,66 @@ test.describe("AI requests", () => {
       await collect(page);
       await button(page, "Summarize with AI").click();
       await expect(page.getByRole("alert").filter({ hasText: "Your draft and the saved result are unchanged." })).toBeVisible({ timeout: 15_000 });
+      await collect(page);
+      await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
+    });
+  });
+
+  test.describe("a lost session", () => {
+    // Request 1 starts the session of 2.2, request 2 resumes it and Claude Code no longer knows it, request 3 is the one
+    // new session with the earlier messages (TechSpec 2.7, 2.8).
+    test.use({
+      ramifoldEnv: async ({ project }, use) => {
+        const scenarioFile = path.join(project.dir, "scenario.json");
+        const demo = { actions: [{ type: "init" }, { type: "reply", parts: 5, partMs: 100 }] };
+        await fsp.writeFile(scenarioFile, JSON.stringify({ requests: [demo, { actions: [{ type: "session_unknown" }] }], default: demo }));
+        await use({ ...GERMAN_SYSTEM, RAMIFOLD_FAKE_SCENARIO_FILE: scenarioFile, RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") });
+      },
+    });
+
+    test("MSG-008 after the session was rebuilt (REQ-029)", async ({ page, project, ramifold, texts, collect, initialContents }) => {
+      await page.goto(`/plans/${rag.planId}`);
+      await openNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+      for (const message of [TYPED.message, TYPED.followUp]) {
+        await page.getByRole("textbox", { name: "Message" }).fill(message);
+        await button(page, "Send").click();
+        if (message === TYPED.message) await confirmDataNotice(page);
+        await expect(button(page, "Stop")).toHaveCount(0, { timeout: 15_000 });
+      }
+      await expect(page.getByRole("log").getByText("Session was rebuilt from the saved chat history.", { exact: true })).toBeVisible();
+      await collect(page);
+      await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
+    });
+  });
+
+  test.describe("an interrupted answer", () => {
+    test.use({ ramifoldEnv: { ...GERMAN_SYSTEM, RAMIFOLD_FAKE_SCENARIO: "network_after_2" } });
+
+    test("the mark incomplete after a broken connection (REQ-028)", async ({ page, project, ramifold, texts, collect, initialContents }) => {
+      await page.goto(`/plans/${rag.planId}`);
+      await openNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+      await page.getByRole("textbox", { name: "Message" }).fill(TYPED.message);
+      await button(page, "Send").click();
+      await confirmDataNotice(page);
+      await expect(page.getByRole("log")).toContainText("incomplete – There is no connection to the AI provider.", { timeout: 15_000 });
+      await collect(page);
+      await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
+    });
+  });
+
+  test.describe("Claude Code not signed in", () => {
+    test.use({ ramifoldEnv: { ...GERMAN_SYSTEM, RAMIFOLD_FAKE_SCENARIO: "not_authenticated" } });
+
+    test("MSG-001 and MSG-015 when Claude Code is not signed in (REQ-004)", async ({ page, project, ramifold, texts, collect, initialContents }) => {
+      await page.goto(`/plans/${rag.planId}`);
+      await openNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+      await page.getByRole("textbox", { name: "Message" }).fill(TYPED.message);
+      await button(page, "Send").click();
+      await confirmDataNotice(page);
+      await expect(page.getByRole("log")).toContainText("Claude Code is not signed in.", { timeout: 15_000 });
+      await collect(page);
+      await button(page, "Suggest sub-items").click();
+      await expect(page.getByRole("alert").filter({ hasText: "The AI request failed. Cause: Claude Code is not signed in." })).toBeVisible({ timeout: 15_000 });
       await collect(page);
       await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
     });
