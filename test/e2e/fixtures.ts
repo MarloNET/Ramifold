@@ -1,4 +1,5 @@
-import { test as base, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { test as base, expect, type Page } from "@playwright/test";
 import { SEED_SCENARIOS } from "../../tools/seed/seed-scenarios";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
@@ -55,5 +56,11 @@ export const ramifoldTest = base.extend<RamifoldFixtures>({
     expect(consoleErrors.filter((error) => !expectedConsoleErrors.some((expected) => expected.test(error)))).toEqual([]);
   },
 });
+
+/** axe scan of the current view: no violation (REQ-062, TechSpec 5: axe in every E2E test). */
+export async function expectNoAxeViolations(page: Page) {
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
+}
 
 export { expect };

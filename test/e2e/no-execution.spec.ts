@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
 
 // No execution of content (task #146, REQ-060; TechSpec 2.2, 4.3, traceability REQ-060): a corpus with embedded HTML
 // (script, event attributes) and `javascript:` links in chat (question and AI answer, seeded and streamed), result,
@@ -198,6 +198,7 @@ test("REQ-060 K1, K2: stored content in project list, tree, node header, objecti
   await page.getByRole("banner").getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Exported to" })).toBeVisible();
   await expect(heading(page)).toHaveText(`1 ${NODE_TITLE}`);
+  await expectNoAxeViolations(page);
   await expectNothingExecuted(page, seen);
 });
 

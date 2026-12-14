@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // Versions per result (REQ-045): every save writes a new version file with content, status and time; only the latest
 // version is shown. TechSpec 2.5 "Speichern", 3.1 (`results/<nodeId>/<versionId>.json`, latest by (createdAt, id));
@@ -71,6 +71,7 @@ test("AC-REQ-045-01: concept A, concept B and fixed plan C give three versions w
   await expect(treeRow(page, "1 Chunking, Concept")).toBeVisible();
   await saveResult(page, VERSIONS[1].content, "concept");
   await expect(resultSection(page).getByText(VERSIONS[1].text, { exact: true })).toBeVisible();
+  await expectNoAxeViolations(page);
   await saveResult(page, VERSIONS[2].content, "fixed");
   await expectShowsOnlyPlanC(page);
 
