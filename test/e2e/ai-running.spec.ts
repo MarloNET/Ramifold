@@ -117,8 +117,9 @@ test("AC-REQ-019-01, DER-44-01 (UI-003 Laufanzeige): during the 10 s the chat of
   await selectNode(page, ROW_22, "2.2 Embedding-Modell");
 
   const sentAt = await send(page);
-  // Shown at the latest 1 s after sending (TechSpec 2.6, REQ-054; the proof of the time budget is enabler E_054).
-  await expect(runningIndicator(page)).toBeVisible({ timeout: 1_000 });
+  // Shown after sending (TechSpec 2.6). The 1 s budget of REQ-054 is measured only in test/perf/ai-feedback.spec.ts
+  // (TechSpec 4.1 "Testordner und CI-Gate", N-03); AC-REQ-019-01 does not require it.
+  await expect(runningIndicator(page)).toBeVisible();
   // In the running AI message: after the question, sender AI, the symbol loader-circle and the text.
   await expect(chatMessages(page)).toHaveCount(2);
   await expect(chatMessages(page).first()).toContainText(QUESTION);
