@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
 import { expect, ramifoldTest } from "./fixtures";
@@ -16,8 +16,8 @@ import { expect, ramifoldTest } from "./fixtures";
 const test = ramifoldTest;
 // slow_60s: one answer part per second, so the answer still runs when Ramifold ends.
 test.use({ ramifoldEnv: { RAMIFOLD_FAKE_SCENARIO: "slow_60s" } });
-// The browser logs the end of the event stream when Ramifold ends.
-test.use({ expectedConsoleErrors: [/ERR_INCOMPLETE_CHUNKED_ENCODING/] });
+// The browser logs the end of the event stream when Ramifold ends (Chromium and WebKit wording).
+test.use({ expectedConsoleErrors: [/ERR_INCOMPLETE_CHUNKED_ENCODING|Connection terminated unexpectedly/] });
 
 const MSG_013 =
   "Ramifold is no longer running. Start it again in the terminal, then reload this window or open the address it shows. This window does not reconnect by itself, even if Ramifold starts again on the same port. Text you typed stays in this window; copy it before you reload or close it.";
@@ -72,6 +72,12 @@ function recordRequests(page: Page): string[] {
   return requests;
 }
 
+/** Lets the page read the clipboard. Playwright's Firefox allows it without a permission; WebKit knows only clipboard-read. */
+async function allowClipboard(context: BrowserContext, browserName: string) {
+  if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  if (browserName === "webkit") await context.grantPermissions(["clipboard-read"]);
+}
+
 /** Selects the whole text of a field with the keyboard, copies it and returns what the clipboard holds. */
 async function copyField(page: Page, field: Locator): Promise<string> {
   await field.focus();
@@ -91,9 +97,9 @@ async function expectWindowBanner(page: Page) {
   expect(bannerBox.y + bannerBox.height).toBeLessThanOrEqual(headerBox.y);
 }
 
-test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disabled, inputs kept and copyable, running answer incomplete (DER-65-01 to DER-65-03)", async ({ page, context, project, ramifold }) => {
+test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disabled, inputs kept and copyable, running answer incomplete (DER-65-01 to DER-65-03)", async ({ page, context, project, ramifold, browserName }) => {
   await seed(project.dir);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await allowClipboard(context, browserName);
   await page.goto(`/plans/${PLAN.planId}`);
   await expect(heading(page)).toHaveText(PLAN.title);
   await row(page, "1 Ingestion, No result yet").click();
@@ -145,9 +151,9 @@ test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disa
   expect(requests).toEqual([]);
 });
 
-test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confirmation is disabled and the input stays copyable (DER-65-02)", async ({ page, context, project, ramifold }) => {
+test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confirmation is disabled and the input stays copyable (DER-65-02)", async ({ page, context, project, ramifold, browserName }) => {
   await seed(project.dir);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await allowClipboard(context, browserName);
   await page.goto(`/plans/${PLAN.planId}`);
   await expect(heading(page)).toHaveText(PLAN.title);
   await button(page, "Rename").click();
@@ -174,9 +180,9 @@ test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confir
   expect(requests).toEqual([]);
 });
 
-test("UI-004.server-down: saving is disabled, the result text stays and can be selected and copied (DER-65-02)", async ({ page, context, project, ramifold }) => {
+test("UI-004.server-down: saving is disabled, the result text stays and can be selected and copied (DER-65-02)", async ({ page, context, project, ramifold, browserName }) => {
   await seed(project.dir);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await allowClipboard(context, browserName);
   await page.goto(`/plans/${PLAN.planId}`);
   await expect(heading(page)).toHaveText(PLAN.title);
   await button(page, "Edit result").click();
@@ -199,9 +205,9 @@ test("UI-004.server-down: saving is disabled, the result text stays and can be s
   expect(requests).toEqual([]);
 });
 
-test("UI-001.server-down and UI-002.server-down: banner above the header, title 'Stopped – Projects – …', New project and opening disabled (DER-65-01, DER-65-02)", async ({ page, context, project, ramifold }) => {
+test("UI-001.server-down and UI-002.server-down: banner above the header, title 'Stopped – Projects – …', New project and opening disabled (DER-65-01, DER-65-02)", async ({ page, context, project, ramifold, browserName }) => {
   await seed(project.dir);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await allowClipboard(context, browserName);
   await page.goto("/");
   await expect(page.getByRole("link", { name: PLAN.title })).toBeVisible();
   await expect(page).toHaveTitle(/^Projects – /);
