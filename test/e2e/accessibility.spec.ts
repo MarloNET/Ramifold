@@ -54,9 +54,11 @@ async function recordPointerEvents(page: Page) {
   return () => page.evaluate(() => (window as unknown as { pointerEvents: string[] }).pointerEvents);
 }
 
-/** 2.4.7: the focused element shows the 2 px focus ring and lies in the viewport (not hidden by scrolling or zoom). */
+/** 2.4.7: the focused element shows the 2 px focus ring and lies in the viewport (not hidden by scrolling or zoom).
+ * React Aria focuses a tree row without scrolling and scrolls it into view in the next animation frame, so the check
+ * waits until the focus has settled in the viewport. */
 async function expectFocusVisible(page: Page) {
-  const focus = await page.evaluate(() => {
+  const readFocus = () => page.evaluate(() => {
     const element = document.activeElement;
     if (!element || element === document.body) return null;
     const style = getComputedStyle(element);
@@ -65,12 +67,21 @@ async function expectFocusVisible(page: Page) {
     const name = element.getAttribute("aria-label") ?? (element.textContent ?? "").trim().slice(0, 40);
     return { element: `${element.tagName} "${name}"`, outline: style.outlineStyle, width: parseFloat(style.outlineWidth), inViewport };
   });
+  await expect.poll(async () => (await readFocus()) ?? { inViewport: true }, { message: "focused element in the viewport" }).toMatchObject({ inViewport: true });
+  const focus = await readFocus();
   if (!focus) return;
   expect(focus, `focus ring of ${focus.element}`).toMatchObject({ outline: "solid", inViewport: true });
   expect(focus.width, `focus ring width of ${focus.element}`).toBeGreaterThanOrEqual(2);
 }
 
-const isFocused = (target: Locator) => target.evaluateAll((elements) => elements.some((e) => e === document.activeElement));
+/** Opens the demo plan and waits until its root is shown: below 1024 px the document is the scroller of the chat, and
+ * opening a node scrolls it to the end of the chat (UI-003 "bei Öffnen Scroll ans Ende"), which must not race the Tab. */
+async function openPlan(page: Page) {
+  await page.goto(`/plans/${DEFAULT_SEED.rag.planId}`);
+  await expect(heading(page, DEFAULT_SEED.rag.title)).toBeVisible();
+}
+
+const isFocused =(target: Locator) => target.evaluateAll((elements) => elements.some((e) => e === document.activeElement));
 
 /** Presses Tab (or Shift+Tab) until the target has the focus, checking the visible focus at every stop. */
 async function tabTo(page: Page, target: Locator, key: "Tab" | "Shift+Tab" = "Tab") {
@@ -222,7 +233,7 @@ for (const viewport of VIEWPORTS) {
         await page.goto("/");
         await tabTo(page, page.getByRole("link", { name: DEFAULT_SEED.rag.title }));
         await page.keyboard.press("Enter");
-        await expect(tree(page)).toBeVisible();
+        await expect(heading(page, DEFAULT_SEED.rag.title)).toBeVisible();
 
         // Flow 7 (view): node 2 with the backflow note and Markdown with a table in the chat.
         await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
@@ -292,7 +303,7 @@ for (const viewport of VIEWPORTS) {
       });
 
       test("2.4.3: in UI-003 the focus follows the reading order of the design", async ({ page }) => {
-        await page.goto(`/plans/${DEFAULT_SEED.rag.planId}`);
+        await openPlan(page);
         await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
         // From the last stop "Send" the focus wraps to the start of the page.
         await tabTo(page, button(page, "Send"));
@@ -326,7 +337,7 @@ for (const viewport of VIEWPORTS) {
 
       test("1.4.4: at 200 % zoom the plan column is a collapsible area operable with the keyboard (DER-19-07)", async ({ page }) => {
         test.skip(viewport.width >= 1024, "only below 1024 px");
-        await page.goto(`/plans/${DEFAULT_SEED.rag.planId}`);
+        await openPlan(page);
         const toggle = button(page, "Hide plan");
         await tabTo(page, toggle);
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
