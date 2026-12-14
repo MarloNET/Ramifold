@@ -179,11 +179,22 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
   page,
   project,
 }) => {
+  // Five AI runs and three axe scans: the default 30 s leave too little reserve on a loaded CI host (#310).
+  test.setTimeout(60_000);
   await seed(project.dir);
   await openRetrieval(page);
   const rowsBefore = await treeRows(page);
 
-  for (const scenario of ["suggest_empty", "suggest_missing_title"]) {
+  for (const [index, scenario] of ["suggest_empty", "suggest_missing_title"].entries()) {
+    if (index > 0) {
+      // The banner of the earlier run has the same text and stays until the next request is accepted (`202`), so it
+      // would satisfy the wait below while the new run is still going (#310). A node change hides it; afterwards only
+      // the end of this request (`ai_request_finished`, which also ends the running marker) can show the banner.
+      await tree(page).getByRole("row", { name: "1 Datenquellen und Ingestion, No result yet", exact: true }).click();
+      await tree(page).getByRole("row", { name: "2 Retrieval, No result yet", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
+      await expect(page.getByRole("alert")).toHaveCount(0);
+    }
     await useScenario(project.dir, scenario);
     await suggestButton(page).click();
     const warning = page.getByRole("alert").filter({ hasText: "The AI returned no usable suggestions. The plan is unchanged. Try again." });
@@ -191,8 +202,8 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
     await expect(warning).toHaveAttribute("data-variant", "warn");
     await expect(warning.locator("[data-icon]")).toHaveAttribute("data-icon", "warning");
     await expect(panel(page)).toHaveCount(0);
-    // The failure banner and the tree's running marker render from separate state updates.
     await expect(running(page)).toHaveCount(0);
+    await expect(tree(page).locator(".tree-row__ai-running")).toHaveCount(0);
     expect(await treeRows(page)).toEqual(rowsBefore);
     await expectNoAxeViolations(page);
   }
