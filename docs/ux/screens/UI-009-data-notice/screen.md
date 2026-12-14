@@ -5,7 +5,7 @@
 - Anforderungen: REQ-030, LP-06; AC-REQ-030-01 bis AC-REQ-030-07
 - Rollen: Planer
 - Gerät(e): Desktop ab 1280 px
-- Artefakte: default.png (Modus Bestätigung; Viewport 1366 px, gerendert 2026-11-24; Stand: aktuell; Quelle `default.html`)
+- Artefakte: `data-notice.png` (aufgeklappt) und `data-notice-collapsed.png` (Modus Bestätigung; Quellen `.html`, Viewport 1440 px, Look „Werkbank“)
 
 ## Screen-Konzept
 - Hauptaufgabe: Vor der ersten KI-Anfrage verstehen, wohin Inhalte gehen, und das bestätigen.
@@ -17,7 +17,11 @@
 - Akzent: keiner.
 
 ## Angezeigte Daten
-Titel „Your content is sent to the AI provider“; Text „To answer, Ramifold passes your content to Claude Code, which sends it to its AI provider (Anthropic). This includes:“; Liste „Objectives“, „Results“, „Chat messages“, „Context built from your plan“, „Files from your project folder that the AI reads“; **danach zwei Zeilen (CC-06, Entscheidung Product Owner zu REQ-030):** (1) „Claude Code keeps session logs of your conversations in your home folder (~/.claude/) on this computer.“ (2) „The AI can search the web and open web pages while it answers.“; Text „Ramifold itself sends nothing anywhere else and has no cloud.“ (Wortlaut in Anlehnung an AC-REQ-030-05). Die Anmeldeart von Claude Code wird nicht genannt (OQ-01 offen).
+**Stand: Entwurf zur Änderung MAR-2096, Freigabe ausstehend; Dialog Größe M (640 px).** Der Text ist gekürzt, der **Inhalt bleibt vollständig** (REQ-030, AC-REQ-030-05).
+
+Immer sichtbar: Titel „Your content is sent to the AI provider“; **ein Satz**, der alle Kategorien und den Empfänger nennt: „Ramifold passes your objectives, results, chat messages, plan context and the project files the AI reads to Claude Code, which sends them to its AI provider (Anthropic). Ramifold itself sends nothing anywhere else and has no cloud.“; Checkbox (Bestätigungsmodus). 
+
+Aufklappbar (Button „What exactly is sent“, `aria-expanded`, anfangs **zu**; zugeklappt bleibt der Satz oben vollständig): Liste „Objectives, results and chat messages“, „Context built from your plan“, „Files from your project folder that the AI reads“; **danach die zwei Zeilen (CC-06):** (1) „Claude Code keeps session logs of your conversations in your home folder (~/.claude/) on this computer.“ (2) „The AI can search the web and open web pages while it answers.“ Die Anmeldeart von Claude Code wird nicht genannt (OQ-01 offen). Im **Ansichtsmodus** ist der Bereich ebenfalls zugeklappt und lässt sich öffnen.
 
 ## Eingaben und Validierung
 | Feld | Typ | Pflicht | Regel | Fehlermeldung (Wortlaut) |
@@ -43,7 +47,7 @@ Ansichtsmodus (Aufruf über „Data notice“): gleicher Text, **ohne** Checkbox
 | empty / validation / permission / success | nicht anwendbar | – | – |
 
 ## Responsive und Barrierefreiheit
-Modal, Fokus-Falle, Initialfokus auf Titel; ESC = Cancel (bestätigt nie). Checkbox mit sichtbarem Label. Deaktivierter Button bleibt fokussierbar und wird über `aria-describedby` mit der Checkbox verknüpft. Kein Schließen-Icon im Bestätigungsmodus.
+Modal, Fokus-Falle, Initialfokus auf Titel (Hinweisdialog-Schema); Buttons rechts, „Continue“ ganz rechts, „Cancel“ links davon; ESC = Cancel (bestätigt nie). Checkbox mit sichtbarem Label. Deaktivierter Button bleibt fokussierbar und wird über `aria-describedby` mit der Checkbox verknüpft. Kein Schließen-Icon im Bestätigungsmodus.
 
 ## Bekannte Abweichungen im Mockup
 keine. Der Ansichtsmodus (ohne Checkbox, mit „Close“) ist nicht als Mockup gestaltet, aber oben beschrieben.

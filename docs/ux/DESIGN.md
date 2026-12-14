@@ -37,7 +37,7 @@ Gemessene Kontraste (berechnet, Skript, WCAG 2.2): text/bg 16,5; text-muted/bg 7
 Größen (rem, damit Textvergrößerung bis 200 % greift): Basis 0,9 rem / 1,5; Baumzeile 0,88 rem; Seitentitel und Knotentitel 1,35 rem semibold; Abschnitt 1,05 rem semibold; Marke/Meta 0,8 rem. Zahlen in Tabellen und Baumnummern mit tabellarischen Ziffern.
 
 ## Form und Dichte
-Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Ergebnisfläche, Nachrichten, Dialoge 6 px, Pillen voll rund. 4-/8-px-Raster. Dicht: Baumzeile 30 px, Schaltfläche 32 px, Mindest-Zielgröße 32 × 32 px. Kopfzeile 48 px, Baumspalte 320 px (fest in 0.1), Arbeitsbereich mit Innenabstand 20/32 px, Lesebreite für Fließtext höchstens 84 Zeichen. Dialogbreite 560 px (breit 620 px), Kontext-Panel 640 px; ein dezenter Schatten nur an Dialog und Panel.
+Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Ergebnisfläche, Nachrichten, Dialoge 6 px, Pillen voll rund. 4-/8-px-Raster. Dicht: Baumzeile 30 px, Schaltfläche 32 px, Mindest-Zielgröße 32 × 32 px. Kopfzeile 48 px, **drei Spalten ohne Gesamt-Scroll (Entwurf 0.5, MAR-2096): Baum 260 px (eingeklappt 52 px), Chat-Lesespalte bis 760 px, Ergebnis-Spalte 400 px (ziehbar 320–640 px, eingeklappt 44 px)**, Lesebreite für Fließtext höchstens 84 Zeichen. **Dialoge in drei Größen: S 480 px (Bestätigung), M 640 px (Formulare, Hinweise, Vorschläge), L 1240 px bzw. 92 % der Breite (Ergebnis, Lesebreite 860 px); Buttons immer rechts, primär ganz rechts, die sichere Wahl links davon; Initialfokus: Titel bei Hinweisen, erstes Feld bei Formularen, sichere Wahl bei Bestätigungen.** Kontext-Panel 640 px; ein dezenter Schatten nur an Dialog und Panel.
 
 ## Icons
 **Lucide** (ISC-Lizenz), Linienstil, Strichstärke 1,75, Größe 1,15 em (Baum und Pillen 14 px), als mitgelieferte Inline-SVGs (`mockups/icons.svg`), nur die verwendeten. Ein Icon, eine Bedeutung.
@@ -61,7 +61,12 @@ Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Er
 | Umbenennen | text-cursor-input | text-muted | „Rename“ |
 | Auftrag bearbeiten | file-text | text-muted | „Edit objective“ |
 | Unterpunkt hinzufügen | plus | text-muted | „Add child“ |
-| Nach oben / nach unten | arrow-up / arrow-down | text-muted | „Move up“ / „Move down“ |
+| Nach oben / nach unten (⋯-Menü) | arrow-up / arrow-down | text-muted | „Move up“ / „Move down“ |
+| Weitere Aktionen (⋯-Menü im Knotenkopf) | ellipsis | text | Name „More actions“ |
+| Spalten ein-/ausklappen | chevrons-left / chevrons-right | text-muted | „Collapse plan“ / „Expand plan“ / „Collapse result“ / „Expand result“ |
+| Ergebnis groß öffnen | maximize-2 | text-muted | „Open result in large view“ |
+| Ergebnisbearbeitung vorhanden | file-pen | info | Text „You have unsaved changes to this result.“ steht daneben |
+| „Use in result“ | chevron-down | primary | Text steht daneben |
 | Neues Vorhaben | folder-plus | on-primary | Text „New project“ steht daneben |
 | Ergebnis bearbeiten | pencil | text | Text steht daneben |
 | Zusammenfassen | sparkles | text | Text steht daneben |
@@ -91,7 +96,7 @@ Ein Statussymbol allein trägt die Information über seine Form (nicht nur Farbe
 - **Pillen und Marken:** Status-Pille mit Symbol und Wort im Ergebnis; Zustandsmarken an Nachrichten („incomplete“, „aborted“, „not sent“, „not saved“) als Text-Pille mit Symbol und Ursache.
 - **Feedback:** Banner (bleibt); Warn- und Fehlerbanner `role="alert"`, Info- und Erfolgsmeldungen (Banner und Toasts) `role="status"`, Inline unter Feldern, Toast nur für flüchtigen Erfolg (6 s, schließbar). Dialoge modal, Fokus-Falle, ESC schließt, Fokus kehrt zurück.
 - **Chat:** Planer rechts auf you-bg, KI links auf bg mit Rand divider; Absender als Text („You“, „AI“) und Zeit.
-- **Muster:** Master-Detail (Baum links, Knoten rechts), Dialog für Formulare und Bestätigungen, Seitenpanel für den Kontext (UI-008), Sammelbereich der Vorschlagskarten (UI-005), Icon-Zeile für Knotenaktionen, Tooltips für Icons.
+- **Muster:** (abgelöst), Drei Spalten mit eigenem Scroll (Baum, Chat, Ergebnis), Dialog in drei Größen für Formulare, Bestätigungen, Vorschläge (UI-005) und das große Ergebnis (UI-004), Seitenpanel für den Kontext (UI-008), ⋯-Menü für seltene Knotenaktionen, Aktion am Ort der Nachricht („Use in result“), Tooltips für Icons. **Feste Farbbedeutung:** Grün nur „Fixed plan“, Blau/Petrol für Auswahl, Neues und Primäraktion, Rot nur für Löschen und Fehler.
 - **Leerzustände:** ein Satz und genau eine Folgeaktion.
 - **Markdown:** Überschriften, Listen, Tabellen (Rand divider, horizontal scrollbar), Codeblöcke (code-bg, Mono, scrollbar), Links in neuem Tab; keine eingebetteten Bilder, ein Bild erscheint als Link mit Bild-Icon.
 - **Banner „ganzes Fenster“** (`read-only`, `server-down`): volle Breite, nicht schließbar, error-Farben, schiebt den Inhalt statt ihn zu überdecken.

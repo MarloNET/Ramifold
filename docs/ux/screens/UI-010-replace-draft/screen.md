@@ -6,7 +6,8 @@
 - Anforderungen: REQ-073 (Regel 2), REQ-041; AC-REQ-073-*
 - Rollen: Planer
 - Gerät(e): Desktop ab 1280 px
-- Artefakte: default.png (Viewport 1366 px, gerendert 2026-11-24; Stand: aktuell; Quelle `default.html`)
+- Stand: **Entwurf zur Änderung MAR-2096**: Dialog Größe S (480 px), Buttons rechts, die sichere Wahl „Keep my draft“ links neben dem Primärbutton (Initialfokus auf der sicheren Wahl). Neue Variante „Replace with the chat answer?“ (REQ-075, vorgeschlagen): Titel „Replace the unsaved changes?“, Text „<Nr> <Titel> has unsaved changes (or an unsaved AI draft). If you continue, the chat answer replaces them. Until then nothing changes.“, Primärbutton „Replace“, sichere Wahl „Keep my draft“; Auslöser „Use in result“ (UI-003). Bei „Replace“ öffnet UI-004 im Bearbeiten-Modus mit dem Text der Antwort.
+- Artefakte: default.png (Stand v0.4.8, wird mit dem Redesign neu gerendert) (Viewport 1366 px, gerendert 2026-11-24; Stand: aktuell; Quelle `default.html`)
 
 ## Screen-Konzept
 - Hauptaufgabe: Bestätigen, dass ein vorhandener Entwurf durch eine neue Zusammenfassung ersetzt werden darf.

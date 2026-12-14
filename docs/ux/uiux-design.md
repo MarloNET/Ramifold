@@ -6,8 +6,8 @@
 |---|---|
 | Projekt | Ramifold |
 | Slice | 0.1 (erster Slice; kein früheres Design) |
-| Version | 0.4.8 („Stop“ der Zusammenfassung in UI-003 „Result“, MAR-1970, auf Basis 0.4.7, Commit `c4801b6`; Klarstellung innerhalb REQ-021, Requirements unverändert); 0.4.7 (Bedienweg „Summarize with AI“ aus UI-004, erneutes Öffnen, MAR-1895, auf Basis 0.4.6, Commit `5f68ce7`; Design-Klarstellung innerhalb REQ-073, Requirements unverändert); 0.4.6 (Wortlaut MSG-015/-016 bei nicht angemeldet, H-01; Satz Planspalte, H-08; MAR-1410/MAR-1411, auf Basis 0.4.5, Commit `e3b6051`; keine Verhaltensänderung); 0.4.5 (Klarstellung FIND-028, MAR-1406/MAR-1407, auf Basis 0.4.4, Commit `3b6215f`; keine Verhaltensänderung); 0.4.4 (Design-Lücke DL-04, Icon-Tabelle vollständig, MAR-1403, auf Basis 0.4.3, Commit `ff5b241`; keine Verhaltensänderung); 0.4.3 (Design-Lücke DL-03, MAR-1400, auf Basis 0.4.2, Commit `4a87ff1`; keine Verhaltensänderung); 0.4.2 (Design-Lücken DL-01, DL-02, X2 (3), MAR-1396, auf Basis 0.4.1, Commit `e68b12d`; keine Verhaltensänderung); 0.4.1 (Review-Befunde FIND-PO-V1/-V2, MAR-1391, auf Basis 0.4, Commit `118b2ea`; 0.4 = visuelle Überarbeitung nach den neuen Design-Regeln, MAR-1390; Basis: 0.3.1, Commit `7e47484`; keine Verhaltensänderung) |
-| Status | **Entwurf**, zur Prüfung durch den Product Owner und anschließend Gate „Wie“; Look „Werkbank“ vom Owner gewählt (2026-11-24) |
+| Version | 0.5-Entwurf (Redesign Workspace, MAR-2096, Branch `design/MAR-2096`, Freigabe ausstehend; freigegeben und gültig bleibt 0.4.8); 0.4.8 („Stop“ der Zusammenfassung in UI-003 „Result“, MAR-1970, auf Basis 0.4.7, Commit `c4801b6`; Klarstellung innerhalb REQ-021, Requirements unverändert); 0.4.7 (Bedienweg „Summarize with AI“ aus UI-004, erneutes Öffnen, MAR-1895, auf Basis 0.4.6, Commit `5f68ce7`; Design-Klarstellung innerhalb REQ-073, Requirements unverändert); 0.4.6 (Wortlaut MSG-015/-016 bei nicht angemeldet, H-01; Satz Planspalte, H-08; MAR-1410/MAR-1411, auf Basis 0.4.5, Commit `e3b6051`; keine Verhaltensänderung); 0.4.5 (Klarstellung FIND-028, MAR-1406/MAR-1407, auf Basis 0.4.4, Commit `3b6215f`; keine Verhaltensänderung); 0.4.4 (Design-Lücke DL-04, Icon-Tabelle vollständig, MAR-1403, auf Basis 0.4.3, Commit `ff5b241`; keine Verhaltensänderung); 0.4.3 (Design-Lücke DL-03, MAR-1400, auf Basis 0.4.2, Commit `4a87ff1`; keine Verhaltensänderung); 0.4.2 (Design-Lücken DL-01, DL-02, X2 (3), MAR-1396, auf Basis 0.4.1, Commit `e68b12d`; keine Verhaltensänderung); 0.4.1 (Review-Befunde FIND-PO-V1/-V2, MAR-1391, auf Basis 0.4, Commit `118b2ea`; 0.4 = visuelle Überarbeitung nach den neuen Design-Regeln, MAR-1390; Basis: 0.3.1, Commit `7e47484`; keine Verhaltensänderung) |
+| Status | **Entwurf; Änderung MAR-2096 (Redesign Workspace, Entwurf 0.5) in Arbeit, siehe Abschnitt 11**, zur Prüfung durch den Product Owner und anschließend Gate „Wie“; Look „Werkbank“ vom Owner gewählt (2026-11-24) |
 | Klassifizierung | Material |
 | Autor | UI/UX Designer (Agent), Design-Tasks MAR-1372, MAR-1375, MAR-1382, MAR-1388, MAR-1390, MAR-1396, MAR-1403, MAR-1407, MAR-1411, MAR-1895, MAR-1970 |
 | Datum | 2026-11-24 |
@@ -376,3 +376,48 @@ Entfallene Anforderungen REQ-026 und REQ-047: kein Design. Nicht abgedeckte Anfo
 - 0.3 (2026-11-24, MAR-1382, Cross-Check-Auflösung; nur Texte, Zustände, Ergänzungen; keine neuen Flows oder Screens; keine neue Stitch-Generierung): D1/CC-05 MSG-001 (zu alt ohne Neustart, angemeldet/abgelaufen ein Zustand, Rückfall bei „nicht installiert“, Banner nur im anfragenden Fenster); D2 Baumrolle treegrid (UI-003); D3/B3 „not sent“ nach D3a, „Send again“ (UI-003, E-UX-01); D4/CC-10 UI-011 Pfad `.ramifold/plans/<planId>/nodes/<nodeId>.json` und Ursachenliste; CC-01 Abschnitt „Ausblick Werkzeugfreigabe“ (Abschnitt 8); CC-02 Erkennung beim Öffnen (MSG-005, UI-003, FLOW-007); CC-03 `PLAN.md` abgeleitet (MSG-010, UI-003 Export, UI-011); CC-04 TERM-010/-011; CC-06 UI-009 zwei neue Hinweiszeilen, OQ-08-Verweis entfällt; CC-07 andere Fenster nur Laufanzeige (UI-003, FLOW-007); CC-08 TERM-006 bis TERM-009, TERM-012, Marke „Simulated AI“ (E-UX-02); CC-09 MSG-014; CC-11 MSG-013 und UI-003 server-down; CC-12 Tabelle „Ursachen“ mit 14 Kurztexten; CC-13 Seitentitel (A-UX-16); B2 keine Design-Änderung, Verweis auf Lizenzprüfung der Baseline in `DESIGN.md`. Briefing neu gefasst und gekürzt.
 - 0.2 (2026-11-24, Runde 2): Behebung FIND-PO-01 bis -09 und Abgleich mit `ui-constraints` v2: MSG-001 „zu alt“ (v2.1.248), MSG-005 neu formuliert (Neustart verwirft), MSG-011 mit Verzögerung und „Check again“, neu MSG-013, TERM-005, FLOW-009; Zustände „read-only“ und „server-down“ in UI-003 (Folgen für UI-001, -002, -004 bis -007); Markdown-Bilder als Link (UI-003, UI-004, `DESIGN.md`); Schriften/Icons gebündelt; Abschnitt 8 und Metadaten auf `ui-constraints` v2; Briefing: A-UX-05 und Strg/Cmd+S aufgenommen. Keine neuen Stitch-Generierungen.
 - 0.1 (2026-11-24): Erstfassung, Slice 0.1, UI-001 bis UI-011, FLOW-001 bis FLOW-008.
+
+
+## 11. Änderung MAR-2096: Redesign Workspace (Entwurf 0.5, Freigabe ausstehend)
+
+**Status:** Entwurf auf `design/MAR-2096`, nach Einordnung des Product Owners (MAR-2097). Bis zur Freigabe gilt Design v0.4.8. Klassifikation „Material“. **Requirements-Delta v0.5 steht aus**; REQ-075 bis REQ-077 sind **vorgeschlagen, Freigabe ausstehend**. Das Design darf erst nach dem Delta freigegeben werden.
+
+### 11.1 Betroffene Screens (neu gefasst)
+| Screen | Änderung |
+|---|---|
+| UI-003 Workspace | drei Spalten (Baum, Chat, Ergebnis) mit eigenem Scroll; Titel einmal; ⋯-Menü; „Use in result“; Eingabe fest unten, Enter sendet; Ergebnis-Spalte ziehbar/einklappbar; Banner-Streifen für Knoten-/Vorhabenzustände; Ausweichlayout unter 1024 px (Schublade) |
+| UI-004 Ergebnis | wird vom Screen zum **Dialog L (1240 px)** mit Lesen- und Bearbeiten-Modus; Schließen behält die Ergebnisbearbeitung; „Discard draft“ eigene Aktion; Knoten mit „Draft“ öffnet UI-003 (ändert 0.4.7, A-UX-03 entfällt) |
+| UI-005 Vorschläge | Dialog M statt Panel im Chat; Häkchen, „Add selected (n)“, Einzel- und Gesamtverwerfen, „Close“ behält Vorschläge |
+| UI-006, UI-007, UI-008 | Auslöser im ⋯-Menü bzw. „Add child“; Dialoggrößen S/M; Enter-Regel; Kontext überlagert die Ergebnis-Spalte |
+| UI-009 Datenabfluss | ein Satz mit allen Kategorien und dem Empfänger, Details aufklappbar (AC-REQ-030-05 bleibt erfüllt) |
+| UI-010 | Dialog S, neue Variante „Replace with the chat answer?“ |
+UI-001, UI-002, UI-011 unverändert (Zähler „x of n fixed“ in der Vorhabenliste ist **nicht** Teil dieser Änderung).
+
+### 11.2 Neue Annahmen und Entscheidungen
+| ID | Annahme / Entscheidung | Status | Wirkt in |
+|---|---|---|---|
+| A-UX-20 | „Use in result“ erzeugt eine **Ergebnisbearbeitung dieses Fensters** (kein KI-Entwurf, kein KI-Aufruf, nichts wird gespeichert); „Append as section“ hängt ans Ende, „Replace result“ ersetzt | Empfehlung Product Owner, REQ-075 vorgeschlagen | UI-003, UI-004, UI-010 |
+| A-UX-21 | Schließen von UI-004 (Close, Esc, Kreuz) verwirft nie; „Discard draft“ ist eigene, bestätigte Aktion | folgt REQ-073 | UI-004 |
+| A-UX-22 | Spaltenbreite und Einklappzustand nur im Browser gemerkt, je Instanz (REQ-077, vorgeschlagen); „New“-Markierung nicht gespeichert | Owner (Frage J, L), REQ vorgeschlagen | UI-003 |
+| A-UX-23 | Zähler „x of n fixed“ im Baumkopf; Definition von x und n liefert REQ-076 (vorgeschlagen, Owner entscheidet ja/nein); entfällt der Zähler, entfällt das Element | offen | UI-003 |
+| A-UX-24 | Enter sendet, Umschalt+Enter = Zeilenumbruch; kein Senden während IME-Komposition; Risiko: versehentliches Senden verbraucht Nutzungslimit | Owner (Frage I) | UI-003 |
+| A-UX-25 | Ausweichlayout: 1024–1279 px Baum eingeklappt; < 1024 px einspaltig mit Baum-Bereich, Ergebnis-Schublade, Vollbild-Dialoge; Trenner per Tastatur bedienbar (WCAG 2.1.1, 2.5.7) | Design, Vorgabe Product Owner | UI-003, UI-004 |
+| A-UX-26 | Nicht markierte Vorschläge in UI-005 bleiben bei „Add selected“ offen (**korrigiert** die frühere Aussage „werden verworfen“) | Auslegung REQ-037/#125 | UI-005 |
+| A-UX-27 | Bei bestehendem KI-Entwurf verlangt auch „Append as section“ UI-010; bei „Replace result“ zusätzlich bei geänderter Ergebnisbearbeitung | offen, Bestätigung Product Owner | UI-003, UI-010 |
+| A-UX-28 | Banner-Streifen oberhalb Chat und Ergebnis für Knoten-/Vorhabenzustände (MSG-005, -011, -013, -001); Aktionsfehler an ihrer Stelle; keine neuen Meldungen | Owner (Frage K) | UI-003 |
+| A-UX-29 | Sprache bleibt Englisch (LP-09, REQ-068); Status bleiben Concept / Fixed plan / No result yet; explizites Festlegen bleibt | Owner (Fragen A–C) | alle |
+
+### 11.3 Nicht enthalten
+Vorhabenliste UI-001, Verlauf früherer Fassungen (UI-003 „History“), Sprachwechsel, neues Statusmodell, Drag & Drop, „Copy“/„Regenerate“, „In Unterknoten aufteilen“.
+
+### 11.4 Hinweise für die Technical Specification
+- Tastenbelegung ändert sich (Enter statt Strg/Cmd+Enter im Chat; Tests nachziehen).
+- UI-004 und UI-005 werden Dialoge: Fokusfalle, Fokusrückgabe, `inert`-Hintergrund, Zustand „offene Vorschläge“ und „Ergebnisbearbeitung“ bleiben beim Schließen/Knotenwechsel erhalten.
+- Browser-Speicher (nur Layout-Einstellungen, keine Inhalte) braucht Hinweis in der Baseline (REQ-077).
+- Betroffene Issues (Hinweis an den Product Owner): UI-003/-004/-005/-009-Issues nach altem Stand, u. a. #259, #243, #133.
+
+### 11.5 Stand der Artefakte
+Gezeichnet (Referenz-Mockups, `docs/ux/redesign/`, Look „Werkbank“): UI-003 default (1440 und 1280 px), ⋯-Menü, „Use in result“-Menü; UI-004 Lesen und Bearbeiten; UI-005 Dialog; UI-009 aufgeklappt/zugeklappt; Dialogstandard. **Noch nicht gerendert** (nur als Text in den `screen.md`): UI-003 `permission`, `summarizing`, `error`, `empty`, `read-only`, `server-down`, eingeklappte Spalten, einspaltiges Layout < 1024 px, UI-004 Vollbild, Rückfragen „Discard draft“ / „Discard all“, UI-010-Variante. Die PNGs unter `screens/*/` zeigen weiter den Stand 0.4.8, bis sie ersetzt sind.
+
+### 11.6 Changelog
+- 0.5-Entwurf (2026-12-14, MAR-2096): Redesign Workspace wie oben. Texte in `screens/UI-003` bis `UI-010` und `DESIGN.md` aktualisiert; Freigabe-Briefing folgt mit der finalen Fassung nach dem Requirements-Delta.
