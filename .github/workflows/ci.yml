@@ -62,6 +62,32 @@ jobs:
       - run: npm run build
       - run: npm run test:integration
 
+  offline:
+    # REQ-056, REQ-064 (task #145): unit, integration and E2E tests in a network namespace without any connection.
+    name: Tests without network (test/nfr/offline.sh)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Allow unprivileged user namespaces (network namespace and Chromium sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: test/nfr/offline.sh
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-offline
+          path: playwright-report/
+          retention-days: 14
+
   start-from-clone:
     name: ./start.sh from a fresh clone
     runs-on: ubuntu-24.04
