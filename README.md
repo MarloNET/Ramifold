@@ -37,6 +37,19 @@ Open this address in your browser. Stop Ramifold with Ctrl+C.
 
 Option: `--port <n>` (or the environment variable `PORT`) chooses another port; the default is 6420.
 
+## Include chats in Git
+
+Ramifold keeps your plans in the `.ramifold/` folder of your project folder. You can version them with Git; by default, Git leaves out the chats.
+
+To include the chats in Git, take one step in your project folder: delete the line `plans/*/chats/` in `.ramifold/.gitignore` and commit the change.
+
+```sh
+git add .ramifold/.gitignore
+git commit -m "Include chats in Git"
+```
+
+Ramifold never restores this line: the chats stay included after a restart and in every clone. The folder `.ramifold/local/` stays excluded: the error log, the confirmation of the Data notice and the sessions stay on your computer.
+
 ## Uninstall
 
 ```sh
