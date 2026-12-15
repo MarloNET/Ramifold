@@ -1,0 +1,140 @@
+# Integration tests on macOS (TechSpec 4.1 and 6, Baseline section 11), outside pull requests by owner decision on
+# issue #395: after every push to main (each push gets its own run, none is cancelled by the next), nightly, and by
+# hand. Pull requests run the integration tests on Ubuntu only (ci.yml). When npm run test:integration fails, or is
+# cancelled after it started (time limit), the job "report" opens an inbox issue for the Product Owner, or comments
+# on the one still open. A run where no runner was assigned or the tests never started reports nothing.
+name: macOS integration
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Integration (macos-latest)
+    # A manual start on another branch checks nothing.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # The job "report" finds this step by its name.
+      - name: Run integration tests
+        run: npm run test:integration
+
+  report:
+    name: Report a test failure to the Product Owner
+    needs: integration
+    if: ${{ always() && (needs.integration.result == 'failure' || needs.integration.result == 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    # One report at a time, so that two failed runs do not both open an issue.
+    concurrency:
+      group: macos-integration-report
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      RUN_ATTEMPT: ${{ github.run_attempt }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+      COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+      SHA: ${{ github.sha }}
+      TRIGGER: ${{ github.event_name }}
+      TITLE: "Bug-Meldung: Integrationstests auf macOS (main) rot"
+    steps:
+      - name: Find out whether the integration tests ran and failed
+        id: check
+        run: |
+          set -euo pipefail
+          # shortcut: reading the jobs API without "actions: read" works only in a public repository; add it if private.
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs")"
+          job='.jobs[] | select(.name == "Integration (macos-latest)")'
+          conclusion="$(jq -r "$job | .steps[]? | select(.name == \"Run integration tests\") | .conclusion // empty" <<< "$jobs")"
+          job_url="$(jq -r "$job | .html_url" <<< "$jobs")"
+          echo "Step \"Run integration tests\": ${conclusion:-did not run}"
+          # failure: a test failed; cancelled: stopped after the tests started (time limit). Anything else (no runner,
+          # no step, an earlier step failed) is no test result and is not reported.
+          case "$conclusion" in
+            failure|cancelled) report=true ;;
+            *) report=false ;;
+          esac
+          {
+            echo "report=$report"
+            echo "conclusion=$conclusion"
+            echo "job_url=$job_url"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open the inbox issue or comment on the open one
+        if: ${{ steps.check.outputs.report == 'true' }}
+        env:
+          CONCLUSION: ${{ steps.check.outputs.conclusion }}
+          JOB_URL: ${{ steps.check.outputs.job_url }}
+        run: |
+          set -euo pipefail
+          case "$CONCLUSION" in
+            failure) what="ist gescheitert (Testfehler)" ;;
+            *) what="wurde nach Beginn der Tests abgebrochen (z. B. Zeitlimit von 20 Minuten)" ;;
+          esac
+          today="$(date -u +%Y-%m-%d)"
+          existing="$(gh issue list --state open --label paperclip-inbox --label to:product-owner --label kind:bug-report \
+            --limit 200 --json number,title --jq "map(select(.title == env.TITLE)) | .[0].number // empty")"
+          if [ -n "$existing" ]; then
+            cat > "$RUNNER_TEMP/comment.md" <<EOF
+          **Weiterer roter Lauf vom $today**
+
+          - Lauf: $RUN_URL
+          - Job-Log: $JOB_URL
+          - Commit: \`$SHA\` ($COMMIT_URL)
+          - Auslöser: \`$TRIGGER\`
+          - Ergebnis: \`npm run test:integration\` $what.
+          EOF
+            gh issue comment "$existing" --body-file "$RUNNER_TEMP/comment.md"
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          - Von: CI-Workflow \`macos-integration.yml\` (GitHub Actions), Lauf vom $today
+          - Bezug: Lauf $RUN_URL, Commit \`$SHA\`, Auslöser \`$TRIGGER\`
+          - Erwartete Aktion: Bug-Issue aus dieser Meldung anlegen und auf Ready setzen (Product-Owner-Vorlage Bug). Weitere rote Läufe ergänzt der Workflow als Kommentar, solange diese Meldung offen ist.
+
+          ## Beobachtetes Verhalten
+          Im Job \`Integration (macos-latest)\`: \`npm run test:integration\` $what.
+
+          ## Erwartetes Verhalten
+          Alle Integrationstests laufen auf macOS grün.
+          Quelle: Technical Specification §4.1 und §6, Architecture Baseline Abschnitt 11, Owner-Entscheidung zu #395
+
+          ## Schritte zur Reproduktion
+          1. Job-Log öffnen: $JOB_URL
+          2. Auf macOS mit Node 24 im Commit \`$SHA\`: \`npm ci\`, \`npm run build\`, \`npm run test:integration\`
+
+          ## Umgebung
+          main @ \`$SHA\`, GitHub-Runner \`macos-latest\`, Node 24
+
+          ## Betroffene Elemente
+          - Story / Feature: aus dem Job-Log zu bestimmen
+          - Ursprünglicher Task / PR: Commit $COMMIT_URL
+
+          ## Auswirkung
+          Ein Fehler der Integrationstests auf macOS auf \`main\`. Der Abnahme-Commit eines Slice braucht einen grünen Lauf \`Integration (macos-latest)\`. Schweregrad: vom Product Owner einzuschätzen.
+
+          ## Belege
+          Job-Log: $JOB_URL
+          EOF
+          gh issue create --title "$TITLE" --label paperclip-inbox --label to:product-owner --label kind:bug-report \
+            --body-file "$RUNNER_TEMP/body.md"
