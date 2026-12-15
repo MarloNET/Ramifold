@@ -484,7 +484,7 @@ describe("PlanService.saveResult (TechSpec 2.5)", () => {
     }
   });
 
-  it("POST and GET …/result-lock pass the window to ResultService; POST takes only the body {} (else 400)", async () => {
+  it("POST and GET …/result-lock pass the window to ResultService; POST takes {} as edit or a purpose body (else 400)", async () => {
     const calls: unknown[] = [];
     const service = new PlanService({
       planRegistry: unusedRegistry,
@@ -498,11 +498,20 @@ describe("PlanService.saveResult (TechSpec 2.5)", () => {
     });
     await expect(service.acquireResultLock(planId, nodeId, WINDOW, {})).resolves.toEqual({ resultLock: "mine" });
     await expect(service.getResultLock(planId, nodeId, WINDOW)).resolves.toEqual({ resultLock: "other_window" });
-    expect(calls).toEqual([["acquire", planId, nodeId, WINDOW], ["view", planId, nodeId, WINDOW]]);
-    for (const invalid of [null, { windowId: WINDOW }]) {
-      await expect(service.acquireResultLock(planId, nodeId, WINDOW, invalid)).rejects.toBeInstanceOf(ZodError);
+    expect(calls).toEqual([["acquire", planId, nodeId, WINDOW, { purpose: "edit" }], ["view", planId, nodeId, WINDOW]]);
+    const purposes = [
+      { purpose: "edit" },
+      { purpose: "review_ai_draft", aiDraftId: "d1" },
+      { purpose: "adopt", discardAiDraftId: null },
+      { purpose: "adopt", discardAiDraftId: "d1" },
+    ];
+    for (const body of purposes) await service.acquireResultLock(planId, nodeId, WINDOW, body);
+    expect(calls.slice(2)).toEqual(purposes.map((body) => ["acquire", planId, nodeId, WINDOW, body]));
+    const invalid = [null, { windowId: WINDOW }, { purpose: "adopt" }, { purpose: "review_ai_draft" }, { purpose: "unknown" }, { purpose: "edit", aiDraftId: "d1" }];
+    for (const body of invalid) {
+      await expect(service.acquireResultLock(planId, nodeId, WINDOW, body)).rejects.toBeInstanceOf(ZodError);
     }
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(6);
   });
 });
 

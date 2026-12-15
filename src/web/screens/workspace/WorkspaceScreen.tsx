@@ -376,7 +376,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
         planId={planId}
         node={node.node}
         saved={node.result}
+        aiDraft={node.aiDraft}
         edit={editing!}
+        onSummaryRequested={() => windowStore.setSummaryFailure(null)}
         readOnly={readOnly}
         onClose={closeResultEditor}
         onSaved={(saved) => {

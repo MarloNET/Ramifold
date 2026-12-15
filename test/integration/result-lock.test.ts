@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { RESULT_LOCK_RELEASE_DELAY_MS } from "../../src/server/plan/edit-lock-registry";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { checksums } from "../helpers/checksums";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
 
 // The result lock between windows over HTTP (TechSpec 2.5 "Bearbeitungssperre", 2.10; REQ-071; task #136): POST and
@@ -221,5 +222,86 @@ describe("releasing the result lock (TechSpec 2.5 Freigabe, DER-62-05)", () => {
     expect(await openNode(b, ID.n22)).toMatchObject({ resultLock: "free", result: { content: CONCEPT_22 } });
     expect(await request(b, "POST", lockUrl(ID.n22), {})).toEqual({ status: 200, body: { resultLock: "mine" } });
     b.close();
+  });
+});
+
+describe("result lock by purpose and discarding on the server (TechSpec 2.5, 2.17; REQ-063, REQ-071, REQ-073; task #341)", () => {
+  const DRAFT = { draftId: "01JDQ7Z8M3A6Y2W4X5V7T9S8D1", content: "## KI-Entwurf", createdAt: "2026-12-14T10:00:00.000Z" };
+  const OLD_DRAFT_ID = "01JDQ7Z8M3A6Y2W4X5V7T9S8D0";
+  const adopt = (discardAiDraftId: string | null) => ({ purpose: "adopt", discardAiDraftId });
+  const gone = { status: 409, body: { error: { code: "ai_draft_gone" } } };
+  const confirm = { status: 409, body: { error: { code: "replace_confirmation_required", details: { aiDraftId: DRAFT.draftId } } } };
+  const mine = { status: 200, body: { resultLock: "mine" } };
+  const draftOf = async (window: Window) => ((await request(window, "GET", nodeUrl(ID.n22))).body as { aiDraft: { draftId: string } | null }).aiDraft;
+  const errorLog = () => fsp.readFile(areaPaths(projectFolder).errorsLog, "utf8").catch(() => "");
+
+  it("F-ADO-05: adopt without confirmation is 409 replace_confirmation_required {aiDraftId}; with it the draft is gone for every window and B is locked out", async () => {
+    const [a, b] = [await openWindow(t!.port), await openWindow(t!.port)];
+    t!.aiDraftStore.set(PLAN_ID, ID.n22, DRAFT);
+    const before = await checksums(projectFolder);
+
+    expect(await request(a, "POST", lockUrl(ID.n22), adopt(null))).toEqual(confirm);
+    expect(await request(a, "POST", lockUrl(ID.n22), adopt(OLD_DRAFT_ID))).toEqual(confirm);
+    expect((await openNode(b, ID.n22)).resultLock).toBe("free");
+    expect(await draftOf(b)).toMatchObject({ draftId: DRAFT.draftId });
+
+    expect(await request(a, "POST", lockUrl(ID.n22), adopt(DRAFT.draftId))).toEqual(mine);
+    expect(await draftOf(b)).toBeNull();
+    expect((await openNode(b, ID.n22)).resultLock).toBe("other_window");
+    expect(await request(b, "POST", lockUrl(ID.n22), adopt(null))).toEqual(locked("other_window"));
+    // Without an AI draft, adopt with null goes through for the holder, again.
+    expect(await request(a, "POST", lockUrl(ID.n22), adopt(null))).toEqual(mine);
+
+    expect(await checksums(projectFolder)).toEqual(before);
+    expect(t!.errorLines).toEqual([]);
+    expect(await errorLog()).toBe("");
+    a.close();
+    b.close();
+  });
+
+  it("F-ADO-06, F-DIS-05: a vanished AI draft is 409 ai_draft_gone for adopt and review_ai_draft; nothing changes", async () => {
+    const [a, b] = [await openWindow(t!.port), await openWindow(t!.port)];
+    expect(await request(a, "POST", lockUrl(ID.n22), adopt(DRAFT.draftId))).toEqual(gone);
+    expect(await request(a, "POST", lockUrl(ID.n22), { purpose: "review_ai_draft", aiDraftId: DRAFT.draftId })).toEqual(gone);
+    t!.aiDraftStore.set(PLAN_ID, ID.n22, DRAFT);
+    expect(await request(b, "POST", lockUrl(ID.n22), { purpose: "review_ai_draft", aiDraftId: OLD_DRAFT_ID })).toEqual(gone);
+    expect((await openNode(a, ID.n22)).resultLock).toBe("free");
+    expect(await request(b, "POST", lockUrl(ID.n22), { purpose: "review_ai_draft", aiDraftId: DRAFT.draftId })).toEqual(mine);
+    expect(await draftOf(a)).toMatchObject({ draftId: DRAFT.draftId });
+    expect(t!.errorLines).toEqual([]);
+    expect(await errorLog()).toBe("");
+    a.close();
+    b.close();
+  });
+
+  it("F-DIS-03: DELETE …/result-lock {discardAiDraftId} deletes the draft only for the holder with the current id; else 409 without change", async () => {
+    const [a, b] = [await openWindow(t!.port), await openWindow(t!.port)];
+    t!.aiDraftStore.set(PLAN_ID, ID.n22, DRAFT);
+    expect(await request(a, "POST", lockUrl(ID.n22), { purpose: "review_ai_draft", aiDraftId: DRAFT.draftId })).toEqual(mine);
+    const before = await checksums(projectFolder);
+
+    expect(await request(b, "DELETE", lockUrl(ID.n22), { discardAiDraftId: DRAFT.draftId })).toEqual(locked("other_window"));
+    expect(await request(a, "DELETE", lockUrl(ID.n22), { discardAiDraftId: OLD_DRAFT_ID })).toEqual(gone);
+    expect(await draftOf(b)).toMatchObject({ draftId: DRAFT.draftId });
+    expect((await openNode(b, ID.n22)).resultLock).toBe("other_window");
+
+    expect(await request(a, "DELETE", lockUrl(ID.n22), { discardAiDraftId: DRAFT.draftId })).toEqual({ status: 200, body: {} });
+    expect(await draftOf(b)).toBeNull();
+    expect((await openNode(b, ID.n22)).resultLock).toBe("free");
+    expect(await request(b, "POST", lockUrl(ID.n22), { purpose: "edit" })).toEqual(mine);
+
+    expect(await checksums(projectFolder)).toEqual(before);
+    expect(t!.errorLines).toEqual([]);
+    expect(await errorLog()).toBe("");
+    a.close();
+    b.close();
+  });
+
+  it("404 and 400 for the purpose bodies", async () => {
+    const a = await openWindow(t!.port);
+    expect((await request(a, "POST", lockUrl("01JDQ7Z8M3A6Y2W4X5V7T9S8Z9"), adopt(null))).status).toBe(404);
+    expect((await request(a, "POST", lockUrl(ID.n22), { purpose: "adopt" })).status).toBe(400);
+    expect((await openNode(a, ID.n22)).resultLock).toBe("free");
+    a.close();
   });
 });
