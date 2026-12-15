@@ -675,7 +675,8 @@ code {
   color: var(--text-muted);
 }
 
-.banner[data-variant="info"] {
+.banner[data-variant="info"],
+.banner[data-variant="running"] {
   border-color: var(--info-border);
   background: var(--info-bg);
   color: var(--info-text);

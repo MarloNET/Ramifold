@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ApiClient } from "../../src/web/api/api-client";
-import { resultEditOf, SummarizeAction, summarizeActivation } from "../../src/web/screens/workspace/SummarizeAction";
+import { resultEditOf, SummarizeAction, summarizeActivation, takesFocusAfterSummary } from "../../src/web/screens/workspace/SummarizeAction";
 import { inputStore, needsReplaceConfirmation, resultEditKey, type ResultEdit } from "../../src/web/state/input-store";
 import { windowStore } from "../../src/web/state/window-store";
 
@@ -19,6 +19,28 @@ const render = () =>
   renderToStaticMarkup(
     <SummarizeAction api={api} planId={PLAN_ID} node={NODE} aiDraft={null} view="UI-003" readOnly={null} onRequested={noop} onFailed={noop} />,
   );
+
+// TechSpec 2.10 "Wer was tut" (v0.27, v0.29 AL-13): after `failed` or `aborted` of the own summary UI-004 always takes the
+// focus; when the running indicator banner disappears with server-down, and in UI-003, only if the focus was lost with it
+// (`document.activeElement` null or body, passed in as `focusLost`).
+describe("takesFocusAfterSummary", () => {
+  it("UI-004 after failed or aborted: always, wherever the focus is", () => {
+    expect(takesFocusAfterSummary({ view: "UI-004", serverDown: false, focusLost: false })).toBe(true);
+    expect(takesFocusAfterSummary({ view: "UI-004", serverDown: false, focusLost: true })).toBe(true);
+  });
+
+  it("UI-004 at server-down: only if the focus was lost with the banner (it lay on Stop), not if it lies in the field", () => {
+    expect(takesFocusAfterSummary({ view: "UI-004", serverDown: true, focusLost: true })).toBe(true);
+    expect(takesFocusAfterSummary({ view: "UI-004", serverDown: true, focusLost: false })).toBe(false);
+  });
+
+  it("UI-003: only if the focus was lost, with and without server-down", () => {
+    for (const serverDown of [false, true]) {
+      expect(takesFocusAfterSummary({ view: "UI-003", serverDown, focusLost: true })).toBe(true);
+      expect(takesFocusAfterSummary({ view: "UI-003", serverDown, focusLost: false })).toBe(false);
+    }
+  });
+});
 
 describe("summarizeActivation (TechSpec 2.10 Auslösen step 1)", () => {
   const base = { readOnly: false, serverDown: false, aiRequest: null, disabled: false };

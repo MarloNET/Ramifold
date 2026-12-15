@@ -44,6 +44,7 @@ const MESSAGE_SAMPLES: { [K in FunctionKey]: Parameters<Messages[K]>[] } = {
   "pageTitle.stopped": [[SLOT]],
   "UI-003.pageTitle": [[SLOT, SLOT]],
   "UI-003.aiRequestRunning": nodeRef,
+  "UI-004.summaryRunning": nodeRef,
   "UI-003.movedToPosition": counts,
   "UI-003.backflow": [[one], [[...one, ...one]]],
   "UI-005.count": counts,

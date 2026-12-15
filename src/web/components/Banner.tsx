@@ -8,14 +8,16 @@ import { messages } from "../text/messages";
 import { Icon, type IconName } from "./Icon";
 
 // Banner (TechSpec 2.16, Design v0.4.4, DL-04): the variant sets colors, role and symbol; callers never choose the
-// symbol. The symbol takes the text color of the banner. Error and warning banners are alerts, info and success status.
+// symbol. The symbol takes the text color of the banner. Error and warning banners are alerts, info, running and success
+// status. `running` (running indicator of a summary, UI-004.disabled) has the info colors and the symbol `ai-running`.
 
-export type BannerVariant = "info" | "warn" | "error" | "success";
+export type BannerVariant = "info" | "warn" | "error" | "success" | "running";
 
 export const BANNER_ICON: Record<BannerVariant, IconName | null> = {
   error: "error",
   warn: "warning",
   info: "info",
+  running: "ai-running",
   // circle-check stays "Fixed plan".
   success: null,
 };

@@ -182,6 +182,8 @@ export const messages = {
   "UI-004.aiDraft": "AI draft, not saved yet",
   "UI-004.unsavedChanges": "Unsaved changes",
   "UI-004.newResult": "New result, not saved yet",
+  "UI-004.summaryRunning": (number: string | null, title: string) =>
+    `AI request running in ${number === null ? title : `${number} ${title}`}. A summary is being created. The draft stays untouched until it arrives.`,
   "UI-004.resultLabel": "Result (Markdown)",
   "UI-004.preview": "Preview",
   "UI-004.nothingToPreview": "Nothing to preview.",
