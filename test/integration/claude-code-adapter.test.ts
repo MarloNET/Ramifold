@@ -209,11 +209,22 @@ describe("ClaudeCodeAdapter with fake-claude", () => {
     expect(await processesWith(run.requestId)).toEqual([]);
   });
 
-  it("hang: reports a timeout after the idle limit and leaves no process behind", async () => {
-    vi.stubEnv("RAMIFOLD_FAKE_SCENARIO", "hang");
+  // The session id may come before or after the idle limit (slow start of Node.js); the expectation holds for both (#393).
+  // "without init" never prints a session id, so the limit always expires first.
+  it.each([
+    ["hang", null],
+    ["hang without init", { requests: [], default: { actions: [{ type: "hang" }] } }],
+  ])("%s: reports a timeout after the idle limit and leaves no process behind", async (name, scenario) => {
+    if (scenario === null) vi.stubEnv("RAMIFOLD_FAKE_SCENARIO", name);
+    else {
+      const file = path.join(project.dir, "hang-without-init.json");
+      await writeFile(file, JSON.stringify(scenario));
+      vi.stubEnv("RAMIFOLD_FAKE_SCENARIO_FILE", file);
+    }
     const run = await start(adapter({ idleTimeoutMs: 200 }));
     const result = await run.handle.done;
-    expect(result).toEqual({ outcome: "failed", cause: "timeout", sessionId: run.sessionIds[0], exitCode: null, signal: "SIGTERM" });
+    expect(result).toEqual({ outcome: "failed", cause: "timeout", sessionId: run.sessionIds[0] ?? null, exitCode: null, signal: "SIGTERM" });
+    if (scenario !== null) expect(run.sessionIds).toEqual([]);
     expect(await processesWith(run.requestId)).toEqual([]);
   });
 
