@@ -13,7 +13,7 @@ import { agentUnavailableCauseOf, aiRequestRejectionOf } from "./ChatComposer";
 import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 
 // "Summarize with AI" (TechSpec 2.10 "Auslösen", 4.3; Design UI-003, UI-004, UI-010, FLOW-005) for UI-003 (ResultSection)
-// and UI-004 (ResultEditor, foot right of "Discard draft"). The button (`summarize`, text visible) stays focusable with
+// and UI-004 (ResultEditor, foot before "Discard draft"). The button (`summarize`, text visible) stays focusable with
 // `aria-disabled` while nothing may be sent. Activating it:
 // 1. read-only or server-down: nothing, server-down before a running AI request (no MSG-003, v0.29 N-29); an AI request
 //    of the instance runs: MSG-003 at the top of the view (`planViewStore.aiRequestRejection`, place `result`); the view

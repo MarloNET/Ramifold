@@ -51,7 +51,7 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // are `aria-disabled` and do nothing, and Ctrl/Cmd+S has no effect; MSG-005 stands above the editor (WorkspaceScreen).
 // A save rejected with `404 node_not_found` shows MSG-004 instead of MSG-002 (REQ-071). server-down (TechSpec 2.2,
 // UI-004 `server-down`): like read-only, the field is only readable and the actions are disabled; MSG-013 stands above
-// the header (App). "Summarize with AI" (SummarizeAction, TechSpec 2.10 "Auslösen") stands in the foot right of
+// the header (App). "Summarize with AI" (SummarizeAction, TechSpec 2.10 "Auslösen") stands in the foot before
 // "Discard draft": UI-010 only if something unsaved would be replaced (`needsReplaceConfirmation` with this edit),
 // otherwise the request starts at once; the view stays UI-004. Its MSG-003 and MSG-001 show at the top of the editor,
 // `404 node_not_found` shows MSG-004 and other failures MSG-002 (UI-004.error). The state during a summary
