@@ -66,6 +66,7 @@ export function DeleteNodeDialog(props: {
   return (
     <ModalDialog
       title={messages["UI-007.title"](node.number, node.title)}
+      size="s"
       headIcon={{ icon: "warning", tone: "error" }}
       describedBy={descriptionId}
       onClose={close}
