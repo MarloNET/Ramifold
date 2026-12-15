@@ -251,7 +251,7 @@ for (const viewport of VIEWPORTS) {
         await openWithKeyboard(page, "1 Datenquellen und Ingestion, No result yet", "1 Datenquellen und Ingestion", "ArrowUp");
         await tabTo(page, message(page));
         await page.keyboard.type("Welche Formate kommen vor?");
-        await page.keyboard.press("ControlOrMeta+Enter");
+        await page.keyboard.press("Enter");
         const notice = page.getByRole("dialog", { name: "Your content is sent to the AI provider" });
         await expect(notice).toBeVisible();
         await checkView(page, "UI-009.default");

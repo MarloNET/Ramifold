@@ -5,13 +5,15 @@ import { titleRule, type ValidationRuleName } from "../../../shared/validation-r
 import { ApiError, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
 import { SaveFailedBanner } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
+import { isSubmitKey, type SubmitKeyMode } from "../../components/keyboard-submit";
 import { ModalDialog } from "../../components/ModalDialog";
 import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 
 // UI-002 create project (docs/ux/screens/UI-002-create-project/screen.md, TechSpec 2.3): states default, validation,
 // loading and success. The title is checked on submit with `titleRule` (the server's rule), not while typing; a
-// server `422` shows the same way. Ctrl/Cmd+Enter submits like "Create project". While the request runs, the fields are
+// server `422` shows the same way. Enter in "Title" and Ctrl/Cmd+Enter anywhere in the dialog submit like "Create
+// project" (`isSubmitKey`, TechSpec 2.7); Enter in "Objective" is a line break. While the request runs, the fields are
 // locked and closing is ignored, so that a created plan is never left behind by a closed dialog. On `201` the caller
 // closes the dialog, shows the toast and opens UI-003. A failed save shows MSG-002 with its cause in the dialog
 // (UI-002.error, TechSpec 2.0): the dialog stays open with the inputs, and "Create project" again is the retry.
@@ -65,8 +67,9 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
     }
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+  // "mod_enter" on the whole form, "enter" on the single-line "Title" (TechSpec 2.7).
+  const onKeyDown = (mode: SubmitKeyMode) => (event: KeyboardEvent) => {
+    if (isSubmitKey(event.nativeEvent, mode)) {
       event.preventDefault();
       void submit();
     }
@@ -98,7 +101,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
         </>
       }
     >
-      <div className="form" onKeyDown={onKeyDown}>
+      <div className="form" onKeyDown={onKeyDown("mod_enter")}>
         <TextField
           className="field"
           value={title}
@@ -108,7 +111,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
           autoFocus
         >
           <Label>{messages["UI-002.titleLabel"]}</Label>
-          <Input ref={titleInput} />
+          <Input ref={titleInput} onKeyDown={onKeyDown("enter")} />
           {titleError !== null && (
             <Text slot="errorMessage" className="field__error" role="alert">
               <Icon name="error" size="compact" />

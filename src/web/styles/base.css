@@ -1646,8 +1646,16 @@ code {
     "tools tools"
     "label label"
     "field field"
-    ". send";
+    ". send"
+    "hint hint";
   margin-top: 14px;
+}
+
+.chat-composer__hint {
+  grid-area: hint;
+  margin: 4px 2px 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 
 .chat-composer__banners {

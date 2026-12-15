@@ -172,8 +172,8 @@ test("AC-REQ-069-02, DER-41-01, DER-41-03 (UI-003.disabled): in 3.1 of another w
   }
   await expectNoAxeViolations(other);
 
-  // Activated with the keyboard (Ctrl+Enter in the field and Enter on the button).
-  await message(other).press("Control+Enter");
+  // Activated with the keyboard (Enter in the field and on the button).
+  await message(other).press("Enter");
   await expectWarningBanner(other, MSG_003_MESSAGE);
   await sendButton(other).focus();
   await other.keyboard.press("Enter");

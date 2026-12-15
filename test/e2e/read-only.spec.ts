@@ -286,7 +286,7 @@ test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 
   // Disabled actions do nothing: no dialog, no request.
   const writes = recordWrites(page);
   for (const name of disabled) await button(page, name).click({ force: true });
-  await message.press("ControlOrMeta+Enter");
+  await message.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(message).toHaveValue("Welche Modelle sind lokal nutzbar?");
