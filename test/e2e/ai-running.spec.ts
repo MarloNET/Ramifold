@@ -175,11 +175,11 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   project,
 }) => {
   // The checks in the other window, reopening and an axe scan must all happen while the request runs; under CPU load they
-  // take longer than the 10 s of `slow_10s` (bug #337). A run of 30 parts of 1 s leaves them room; parts still come from 1 s on.
-  // The budget is set for that work, not for a wait.
-  test.setTimeout(90_000);
+  // take up to 30 s, longer than the 10 s of `slow_10s` (bug #337). `slow_60s` leaves them room; parts still come from 1 s on.
+  // The budget covers setup under load, the 60 s run and the checks after it; it is set for that work, not for a wait.
+  test.setTimeout(180_000);
   await seed(project.dir);
-  await useScenario(project.dir, { requests: [], default: { actions: [{ type: "init" }, { type: "reply", parts: 30, partMs: 1000 }] } });
+  await useScenario(project.dir, fakeScenarios.slow_60s);
   await openPlan(page);
   await selectNode(page, ROW_22, "2.2 Embedding-Modell");
   const other = await page.context().newPage();
@@ -208,9 +208,11 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expect(chatMessages(other).nth(1).getByRole("status")).toHaveText(RUNNING_TEXT);
   await expect(chatMessages(other).nth(1).locator(".markdown")).toHaveCount(0);
   await expectNoAxeViolations(other);
+  // The scan above saw the running state: the request has not ended yet.
+  await expect(runningIndicator(other)).toBeVisible();
 
   // After the end: the indicator and the mark disappear, the answer does not show by itself.
-  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 40_000 });
+  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 70_000 });
   await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(treeRow(other, ROW_22)).toBeVisible();
   await expect(runningIndicator(other)).toHaveCount(0);
