@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ApiClient } from "../../src/web/api/api-client";
-import { SummarizeAction, summarizeActivation } from "../../src/web/screens/workspace/SummarizeAction";
+import { resultEditOf, SummarizeAction, summarizeActivation } from "../../src/web/screens/workspace/SummarizeAction";
+import { inputStore, needsReplaceConfirmation, resultEditKey, type ResultEdit } from "../../src/web/state/input-store";
 import { windowStore } from "../../src/web/state/window-store";
 
 // SummarizeAction (TechSpec 2.10 "Auslösen" step 1, v0.29 N-29): what activating "Summarize with AI" does before any
@@ -16,7 +17,7 @@ const noop = () => undefined;
 
 const render = () =>
   renderToStaticMarkup(
-    <SummarizeAction api={api} planId={PLAN_ID} node={NODE} aiDraft={null} edit={null} readOnly={null} onRequested={noop} onFailed={noop} />,
+    <SummarizeAction api={api} planId={PLAN_ID} node={NODE} aiDraft={null} view="UI-003" readOnly={null} onRequested={noop} onFailed={noop} />,
   );
 
 describe("summarizeActivation (TechSpec 2.10 Auslösen step 1)", () => {
@@ -52,5 +53,32 @@ describe("SummarizeAction button", () => {
     windowStore.setServerDown();
     expect(windowStore.getState().aiRequest).not.toBeNull();
     expect(render()).toContain('aria-disabled="true"');
+  });
+});
+
+describe("SummarizeAction reads the result edit itself from the inputStore (TechSpec v0.31 2.10, FIND-047, DER-59-13)", () => {
+  const key = resultEditKey(PLAN_ID, NODE.id);
+  const edit = (text: string): ResultEdit => ({ text, basis: "saved", aiDraftId: null, originalText: "Hybrid-Suche" });
+
+  it("without an entry: null, so only an AI draft asks with UI-010", () => {
+    inputStore.set(key, "");
+    expect(resultEditOf(PLAN_ID, NODE.id)).toBeNull();
+    expect(needsReplaceConfirmation(null, resultEditOf(PLAN_ID, NODE.id))).toBe(false);
+  });
+
+  it("an entry with changed text, also with the editor closed (UI-003): UI-010", () => {
+    inputStore.set(key, JSON.stringify(edit("Hybrid-Suche, überarbeitet")));
+    expect(resultEditOf(PLAN_ID, NODE.id)).toEqual(edit("Hybrid-Suche, überarbeitet"));
+    expect(needsReplaceConfirmation(null, resultEditOf(PLAN_ID, NODE.id))).toBe(true);
+    inputStore.set(key, "");
+  });
+
+  it("an entry with the unchanged saved text and no AI draft: direct start; the entry of another node does not count", () => {
+    inputStore.set(key, JSON.stringify(edit("Hybrid-Suche")));
+    expect(needsReplaceConfirmation(null, resultEditOf(PLAN_ID, NODE.id))).toBe(false);
+    inputStore.set(key, "");
+    inputStore.set(resultEditKey(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N3"), JSON.stringify(edit("changed")));
+    expect(resultEditOf(PLAN_ID, NODE.id)).toBeNull();
+    inputStore.set(resultEditKey(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R1N3"), "");
   });
 });

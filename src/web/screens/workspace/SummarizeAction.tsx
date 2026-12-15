@@ -5,7 +5,7 @@ import { ApiError, isNodeNotFound, type ApiClient } from "../../api/api-client";
 import type { ReadOnlyNotice } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
-import { needsReplaceConfirmation, type ResultEdit } from "../../state/input-store";
+import { inputStore, needsReplaceConfirmation, resultEditKey, type ResultEdit } from "../../state/input-store";
 import { planViewStore, usePlanViewState, type AiRequestRejection } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
@@ -19,12 +19,13 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 //    of the instance runs: MSG-003 at the top of the view (`planViewStore.aiRequestRejection`, place `result`); the view
 //    disables it for its own reasons (`disabled`): nothing. A second request before the answer is ignored.
 // 2. Data notice not confirmed: UI-009 first ("Continue" goes on, "Cancel"/ESC sends nothing).
-// 3. `needsReplaceConfirmation(aiDraft, edit)`: UI-010 with the focus on "Keep my draft"; "Summarize and replace" sends
+// 3. `needsReplaceConfirmation(aiDraft, edit)`, with `edit` read here from the `inputStore` in every view (v0.31,
+//    FIND-047, AL-23; null without an entry): UI-010 with the focus on "Keep my draft"; "Summarize and replace" sends
 //    `replaceConfirmed: true`, "Keep my draft"/ESC send nothing. Otherwise the request starts at once with `false`.
 // 4. `POST …/summary/request`; on `202` the view is told and `windowStore.ownRequestStarted` records the request.
 // 5. `409 consent_required` → UI-009, `409 replace_confirmation_required` → UI-010, as in steps 2 and 3.
 // 6. `409 ai_request_running` → MSG-003; `409 agent_unavailable` → MSG-001 (`windowStore.agentProblem`, like "Send");
-//    `404 node_not_found` from UI-003 (`edit` null) → `planViewStore.nodeGone` (MSG-004, N-28); every other error goes
+//    `404 node_not_found` from UI-003 → `planViewStore.nodeGone` (MSG-004, N-28); every other error goes
 //    to the view (`onFailed`), which shows its banner. The result edit in the input store stays unchanged.
 // 7. When UI-009 or UI-010 closes, the focus returns to this button.
 
@@ -51,6 +52,12 @@ export function useSummarizeRejection(nodeId: string): AiRequestRejection | null
   );
 }
 
+/** The result edit of this window for the node from the `inputStore` (TechSpec 2.10 "Auslösen"); null without one. */
+export function resultEditOf(planId: string, nodeId: string): ResultEdit | null {
+  const json = inputStore.get(resultEditKey(planId, nodeId));
+  return json === "" ? null : JSON.parse(json) as ResultEdit;
+}
+
 type Dialog = { kind: "data-notice"; replaceConfirmed: boolean } | { kind: "replace" } | null;
 
 export function SummarizeAction(props: {
@@ -58,8 +65,8 @@ export function SummarizeAction(props: {
   planId: string;
   node: { id: string; number: string | null; title: string };
   aiDraft: NodeDetailDto["aiDraft"];
-  /** The result edit of this window for the node (UI-004); null in UI-003. */
-  edit: ResultEdit | null;
+  /** The view that hangs the button in: UI-003 reports `404 node_not_found` via `nodeGone`, UI-004 via `onFailed`. */
+  view: "UI-003" | "UI-004";
   /** MSG-005 while the plan is read-only, null otherwise. */
   readOnly: ReadOnlyNotice | null;
   /** Disabled for a reason of the view (UI-003: summary of the node running, lock of another window; UI-004: saving). */
@@ -71,7 +78,7 @@ export function SummarizeAction(props: {
   /** Any other failure of the request, for the banner of the view (TechSpec 2.10 "Auslösen" step 6). */
   onFailed: (error: unknown) => void;
 }) {
-  const { api, planId, node, aiDraft, edit, readOnly, disabled = false, describedBy, onRequested, onFailed } = props;
+  const { api, planId, node, aiDraft, view, readOnly, disabled = false, describedBy, onRequested, onFailed } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const serverDown = useServerDown();
@@ -104,7 +111,7 @@ export function SummarizeAction(props: {
       setDialog({ kind: "data-notice", replaceConfirmed });
       return;
     }
-    if (!replaceConfirmed && needsReplaceConfirmation(aiDraft, edit)) {
+    if (!replaceConfirmed && needsReplaceConfirmation(aiDraft, resultEditOf(planId, node.id))) {
       setDialog({ kind: "replace" });
       return;
     }
@@ -129,7 +136,7 @@ export function SummarizeAction(props: {
         setDialog({ kind: "replace" });
       } else if (agentCause !== null) {
         windowStore.setAgentProblem(agentCause);
-      } else if (edit === null && isNodeNotFound(error)) {
+      } else if (view === "UI-003" && isNodeNotFound(error)) {
         planViewStore.nodeGone(planId, node.id);
       } else if (rejection === null) {
         onFailed(error);

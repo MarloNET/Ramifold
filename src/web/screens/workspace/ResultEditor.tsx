@@ -226,6 +226,21 @@ export function ResultEditor(props: {
       </div>
       <div className="result-editor__foot">
         {/* Plain buttons like in UI-006: disabled while saving with `aria-disabled`, so they stay focusable. */}
+        <SummarizeAction
+          api={api}
+          planId={planId}
+          node={node}
+          aiDraft={aiDraft}
+          view="UI-004"
+          readOnly={readOnly}
+          disabled={saving}
+          onRequested={() => {
+            setSaveFailure(null);
+            setNodeNotFound(false);
+            onSummaryRequested();
+          }}
+          onFailed={summarizeFailed}
+        />
         <button
           type="button"
           className="button button--danger-text"
@@ -236,21 +251,6 @@ export function ResultEditor(props: {
           <Icon name="discard-draft" />
           {messages["UI-004.discardDraft"]}
         </button>
-        <SummarizeAction
-          api={api}
-          planId={planId}
-          node={node}
-          aiDraft={aiDraft}
-          edit={{ ...edit, text }}
-          readOnly={readOnly}
-          disabled={saving}
-          onRequested={() => {
-            setSaveFailure(null);
-            setNodeNotFound(false);
-            onSummaryRequested();
-          }}
-          onFailed={summarizeFailed}
-        />
         <span className="result-editor__status">{messages["UI-004.unsavedDraft"]}</span>
         <span className="result-editor__spacer" />
         <button

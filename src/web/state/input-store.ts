@@ -69,7 +69,7 @@ export function createInputStore(target: UnloadTarget | null) {
  * Whether "Summarize with AI" must ask with UI-010 first (TechSpec 2.5 "Begriffe", 2.10 "Auslösen" step 3; D-1, AL-09):
  * something unsaved would be replaced, that is (a) the node has an AI draft, also while the editor shows the saved text,
  * (b) the edit started from an AI draft, or (c) its text is not empty after trimming and differs from the original.
- * The only place of this rule; UI-003 calls it with `edit = null`.
+ * The only place of this rule; `SummarizeAction` calls it with the entry of the window in every view (null without one).
  */
 export function needsReplaceConfirmation(aiDraft: NodeDetailDto["aiDraft"], edit: ResultEdit | null): boolean {
   if (aiDraft !== null) return true;

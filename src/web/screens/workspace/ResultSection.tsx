@@ -218,7 +218,7 @@ export function ResultSection(props: {
             planId={planId}
             node={node}
             aiDraft={aiDraft}
-            edit={null}
+            view="UI-003"
             readOnly={readOnly}
             disabled={editDisabled}
             describedBy={otherWindow ? lockNoteId : undefined}

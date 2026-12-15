@@ -135,9 +135,9 @@ test("UI-004.empty (DER-59-09, F-SUM-01): with an empty field Summarize with AI 
   await editResult(page).click();
   await expect(resultField(page)).toHaveValue("");
   await expect(editorNotice(page, "New result, not saved yet")).toBeVisible();
-  // Foot in the tab order of the design: Discard draft, Summarize with AI, Save as concept, Save as fixed plan.
+  // Foot in the tab order of design 0.5 (TechSpec v0.31 2.10): Summarize with AI, Discard draft, Save as concept, Save as fixed plan.
   const foot = page.locator(".result-editor__foot").getByRole("button");
-  await expect(foot).toHaveText(["Discard draft", "Summarize with AI", "Save as concept", "Save as fixed plan"]);
+  await expect(foot).toHaveText(["Summarize with AI", "Discard draft", "Save as concept", "Save as fixed plan"]);
   await expect(summarize(page).locator("[data-icon='summarize']")).toHaveCount(1);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.empty");
