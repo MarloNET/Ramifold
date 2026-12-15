@@ -91,6 +91,8 @@ test.describe("at 1440 × 900", () => {
     expect(result.y).toBe(chat.y);
     await expect(button(page, "Collapse plan")).toHaveAttribute("aria-expanded", "true");
     await expect(button(page, "Collapse result")).toHaveAttribute("aria-expanded", "true");
+    // The node header has the side padding of the work area (32 px) and does not touch the tree area.
+    expect((await page.getByRole("heading", { level: 1 }).boundingBox())!.x).toBe(chat.x + 32);
 
     // The title exactly once on the screen, with the full title as tooltip.
     await expect(page.getByText("Embedding-Modell", { exact: true })).toHaveCount(1);

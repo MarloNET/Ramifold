@@ -762,8 +762,12 @@ code {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px var(--work-pad);
+  padding: 10px var(--work-pad-x);
   border-bottom: 1px solid var(--divider);
+}
+
+.banner-strip .banner {
+  margin: 0;
 }
 
 .banner-strip__slot {
@@ -847,7 +851,7 @@ code {
 
 .workspace__chat > .node-header {
   flex: none;
-  padding: 14px var(--work-pad) 10px;
+  padding: 14px var(--work-pad-x) 10px;
   border-bottom: 1px solid var(--divider);
 }
 
@@ -855,7 +859,7 @@ code {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px var(--work-pad);
+  padding: 16px var(--work-pad-x);
 }
 
 /* Reading column of the chat up to 760 px, centred */
@@ -866,7 +870,7 @@ code {
 
 .workspace__chat > .chat-composer {
   flex: none;
-  width: calc(100% - 2 * var(--work-pad));
+  width: calc(100% - 2 * var(--work-pad-x));
   max-width: 760px;
   margin: 0 auto;
   padding: 8px 0 14px;
@@ -913,6 +917,15 @@ code {
 
 .result-section__footer {
   margin-top: 16px;
+}
+
+/* In the 400 px result area the actions go to the next line before the lock note breaks word by word. */
+.result-section .node-section__head {
+  flex-wrap: wrap;
+}
+
+.result-section .result-lock-note {
+  white-space: nowrap;
 }
 
 /* Node header (UI-003 "Knotenkopf"): title at most two lines and the objective in one line, actions on the right */
@@ -1034,7 +1047,7 @@ code {
   gap: 0 8px;
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 0.9rem;
+  font-size: var(--fs-body);
 }
 
 .objective__text {
@@ -1682,6 +1695,13 @@ code {
   border-radius: var(--r-m);
   background: var(--bg);
   resize: none;
+}
+
+/* Without `field-sizing` (older Firefox and Safari) the field cannot grow by itself: it can be resized by hand. */
+@supports not (field-sizing: content) {
+  .chat-composer textarea {
+    resize: vertical;
+  }
 }
 
 .chat-composer__send[aria-disabled="true"] {
