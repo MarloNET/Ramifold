@@ -109,15 +109,58 @@ async function send(page: Page): Promise<number> {
   return sentAt;
 }
 
+type IndicatorChange = { shown: boolean; at: number };
+type IndicatorWindow = { indicatorChanges: IndicatorChange[] };
+
+/** Runs in the page before the app (addInitScript): records every change of the running indicator in the chat with its time. */
+function recordIndicator(runningText: string) {
+  const changes: IndicatorChange[] = [];
+  (window as unknown as IndicatorWindow).indicatorChanges = changes;
+  let shown = false;
+  new MutationObserver(() => {
+    const now = [...document.querySelectorAll('[role="log"] [role="status"]')].some((status) => status.textContent?.includes(runningText));
+    if (now !== shown) {
+      shown = now;
+      changes.push({ shown, at: Date.now() });
+    }
+  }).observe(document, { subtree: true, childList: true, characterData: true });
+}
+
+/** Delivery times of the parts of request 1 (fake-claude with `timestamps`); the record is written once the run has ended. */
+async function deliveredAt(projectDir: string): Promise<number[]> {
+  let delivered: number[] = [];
+  await expect
+    .poll(
+      async () => {
+        // Missing or still being written: not there yet.
+        const text = await fsp.readFile(path.join(projectDir, "record", "1.json"), "utf8").catch(() => "");
+        try {
+          delivered = (JSON.parse(text) as { timestamps?: { deliveredAt: number[] } }).timestamps?.deliveredAt ?? [];
+        } catch {
+          delivered = [];
+        }
+        return delivered.length;
+      },
+      { message: "parts delivered by fake-claude in request 1", timeout: 20_000 },
+    )
+    .toBe(10);
+  return delivered;
+}
+
 test("AC-REQ-019-01, DER-44-01 (UI-003 Laufanzeige): during the 10 s the chat of 2.2 shows the running indicator, afterwards no more", async ({
   page,
   project,
 }) => {
+  // The 10 s run, an axe scan and the checks around it: under CPU load the steps together pass the default 30 s budget
+  // (bug #325); the budget is set for that work, not for a wait.
+  test.setTimeout(90_000);
   await seed(project.dir);
+  await useScenario(project.dir, { ...(fakeScenarios.slow_10s as object), timestamps: true });
+  await page.addInitScript(recordIndicator, RUNNING_TEXT);
   await openPlan(page);
   await selectNode(page, ROW_22, "2.2 Embedding-Modell");
 
-  const sentAt = await send(page);
+  await send(page);
   // Shown after sending (TechSpec 2.6). The 1 s budget of REQ-054 is measured only in test/perf/ai-feedback.spec.ts
   // (TechSpec 4.1 "Testordner und CI-Gate", N-03); AC-REQ-019-01 does not require it.
   await expect(runningIndicator(page)).toBeVisible();
@@ -131,16 +174,19 @@ test("AC-REQ-019-01, DER-44-01 (UI-003 Laufanzeige): during the 10 s the chat of
   await expect(treeRow(page, ROW_22_RUNNING)).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Still running 3 s after sending.
-  await waitUntil(page, sentAt, 3_000);
-  await expect(runningIndicator(page)).toBeVisible();
-
   // After the answer: no indicator, no mark, the answer shows (its parts show already while it runs, task #113).
   await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
   await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(page.getByText(RUNNING_TEXT)).toHaveCount(0);
   await expect(treeRow(page, ROW_22)).toBeVisible();
   await expect(runningMark(page)).toHaveCount(0);
+
+  // During the whole run, not only at one moment: shown once and hidden once, and hidden only after fake-claude delivered
+  // its last part. Recorded in the page, so it does not depend on how long the checks above take under load (bug #325).
+  const changes = await page.evaluate(() => (window as unknown as IndicatorWindow).indicatorChanges);
+  expect(changes.map((change) => change.shown)).toEqual([true, false]);
+  const delivered = await deliveredAt(project.dir);
+  expect(changes[1]!.at).toBeGreaterThanOrEqual(delivered.at(-1)!);
 });
 
 test("AC-REQ-019-02, DER-44-02 (UI-003 Markierung „AI running“): with 3 open, the tree row of 2.2 still shows AI running until the end", async ({
