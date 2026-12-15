@@ -368,11 +368,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const showNodeDeleted =
     (!editingResult && selectedNodeId !== null && goneNodeId === selectedNodeId) || (summaryNodeDeleted && goneNodeId !== selectedNodeId);
 
-  let chatColumn: ReactNode = null;
+  let chatColumn: (onOpenResult: (() => void) | undefined) => ReactNode = () => null;
   if (selectedNodeId !== null && node === null) {
-    chatColumn = goneNodeId === selectedNodeId ? <h1 className="visually-hidden">{view?.title}</h1> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>;
+    chatColumn = () => goneNodeId === selectedNodeId ? <h1 className="visually-hidden">{view?.title}</h1> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>;
   } else if (node !== null && editingResult) {
-    chatColumn = (
+    chatColumn = () => (
       <ResultEditor
         key={`${node.node.id}/${editing?.aiDraftId ?? "saved"}`}
         api={api}
@@ -392,7 +392,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       />
     );
   } else if (node !== null) {
-    chatColumn = (
+    chatColumn = (onOpenResult) => (
       <>
         <NodeHeader
           key={node.node.id}
@@ -413,6 +413,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           }
           onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
           readOnly={readOnly !== null || serverDown}
+          onOpenResult={onOpenResult}
+          resultStatus={node.result?.status ?? "open"}
           titleAction={
             suggestionCount > 0 && (
               <SuggestionsToggle

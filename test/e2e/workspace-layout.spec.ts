@@ -255,3 +255,196 @@ test("UI-003 ⋯ menu with the keyboard (DER-353-01): Move down closes the menu,
   await expect(page.getByRole("status").filter({ hasText: "Moved to position 2" })).toBeVisible();
   await expect(treeRow(page, "2.1 Embedding-Modell, Concept")).toBeVisible();
 });
+
+// Layout tiers `medium` and `narrow` (TechSpec 2.19 "Layout-Stufen", "Höhe", AL-20, B-1, B-2; F-LAY-05, F-LAY-06;
+// screen.md UI-003 "Responsive und Barrierefreiheit"; mockups UI-003-narrow.800.png, -narrow.800-drawer.png,
+// -narrow.640x400.png, -narrow.640x400-scrolled.png); story #370 (DER-370-01 to -03), task #371. Zoom levels by viewport:
+// 125 % → 1024, 150 % → 853, 200 % → 640 at a window 1280 px wide.
+
+const separators = (page: Page) => page.getByRole("separator");
+const showPlan = (page: Page) => button(page, /^Show plan, \d+ of \d+ fixed$/);
+const hidePlan = (page: Page) => button(page, /^Hide plan, \d+ of \d+ fixed$/);
+const resultButton = (page: Page) => button(page, /^Result, /);
+const drawer = (page: Page) => page.getByRole("dialog", { name: "Result" });
+const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
+const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+
+for (const viewport of [{ width: 1100, height: 800 }, { width: 1024, height: 640 }]) {
+  test.describe(`tier medium at ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("UI-003 medium, F-LAY-05 (DER-370-01): tree 52 px, Expand plan shows 260 px, result 320 px with Collapse/Expand result, no splitter, state only in the window", async ({
+      page,
+    }) => {
+      await openEmbedding(page);
+      expect(await width(page, ".workspace__plan")).toBe(52);
+      expect(await width(page, ".workspace__result")).toBe(320);
+      await expect(separators(page)).toHaveCount(0);
+      const expandPlan = button(page, "Expand plan, 1 of 6 fixed");
+      await expect(expandPlan).toHaveAttribute("aria-expanded", "false");
+      await expect(button(page, /^(Show|Hide) plan/)).toBeHidden();
+      await expectNoAxeViolations(page, "UI-003 medium");
+
+      await expandPlan.click();
+      expect(await width(page, ".workspace__plan")).toBe(260);
+      await expect(button(page, "Collapse plan")).toBeFocused();
+      await button(page, "Collapse result").click();
+      expect(await width(page, ".workspace__result")).toBe(44);
+      await expect(button(page, "Expand result")).toBeFocused();
+      // The state stays when the node changes.
+      await treeRow(page, "2.1 Chunking, Fixed plan").click();
+      await expect(page.getByRole("heading", { level: 1, name: "2.1 Chunking" })).toBeVisible();
+      expect(await width(page, ".workspace__plan")).toBe(260);
+      expect(await width(page, ".workspace__result")).toBe(44);
+      await expectNoAxeViolations(page, "UI-003 medium, tree open, result collapsed");
+
+      // Zoom to 100 % (1440 px): the values of `wide` apply, unchanged by the window state of `medium` (AL-20).
+      await page.setViewportSize({ width: 1440, height: 900 });
+      expect(await width(page, ".workspace__plan")).toBe(260);
+      expect(await width(page, ".workspace__result")).toBe(400);
+      await button(page, "Collapse plan").click();
+      expect(await width(page, ".workspace__plan")).toBe(52);
+      // Back to the zoom level: the state of `medium` is still there.
+      await page.setViewportSize(viewport);
+      expect(await width(page, ".workspace__plan")).toBe(260);
+      expect(await width(page, ".workspace__result")).toBe(44);
+      await button(page, "Expand result").click();
+      expect(await width(page, ".workspace__result")).toBe(320);
+      await expect(separators(page)).toHaveCount(0);
+    });
+  });
+}
+
+for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }]) {
+  test.describe(`tier narrow at ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("UI-003 narrow, F-LAY-06 (DER-370-02): bar Show plan with the counter next to it, tree closed, open at most 40 % of the height", async ({
+      page,
+    }) => {
+      await page.goto(`/plans/${PLAN.planId}`);
+      await expect(page.getByRole("heading", { level: 1, name: PLAN.title })).toBeVisible();
+      const show = showPlan(page);
+      await expect(show).toHaveAttribute("aria-expanded", "false");
+      await expect(show).toHaveText("Show plan");
+      await expect(show.locator('[data-icon="expand"]')).toHaveCount(1);
+      await expect(tree(page)).toBeHidden();
+      // The counter stands visibly next to the button (mockup UI-003-narrow.800), in the size of a mark (0.8rem).
+      const counter = page.locator(".workspace__plan-bar .workspace__plan-count");
+      await expect(counter).toBeVisible();
+      await expect(counter).toHaveText("1 of 6 fixed");
+      await expect(counter).toHaveCSS("font-size", "12.8px");
+      expect((await counter.boundingBox())!.x).toBeGreaterThan((await show.boundingBox())!.x + (await show.boundingBox())!.width);
+      await expect(page.getByText(/of \d+ fixed/).filter({ visible: true })).toHaveCount(1);
+      // The bar stands above the node header, the node header above the chat.
+      expect((await show.boundingBox())!.y).toBeLessThan((await box(page, ".node-header")).y);
+      await expect(separators(page)).toHaveCount(0);
+      await expect(page.getByRole("heading", { level: 2, name: "Result" })).toBeHidden();
+      await expectNoAxeViolations(page, "UI-003 narrow");
+
+      await show.click();
+      await expect(hidePlan(page)).toHaveAttribute("aria-expanded", "true");
+      await expect(hidePlan(page)).toHaveText("Hide plan");
+      await expect(tree(page)).toBeVisible();
+      const area = await box(page, ".workspace__tree");
+      expect(area.height).toBeLessThanOrEqual(Math.max(viewport.height * 0.4, 120) + 0.5);
+      // No second counter in the open area (A-UX-32).
+      await expect(page.getByText(/of \d+ fixed/).filter({ visible: true })).toHaveCount(1);
+      await treeRow(page, "2.2 Embedding-Modell, Concept").click();
+      await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
+      // The state stays when the node changes.
+      await expect(hidePlan(page)).toHaveAttribute("aria-expanded", "true");
+      await expectNoAxeViolations(page, "UI-003 narrow, plan shown");
+    });
+
+    test("UI-003 narrow drawer, F-LAY-06 (DER-370-02): Result opens the result as a drawer from the right; x and Esc close it, the focus returns to Result", async ({
+      page,
+    }) => {
+      await page.goto(`/plans/${PLAN.planId}`);
+      await showPlan(page).click();
+      await treeRow(page, "2.2 Embedding-Modell, Concept").click();
+      await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
+
+      const result = resultButton(page);
+      await expect(result).toHaveAccessibleName("Result, Concept");
+      await expect(result.locator('[data-icon="status-concept"]')).toHaveCount(1);
+      // Result stands before Add child in the node header.
+      expect((await result.boundingBox())!.x).toBeLessThan((await button(page, "Add child").boundingBox())!.x);
+      await result.click();
+      const panel = drawer(page);
+      await expect(panel).toBeVisible();
+      await expect(panel).toHaveAttribute("aria-modal", "true");
+      await expect(panel.getByRole("heading", { level: 2, name: "Result" })).toBeVisible();
+      await expect(panel.getByText("Absatz 1:")).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Edit result", exact: true })).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Collapse result", exact: true })).toHaveCount(0);
+      await expect(separators(page)).toHaveCount(0);
+      // From the right, 420 px or 92 % of the width.
+      const drawerBox = (await page.locator(".workspace__drawer").boundingBox())!;
+      expect(drawerBox.width).toBeCloseTo(Math.min(420, viewport.width * 0.92), 0);
+      expect(drawerBox.x + drawerBox.width).toBeCloseTo(viewport.width, 0);
+      // The focus is in the dialog.
+      expect(await panel.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+      await expectNoAxeViolations(page, "UI-003 narrow, drawer open");
+
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(result).toBeFocused();
+
+      await page.keyboard.press("Enter");
+      await expect(panel).toBeVisible();
+      await panel.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(panel).toHaveCount(0);
+      await expect(result).toBeFocused();
+      await expectNoAxeViolations(page, "UI-003 narrow, drawer closed");
+    });
+
+    test("UI-003 narrow height, B-2 (DER-370-03): the page scrolls as a whole, chat history at least 160 px scrolling in itself, input at the end of the page, banner strip scrolls with it", async ({
+      page,
+    }) => {
+      await page.goto(`/plans/${PLAN.planId}`);
+      await showPlan(page).click();
+      await treeRow(page, "2.2 Embedding-Modell, Concept").click();
+      await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
+      await showPlan(page).or(hidePlan(page)).click();
+      await expect(showPlan(page)).toBeVisible();
+      // Opening the node scrolls the history to its end, not the page (QA finding of #366 at 640 × 400).
+      await expect.poll(() => page.locator(".workspace__chat-scroll").evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+      expect(await scrollY(page)).toBe(0);
+
+      const history = page.locator(".workspace__chat-scroll");
+      const sizes = await history.evaluate((e) => ({ height: e.getBoundingClientRect().height, scrollHeight: e.scrollHeight, clientHeight: e.clientHeight }));
+      expect(sizes.height).toBeGreaterThanOrEqual(160);
+      expect(sizes.scrollHeight).toBeGreaterThan(sizes.clientHeight);
+      // The input stands at the end of the page, not fixed.
+      const composer = page.locator(".chat-composer");
+      await expect(composer).toHaveCSS("position", "static");
+      const pageHeight = await page.evaluate(() => document.scrollingElement!.scrollHeight);
+      const composerBottom = await composer.evaluate((e) => e.getBoundingClientRect().bottom + window.scrollY);
+      expect(pageHeight - composerBottom).toBeLessThanOrEqual(1);
+      if (pageHeight <= viewport.height) {
+        // Everything fits: the input at the bottom of the window, the chat fills the rest.
+        expect(composerBottom).toBeGreaterThanOrEqual(viewport.height - 1);
+      }
+
+      // A message of the banner strip is part of the scrolling page.
+      await page.getByRole("banner").getByRole("button", { name: "Export", exact: true }).click();
+      const banner = page.locator(".banner-strip").getByRole("status").filter({ hasText: "Exported to" });
+      await expect(banner).toBeVisible();
+      const message = page.getByRole("textbox", { name: "Message" });
+      await message.focus();
+      await expect(message).toBeInViewport();
+      const pageHeightWithBanner = await page.evaluate(() => document.scrollingElement!.scrollHeight);
+      if (pageHeightWithBanner > viewport.height) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const top = (await banner.boundingBox())!.y;
+        await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
+        const scrolled = await scrollY(page);
+        expect(scrolled).toBeGreaterThan(0);
+        expect((await banner.boundingBox())!.y).toBeCloseTo(top - scrolled, 0);
+      }
+      await expect(page.locator(".banner-strip")).toHaveCSS("position", "static");
+      await expectNoAxeViolations(page, "UI-003 narrow with MSG-010");
+    });
+  });
+}
