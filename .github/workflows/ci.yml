@@ -1,6 +1,6 @@
 # CI for every pull request (TechSpec 6, Baseline section 11): lint, typecheck, unit tests, smoke E2E with
-# Playwright report, integration tests with real temp folders and real git on Ubuntu and macOS, and the start
-# with ./start.sh from a fresh clone. No Claude Code: RAMIFOLD_AGENT=fake / fake-claude.
+# Playwright report, integration tests with real temp folders and real git on Ubuntu (macOS: macos-integration.yml,
+# on main only), and the start with ./start.sh from a fresh clone. No Claude Code: RAMIFOLD_AGENT=fake / fake-claude.
 name: CI
 
 on:
@@ -103,12 +103,8 @@ jobs:
           test/nfr/no-credentials.sh "$TMPDIR"
 
   integration:
-    name: Integration (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Integration (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
