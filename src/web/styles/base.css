@@ -815,7 +815,15 @@ code {
   display: none;
 }
 
-/* Head of the tree area: room for the counter (task #366), then "Collapse plan" / "Expand plan" */
+/* Counter "x of n fixed" (TechSpec 2.18): in the head of the tree area, below 1024 px in "Show plan" / "Hide plan" */
+.workspace__plan-count {
+  padding: 0 8px;
+  color: var(--tree-muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+/* Head of the tree area: the counter, then "Collapse plan" / "Expand plan" */
 .workspace__plan-head {
   display: flex;
   align-items: center;

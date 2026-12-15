@@ -36,7 +36,7 @@ const MSG_008 = "Session was rebuilt from the saved chat history.";
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
-const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
+const button = (scope: Page | Locator, name: string | RegExp) => scope.getByRole("button", { name, exact: true });
 const dialog = (page: Page) => page.getByRole("dialog");
 const message = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const exportButton = (page: Page) => page.getByRole("banner").getByRole("button", { name: "Export", exact: true });
@@ -361,7 +361,7 @@ for (const viewport of VIEWPORTS) {
           page.getByRole("link", { name: "Projects" }),
           page.getByRole("banner").getByRole("link", { name: "Data notice" }),
           exportButton(page),
-          button(page, viewport.width < 1024 ? "Hide plan" : "Collapse plan"),
+          button(page, viewport.width < 1024 ? /^Hide plan, \d+ of \d+ fixed$/ : "Collapse plan"),
           treeRow(page, "2 Retrieval, Concept"),
           ...["more", "Add child", "More actions"].map((name) => button(page, name)),
           log,
@@ -384,12 +384,12 @@ for (const viewport of VIEWPORTS) {
       test("1.4.4: at 200 % zoom the plan column is a collapsible area operable with the keyboard (DER-19-07)", async ({ page }) => {
         test.skip(viewport.width >= 1024, "only below 1024 px");
         await openPlan(page);
-        const toggle = button(page, "Hide plan");
+        const toggle = button(page, /^Hide plan, \d+ of \d+ fixed$/);
         await tabTo(page, toggle);
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
         await expect(tree(page)).toBeVisible();
         await page.keyboard.press("Enter");
-        const show = button(page, "Show plan");
+        const show = button(page, /^Show plan, \d+ of \d+ fixed$/);
         await expect(show).toBeFocused();
         await expect(show).toHaveAttribute("aria-expanded", "false");
         await expect(tree(page)).toBeHidden();

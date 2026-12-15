@@ -45,6 +45,7 @@ const MESSAGE_SAMPLES: { [K in FunctionKey]: Parameters<Messages[K]>[] } = {
   "UI-003.pageTitle": [[SLOT, SLOT]],
   "UI-003.aiRequestRunning": nodeRef,
   "UI-003.movedToPosition": counts,
+  "UI-003.progressCount": [[3, 12]],
   "UI-003.backflow": [[one], [[...one, ...one]]],
   "UI-005.count": counts,
   "UI-005.suggestion": counts,

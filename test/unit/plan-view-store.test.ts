@@ -107,12 +107,13 @@ describe("plan view store deleted node state (DER-61-02, DER-61-03)", () => {
     store.setExpanded(new Set([ROOT, CHILD, GRANDCHILD]));
     store.nodeGone(PLAN, CHILD);
     const shown = store.getState().node;
+    const before = store.getState().view!.nodes;
     const reloaded = { ...store.getState().view!, nodes: [treeNode(ROOT, null, 0, 0)] };
 
     store.treeReloaded("other-plan", reloaded);
-    expect(store.getState().view?.nodes).toEqual(nodes);
+    expect(store.getState().view?.nodes).toBe(before);
     store.treeReloaded("other-plan", { ...reloaded, planId: "other-plan" });
-    expect(store.getState().view?.nodes).toEqual(nodes);
+    expect(store.getState().view?.nodes).toBe(before);
     store.treeReloaded(PLAN, reloaded);
 
     expect(store.getState().view).toEqual(reloaded);
@@ -153,6 +154,17 @@ describe("plan view store AI draft state (DER-58-01)", () => {
     expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.hasAiDraft).toBe(true);
     expect(store.getState().expandedIds).toBe(expanded);
     expect(store.getState().selectedNodeId).toBe(CHILD);
+  });
+
+  it("takes the result status of the loaded node into its tree row (AL-19, DER-365-02)", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    const fixed = detail(CHILD, CHILD);
+    store.setNode(PLAN, { ...fixed, result: { ...fixed.result!, status: "fixed" } });
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.resultStatus).toBe("fixed");
+    store.setNode(PLAN, { ...fixed, result: null });
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.resultStatus).toBe("open");
+    expect(store.getState().view?.nodes.find((item) => item.id === ROOT)?.resultStatus).toBe("open");
   });
 
   it("marks a nonselected node after its own summary without replacing the selected detail", () => {
