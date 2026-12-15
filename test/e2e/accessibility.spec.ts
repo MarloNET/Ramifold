@@ -358,7 +358,7 @@ for (const viewport of VIEWPORTS) {
         const log = page.getByRole("log");
         // Order of screen.md UI-003 "Responsive und Barrierefreiheit" (Design 0.5): header, head of the tree area
         // (Collapse plan; below 1024 px "Hide plan" instead), tree, node head (more, Add child, More actions), chat
-        // history, message, Suggest sub-items, Show context, Send, head of the result column.
+        // history with "Use in result" of each complete answer in reading order (TechSpec 2.17), message, Suggest sub-items, Show context, Send, head of the result column.
         const expected: Locator[] = [
           page.getByRole("link", { name: "Projects" }),
           page.getByRole("banner").getByRole("link", { name: "Data notice" }),
@@ -368,6 +368,7 @@ for (const viewport of VIEWPORTS) {
           ...["more", "Add child", "More actions"].map((name) => button(page, name)),
           log,
           log.locator(".markdown__scroll"),
+          ...[0, 1].map((n) => log.getByRole("button", { name: "Use in result" }).nth(n)),
           message(page),
           ...["Suggest sub-items", "Show context", "Send", "Edit result", "Collapse result"].map((name) => button(page, name)),
           button(page, "Summarize with AI"),

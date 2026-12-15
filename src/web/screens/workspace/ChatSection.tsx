@@ -4,6 +4,7 @@ import type { AiRequestInfo } from "../../../shared/sse-events";
 import type { ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { usePlanViewState } from "../../state/plan-view-store";
+import { isAdoptableAnswer } from "../../state/result-adoption";
 import { aiRequestIn, useWindowState, windowStore, type EndedAnswer, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { agentUnavailableCauseOf, isConsentRequired } from "./ChatComposer";
@@ -27,6 +28,7 @@ import { ChatMessageView } from "./ChatMessageView";
 // Change from outside (TechSpec 2.7, 2.12, MSG-012; task #142): an own answer that ended with `external_change` is in no
 // file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
 // it was saved) with the mark "not saved".
+// "Use in result" (TechSpec 2.17) at every answer that can be used; at the latest of them it is always visible.
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;
@@ -113,6 +115,8 @@ export function ChatSection(props: {
     () => withUnsavedAnswer(shownChatEntries(props.entries, running, ended), unsaved),
     [props.entries, running, ended, unsaved],
   );
+  const notSaved = (entry: ChatEntryDto) => unsaved !== null && entry.id === unsaved.messageId;
+  const latestAdoptable = entries.findLast((entry) => isAdoptableAnswer(entry, notSaved(entry))) ?? null;
   /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
   const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));
   const sectionRef = useRef<HTMLElement>(null);
@@ -177,10 +181,11 @@ export function ChatSection(props: {
             <ChatMessageView
               key={entry.id ?? `derived-${index}`}
               entry={entry}
-              notSaved={unsaved !== null && entry.id === unsaved.messageId}
+              notSaved={notSaved(entry)}
               running={running}
               onStop={onStop}
               onSendAgain={(messageId) => void sendAgain(messageId)}
+              adoption={planId === null ? undefined : { api, planId, nodeId, latest: entry === latestAdoptable }}
             />
           ))}
         </div>
