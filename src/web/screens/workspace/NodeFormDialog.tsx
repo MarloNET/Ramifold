@@ -11,6 +11,7 @@ import { titleRule, type ValidationRuleName } from "../../../shared/validation-r
 import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
 import { NodeDeletedBanner, ReadOnlyBanner, SaveFailedBanner, type ReadOnlyNotice } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
+import { isSubmitKey, type SubmitKeyMode } from "../../components/keyboard-submit";
 import { ModalDialog } from "../../components/ModalDialog";
 import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
@@ -21,7 +22,8 @@ import { messages } from "../../text/messages";
 // <number> <title>", field "Title (required)" with the current title, button "Save title". "Edit objective": title
 // "Edit objective of <number> <title>", field "Objective" with the current objective (no length limit, may be empty),
 // button "Save objective". Focus in the first field. The title is checked on submit with `titleRule`; a server `422`
-// shows the same way, and the node keeps its title (AC-REQ-012-02). Ctrl/Cmd+Enter submits like the primary button.
+// shows the same way, and the node keeps its title (AC-REQ-012-02). Enter in "Title" and Ctrl/Cmd+Enter anywhere in
+// the dialog submit like the primary button (`isSubmitKey`, TechSpec 2.7); Enter in "Objective" is a line break.
 // While the request runs, the button shows "Saving…", the fields are locked and closing is ignored. On success the
 // caller closes the dialog and shows the toast. Cancel, "x" and ESC close without change; React Aria returns the focus
 // to the node action. A failed save shows MSG-002 with its cause in the dialog (UI-006.error, TechSpec 2.0): the dialog
@@ -126,8 +128,9 @@ export function NodeFormDialog(props: {
     }
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+  // "mod_enter" on the whole form, "enter" on the single-line "Title" (TechSpec 2.7).
+  const onKeyDown = (mode: SubmitKeyMode) => (event: KeyboardEvent) => {
+    if (isSubmitKey(event.nativeEvent, mode)) {
       event.preventDefault();
       void submit();
     }
@@ -166,7 +169,7 @@ export function NodeFormDialog(props: {
         </>
       }
     >
-      <div className="form" onKeyDown={onKeyDown}>
+      <div className="form" onKeyDown={onKeyDown("mod_enter")}>
         {hasTitle && (
           <TextField
             className="field"
@@ -177,7 +180,7 @@ export function NodeFormDialog(props: {
             autoFocus
           >
             <Label>{messages["UI-006.titleLabel"]}</Label>
-            <Input ref={titleInput} />
+            <Input ref={titleInput} onKeyDown={onKeyDown("enter")} />
             {titleError !== null && (
               <Text slot="errorMessage" className="field__error" role="alert">
                 <Icon name="error" size="compact" />

@@ -153,6 +153,7 @@ export const messages = {
   "UI-003.senderAi": "AI",
   "UI-003.message": "Message",
   "UI-003.send": "Send",
+  "UI-003.sendHint": "Enter sends, Shift+Enter adds a line.",
   "UI-003.sendAgain": "Send again",
   "UI-003.suggestSubItems": "Suggest sub-items",
   "UI-003.aiRequestRunning": (number: string | null, title: string) =>
