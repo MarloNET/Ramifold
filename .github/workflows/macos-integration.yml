@@ -62,6 +62,7 @@ jobs:
         id: check
         run: |
           set -euo pipefail
+          # shortcut: reading the jobs API without "actions: read" works only in a public repository; add it if private.
           jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs")"
           job='.jobs[] | select(.name == "Integration (macos-latest)")'
           conclusion="$(jq -r "$job | .steps[]? | select(.name == \"Run integration tests\") | .conclusion // empty" <<< "$jobs")"
@@ -112,7 +113,7 @@ jobs:
           - Erwartete Aktion: Bug-Issue aus dieser Meldung anlegen und auf Ready setzen (Product-Owner-Vorlage Bug). Weitere rote Läufe ergänzt der Workflow als Kommentar, solange diese Meldung offen ist.
 
           ## Beobachtetes Verhalten
-          Im Job \`Integration (macos-latest)\` $what: \`npm run test:integration\`.
+          Im Job \`Integration (macos-latest)\`: \`npm run test:integration\` $what.
 
           ## Erwartetes Verhalten
           Alle Integrationstests laufen auf macOS grün.
