@@ -363,6 +363,14 @@ describe("ResultService.releaseResultLock with discardAiDraftId (TechSpec 2.5 Ve
     expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("free");
   });
 
+  it("N-31: with a free lock the current AI draft is discarded; the draft is deleted and the lock stays free", async () => {
+    const { service, aiDraftStore, editLockRegistry } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: DRAFT.draftId });
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_A)).toBe("free");
+  });
+
   it("from a window that does not hold the lock, or while a summary runs, it is 409 result_locked {reason}; nothing changes", async () => {
     const { service, aiDraftStore, editLockRegistry } = setup();
     aiDraftStore.set(PLAN_ID, NODE, DRAFT);

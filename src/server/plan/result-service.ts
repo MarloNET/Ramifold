@@ -121,7 +121,7 @@ export class ResultService {
     if (!runtime.plan.nodes.some((node) => node.id === nodeId)) throw new NodeNotFoundError(planId, nodeId);
     if (input.discardAiDraftId !== null) {
       if (runtime.state === "read_only") throw new PlanReadOnlyError(planId, runtime.plan.title);
-      // shortcut: a free lock is not rejected, `result_locked` has no reason for it (TechSpec 2.0); open point of #341 for the architect.
+      // TechSpec 2.5 "Verwerfen auf dem Server" (N-31): a free lock is not rejected, as when saving (Baseline 9).
       const view = this.deps.editLockRegistry.view(planId, nodeId, windowId);
       if (view === "other_window" || view === "summary_running") throw new ResultLockedError(view);
       if (this.deps.aiDraftStore.get(planId, nodeId)?.draftId !== input.discardAiDraftId) throw new AiDraftGoneError();
