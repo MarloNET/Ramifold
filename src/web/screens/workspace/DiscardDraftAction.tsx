@@ -92,6 +92,7 @@ export function DiscardDraftAction(props: {
       {confirm && (
         <ModalDialog
           title={messages["UI-004.discardTitle"]}
+          size="s"
           headIcon={{ icon: "warning", tone: "error" }}
           onClose={() => setConfirm(false)}
           banner={readOnly === null ? undefined : <ReadOnlyBanner {...readOnly} />}
