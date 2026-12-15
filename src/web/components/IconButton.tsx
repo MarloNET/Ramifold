@@ -13,19 +13,23 @@ export function IconButton(props: {
   icon: IconName;
   /** Accessible name and tooltip text. */
   label: string;
-  onPress: () => void;
+  /** Optional when a trigger (React Aria `MenuTrigger`) handles the press. */
+  onPress?: () => void;
   isDisabled?: boolean;
   className?: string;
   tooltipPlacement?: "top" | "bottom";
+  /** `aria-expanded` of a button that shows or hides an area ("Collapse plan", "Expand result"). */
+  ariaExpanded?: boolean;
 }) {
-  const { icon, label, onPress, isDisabled = false, className, tooltipPlacement = "bottom" } = props;
+  const { icon, label, onPress, isDisabled = false, className, tooltipPlacement = "bottom", ariaExpanded } = props;
   return (
     <TooltipTrigger delay={TOOLTIP_DELAY_MS}>
       <Button
         className={className === undefined ? "button button--icon" : `button button--icon ${className}`}
         aria-label={label}
         aria-disabled={isDisabled || undefined}
-        onPress={() => !isDisabled && onPress()}
+        aria-expanded={ariaExpanded}
+        onPress={() => !isDisabled && onPress?.()}
       >
         <Icon name={icon} />
       </Button>

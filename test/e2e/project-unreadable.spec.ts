@@ -213,7 +213,7 @@ test("UI-001.default (AC-REQ-072-03): after resolving the conflict and a restart
     const main = page.getByRole("main");
     await rows.nth(1).click();
     await expect(main.getByRole("heading", { level: 1 })).toHaveText("1 Datenquellen und Ingestion");
-    await expect(main.getByRole("region", { name: "Objective" })).toHaveText("ObjectiveQuellen festlegen");
+    await expect(main.getByRole("region", { name: "Objective" })).toContainText("Quellen festlegen");
     await expect(main.getByText("No messages yet.", { exact: true })).toBeVisible();
 
     // Result and chat of the other node, complete.

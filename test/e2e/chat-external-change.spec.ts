@@ -64,7 +64,7 @@ async function changeByHand(project: TempProject) {
 }
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
-const windowBanner = (page: Page) => page.locator(".workspace__node > .banner");
+const windowBanner = (page: Page) => page.locator(".banner-strip > .banner");
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const message = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const chatLog = (page: Page) => page.getByRole("log", { name: "Chat" });

@@ -7,9 +7,9 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
 
-// The state "read-only" in the window (task #140, story #63): MSG-005 above the node head with "Affected: <number>
+// The state "read-only" in the window (task #140, story #63): MSG-005 in the banner strip with "Affected: <number>
 // <title>", the mark "Read-only" in the header, all changing actions `aria-disabled`, reading and navigating stay
 // usable, open dialogs keep their text with MSG-005 and a disabled confirmation. Changes from outside with real git
 // (`git pull`, `git checkout`) and by hand. docs/ux/screens/UI-003-workspace/screen.md (read-only, "Dialoge im Zustand
@@ -109,8 +109,8 @@ async function pullModelX(project: TempProject) {
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const row = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
-/** MSG-005 of the window: the first banner of the node area, above the node head. */
-const windowBanner = (page: Page) => page.locator(".workspace__node > .banner");
+/** MSG-005 of the window: in the banner strip above the three columns (TechSpec 2.19 "Aufbau", DER-353-02). */
+const windowBanner = (page: Page) => page.locator(".banner-strip > .banner");
 const readOnlyMark = (page: Page) => page.getByRole("banner").getByText("Read-only", { exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -247,7 +247,7 @@ test("AC-REQ-074-03, DER-63-06 (UI-006): after git checkout, Add child Hybrid Se
   expect(await errorLog(project)).toBe("");
 });
 
-test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 stands above the node head and stays on node change, the header says Read-only, every changing action is aria-disabled, reading and navigating stay usable", async ({
+test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 stands in the banner strip and stays on node change, the header says Read-only, every changing action is aria-disabled, reading and navigating stay usable", async ({
   page,
   project,
 }) => {
@@ -263,12 +263,20 @@ test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 
   await expect(heading(page)).toHaveText("2.2 Embedding-Modell");
   await expectMsg005(windowBanner(page), null);
   const bannerBox = (await windowBanner(page).boundingBox())!;
-  const headingBox = (await heading(page).boundingBox())!;
-  expect(bannerBox.y + bannerBox.height).toBeLessThanOrEqual(headingBox.y);
+  for (const column of [".workspace__plan", ".workspace__chat", ".workspace__result"]) {
+    expect((await page.locator(column).boundingBox())!.y).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height);
+  }
   await expect(readOnlyMark(page)).toBeVisible();
   await expect(readOnlyMark(page).locator("[data-icon]")).toHaveAttribute("data-icon", "locked");
-  const disabled = ["Rename", "Edit objective", "Add child", "Move up", "Move down", "Delete", "Suggest sub-items", "Send", "Edit result", "Summarize with AI"];
+  const disabled = ["Add child", "Suggest sub-items", "Send", "Edit result", "Summarize with AI"];
   for (const name of disabled) await expect(button(page, name)).toHaveAttribute("aria-disabled", "true");
+  // Every entry of the ⋯ menu is disabled (TechSpec 2.19 "Knotenkopf").
+  const menu = await openNodeMenu(page);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Rename", "Edit objective", "Move up", "Move down", "Delete node …"]);
+  for (const item of await menu.getByRole("menuitem").all()) await expect(item).toHaveAttribute("aria-disabled", "true");
+  for (const item of await menu.getByRole("menuitem").all()) await item.click({ force: true });
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
   // The message field keeps its text to copy.
   const message = page.getByRole("textbox", { name: "Message" });
   await message.fill("Welche Modelle sind lokal nutzbar?");
@@ -278,7 +286,7 @@ test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 
   // Disabled actions do nothing: no dialog, no request.
   const writes = recordWrites(page);
   for (const name of disabled) await button(page, name).click({ force: true });
-  await message.press("ControlOrMeta+Enter");
+  await message.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(message).toHaveValue("Welche Modelle sind lokal nutzbar?");
@@ -291,7 +299,7 @@ test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 
   await expect(heading(page)).toHaveText("2.1 Chunking");
   await expectMsg005(windowBanner(page), null);
   await expect(readOnlyMark(page)).toBeVisible();
-  await expect(button(page, "Rename")).toHaveAttribute("aria-disabled", "true");
+  await expect(button(page, "Add child")).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByText("Retrieval planen")).toHaveCount(0);
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
   await expect(page.getByText("Retrieval planen")).toBeVisible();
@@ -313,7 +321,7 @@ test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 
   await expect(heading(page)).toHaveText("Monitoring-Konzept");
   await expect(windowBanner(page)).toHaveCount(0);
   await expect(readOnlyMark(page)).toHaveCount(0);
-  await expect(button(page, "Rename")).not.toHaveAttribute("aria-disabled", "true");
+  await expect(button(page, "Add child")).not.toHaveAttribute("aria-disabled", "true");
   await page.getByRole("link", { name: "Projects" }).click();
   await button(page, "New project").click();
   const create = page.getByRole("dialog", { name: "New project" });
@@ -339,7 +347,7 @@ test("DER-63-06 (UI-007): Delete permanently after a change from outside deletes
   await seed(project);
   await openPlan(page);
   await openNode(page, "2.2 Embedding-Modell, No result yet", "2.2 Embedding-Modell");
-  await button(page, "Delete").click();
+  await (await nodeAction(page, "Delete node …")).click();
   const dialog = page.getByRole("alertdialog", { name: "Delete 2.2 Embedding-Modell?" });
   await expect(dialog).toBeVisible();
 
@@ -430,7 +438,7 @@ test("DER-63-06 (UI-010): found while the replace dialog is open, it stays open 
     await held;
     await route.continue();
   });
-  await button(page, "Move up").click();
+  await (await nodeAction(page, "Move up")).click();
   await retitle(nodeFile(project.dir, RAG.n1), "Datenquellen (von Hand)");
   await button(page, "Summarize with AI").click();
   const dialog = page.getByRole("alertdialog", { name: "Replace the unsaved draft?" });

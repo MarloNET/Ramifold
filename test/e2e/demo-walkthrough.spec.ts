@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { DEFAULT_SEED } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, nodeAction, ramifoldTest as test } from "./fixtures";
 
 // Click walkthrough of the demo plan of `./start.sh` (task #159, TechSpec 6 "Abnahme durch den Owner"): seed `default`,
 // simulated agent (RAMIFOLD_AGENT=fake, mark "Simulated AI"). Open the plan, edit a node, chat with the simulated AI,
@@ -63,7 +63,7 @@ test("demo plan: open, edit a node, chat with the simulated AI, save as concept,
   await attachScreenshot(page, "demo.node-2");
 
   // Edit the node: objective of 2.
-  await page.getByRole("button", { name: "Edit objective", exact: true }).click();
+  await (await nodeAction(page, "Edit objective")).click();
   await page.getByRole("dialog").getByRole("textbox", { name: "Objective" }).fill("Hybrid-Retrieval planen");
   await page.getByRole("dialog").getByRole("button", { name: "Save objective" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -4,7 +4,7 @@ import type { ChatEntryDto } from "../../src/shared/api-schemas";
 import type { AiRequestInfo } from "../../src/shared/sse-events";
 import { ChatMessageView, formatChatTime } from "../../src/web/screens/workspace/ChatMessageView";
 import { shownChatEntries, withUnsavedAnswer } from "../../src/web/screens/workspace/ChatSection";
-import { NodeHeader } from "../../src/web/screens/workspace/NodeHeader";
+import { NodeHeader, nodeMenuDisabledKeys, type NodeHeaderMove } from "../../src/web/screens/workspace/NodeHeader";
 import type { ApiClient } from "../../src/web/api/api-client";
 import { ResultSection } from "../../src/web/screens/workspace/ResultSection";
 import { windowStore } from "../../src/web/state/window-store";
@@ -15,73 +15,74 @@ import { messages } from "../../src/web/text/messages";
 
 describe("NodeHeader", () => {
   const noAction = () => undefined;
+  const header = (props: { number?: string | null; objective?: string; move?: NodeHeaderMove | null; onDelete?: (() => void) | null; readOnly?: boolean }) =>
+    renderToStaticMarkup(
+      <NodeHeader
+        number={props.number === undefined ? "2.2" : props.number}
+        title="Embedding-Modell"
+        objective={props.objective ?? "Welches Modell nutzen wir?"}
+        onRename={noAction}
+        onEditObjective={noAction}
+        onAddChild={noAction}
+        move={props.move ?? null}
+        onDelete={props.onDelete ?? null}
+        readOnly={props.readOnly}
+      />,
+    );
 
-  it("is the h1 with number and title", () => {
-    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="Embedding-Modell" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={null} onDelete={null} />);
-    expect(html).toMatch(/^<header[^>]*><h1[^>]*><span class="node-header__number">2\.2 <\/span>Embedding-Modell<\/h1>/);
+  it("DER-353-01: the h1 with number and title exactly once, the full title as tooltip", () => {
+    const html = header({});
+    expect(html).toMatch(/<h1 class="node-header__title" title="2\.2 Embedding-Modell"><span class="node-header__number">2\.2 <\/span>Embedding-Modell<\/h1>/);
+    expect(html.match(/Embedding-Modell/g)).toHaveLength(2);
   });
 
   it("the root has no number", () => {
-    const html = renderToStaticMarkup(<NodeHeader number={null} title="Eigenes produktives RAG" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={null} onDelete={null} />);
-    expect(html).not.toContain("node-header__number");
+    expect(header({ number: null })).not.toContain("node-header__number");
   });
 
-  it("has the icon button Add child (symbol add-child, name Add child), also at the root (TechSpec 2.16)", () => {
+  it("DER-353-01: below the title the objective with more (aria-expanded false); empty: No objective. without more", () => {
+    const html = header({});
+    expect(html).toMatch(/<\/h1>[\s\S]*Welches Modell nutzen wir\?[\s\S]*<button[^>]*aria-expanded="false"[^>]*>more<\/button>/);
+    const empty = header({ objective: "" });
+    expect(empty).toContain("No objective.");
+    expect(empty).not.toContain(">more<");
+  });
+
+  it("DER-353-01: right of it Add child (text and symbol add-child) and More actions (more-actions, menu button)", () => {
     for (const number of ["2.2", null]) {
-      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={null} onDelete={null} />);
-      expect(html).toMatch(/<button[^>]*aria-label="Add child"[^>]*><svg[^>]*data-icon="add-child"/);
+      const html = header({ number });
+      expect(html).toMatch(/<button[^>]*><svg[^>]*data-icon="add-child"[^>]*>[\s\S]*?<\/svg>Add child<\/button>/);
+      expect(html).toMatch(/<button[^>]*aria-label="More actions"[^>]*aria-haspopup="true"|<button[^>]*aria-haspopup="true"[^>]*aria-label="More actions"/);
+      expect(html).toMatch(/aria-label="More actions"[^>]*><svg[^>]*data-icon="more-actions"/);
+      // The entries are only in the open menu.
+      expect(html).not.toContain("Rename");
     }
   });
 
-  it("DER-27-01: Move up and Move down after Add child for a node other than the root; the root has neither", () => {
-    const move = { canMoveUp: true, canMoveDown: true, onMove: noAction };
-    const html = renderToStaticMarkup(<NodeHeader number="2.2" title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={move} onDelete={null} />);
-    expect(html).toMatch(/aria-label="Add child".*aria-label="Move up"[^>]*><svg[^>]*data-icon="move-up".*aria-label="Move down"[^>]*><svg[^>]*data-icon="move-down"/s);
-    expect(html).not.toContain("aria-disabled");
-    const root = renderToStaticMarkup(<NodeHeader number={null} title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={null} onDelete={null} />);
-    expect(root).not.toContain("Move up");
-    expect(root).not.toContain("Move down");
+  it("read-only: Add child is aria-disabled and stays a button", () => {
+    expect(header({ readOnly: true })).toMatch(/<button[^>]*aria-disabled="true"[^>]*><svg[^>]*data-icon="add-child"/);
+  });
+});
+
+describe("nodeMenuDisabledKeys (DER-353-01)", () => {
+  const move = (canMoveUp: boolean, canMoveDown: boolean) => ({ canMoveUp, canMoveDown, onMove: () => undefined });
+
+  it("a middle child: nothing disabled", () => {
+    expect(nodeMenuDisabledKeys(move(true, true), false)).toEqual([]);
   });
 
-  it("DER-27-01: Move up is aria-disabled at the first child, Move down at the last; both stay buttons (focusable)", () => {
-    const first = renderToStaticMarkup(
-      <NodeHeader number="2.1" title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={{ canMoveUp: false, canMoveDown: true, onMove: noAction }} onDelete={null} />,
-    );
-    expect(first).toMatch(/<button[^>]*aria-label="Move up"[^>]*aria-disabled="true"|<button[^>]*aria-disabled="true"[^>]*aria-label="Move up"/);
-    expect(first).not.toMatch(/<button[^>]*aria-disabled="true"[^>]*aria-label="Move down"|<button[^>]*aria-label="Move down"[^>]*aria-disabled="true"/);
-    expect(first).not.toMatch(/\sdisabled(=|\s|>)/);
-    const last = renderToStaticMarkup(
-      <NodeHeader number="2.3" title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={{ canMoveUp: true, canMoveDown: false, onMove: noAction }} onDelete={null} />,
-    );
-    expect(last).toMatch(/<button[^>]*aria-label="Move down"[^>]*aria-disabled="true"|<button[^>]*aria-disabled="true"[^>]*aria-label="Move down"/);
+  it("Move up at the first child, Move down at the last child", () => {
+    expect(nodeMenuDisabledKeys(move(false, true), false)).toEqual(["move-up"]);
+    expect(nodeMenuDisabledKeys(move(true, false), false)).toEqual(["move-down"]);
+    expect(nodeMenuDisabledKeys(move(false, false), false)).toEqual(["move-up", "move-down"]);
   });
 
-  it("has the icon button Rename (symbol rename, name Rename) before Add child, also at the root (TechSpec 2.16)", () => {
-    for (const number of ["2.2", null]) {
-      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={null} onDelete={null} />);
-      expect(html).toMatch(/<button[^>]*aria-label="Rename"[^>]*><svg[^>]*data-icon="rename"[\s\S]*aria-label="Add child"/);
-    }
+  it("the root: Move up and Move down", () => {
+    expect(nodeMenuDisabledKeys(null, false)).toEqual(["move-up", "move-down"]);
   });
 
-  it("has the icon button Edit objective (symbol edit-objective, name Edit objective) between Rename and Add child (TechSpec 2.16)", () => {
-    for (const number of ["2.2", null]) {
-      const html = renderToStaticMarkup(<NodeHeader number={number} title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={null} onDelete={null} />);
-      expect(html).toMatch(
-        /aria-label="Rename"[\s\S]*<button[^>]*aria-label="Edit objective"[^>]*><svg[^>]*data-icon="edit-objective"[\s\S]*aria-label="Add child"/,
-      );
-    }
-  });
-
-  it("DER-28-03, AC-REQ-015-04: Delete as a text button with symbol delete after the icon row; the root has none", () => {
-    const html = renderToStaticMarkup(
-      <NodeHeader number="2.2" title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={null} onDelete={noAction} />,
-    );
-    expect(html).toMatch(/aria-label="Add child"[\s\S]*<button[^>]*class="button button--danger-text"[^>]*><svg[^>]*data-icon="delete"[^>]*>(<[^>]*>)*<\/svg>Delete<\/button>/);
-    const root = renderToStaticMarkup(
-      <NodeHeader number={null} title="T" onRename={noAction} onEditObjective={noAction} onAddChild={noAction} move={null} onDelete={null} />,
-    );
-    expect(root).not.toContain("Delete");
-    expect(root).not.toContain('data-icon="delete"');
+  it("read-only: every entry", () => {
+    expect(nodeMenuDisabledKeys(move(true, true), true)).toEqual(["rename", "edit-objective", "move-up", "move-down", "delete"]);
   });
 });
 
@@ -96,8 +97,8 @@ describe("ResultSection", () => {
     for (const result of [null, { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "x", savedAt: "2026-11-24T10:00:00.000Z" }]) {
       const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} />);
       expect(html).toMatch(/class="node-section__head">[\s\S]*<button type="button" class="button"><svg[^>]*data-icon="edit-result"[\s\S]*Edit result<\/button>/);
-      // DER-57-01: "Summarize with AI" with the symbol sparkles after "Edit result".
-      expect(html).toMatch(/Edit result<\/button><button type="button" class="button"><svg[^>]*data-icon="summarize"[^>]*>[\s\S]*Summarize with AI<\/button>/);
+      // DER-57-01: "Summarize with AI" with the symbol sparkles, in the footer of the result column (TechSpec 2.19).
+      expect(html).toMatch(/class="result-section__footer"><button type="button" class="button"><svg[^>]*data-icon="summarize"[^>]*>[\s\S]*Summarize with AI<\/button>/);
     }
   });
 
@@ -411,6 +412,18 @@ describe("shownChatEntries", () => {
 
   it("a suggestion or summary request shows no running answer in the chat", () => {
     expect(shownChatEntries([question], { ...running, kind: "suggest" })).toEqual([question]);
+  });
+
+  it("bug #388: after the own end the answer keeps the text shown so far until the reload, without running indicator", () => {
+    const ended = { planId: running.planId, nodeId: running.nodeId, text: "Erster Teil" };
+    const shown = shownChatEntries([question, runningAnswer()], null, ended);
+    expect(shown).toEqual([question, { ...runningAnswer(), text: "Erster Teil" }]);
+    const html = renderToStaticMarkup(<ChatMessageView entry={shown[1]!} />);
+    expect(html).toContain("Erster Teil");
+    expect(html).not.toContain("chat-message__running");
+    // The reloaded chat has the saved answer: nothing to keep, no second entry.
+    const saved: ChatEntryDto = { ...(runningAnswer("Erster Teil") as Extract<ChatEntryDto, { kind: "ai" }>), status: "complete" };
+    expect(shownChatEntries([question, saved], null, ended)).toEqual([question, saved]);
   });
 });
 

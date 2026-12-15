@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, nodeAction, ramifoldTest as test } from "./fixtures";
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9P1";
 const NODE_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9A5";
@@ -44,7 +44,7 @@ async function openReranking(page: Page) {
 }
 
 async function deleteReranking(page: Page) {
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await (await nodeAction(page, "Delete node …")).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
 }
@@ -92,7 +92,7 @@ test("UI-006.error (DER-61-02): renaming a deleted node shows MSG-004 and keeps 
   try {
     await openReranking(page);
     await openReranking(other);
-    await other.getByRole("button", { name: "Rename", exact: true }).click();
+    await (await nodeAction(other, "Rename")).click();
     const dialog = other.getByRole("dialog", { name: "Rename 2.3 Reranking" });
     const field = dialog.getByRole("textbox", { name: "Title (required)" });
     await field.fill("Cross-Encoder verwenden");
@@ -127,7 +127,7 @@ test("UI-007.error (DER-61-02): confirming deletion again shows MSG-004 without 
   try {
     await openReranking(page);
     await openReranking(other);
-    await other.getByRole("button", { name: "Delete", exact: true }).click();
+    await (await nodeAction(other, "Delete node …")).click();
     const dialog = other.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
     await deleteReranking(page);
@@ -170,7 +170,7 @@ test("UI-003.error (DER-61-02): sending to a deleted node shows MSG-004 and keep
     const log = await fsp.readFile(logPath, "utf8").catch(() => "");
 
     await other.getByRole("button", { name: "Send", exact: true }).click();
-    const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+    const banner = other.locator(".banner-strip > .banner").filter({ hasText: MESSAGE });
     await expect(banner).toBeVisible();
     await expect(banner).toHaveAttribute("role", "alert");
     await expect(message).toHaveValue("Cross-Encoder verwenden");
@@ -204,7 +204,7 @@ test("UI-003.error (DER-61-03): opening a deleted node shows MSG-004 and refresh
     const log = await fsp.readFile(logPath, "utf8").catch(() => "");
 
     await row.click();
-    const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+    const banner = other.locator(".banner-strip > .banner").filter({ hasText: MESSAGE });
     await expect(banner).toBeVisible();
     await expect(row).toHaveCount(0);
     expect(await checksums(project.dir)).toEqual(before);
@@ -219,7 +219,7 @@ test("UI-003.error (DER-61-03): opening a deleted node shows MSG-004 and refresh
   }
 });
 
-for (const action of ["Move up", "Move down", "Delete"] as const) {
+for (const action of ["Move up", "Move down", "Delete node …"] as const) {
   test(`UI-003.error (DER-61-02): ${action} on a deleted node shows MSG-004 and refreshes the tree`, async ({ browser, page, project, ramifold }) => {
     const otherContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await otherContext.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
@@ -234,8 +234,8 @@ for (const action of ["Move up", "Move down", "Delete"] as const) {
       const logPath = path.join(project.dir, ".ramifold", "local", "errors.log");
       const log = await fsp.readFile(logPath, "utf8").catch(() => "");
 
-      await other.getByRole("button", { name: action, exact: true }).click();
-      const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+      await (await nodeAction(other, action)).click();
+      const banner = other.locator(".banner-strip > .banner").filter({ hasText: MESSAGE });
       await expect(banner).toBeVisible();
       await expect(other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" })).toHaveCount(0);
       await expect(other.getByRole("alertdialog")).toHaveCount(0);
@@ -245,7 +245,7 @@ for (const action of ["Move up", "Move down", "Delete"] as const) {
       expect(await fsp.readFile(logPath, "utf8").catch(() => "")).toBe(log);
       const axe = await new AxeBuilder({ page: other }).analyze();
       expect(axe.violations.map((violation) => violation.id)).toEqual([]);
-      await test.info().attach(`UI-003.error-${action.toLowerCase().replace(" ", "-")}@1280.png`, { body: await other.screenshot(), contentType: "image/png" });
+      await test.info().attach(`UI-003.error-${action.split(" ").slice(0, 2).join("-").toLowerCase()}@1280.png`, { body: await other.screenshot(), contentType: "image/png" });
     } finally {
       await otherContext.close();
     }
@@ -267,7 +267,7 @@ test("UI-003.error (DER-61-02): Suggest sub-items on a deleted node shows MSG-00
     const log = await fsp.readFile(logPath, "utf8").catch(() => "");
 
     await other.getByRole("button", { name: "Suggest sub-items" }).click();
-    await expect(other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE })).toBeVisible();
+    await expect(other.locator(".banner-strip > .banner").filter({ hasText: MESSAGE })).toBeVisible();
     await expect(other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" })).toBeVisible();
     expect(await checksums(project.dir)).toEqual(before);
     expect(ramifold.stdout()).toBe(stdout);
@@ -294,10 +294,10 @@ test.describe("with scenario slow_10s", () => {
       await other.getByRole("button", { name: "Summarize with AI" }).click();
       await expect(other.getByRole("status").filter({ hasText: "AI request running in 2.3 Reranking" })).toBeVisible();
       await deleteReranking(page);
-      const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+      const banner = other.locator(".banner-strip > .banner").filter({ hasText: MESSAGE });
       await expect(banner).toHaveCount(1);
 
-      await other.getByRole("button", { name: "Move up", exact: true }).click();
+      await (await nodeAction(other, "Move up")).click();
       await expect(other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" })).toHaveCount(0);
       await expect(banner).toHaveCount(1);
       const axe = await new AxeBuilder({ page: other }).analyze();
@@ -320,7 +320,7 @@ test.describe("with scenario slow_10s", () => {
       await deleteReranking(page);
 
       await expect(other.getByRole("status").filter({ hasText: "AI request running in 2.3 Reranking" })).toHaveCount(0);
-      const banner = other.locator(".workspace__node > .banner").filter({ hasText: MESSAGE });
+      const banner = other.locator(".banner-strip > .banner").filter({ hasText: MESSAGE });
       await expect(banner).toHaveCount(1);
       await expect(banner).toHaveAttribute("role", "alert");
       await expect(banner.locator('[data-icon="error"]')).toHaveCount(1);

@@ -74,6 +74,7 @@
   --r-l: 6px;
   --ctl-h: 32px;
   --row-h: 30px;
-  --work-pad: 20px 32px 40px;
+  --work-pad-x: 32px;
+  --work-pad: 20px var(--work-pad-x) 40px;
   --icon-stroke: 1.75;
 }

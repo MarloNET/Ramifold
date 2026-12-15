@@ -14,6 +14,8 @@ import type { AiChunkEvent, AiRequestFinishedEvent, AiRequestInfo, ConnectedEven
 // A finding about Claude Code from a request of this window (MSG-001 on request, TechSpec 2.7 UI-003.error): from
 // `409 agent_unavailable` and from an own chat end `not_sent`; it shows at once only in this window and goes once an own
 // request reaches Claude Code (DER-35-07).
+// The own chat answer after the end of its run (TechSpec 2.7 N-33, bug #388): its text shown so far stays until the
+// reload of the node delivers the saved answer; the next request start drops it.
 
 export type Connection = "connecting" | "connected" | "server_down";
 
@@ -31,6 +33,9 @@ export type LiveAnswer = { requestId: string; messageId: string; seq: number; te
 
 /** The live parts of an own chat answer that was not saved because of a change from outside (MSG-012). */
 export type UnsavedAnswer = { planId: string; nodeId: string; messageId: string; text: string };
+
+/** The own chat answer whose run ended with `complete`, `aborted` or `incomplete`, with the text shown so far. */
+export type EndedAnswer = { planId: string; nodeId: string; text: string };
 
 /** Finding about Claude Code from a request of this window: missing or too old (`409`) or not signed in / not started. */
 export type AgentProblem = AgentUnavailableCause | "not_authenticated";
@@ -51,6 +56,8 @@ export type WindowState = {
   lastFinished: AiRequestFinishedEvent | null;
   /** Live parts of the running chat answer of this window; null after the end of its request. */
   liveAnswer: LiveAnswer | null;
+  /** The own chat answer after the end of its run, until the next request starts; null without one. */
+  endedAnswer: EndedAnswer | null;
   /** From GET /api/consent after `connected`; null until it has loaded (TechSpec 2.11). */
   consentConfirmed: boolean | null;
   /** The last failed write of a node action in UI-003; null without one or once the next attempt starts. */
@@ -81,6 +88,7 @@ export function createWindowStore() {
     aiRequest: null,
     lastFinished: null,
     liveAnswer: null,
+    endedAnswer: null,
     consentConfirmed: null,
     saveFailure: null,
     summaryFailure: null,
@@ -123,10 +131,10 @@ export function createWindowStore() {
     },
     setConnected(connected: ConnectedEvent) {
       if (state.connection === "server_down") return;
-      set({ connection: "connected", connected, aiRequest: connected.aiRequest });
+      set({ connection: "connected", connected, aiRequest: connected.aiRequest, ...(connected.aiRequest === null ? {} : { endedAnswer: null }) });
     },
     aiRequestStarted(aiRequest: AiRequestInfo) {
-      set({ aiRequest });
+      set({ aiRequest, endedAnswer: null });
     },
     /** Before the POST of an own request; call the returned function once it is answered (after `ownRequestStarted`). */
     ownRequestSending() {
@@ -184,7 +192,11 @@ export function createWindowStore() {
         set({ unsavedAnswers: [...state.unsavedAnswers, { planId: event.planId, nodeId: event.nodeId, messageId: live.messageId, text: live.text }] });
         planReadOnly(event.planId, null);
       }
+      // Only the requesting window has live parts (CC-07); an own request without parts yet keeps its empty answer.
+      const ownChat = live !== null || request?.kind === "chat";
+      const kept = ownChat && (event.outcome === "complete" || event.outcome === "aborted" || event.outcome === "incomplete");
       set({
+        ...(kept ? { endedAnswer: { planId: event.planId, nodeId: event.nodeId, text: live?.text ?? "" } } : {}),
         ...(state.aiRequest?.requestId === event.requestId ? { aiRequest: null } : {}),
         ...(state.liveAnswer?.requestId === event.requestId ? { liveAnswer: null } : {}),
         lastFinished: event,

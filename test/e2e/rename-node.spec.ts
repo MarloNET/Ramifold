@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, nodeAction, nodeMenuItem, ramifoldTest as test } from "./fixtures";
 
 // UI-006 node form, mode "Rename" (docs/ux/screens/UI-006-node-form/screen.md), and the node action "Rename" and the
 // toast "Saved" of UI-003; TechSpec 2.4, 2.16; story #25 (AC-REQ-012-01/-02, DER-25-01 to -03), task #82.
@@ -62,7 +62,7 @@ test.beforeEach(async ({ project }) => {
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
-const renameAction = (page: Page) => page.getByRole("button", { name: "Rename", exact: true });
+const moreActions = (page: Page) => page.getByRole("button", { name: "More actions", exact: true });
 const titleField = (page: Page) => page.getByRole("dialog").getByRole("textbox", { name: "Title (required)" });
 const saveTitleButton = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^(Save title|Saving…)$/ });
 const nodeFile = (projectFolder: string, nodeId: string) => path.join(projectFolder, ".ramifold", "plans", PLAN.planId, "nodes", `${nodeId}.json`);
@@ -98,18 +98,11 @@ async function expectNodeContentUnchanged(page: Page) {
 test("UI-006.default, mode Rename (DER-25-01): Rename opens the dialog with title, filled field, Save title and focus", async ({ page }) => {
   await openNode(page, "2.2 Embedding, Concept", "2.2 Embedding");
 
-  // The icon button: symbol rename (text-cursor-input), accessible name and tooltip "Rename" (also with keyboard focus),
-  // first in the icon row of the node actions.
-  await expect(renameAction(page).locator('[data-icon="rename"]')).toHaveCount(1);
-  await expect(page.locator(".node-header__actions button").first()).toHaveAccessibleName("Rename");
-  await renameAction(page).focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("tooltip")).toHaveText("Rename");
-  // Esc closes the tooltip (TechSpec 2.16). It is portalled outside the landmarks, so axe checks the page without it.
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await expect(renameAction(page)).toBeFocused();
+  // The first entry of the ⋯ menu "More actions" with the symbol rename (text-cursor-input) (TechSpec 2.19).
+  await moreActions(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(nodeMenuItem(page, "Rename")).toBeFocused();
+  await expect(nodeMenuItem(page, "Rename").locator('[data-icon="rename"]')).toHaveCount(1);
   await expectNoAxeViolations(page);
 
   await page.keyboard.press("Enter");
@@ -131,7 +124,7 @@ test("UI-006.default, mode Rename (DER-25-01): Rename opens the dialog with titl
 test("UI-006.default, mode Rename: at the root the dialog title has no number", async ({ page }) => {
   await page.goto(`/plans/${PLAN.planId}`);
   await expect(page.getByRole("heading", { level: 1, name: PLAN.title })).toBeVisible();
-  await renameAction(page).click();
+  await (await nodeAction(page, "Rename")).click();
   await expect(page.getByRole("dialog", { name: `Rename ${PLAN.title}` })).toBeVisible();
   await expect(titleField(page)).toHaveValue(PLAN.title);
 });
@@ -140,7 +133,7 @@ test("AC-REQ-012-01, UI-006.success (DER-25-02): Embedding becomes Embedding-Mod
   await openNode(page, "2.2 Embedding, Concept", "2.2 Embedding");
   const fileBefore = JSON.parse(await fsp.readFile(nodeFile(project.dir, ID.n22), "utf8"));
   const before = await checksums(project.dir);
-  await renameAction(page).click();
+  await (await nodeAction(page, "Rename")).click();
   await titleField(page).fill("Embedding-Modell");
 
   // Hold the answer to see the loading state.
@@ -191,7 +184,7 @@ test("AC-REQ-012-01, UI-006.success (DER-25-02): Embedding becomes Embedding-Mod
 test("UI-006.success: Ctrl+Enter saves; renaming the root renames the plan in the breadcrumb and the page title", async ({ page }) => {
   await page.goto(`/plans/${PLAN.planId}`);
   await expect(page.getByRole("heading", { level: 1, name: PLAN.title })).toBeVisible();
-  await renameAction(page).click();
+  await (await nodeAction(page, "Rename")).click();
   await titleField(page).fill("RAG im Eigenbetrieb");
   await page.keyboard.press("Control+Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -205,7 +198,7 @@ test("AC-REQ-012-02, UI-006.validation, mode Rename (DER-25-03): empty or too lo
   await openNode(page, "2.2 Embedding, Concept", "2.2 Embedding");
   const requests = countPatchRequests(page);
   const before = await checksums(project.dir);
-  await renameAction(page).click();
+  await (await nodeAction(page, "Rename")).click();
 
   // Save title with an empty title.
   await titleField(page).fill("");
@@ -239,7 +232,7 @@ test("AC-REQ-012-02, UI-006.validation, mode Rename (DER-25-03): empty or too lo
   // Cancel: the node keeps its title.
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(renameAction(page)).toBeFocused();
+  await expect(moreActions(page)).toBeFocused();
   await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding" })).toBeVisible();
   await expect(treeRow(page, "2.2 Embedding, Concept")).toBeVisible();
 });
@@ -259,7 +252,7 @@ test.describe("UI-006.validation, mode Rename, from the server", () => {
           })
         : route.fallback(),
     );
-    await renameAction(page).click();
+    await (await nodeAction(page, "Rename")).click();
     await titleField(page).fill("Embedding-Modell");
     await saveTitleButton(page).click();
     await expect(page.getByRole("dialog").getByText("A title is required.")).toBeVisible();

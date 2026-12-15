@@ -92,7 +92,12 @@ export function createPlanViewStore() {
       if (!showsNode(planId, node.node.id)) return;
       const view = state.view === null ? null : {
         ...state.view,
-        nodes: state.view.nodes.map((item) => item.id === node.node.id ? { ...item, hasAiDraft: node.aiDraft !== null } : item),
+        // The status may have been saved in another window (AL-19, TechSpec 2.18 "Aktualität").
+        nodes: state.view.nodes.map((item) =>
+          item.id === node.node.id
+            ? { ...item, hasAiDraft: node.aiDraft !== null, resultStatus: node.result?.status ?? ("open" as const) }
+            : item,
+        ),
       };
       set({ node, view });
     },

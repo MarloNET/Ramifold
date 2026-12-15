@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page, Route } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, nodeMenuItem, openNodeMenu, ramifoldTest as test } from "./fixtures";
 
 // Delete dialog UI-007 (docs/ux/screens/UI-007-delete-node/screen.md, states default, loading, error, actions) and the
 // node action "Delete" with the toast "Node deleted" of UI-003; TechSpec 2.4, 2.16; story #28 (AC-REQ-015-01 to -04,
@@ -69,7 +69,8 @@ test.beforeEach(async ({ project }) => {
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
-const deleteAction = (page: Page) => page.getByRole("button", { name: "Delete", exact: true });
+const deleteAction = (page: Page) => nodeMenuItem(page, "Delete node …");
+const moreActions = (page: Page) => page.getByRole("button", { name: "More actions", exact: true });
 const dialog = (page: Page) => page.getByRole("alertdialog");
 const cancelButton = (page: Page) => dialog(page).getByRole("button", { name: "Cancel" });
 const confirmButton = (page: Page) => dialog(page).locator(".button--danger");
@@ -84,6 +85,7 @@ async function openNode(page: Page, row: string, heading: string) {
 
 async function openDeleteDialog(page: Page, row: string, heading: string) {
   await openNode(page, row, heading);
+  await openNodeMenu(page);
   await deleteAction(page).click();
   await expect(dialog(page)).toBeVisible();
 }
@@ -140,7 +142,8 @@ test("UI-007.default (DER-28-01, DER-28-04), AC-REQ-015-01: alertdialog with war
   const before = await checksums(project.dir);
   const deletes = countDeleteRequests(page);
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
-  // Red text button with symbol, after the icon row.
+  // Red entry with symbol at the end of the ⋯ menu (TechSpec 2.19 "Knotenkopf").
+  await openNodeMenu(page);
   await expect(deleteAction(page).locator('[data-icon="delete"]')).toHaveCount(1);
   await deleteAction(page).click();
 
@@ -180,6 +183,7 @@ test("DER-28-01: rows with 0 stay visible, singular and plural are correct", asy
 
   await treeRow(page, "2.2 Embedding-Modell, Fixed plan").click();
   await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
+  await openNodeMenu(page);
   await deleteAction(page).click();
   await expect(impactRows(page)).toHaveText(["1 node (this node and all sub-nodes)", "1 chat with at least one message", "1 fixed plan"]);
 });
@@ -189,21 +193,24 @@ test.describe("UI-007 actions (DER-28-03), AC-REQ-015-02", () => {
     ["Cancel", (page: Page) => cancelButton(page).click()],
     ["ESC", (page: Page) => page.keyboard.press("Escape")],
   ] as const) {
-    test(`${name} closes without deleting; all 4 nodes with chats and results stay; the focus returns to Delete`, async ({
+    test(`${name} closes without deleting; all 4 nodes with chats and results stay; the focus returns to More actions`, async ({
       page,
       project,
     }) => {
       const before = await checksums(project.dir);
       const deletes = countDeleteRequests(page);
       await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
-      await deleteAction(page).focus();
+      await moreActions(page).focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("End");
+      await expect(deleteAction(page)).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(cancelButton(page)).toBeFocused();
 
       await close(page);
 
       await expect(dialog(page)).toHaveCount(0);
-      await expect(deleteAction(page)).toBeFocused();
+      await expect(moreActions(page)).toBeFocused();
       await expect(toast(page)).toHaveCount(0);
       await expect(page.getByRole("heading", { level: 1, name: "2 Retrieval" })).toBeVisible();
       expect(await rowNames(page)).toEqual([
@@ -215,6 +222,8 @@ test.describe("UI-007 actions (DER-28-03), AC-REQ-015-02", () => {
         "2.3 Reranking, Concept",
         "3 Evaluation, No result yet",
       ]);
+      // The tooltip of the focused More actions is portalled outside the landmarks (TechSpec 2.16); Esc hides it.
+      await page.keyboard.press("Escape");
       await expectNoAxeViolations(page);
       expect(deletes()).toBe(0);
       expect(await checksums(project.dir)).toEqual(before);
@@ -252,9 +261,13 @@ test("UI-007.loading/success (DER-28-02), AC-REQ-015-03: Deleting… with disabl
   await expect(page.locator(".toast [data-icon]")).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 1, name: PLAN.title })).toBeVisible();
   await expect(treeRow(page, ROOT_ROW)).toHaveAttribute("aria-selected", "true");
-  // The root has no Delete.
+  // The root has no Delete node ….
+  await openNodeMenu(page);
   await expect(deleteAction(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
   expect(await rowNames(page)).toEqual([ROOT_ROW, "1 Datenquellen und Ingestion, Fixed plan", "2 Evaluation, No result yet"]);
+  // The tooltip of the focused More actions is portalled outside the landmarks (TechSpec 2.16); Esc hides it.
+  await page.keyboard.press("Escape");
   await expectNoAxeViolations(page);
 
   // AC-REQ-015-03: chats, results and versions of the 4 nodes are gone from the area; node 1 keeps its own.
@@ -272,10 +285,13 @@ test("AC-REQ-015-04: at the root Delete is not offered", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: PLAN.title })).toBeVisible();
   await expect(treeRow(page, ROOT_ROW)).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Add child", exact: true })).toBeVisible();
+  await openNodeMenu(page);
   await expect(deleteAction(page)).toHaveCount(0);
-  await expect(page.locator('.node-header [data-icon="delete"]')).toHaveCount(0);
+  await expect(page.locator('[data-icon="delete"]')).toHaveCount(0);
+  await page.keyboard.press("Escape");
   // A child has it.
   await treeRow(page, "3 Evaluation, No result yet").click();
+  await openNodeMenu(page);
   await expect(deleteAction(page)).toBeVisible();
 });
 

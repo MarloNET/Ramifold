@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { z } from "zod";
 import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema } from "../../../shared/api-schemas";
 import { AGENT_UNAVAILABLE_CAUSES, type AgentUnavailableCause } from "../../../shared/codes";
@@ -7,6 +7,7 @@ import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient } from "..
 import { AiRequestRunningBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
+import { isSubmitKey } from "../../components/keyboard-submit";
 import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
 import { planViewStore, usePlanViewState, type AiRequestRejection } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
@@ -14,8 +15,9 @@ import { messages } from "../../text/messages";
 import { ContextPanel } from "./ContextPanel";
 
 // Chat input of UI-003 (TechSpec 2.7, 2.11, screen.md "Eingaben (Message)", "Send"): multi-line field without
-// placeholder, below it "Suggest sub-items", "Show context" and "Send" (tab order). Enter is a line break,
-// Ctrl/Cmd+Enter sends. "Send" stays focusable with `aria-disabled` while the text is empty after trimming, without a
+// placeholder, below it "Suggest sub-items", "Show context" and "Send" (tab order). Enter sends, Shift+Enter is a line
+// break, never during an IME composition (`isSubmitKey`, TechSpec 2.7 "Eingabe und Senden"); the hint line below the
+// field says so and describes the field. "Send" stays focusable with `aria-disabled` while the text is empty after trimming, without a
 // message. The text lives in the inputStore of the window per node. Sending: if the data notice is not confirmed,
 // UI-009 opens and the message is sent after "Continue" (also after `409 consent_required`); on `202` the field is
 // emptied. On every error the text stays in the field. "Suggest sub-items" (TechSpec 2.9, 2.11) needs no text: the
@@ -35,7 +37,10 @@ import { ContextPanel } from "./ContextPanel";
 // before; read-only and server-down go first (nothing shown). A `409 ai_request_running` (the request started before the
 // event arrived) shows the same. One MSG-003 per window (`planViewStore.aiRequestRejection`): it goes with the next AI
 // action of the node or another node.
-// Other error banners follow with their tasks.
+// Banner slot of the chat column (TechSpec 2.19 "Aufbau", K-02): MSG-003 and the banners of the chat actions that
+// WorkspaceScreen passes as `banners` (MSG-002, MSG-009, MSG-015, banner of MSG-007) stand directly above the row
+// "Suggest sub-items" / "Show context", which stands above the field (CSS grid); the tab order stays Message, Suggest
+// sub-items, Show context, Send.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
 type PendingAction = "send" | "suggest";
@@ -53,6 +58,8 @@ export function ChatComposer(props: {
   onSuggested: () => void;
   /** The plan is read-only: "Send" and "Suggest sub-items" are disabled. */
   readOnly?: boolean;
+  /** Banners of the chat column above the row of actions (K-02). */
+  banners?: ReactNode;
 }) {
   const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested } = props;
   const serverDown = useServerDown();
@@ -67,10 +74,11 @@ export function ChatComposer(props: {
   );
   const setRejection = (next: AiRequestRejection | null) => planViewStore.aiRequestRejected(planId, nodeId, "composer", next);
   const aiRunning = useWindowState((s) => s.aiRequest !== null);
-  // Guards against a second request before the answer to the first (double click, Ctrl+Enter twice).
+  // Guards against a second request before the answer to the first (double click, Enter twice).
   const sendingRef = useRef(false);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const fieldId = useId();
+  const hintId = useId();
   const empty = text.trim() === "";
 
   const update = (value: string) => inputStore.set(key, value);
@@ -150,20 +158,24 @@ export function ChatComposer(props: {
 
   return (
     <div className="chat-composer">
-      {rejection !== null && <AiRequestRunningBanner {...rejection} />}
+      <div className="chat-composer__banners">
+        {props.banners}
+        {rejection !== null && <AiRequestRunningBanner {...rejection} />}
+      </div>
       <label htmlFor={fieldId}>{messages["UI-003.message"]}</label>
       <textarea
         id={fieldId}
         value={text}
+        aria-describedby={hintId}
         onChange={(event) => update(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          if (isSubmitKey(event.nativeEvent, "enter")) {
             event.preventDefault();
             void send();
           }
         }}
       />
-      <div className="chat-composer__bar">
+      <div className="chat-composer__tools">
         <button type="button" className="button" aria-disabled={readOnly || aiRunning || undefined} onClick={() => void suggest()}>
           <Icon name="suggest" />
           {messages["UI-003.suggestSubItems"]}
@@ -172,17 +184,19 @@ export function ChatComposer(props: {
           <Icon name="show-context" />
           {messages["UI-003.showContext"]}
         </button>
-        <span className="chat-composer__spacer" />
-        <button
-          type="button"
-          className="button button--primary chat-composer__send"
-          aria-disabled={empty || readOnly || aiRunning || undefined}
-          onClick={() => void send()}
-        >
-          <Icon name="send" />
-          {messages["UI-003.send"]}
-        </button>
       </div>
+      <button
+        type="button"
+        className="button button--primary chat-composer__send"
+        aria-disabled={empty || readOnly || aiRunning || undefined}
+        onClick={() => void send()}
+      >
+        <Icon name="send" />
+        {messages["UI-003.send"]}
+      </button>
+      <p id={hintId} className="chat-composer__hint">
+        {messages["UI-003.sendHint"]}
+      </p>
       {contextOpen && (
         <ContextPanel
           api={api}

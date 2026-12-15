@@ -265,6 +265,7 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   // After the end: the indicator and the mark disappear, the answer does not show by itself.
   // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
   await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
+  // The triggering window keeps its answer after the end (bug #388).
   await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(treeRow(other, ROW_22)).toBeVisible();
   await expect(runningIndicator(other)).toHaveCount(0);
@@ -279,6 +280,80 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expect(chatMessages(other).nth(1)).toContainText(DEMO_LINE);
   await other.close();
 });
+
+type AnswerWindow = { answerLost: boolean };
+
+/** Runs in the page before the app (addInitScript): notes if a shown AI answer text ever leaves the chat log. */
+function recordAnswerLoss() {
+  const recorded = window as unknown as AnswerWindow;
+  recorded.answerLost = false;
+  let seen = false;
+  new MutationObserver(() => {
+    const shown = document.querySelector('[role="log"] .chat-message[data-sender="ai"] .markdown') !== null;
+    if (shown) seen = true;
+    else if (seen) recorded.answerLost = true;
+  }).observe(document, { subtree: true, childList: true, characterData: true });
+}
+
+const ANSWER = "Erster Teil der Antwort. Zweiter Teil der Antwort.";
+
+// Bug #388 (TechSpec 2.7 N-33 „Übergang im auslösenden Fenster“; UI-003 „Send“, „Stop“; AC-REQ-017-01, DER-42-02): until
+// the reload of the node after the end delivers the saved answer, the requesting window keeps the answer with the text
+// shown so far, without running indicator and without "Stop". The reload is held by the test, so the gap is certain.
+for (const outcome of ["complete", "aborted", "incomplete"] as const) {
+  test(`bug #388 (UI-003 Send, Stop): after an end ${outcome} the answer stays while the reload of the node is pending`, async ({ page, project }) => {
+    await seed(project.dir);
+    const releaseFile = path.join(project.dir, "release");
+    // fake-claude holds after the 1st of 2 parts; `incomplete` ends there with a broken connection.
+    const reply = { type: "reply", parts: 2, partMs: 100, text: ANSWER, holdAfter: 1, releaseFile };
+    const actions =
+      outcome === "incomplete"
+        ? [{ type: "init" }, { ...reply, stopAfter: 1 }, { type: "error", message: "Connection error: fetch failed" }]
+        : [{ type: "init" }, reply];
+    await useScenario(project.dir, { requests: [], default: { actions } });
+    await page.addInitScript(recordAnswerLoss);
+    await openPlan(page);
+    await selectNode(page, ROW_22, "2.2 Embedding-Modell");
+    await send(page);
+    const answer = chatMessages(page).nth(1);
+    // Limit against hangs only: under CPU load fake-claude delivers its first part later than the default 5 s.
+    await expect(answer.locator(".markdown")).toBeVisible({ timeout: 15_000 });
+    const shownBefore = await answer.locator(".markdown").innerText();
+
+    // Hold the reload of the node after the end until the checks of the gap are done.
+    let releaseReload!: () => void;
+    const reloadReleased = new Promise<void>((resolve) => (releaseReload = resolve));
+    let reloadRequested!: () => void;
+    const reloadStarted = new Promise<void>((resolve) => (reloadRequested = resolve));
+    await page.route(`**/api/plans/${RAG.planId}/nodes/${RAG.n22}`, async (route) => {
+      reloadRequested();
+      await reloadReleased;
+      await route.continue();
+    });
+
+    if (outcome === "aborted") await page.getByRole("button", { name: "Stop" }).click();
+    else await fsp.writeFile(releaseFile, "");
+    await reloadStarted;
+
+    // The gap: no indicator, no Stop, the answer with the text shown so far.
+    await expect(runningIndicator(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    await expect(chatMessages(page)).toHaveCount(2);
+    await expect(answer).toHaveAttribute("data-sender", "ai");
+    await expect(answer.locator(".markdown")).toHaveText(outcome === "complete" ? ANSWER : shownBefore);
+    await expectNoAxeViolations(page);
+
+    // The reload delivers the saved answer in the same place, without a second entry.
+    const reloaded = page.waitForResponse((response) => response.url().endsWith(`/nodes/${RAG.n22}`));
+    releaseReload();
+    await reloaded;
+    if (outcome === "aborted") await expect(answer).toContainText("aborted");
+    if (outcome === "incomplete") await expect(answer).toContainText("incomplete");
+    await expect(chatMessages(page)).toHaveCount(2);
+    await expect(answer.locator(".markdown")).toHaveText(outcome === "complete" ? ANSWER : shownBefore);
+    expect(await page.evaluate(() => (window as unknown as AnswerWindow).answerLost)).toBe(false);
+  });
+}
 
 test("the indicator and the mark also disappear when the request ends with an error", async ({ page, project }) => {
   await seed(project.dir);

@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, nodeAction, ramifoldTest as test } from "./fixtures";
 
 // Stable node identity (REQ-016): chat and result stay with their node when siblings are swapped, a node is renamed
 // and a sibling before them is deleted. TechSpec 2.4 (AC-REQ-016-01), 3.1; story #29, task #88.
@@ -73,7 +73,8 @@ test.beforeEach(async ({ project }) => {
 const planDir = (projectFolder: string) => path.join(projectFolder, ".ramifold", "plans", PLAN.planId);
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
-const action = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+/** An entry of the ⋯ menu of the node header, after opening the menu (TechSpec 2.19 "Knotenkopf"). */
+const action = (page: Page, name: string) => nodeAction(page, name);
 
 async function rowNames(page: Page) {
   return tree(page).getByRole("row").evaluateAll((elements) => elements.map((e) => e.getAttribute("aria-label")));
@@ -131,7 +132,7 @@ test("AC-REQ-016-01: after swapping, renaming 2.1 and deleting a sibling before 
 
   // 1. Swap: 2.1 Chunking moves down, Embedding-Modell becomes 2.1.
   await selectNode(page, "2.1 Chunking, Concept", "2.1 Chunking");
-  await action(page, "Move down").click();
+  await (await action(page, "Move down")).click();
   await expect(page.getByRole("heading", { level: 1, name: "2.2 Chunking" })).toBeVisible();
   await expectShowsContentOf(page, "chunking");
   await selectNode(page, "2.1 Embedding-Modell, Fixed plan", "2.1 Embedding-Modell");
@@ -139,7 +140,7 @@ test("AC-REQ-016-01: after swapping, renaming 2.1 and deleting a sibling before 
 
   // 2. Rename Chunking (the former 2.1).
   await selectNode(page, "2.2 Chunking, Concept", "2.2 Chunking");
-  await action(page, "Rename").click();
+  await (await action(page, "Rename")).click();
   const form = page.getByRole("dialog", { name: "Rename 2.2 Chunking" });
   await form.getByRole("textbox", { name: "Title (required)" }).fill("Chunking-Strategie");
   await form.getByRole("button", { name: "Save title" }).click();
@@ -149,9 +150,9 @@ test("AC-REQ-016-01: after swapping, renaming 2.1 and deleting a sibling before 
 
   // 3. Delete a sibling before both: Reranking moves to the first place and is deleted with its chat and result.
   await selectNode(page, "2.3 Reranking, Concept", "2.3 Reranking");
-  await action(page, "Move up").click();
+  await (await action(page, "Move up")).click();
   await expect(page.getByRole("heading", { level: 1, name: "2.2 Reranking" })).toBeVisible();
-  await action(page, "Move up").click();
+  await (await action(page, "Move up")).click();
   await expect(page.getByRole("heading", { level: 1, name: "2.1 Reranking" })).toBeVisible();
   await expectShowsContentOf(page, "reranking");
   expect(await rowNames(page)).toEqual([
@@ -162,7 +163,7 @@ test("AC-REQ-016-01: after swapping, renaming 2.1 and deleting a sibling before 
     "2.2 Embedding-Modell, Fixed plan",
     "2.3 Chunking-Strategie, Concept",
   ]);
-  await action(page, "Delete").click();
+  await (await action(page, "Delete node …")).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();

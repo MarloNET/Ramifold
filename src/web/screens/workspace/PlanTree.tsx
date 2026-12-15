@@ -16,6 +16,9 @@ import { TreeRowTooltip } from "./TreeRowTooltip";
 // the status symbol, in every window, until `ai_request_finished` (DER-44-02). "Draft" marks an instance AI draft or
 // this window's result edit (DER-58-01). server-down (TechSpec 2.2): opening a node needs Ramifold, so every row is
 // `aria-disabled` for selection; the rows stay focusable and can be expanded and collapsed to read the loaded tree.
+// `compact` (collapsed tree area of 52 px, TechSpec 2.19 "Eingeklappt"): every row shows only its status symbol (CSS)
+// and stays a `row` with its full accessible name and keyboard use; its tooltip always reads "<full title> · <status
+// word>".
 
 const STATUS_ICON: Record<TreeNodeDto["resultStatus"], IconName> = {
   open: "status-none",
@@ -30,8 +33,9 @@ export function PlanTree(props: {
   expandedIds: ReadonlySet<string>;
   onSelect: (nodeId: string) => void;
   onExpandedChange: (expandedIds: ReadonlySet<string>) => void;
+  compact?: boolean;
 }) {
-  const { planId, nodes, selectedNodeId, expandedIds, onSelect, onExpandedChange } = props;
+  const { planId, nodes, selectedNodeId, expandedIds, onSelect, onExpandedChange, compact = false } = props;
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
   const runningNodeId = useWindowState((s) => aiRequestIn(s.aiRequest, planId)?.nodeId ?? null);
   const serverDown = useServerDown();
@@ -60,11 +64,11 @@ export function PlanTree(props: {
       textValue={treeRowName({ ...node, draft, hiddenCount: hiddenCount(node, expandedIds.has(node.id)), aiRunning: node.id === runningNodeId })}
       className="tree-row"
       data-root={node.parentId === null || undefined}
-      style={{ paddingInlineStart: `${8 + node.depth * 16}px` }}
+      style={compact ? undefined : { paddingInlineStart: `${8 + node.depth * 16}px` }}
     >
       <TreeItemContent>
         {(state) => (
-          <PlanTreeRow node={node} state={state} draft={draft} hidden={hiddenCount(node, expandedIds.has(node.id))} aiRunning={node.id === runningNodeId} />
+          <PlanTreeRow node={node} state={state} compact={compact} draft={draft} hidden={hiddenCount(node, expandedIds.has(node.id))} aiRunning={node.id === runningNodeId} />
         )}
       </TreeItemContent>
       {(childrenOf.get(node.id) ?? []).map(renderItem)}
@@ -77,6 +81,7 @@ export function PlanTree(props: {
     <div ref={treeRef} onKeyDownCapture={focusFirstChild}>
       <Tree
         className="plan-tree"
+        data-compact={compact || undefined}
         aria-label={messages["UI-003.plan"]}
         selectionMode="single"
         disallowEmptySelection
@@ -113,8 +118,15 @@ function focusFirstChild(event: KeyboardEvent<HTMLDivElement>) {
   next.focus();
 }
 
-function PlanTreeRow(props: { node: TreeNodeDto; state: TreeItemContentRenderProps; draft: boolean; hidden: number; aiRunning: boolean }) {
-  const { node, state, draft, hidden, aiRunning } = props;
+function PlanTreeRow(props: {
+  node: TreeNodeDto;
+  state: TreeItemContentRenderProps;
+  compact: boolean;
+  draft: boolean;
+  hidden: number;
+  aiRunning: boolean;
+}) {
+  const { node, state, compact, draft, hidden, aiRunning } = props;
   const titleRef = useRef<HTMLSpanElement>(null);
   return (
     <>
@@ -155,6 +167,7 @@ function PlanTreeRow(props: { node: TreeNodeDto; state: TreeItemContentRenderPro
         isFocusVisible={state.isFocusVisible}
         titleRef={titleRef}
         title={node.title}
+        alwaysFull={compact}
         statusWord={STATUS_WORD[node.resultStatus]}
       />
     </>

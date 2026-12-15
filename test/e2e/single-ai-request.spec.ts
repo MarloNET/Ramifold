@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, nodeAction, ramifoldTest } from "./fixtures";
 
 // One AI request at a time in the web-ui (task #106, story #41): AC-REQ-069-01 to -05, DER-41-01 to DER-41-03.
 // TechSpec 2.7 "Zustandsabbildung" UI-003.disabled (`windowStore.aiRequest`), 2.10 "Auslösen" step 1, 2.16 MSG-003 as
@@ -172,8 +172,8 @@ test("AC-REQ-069-02, DER-41-01, DER-41-03 (UI-003.disabled): in 3.1 of another w
   }
   await expectNoAxeViolations(other);
 
-  // Activated with the keyboard (Ctrl+Enter in the field and Enter on the button).
-  await message(other).press("Control+Enter");
+  // Activated with the keyboard (Enter in the field and on the button).
+  await message(other).press("Enter");
   await expectWarningBanner(other, MSG_003_MESSAGE);
   await sendButton(other).focus();
   await other.keyboard.press("Enter");
@@ -268,7 +268,7 @@ test("AC-REQ-069-05, DER-41-03: while 2.2 runs, renaming 3.1, adding a child und
   const other = await otherWindow(page, ROW_31, "3.1 Metriken");
 
   // Rename 3.1.
-  await other.getByRole("button", { name: "Rename", exact: true }).click();
+  await (await nodeAction(other, "Rename")).click();
   await other.getByRole("dialog").getByRole("textbox", { name: "Title (required)" }).fill("Qualitätsmetriken");
   await other.getByRole("dialog").getByRole("button", { name: "Save title" }).click();
   await expect(heading(other)).toHaveText("3.1 Qualitätsmetriken");

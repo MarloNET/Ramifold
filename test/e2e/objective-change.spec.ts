@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
 
 // A changed objective is part of the context from the next AI request on and creates no result version (task #84,
 // story #26). AC-REQ-013-01, AC-REQ-013-02; TechSpec 2.4 ("Auftrag ändern"), 2.8 (context), 6 (fake-claude recording).
@@ -89,7 +89,7 @@ async function openNode2(page: Page) {
 
 /** Changes the objective of the selected node with the node action "Edit objective" (UI-006). */
 async function editObjective(page: Page, objective: string) {
-  await page.getByRole("button", { name: "Edit objective", exact: true }).click();
+  await (await nodeAction(page, "Edit objective")).click();
   const form = page.getByRole("dialog");
   await form.getByRole("textbox", { name: "Objective" }).fill(objective);
   await form.getByRole("button", { name: "Save objective" }).click();
