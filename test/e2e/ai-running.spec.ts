@@ -221,12 +221,12 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   page,
   project,
 }) => {
-  // The checks in the other window, reopening and an axe scan must all happen while the request runs; under CPU load they
-  // take up to 30 s, longer than the 10 s of `slow_10s` (bug #337). 45 parts of 1 s leave them room; parts still come from 1 s on.
-  // Under load setup, the run itself and the checks after it all stretch; the budget is set for that work, not for a wait.
-  test.setTimeout(240_000);
   await seed(project.dir);
-  await useScenario(project.dir, { requests: [], default: { actions: [{ type: "init" }, { type: "reply", parts: 45, partMs: 1000 }] } });
+  // The checks in the other window, reopening and the axe scan must all see the running request, however long they take
+  // under CPU load (bug #337): fake-claude holds after its 2nd part (2 s) until the test creates the release file.
+  const releaseFile = path.join(project.dir, "release");
+  const reply = { type: "reply", parts: 10, partMs: 1000, holdAfter: 2, releaseFile };
+  await useScenario(project.dir, { requests: [], default: { actions: [{ type: "init" }, reply] } });
   await openPlan(page);
   await selectNode(page, ROW_22, "2.2 Embedding-Modell");
   const other = await page.context().newPage();
@@ -258,10 +258,13 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expectNoAxeViolations(other);
   // The scan above saw the running state: the request has not ended yet.
   await expect(runningIndicator(other)).toBeVisible();
+  await fsp.writeFile(releaseFile, "");
 
   // After the end: the indicator and the mark disappear, the answer does not show by itself.
-  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 90_000 });
-  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
+  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
+  // Limit against hangs only: after the end the triggering window shows the answer again only once the node is reloaded
+  // (bug #388); under CPU load that takes longer than the default 5 s.
+  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE, { timeout: 15_000 });
   await expect(treeRow(other, ROW_22)).toBeVisible();
   await expect(runningIndicator(other)).toHaveCount(0);
   await expect(chatMessages(other)).toHaveCount(1);
