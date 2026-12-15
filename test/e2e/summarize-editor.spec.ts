@@ -169,8 +169,10 @@ test("UI-004.default (DER-59-09, F-SUM-02): the unchanged saved text and a field
   await expect(resultField(page)).toHaveValue(FIRST_DRAFT);
   await expectNoAxeViolations(page);
 
-  // Discarding the unchanged AI draft ends the edit and removes the draft; then the saved text is deleted to blanks.
+  // Discarding the unchanged AI draft (after the question, its text differs from the saved one: TechSpec v0.31 2.5)
+  // ends the edit and removes the draft; then the saved text is deleted to blanks.
   await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
   await expect(editResult(page)).toBeVisible();
   await expect(draftNotice(page)).toHaveCount(0);
   await editResult(page).click();

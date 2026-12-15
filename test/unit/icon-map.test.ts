@@ -38,7 +38,7 @@ const EXPECTED: Record<string, string> = {
   "show-context": "Eye",
   export: "Download",
   delete: "Trash",
-  "discard-draft": "FileX",
+  discard: "FileX",
   expand: "ChevronRight",
   collapse: "ChevronDown",
   "more-actions": "Ellipsis",

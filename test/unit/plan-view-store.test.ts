@@ -506,3 +506,36 @@ describe("plan view store aiRequestRejected (MSG-003, REQ-069)", () => {
     expect(store.getState().aiRequestRejection).toBeNull();
   });
 });
+
+describe("plan view store draftGone (MSG-017, TechSpec v0.31 2.5, 2.17; DER-350-02)", () => {
+  const nodes = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(GRANDCHILD, CHILD, 2, 0)];
+
+  it("marks only the selected node of the open plan; Dismiss clears the mark", () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.draftGone(PLAN, GRANDCHILD);
+    store.draftGone("other-plan", CHILD);
+    expect(store.getState().draftGoneNodeId).toBeNull();
+    store.draftGone(PLAN, CHILD);
+    expect(store.getState().draftGoneNodeId).toBe(CHILD);
+    store.dismissDraftGone();
+    expect(store.getState().draftGoneNodeId).toBeNull();
+  });
+
+  it("ends with every change of the selection, startLoading and close; a reload of the node keeps it", () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.draftGone(PLAN, CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    expect(store.getState().draftGoneNodeId).toBe(CHILD);
+    store.select(GRANDCHILD);
+    expect(store.getState().draftGoneNodeId).toBeNull();
+    store.draftGone(PLAN, GRANDCHILD);
+    store.startLoading(PLAN);
+    expect(store.getState().draftGoneNodeId).toBeNull();
+    store.setLoaded({ planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes });
+    store.draftGone(PLAN, ROOT);
+    store.close();
+    expect(store.getState().draftGoneNodeId).toBeNull();
+  });
+});
