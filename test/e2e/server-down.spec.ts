@@ -48,7 +48,7 @@ async function seed(folder: string) {
   );
 }
 
-const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
+const button = (scope: Page | Locator, name: string | RegExp) => scope.getByRole("button", { name, exact: true });
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 const row = (page: Page, name: string) => page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name, exact: true });
 /** MSG-013 of the window: the banner above the header. */
@@ -131,8 +131,8 @@ test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disa
   // The layout needs no server: collapsing and expanding stay usable (UI-003 server-down, TechSpec 2.19).
   for (const name of ["Collapse plan", "Collapse result"]) await expect(button(page, name)).not.toHaveAttribute("aria-disabled");
   await button(page, "Collapse plan").click();
-  await expect(button(page, "Expand plan")).toHaveAttribute("aria-expanded", "false");
-  await button(page, "Expand plan").click();
+  await expect(button(page, /^Expand plan, \d+ of \d+ fixed$/)).toHaveAttribute("aria-expanded", "false");
+  await button(page, /^Expand plan, \d+ of \d+ fixed$/).click();
   await button(page, "Collapse result").click();
   await button(page, "Expand result").click();
   await expect(button(page, "Collapse result")).toBeVisible();

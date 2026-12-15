@@ -39,6 +39,7 @@ import { PlanTree } from "./PlanTree";
 import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
 import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
+import { countFixedNodes } from "./progress-count";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 
 // UI-003 workspace (TechSpec 2.3, 2.16, 2.19, 4.3): the banner strip and below it WorkspaceLayout with the tree area,
@@ -158,6 +159,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       ? null
       : { planTitle: view.title, affected: view.nodes.find((item) => item.id === readOnlyPlan.affectedNodeId) ?? null };
   const loaded = view !== null;
+  // Counted at every render from the tree, so it changes with the tree and its status symbols (TechSpec 2.18, REQ-053).
+  const progress = view === null ? null : countFixedNodes(view.nodes);
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
   const suggestRunning =
     node !== null && aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null;
@@ -499,6 +502,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           )
         }
         chat={chatColumn}
+        progress={progress === null ? null : messages["UI-003.progressCount"](progress.fixed, progress.total)}
         resultStatus={node === null || editingResult ? null : (node.result?.status ?? "open")}
         result={
           node === null || editingResult

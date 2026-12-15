@@ -129,6 +129,7 @@ export const messages = {
   "UI-003.hidePlan": "Hide plan",
   "UI-003.collapsePlan": "Collapse plan",
   "UI-003.expandPlan": "Expand plan",
+  "UI-003.progressCount": (fixed: number, total: number) => `${fixed} of ${total} fixed`,
   "UI-003.collapseResult": "Collapse result",
   "UI-003.expandResult": "Expand result",
   "UI-003.objectiveMore": "more",

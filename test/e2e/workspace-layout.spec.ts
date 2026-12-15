@@ -63,7 +63,7 @@ test.beforeEach(async ({ project }) => {
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const width = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!.width;
 
 async function openEmbedding(page: Page) {
@@ -162,8 +162,8 @@ test.describe("at 1440 × 900", () => {
     await openEmbedding(page);
     await button(page, "Collapse plan").click();
     expect(await width(page, ".workspace__plan")).toBe(52);
-    await expect(button(page, "Expand plan")).toHaveAttribute("aria-expanded", "false");
-    await expect(button(page, "Expand plan")).toBeFocused();
+    await expect(button(page, /^Expand plan, \d+ of \d+ fixed$/)).toHaveAttribute("aria-expanded", "false");
+    await expect(button(page, /^Expand plan, \d+ of \d+ fixed$/)).toBeFocused();
     // Rows stay rows with full name and keyboard use; only the status symbol shows.
     await expect(treeRow(page, "2.2 Embedding-Modell, Concept")).toHaveAttribute("aria-selected", "true");
     await expect(tree(page).locator(".tree-row__title").first()).toBeHidden();
@@ -192,7 +192,7 @@ test.describe("at 1440 × 900", () => {
     await button(page, "Expand result").click();
     expect(await width(page, ".workspace__result")).toBe(400);
     await expect(button(page, "Collapse result")).toBeFocused();
-    await button(page, "Expand plan").click();
+    await button(page, /^Expand plan, \d+ of \d+ fixed$/).click();
     expect(await width(page, ".workspace__plan")).toBe(260);
     await expect(button(page, "Collapse plan")).toBeFocused();
   });
