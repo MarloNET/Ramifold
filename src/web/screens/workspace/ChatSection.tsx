@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { sendChatMessageResponseSchema, type ChatEntryDto, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import type { ApiClient } from "../../api/api-client";
@@ -10,10 +10,10 @@ import { agentUnavailableCauseOf, isConsentRequired } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
 
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
-// (`role="log"`, `aria-live="polite"`); empty: "No messages yet.". Opening a node scrolls the node area to the end;
+// (`role="log"`, `aria-live="polite"`); empty: "No messages yet.". Opening a node scrolls the history to the end;
 // new messages keep the end in view unless the planner has scrolled up (DER-23-03): the sent question at once, the
-// live parts of the running answer as they arrive (task #113), the answer after the end of the run. Below the history
-// the chat input (ChatComposer).
+// live parts of the running answer as they arrive (task #113), the answer after the end of the run. The chat input
+// (ChatComposer) stands below the scrolling history in the chat column (TechSpec 2.19).
 // Running indicator (TechSpec 2.7 "Laufanzeige", CC-07; task #112): while a chat request of the instance runs in this
 // node (`aiRequest` from `ai_request_started`/`ai_request_finished`), its answer shows "AI request running in <Nr>
 // <Titel>". The requesting window has the running answer from its reload after `202`; a window that loaded the chat
@@ -88,9 +88,8 @@ export function ChatSection(props: {
   onStop: (() => void) | null;
   /** After `202` of "Send again": the request runs. */
   onSentAgain: (sent: SendChatMessageResponseDto) => void;
-  children?: ReactNode;
 }) {
-  const { api, nodeId, onStop, onSentAgain, children } = props;
+  const { api, nodeId, onStop, onSentAgain } = props;
   const planId = usePlanViewState((s) => s.planId);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   /** The question whose "Send again" waits for the data notice (TechSpec 2.11: the window remembers the action). */
@@ -173,7 +172,6 @@ export function ChatSection(props: {
           ))}
         </div>
       )}
-      {children}
       {pendingResend !== null && (
         <DataNoticeDialog
           api={api}
@@ -190,7 +188,7 @@ export function ChatSection(props: {
   );
 }
 
-/** The element that scrolls the node area: the next ancestor with its own scrolling, else the document. */
+/** The element that scrolls the chat history: the next ancestor with its own scrolling, else the document. */
 function scrollContainer(element: HTMLElement): HTMLElement {
   for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
     const { overflowY } = getComputedStyle(parent);

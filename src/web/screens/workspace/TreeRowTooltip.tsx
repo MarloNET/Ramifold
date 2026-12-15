@@ -27,8 +27,10 @@ export function TreeRowTooltip(props: {
   titleRef: RefObject<HTMLElement | null>;
   title: string;
   statusWord: string;
+  /** The row does not show its title (compact tree): the tooltip always names the full title. */
+  alwaysFull?: boolean;
 }) {
-  const { isHovered, isFocusVisible, titleRef, title, statusWord } = props;
+  const { isHovered, isFocusVisible, titleRef, title, statusWord, alwaysFull = false } = props;
   const owner = useId();
   const [hoverShown, setHoverShown] = useState(false);
   const [overTooltip, setOverTooltip] = useState(false);
@@ -37,7 +39,7 @@ export function TreeRowTooltip(props: {
   const tooltipRef = useRef<HTMLDivElement>(null);
 
   const wanted = (isFocusVisible || hoverShown || overTooltip) && !dismissed;
-  const visible = useSyncExternalStore(subscribeClaims, () => claims.at(-1) === owner) && content !== null;
+  const visible = useSyncExternalStore(subscribeClaims, () => claims.at(-1) === owner, () => false) && content !== null;
 
   // Hover: show after the delay, hide shortly after leaving (unless the pointer moved onto the tooltip).
   useEffect(() => {
@@ -55,7 +57,7 @@ export function TreeRowTooltip(props: {
     const row = titleRef.current?.closest<HTMLElement>('[role="row"]');
     const titleElement = titleRef.current;
     if (!row || !titleElement) return;
-    const isTruncated = titleElement.scrollWidth > titleElement.clientWidth;
+    const isTruncated = alwaysFull || titleElement.scrollWidth > titleElement.clientWidth;
     const rect = row.getBoundingClientRect();
     setContent({ text: treeRowTooltipText(title, statusWord, isTruncated), top: rect.bottom, left: rect.left });
     claims.push(owner);
@@ -77,7 +79,7 @@ export function TreeRowTooltip(props: {
       claimsChanged();
       setContent(null);
     };
-  }, [wanted, owner, title, statusWord, titleRef]);
+  }, [wanted, owner, title, statusWord, titleRef, alwaysFull]);
 
   // Keep the tooltip inside the window.
   useLayoutEffect(() => {

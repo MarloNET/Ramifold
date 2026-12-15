@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { z } from "zod";
 import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema } from "../../../shared/api-schemas";
 import { AGENT_UNAVAILABLE_CAUSES, type AgentUnavailableCause } from "../../../shared/codes";
@@ -35,7 +35,10 @@ import { ContextPanel } from "./ContextPanel";
 // before; read-only and server-down go first (nothing shown). A `409 ai_request_running` (the request started before the
 // event arrived) shows the same. One MSG-003 per window (`planViewStore.aiRequestRejection`): it goes with the next AI
 // action of the node or another node.
-// Other error banners follow with their tasks.
+// Banner slot of the chat column (TechSpec 2.19 "Aufbau", K-02): MSG-003 and the banners of the chat actions that
+// WorkspaceScreen passes as `banners` (MSG-002, MSG-009, MSG-015, banner of MSG-007) stand directly above the row
+// "Suggest sub-items" / "Show context", which stands above the field (CSS grid); the tab order stays Message, Suggest
+// sub-items, Show context, Send.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
 type PendingAction = "send" | "suggest";
@@ -53,6 +56,8 @@ export function ChatComposer(props: {
   onSuggested: () => void;
   /** The plan is read-only: "Send" and "Suggest sub-items" are disabled. */
   readOnly?: boolean;
+  /** Banners of the chat column above the row of actions (K-02). */
+  banners?: ReactNode;
 }) {
   const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested } = props;
   const serverDown = useServerDown();
@@ -150,7 +155,10 @@ export function ChatComposer(props: {
 
   return (
     <div className="chat-composer">
-      {rejection !== null && <AiRequestRunningBanner {...rejection} />}
+      <div className="chat-composer__banners">
+        {props.banners}
+        {rejection !== null && <AiRequestRunningBanner {...rejection} />}
+      </div>
       <label htmlFor={fieldId}>{messages["UI-003.message"]}</label>
       <textarea
         id={fieldId}
@@ -163,7 +171,7 @@ export function ChatComposer(props: {
           }
         }}
       />
-      <div className="chat-composer__bar">
+      <div className="chat-composer__tools">
         <button type="button" className="button" aria-disabled={readOnly || aiRunning || undefined} onClick={() => void suggest()}>
           <Icon name="suggest" />
           {messages["UI-003.suggestSubItems"]}
@@ -172,17 +180,16 @@ export function ChatComposer(props: {
           <Icon name="show-context" />
           {messages["UI-003.showContext"]}
         </button>
-        <span className="chat-composer__spacer" />
-        <button
-          type="button"
-          className="button button--primary chat-composer__send"
-          aria-disabled={empty || readOnly || aiRunning || undefined}
-          onClick={() => void send()}
-        >
-          <Icon name="send" />
-          {messages["UI-003.send"]}
-        </button>
       </div>
+      <button
+        type="button"
+        className="button button--primary chat-composer__send"
+        aria-disabled={empty || readOnly || aiRunning || undefined}
+        onClick={() => void send()}
+      >
+        <Icon name="send" />
+        {messages["UI-003.send"]}
+      </button>
       {contextOpen && (
         <ContextPanel
           api={api}

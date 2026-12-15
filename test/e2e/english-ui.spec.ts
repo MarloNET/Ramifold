@@ -5,7 +5,7 @@ import { DEFAULT_SEED } from "../../tools/seed/seed-scenarios";
 import { runRamifoldToExit, startRamifold } from "../helpers/ramifold-process";
 import { createTempProject } from "../helpers/temp-project";
 import { areaContents, fakeAiContents, foreignTerminalLines, foreignTexts, messageSource } from "../helpers/ui-language";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, nodeAction, ramifoldTest } from "./fixtures";
 
 // REQ-068 (task #164): with German browser language (`locale: "de-DE"`) and German system language
 // (`LANG=de_DE.UTF-8` for the Ramifold process) every text of the web-ui comes from `messages` and every terminal line
@@ -122,7 +122,7 @@ test.describe("views and dialogs", () => {
     await expect(page.getByRole("dialog")).toContainText("A title is required.");
     await collect(page);
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
-    await button(page, "Delete").click();
+    await (await nodeAction(page, "Delete node …")).click();
     await expect(page.getByRole("alertdialog")).toBeVisible();
     await collect(page);
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
@@ -201,7 +201,7 @@ test.describe("provoked messages", () => {
     const file = path.join(project.dir, ".ramifold", "plans", rag.planId, "nodes", `${rag.n22}.json`);
     const node = JSON.parse(await fsp.readFile(file, "utf8")) as Record<string, unknown>;
     await fsp.writeFile(file, `${JSON.stringify({ ...node, title: TYPED.title }, null, 2)}\n`);
-    await button(page, "Rename").click();
+    await (await nodeAction(page, "Rename")).click();
     await page.getByRole("dialog").getByRole("textbox", { name: "Title (required)" }).fill(TYPED.rename);
     await page.getByRole("dialog").getByRole("button", { name: "Save title" }).click();
     await expect(page.getByRole("dialog")).toContainText("was changed outside Ramifold");
@@ -247,7 +247,7 @@ test.describe("provoked messages", () => {
       await collect(page);
       await collect(other);
 
-      await button(page, "Delete").click();
+      await (await nodeAction(page, "Delete node …")).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
       await expect(page.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
       await collect(page);

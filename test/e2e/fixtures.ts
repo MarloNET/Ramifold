@@ -63,4 +63,21 @@ export async function expectNoAxeViolations(page: Page, message?: string) {
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) })), message).toEqual([]);
 }
 
+/** Opens the ⋯ menu "More actions" of the node header (TechSpec 2.19 "Knotenkopf") and returns the menu. */
+export async function openNodeMenu(page: Page) {
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "More actions" });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** An entry of the open ⋯ menu: Rename, Edit objective, Move up, Move down, Delete node …. */
+export const nodeMenuItem = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
+
+/** Opens the ⋯ menu and returns its entry `name`, for example to click it. */
+export async function nodeAction(page: Page, name: string) {
+  await openNodeMenu(page);
+  return nodeMenuItem(page, name);
+}
+
 export { expect };

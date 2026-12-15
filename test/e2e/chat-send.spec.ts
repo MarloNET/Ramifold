@@ -145,12 +145,14 @@ test("AC-REQ-017-02, DER-42-01: multi-line field without placeholder; Send is ar
   const field = message(page);
   await expect(field).toHaveJSProperty("tagName", "TEXTAREA");
   await expect(field).not.toHaveAttribute("placeholder");
-  // Below the field in this order: Suggest sub-items, Show context, Send (tab order of screen.md).
+  // Suggest sub-items and Show context above the field, Send below it (screen.md UI-003, Design 0.5); the tab order
+  // is Message, Suggest sub-items, Show context, Send.
   const fieldBox = (await field.boundingBox())!;
-  for (const name of ["Suggest sub-items", "Show context", "Send"]) {
+  for (const name of ["Suggest sub-items", "Show context"]) {
     const box = (await page.getByRole("button", { name, exact: true }).boundingBox())!;
-    expect(box.y).toBeGreaterThan(fieldBox.y + fieldBox.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(fieldBox.y);
   }
+  expect((await sendButton(page).boundingBox())!.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
   await field.focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Suggest sub-items" })).toBeFocused();
@@ -333,7 +335,8 @@ test("DER-42-06: unsent text stays per node across node changes and the project 
 test.describe("DER-23-03 (rest): a long chat while sending", () => {
   test.use({ ramifoldEnv: async ({ project }, use) => use({ RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record"), RAMIFOLD_FAKE_SCENARIO: "parts_5x2s" }) });
 
-  const nodeArea = (page: Page) => page.getByRole("main");
+  // The chat history scrolls on its own in the chat column (TechSpec 2.19 "Höhe").
+  const nodeArea = (page: Page) => page.locator(".workspace__chat-scroll");
   const atEnd = (page: Page) => nodeArea(page).evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollHeight - e.scrollTop - e.clientHeight <= 1);
 
   test("(1) at the end: question and then answer appear and the history stays at the end", async ({ page, project }) => {

@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
 
 // The state "server-down" (task #143, story #65): Ramifold ends in the terminal; the window shows MSG-013 above the
 // header in every screen, the page title starts with "Stopped – ", every action that needs Ramifold is `aria-disabled`
@@ -121,9 +121,21 @@ test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disa
   await expect(button(answer, "Stop")).toHaveCount(0);
 
   // All actions that need Ramifold are aria-disabled and stay focusable (DER-65-02).
-  for (const name of ["Send", "Suggest sub-items", "Show context", "Edit result", "Summarize with AI", "Rename", "Edit objective", "Add child", "Move down", "Delete", "Export"]) {
+  for (const name of ["Send", "Suggest sub-items", "Show context", "Edit result", "Summarize with AI", "Add child", "Export"]) {
     await expect(button(page, name), name).toHaveAttribute("aria-disabled", "true");
   }
+  // The entries of the ⋯ menu are disabled (TechSpec 2.19 "Knotenkopf").
+  const menu = await openNodeMenu(page);
+  for (const item of await menu.getByRole("menuitem").all()) await expect(item).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  // The layout needs no server: collapsing and expanding stay usable (UI-003 server-down, TechSpec 2.19).
+  for (const name of ["Collapse plan", "Collapse result"]) await expect(button(page, name)).not.toHaveAttribute("aria-disabled");
+  await button(page, "Collapse plan").click();
+  await expect(button(page, "Expand plan")).toHaveAttribute("aria-expanded", "false");
+  await button(page, "Expand plan").click();
+  await button(page, "Collapse result").click();
+  await button(page, "Expand result").click();
+  await expect(button(page, "Collapse result")).toBeVisible();
   await expect(page.getByRole("link", { name: "Projects" })).toHaveAttribute("aria-disabled", "true");
   await expect(row(page, "2 Retrieval, No result yet")).toHaveAttribute("aria-disabled", "true");
   // Opening a node, sending and exporting do nothing and show no message of their own.
@@ -140,7 +152,9 @@ test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disa
   await attachScreenshot(page, "UI-003.server-down");
 
   // "Rename" is disabled: no dialog opens.
-  await button(page, "Rename").click({ force: true });
+  await (await nodeAction(page, "Rename")).click({ force: true });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(requests).toEqual([]);
 });
@@ -150,7 +164,7 @@ test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confir
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`/plans/${PLAN.planId}`);
   await expect(heading(page)).toHaveText(PLAN.title);
-  await button(page, "Rename").click();
+  await (await nodeAction(page, "Rename")).click();
   const dialog = page.getByRole("dialog");
   const title = dialog.getByRole("textbox", { name: "Title (required)" });
   await title.fill("Unsaved new title");
@@ -257,7 +271,7 @@ test("F-02 restart: after a restart on the same port the window stays server-dow
     expect(requests).toEqual([]);
     await expectWindowBanner(page);
     await expect(page).toHaveTitle(/^Stopped – /);
-    await expect(button(page, "Rename")).toHaveAttribute("aria-disabled", "true");
+    await expect(button(page, "Add child")).toHaveAttribute("aria-disabled", "true");
     await expectNoAxeViolations(page);
   } finally {
     await restarted.stop();

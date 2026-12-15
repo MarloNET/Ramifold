@@ -4,10 +4,10 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, nodeAction, ramifoldTest as test } from "./fixtures";
 
 // MSG-002 after a failed write (docs/ux/uiux-design.md MSG-002, "Ursachen beim Speichern", KL-01, KL-04; TechSpec 2.0,
-// 2.14) in the dialogs UI-002, UI-006, UI-007, at the top of UI-004 and above the node head of UI-003: the input stays,
+// 2.14) in the dialogs UI-002, UI-006, UI-007, at the top of UI-004 and at its place in UI-003 (TechSpec 2.19): the input stays,
 // the dialog or editor stays open, and sending again is the retry with a new request id. Story #67 (AC-REQ-003-01 to
 // -03, DER-67-01, DER-67-04, DER-67-06), task #151. The project's Ramifold area is made read-only after the start
 // (every folder under `.ramifold/` without write permission; files and their stamps stay unchanged).
@@ -62,7 +62,7 @@ async function protectArea(projectFolder: string): Promise<() => Promise<void>> 
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
-const nodeArea = (page: Page) => page.locator(".workspace__node");
+const workspace = (page: Page) => page.locator(".workspace-screen");
 const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 
 async function openNode(page: Page, row: string, heading: string) {
@@ -242,7 +242,7 @@ test("UI-006.error (DER-67-06): Rename with 500 internal_error and Edit objectiv
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
 
   await failOnce(page, nodeUrl, "PATCH", 500, { code: "internal_error" });
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await (await nodeAction(page, "Rename")).click();
   const rename = page.getByRole("dialog", { name: "Rename 2 Retrieval" });
   await rename.getByRole("textbox", { name: "Title (required)" }).fill("Retrieval und Ranking");
   await rename.getByRole("button", { name: "Save title" }).click();
@@ -255,7 +255,7 @@ test("UI-006.error (DER-67-06): Rename with 500 internal_error and Edit objectiv
 
   await page.unrouteAll();
   await failOnce(page, nodeUrl, "PATCH", 413, { code: "payload_too_large", details: { limitBytes: 10485760 } });
-  await page.getByRole("button", { name: "Edit objective", exact: true }).click();
+  await (await nodeAction(page, "Edit objective")).click();
   const objective = page.getByRole("dialog", { name: "Edit objective of 2 Retrieval und Ranking" });
   await objective.getByRole("textbox", { name: "Objective" }).fill(OBJECTIVE);
   await objective.getByRole("button", { name: "Save objective" }).click();
@@ -272,7 +272,7 @@ test("UI-007.error (DER-67-01, DER-67-04): Delete permanently in the read-only a
   project,
 }) => {
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await (await nodeAction(page, "Delete node …")).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
 
@@ -298,7 +298,7 @@ test("UI-007.error (DER-67-06): Delete permanently with 500 internal_error → M
 }) => {
   const nodeUrl = `**/api/plans/${PLAN.planId}/nodes/${ID.n2}`;
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await (await nodeAction(page, "Delete node …")).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
   const deletePermanently = dialog.getByRole("button", { name: "Delete permanently" });
@@ -321,7 +321,7 @@ test("UI-007.error (DER-67-06): Delete permanently with 500 internal_error → M
   await expect(treeRow(page, "2 Retrieval, No result yet")).toBeVisible();
 });
 
-test("UI-003.error (DER-67-01, DER-67-04): Move up in the read-only area → MSG-002 above the node head; the retry moves the node and the banner goes", async ({
+test("UI-003.error (DER-67-01, DER-67-04): Move up in the read-only area → MSG-002 in the banner strip; the retry moves the node and the banner goes", async ({
   page,
   project,
 }) => {
@@ -329,33 +329,35 @@ test("UI-003.error (DER-67-01, DER-67-04): Move up in the read-only area → MSG
 
   const unprotect = await protectArea(project.dir);
   try {
-    await page.getByRole("button", { name: "Move up", exact: true }).click();
-    const banner = nodeArea(page).locator(":scope > .banner");
+    await (await nodeAction(page, "Move up")).click();
+    // In the banner strip above the three columns (TechSpec 2.19 "Aufbau", DER-353-02).
+    const banner = page.locator(".banner-strip > .banner");
     await expectMsg002(banner, NO_PERMISSION);
-    await expect(nodeArea(page).locator(":scope > .banner + .node-header")).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
     await expectNoAxeViolations(page);
   } finally {
     await unprotect();
   }
 
-  await page.getByRole("button", { name: "Move up", exact: true }).click();
+  await (await nodeAction(page, "Move up")).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 Retrieval");
-  await expect(nodeArea(page).getByRole("alert")).toHaveCount(0);
+  await expect(workspace(page).getByRole("alert")).toHaveCount(0);
 });
 
-test("UI-003.error (DER-67-01, DER-67-06): Send with 500 save_failed and Suggest sub-items with 500 internal_error → MSG-002 above the node head, the message stays; another node hides it", async ({
+test("UI-003.error (DER-67-01, DER-67-06): Send with 500 save_failed and Suggest sub-items with 500 internal_error → MSG-002 in the chat column above its actions, the message stays; another node hides it", async ({
   page,
 }) => {
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
   const message = page.getByRole("textbox", { name: "Message" });
-  const banner = nodeArea(page).locator(":scope > .banner");
+  // In the banner slot of the chat column above "Suggest sub-items" (TechSpec 2.19 "Aufbau", K-02, DER-353-02).
+  const banner = page.locator(".chat-composer__banners > .banner");
 
   await failOnce(page, "**/chat/messages", "POST", 500, { code: "save_failed", details: { cause: "disk_full" } });
   await message.fill("Hybride Suche mit BM25?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectMsg002(banner, DISK_FULL);
-  await expect(nodeArea(page).locator(":scope > .banner + .node-header")).toHaveCount(1);
+  const shown = (await banner.boundingBox())!;
+  expect(shown.y + shown.height).toBeLessThanOrEqual((await page.locator(".chat-composer__tools").boundingBox())!.y);
   await expect(message).toHaveValue("Hybride Suche mit BM25?");
   await expectNoAxeViolations(page);
 
@@ -366,13 +368,13 @@ test("UI-003.error (DER-67-01, DER-67-06): Send with 500 save_failed and Suggest
 
   await treeRow(page, "1 Datenquellen und Ingestion, No result yet").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 Datenquellen und Ingestion");
-  await expect(nodeArea(page).getByRole("alert")).toHaveCount(0);
+  await expect(workspace(page).getByRole("alert")).toHaveCount(0);
 });
 
-test("UI-003.error (DER-67-06): Summarize with AI with 413 → MSG-002 with the cause unknown above the node head", async ({ page }) => {
+test("UI-003.error (DER-67-06): Summarize with AI with 413 → MSG-002 with the cause unknown in the result column", async ({ page }) => {
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
   await failOnce(page, "**/summary/request", "POST", 413, { code: "payload_too_large", details: { limitBytes: 10485760 } });
   await page.getByRole("button", { name: "Summarize with AI" }).click();
-  await expectMsg002(nodeArea(page).locator(":scope > .banner"), UNKNOWN);
+  await expectMsg002(page.locator(".result-section > .banner"), UNKNOWN);
   await expectNoAxeViolations(page);
 });

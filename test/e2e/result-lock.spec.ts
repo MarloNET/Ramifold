@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, nodeAction, nodeMenuItem, openNodeMenu, ramifoldTest } from "./fixtures";
 
 // The result lock between windows (tasks #136 and #137, story #62): UI-003.permission with the info banner MSG-011,
 // "Check again", "being edited in another window" and disabled "Edit result"/"Summarize with AI"; UI-004 does not open
@@ -114,6 +114,8 @@ async function reopenEmbedding(page: Page) {
 /** UI-003.permission as DER-62-01 describes it. */
 async function expectPermission(page: Page) {
   await expect(lockBanner(page)).toBeVisible();
+  // In the banner strip above the three columns (TechSpec 2.19 "Aufbau", K-01, DER-353-02).
+  await expect(page.locator(".banner-strip").getByRole("status").filter({ hasText: MSG_011 })).toBeVisible();
   await expect(lockBanner(page).locator('[data-icon="info"]')).toHaveCount(1);
   await expect(lockBanner(page).getByRole("button", { name: "Check again" }).locator('[data-icon="check-again"]')).toHaveCount(1);
   await expect(lockNote(page)).toHaveText("being edited in another window");
@@ -181,16 +183,18 @@ test("UI-003.permission (DER-62-01, A-UX-05): title and objective of the node st
 
   await openEmbedding(page);
   await expectPermission(page);
+  await openNodeMenu(page);
   for (const action of ["Rename", "Edit objective"]) {
-    await expect(page.getByRole("button", { name: action, exact: true })).not.toHaveAttribute("aria-disabled", "true");
+    await expect(nodeMenuItem(page, action)).not.toHaveAttribute("aria-disabled", "true");
   }
+  await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await (await nodeAction(page, "Rename")).click();
   await page.getByRole("dialog").getByRole("textbox", { name: "Title (required)" }).fill("Embedding");
   await page.getByRole("dialog").getByRole("button", { name: "Save title" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding");
 
-  await page.getByRole("button", { name: "Edit objective", exact: true }).click();
+  await (await nodeAction(page, "Edit objective")).click();
   await page.getByRole("dialog").getByRole("textbox", { name: "Objective" }).fill("Welches Modell, welche Lizenz?");
   await page.getByRole("dialog").getByRole("button", { name: "Save objective" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -628,7 +632,7 @@ test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-00
 
     const b = await secondWindow(browser, baseURL!);
     await openEmbedding(b.page);
-    await b.page.getByRole("button", { name: "Delete", exact: true }).click();
+    await (await nodeAction(b.page, "Delete node …")).click();
     await b.page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
     await expect(tree(b.page).getByRole("row", { name: "2.2 Embedding-Modell, Concept", exact: true })).toHaveCount(0);
 

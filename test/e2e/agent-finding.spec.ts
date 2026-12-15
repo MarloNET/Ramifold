@@ -4,7 +4,7 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest as test } from "./fixtures";
 
 // Finding about Claude Code at the start (REQ-004, TechSpec 2.2, 2.3, 2.6, 2.16): `connected.agent.status` not_found
-// or too_old shows the banner MSG-001 (role="alert", circle-x) in UI-001 and in the banner area of UI-003;
+// or too_old shows the banner MSG-001 (role="alert", circle-x) in UI-001 and in the banner strip of UI-003;
 // checking and ok show none. docs/ux/screens/UI-001-project-list/screen.md, UI-003-workspace/screen.md (error).
 
 const PLAN = { planId: "01JDQ7Z8M3A6Y2W4X5V7T9R3P1", root: "01JDQ7Z8M3A6Y2W4X5V7T9R3A0", title: "Eigenes produktives RAG" };
@@ -44,15 +44,16 @@ async function expectProjectList(page: Page, text: string) {
   await expectNoAxeViolations(page);
 }
 
-/** UI-003: the banner stands in the banner area below the objective, above "Result". */
+/** UI-003: the banner stands in the banner strip above the three columns (TechSpec 2.19 "Aufbau", DER-353-02). */
 async function expectWorkspace(page: Page, text: string) {
   await page.getByRole("link", { name: PLAN.title }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(PLAN.title);
   await expectAgentBanner(page, text);
-  const order = await page
-    .locator(".workspace__node")
-    .evaluate((main) => Array.from(main.querySelectorAll("h2, [role=alert]")).map((e) => e.textContent ?? ""));
-  expect(order.slice(0, 3)).toEqual(["Objective", text, "Result"]);
+  await expect(page.locator(".banner-strip > [role=alert]")).toHaveText(text);
+  const strip = (await page.locator(".banner-strip").boundingBox())!;
+  for (const column of [".workspace__plan", ".workspace__chat", ".workspace__result"]) {
+    expect((await page.locator(column).boundingBox())!.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+  }
   await expectNoAxeViolations(page);
 }
 
@@ -70,7 +71,7 @@ test.describe("Claude Code not found (RAMIFOLD_CLAUDE_CMD=/nicht/vorhanden)", ()
     await expectProjectList(page, NOT_FOUND);
   });
 
-  test("DER-35-01 UI-003.error: banner MSG-001 start variant 'not found' in the banner area", async ({ page }) => {
+  test("DER-35-01 UI-003.error: banner MSG-001 start variant 'not found' in the banner strip", async ({ page }) => {
     await page.goto("/");
     await expectWorkspace(page, NOT_FOUND);
   });

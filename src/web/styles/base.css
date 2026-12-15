@@ -744,48 +744,204 @@ code {
   color: var(--text-muted);
 }
 
-/* Workspace (UI-003): plan column 320 px and node area; tree and header do not scroll with the node area */
-.workspace {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+/* Workspace (UI-003, TechSpec 2.19 "Aufbau", "Höhe"): banner strip over the three columns; from 1024 px the frame has the
+   height of the window below the header (48 px) and the banner strip, and every column scrolls on its own. Tier `wide`
+   (from 1280 px): tree 260 px (collapsed 52 px), chat the rest, result 400 px (collapsed 44 px). The tiers `medium` and
+   `narrow` (task #371) use the same widths until then; below 1024 px see the media query further down. */
+.workspace-screen {
+  display: flex;
+  flex-direction: column;
   height: calc(100vh - 48px);
+}
+
+.banner-strip {
+  flex: none;
+}
+
+.banner-strip:has(.banner) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px var(--work-pad);
+  border-bottom: 1px solid var(--divider);
+}
+
+.banner-strip__slot {
+  display: contents;
+}
+
+.workspace {
+  --plan-w: 260px;
+  --result-w: 400px;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--plan-w) minmax(0, 1fr);
+}
+
+/* Chat column and result area side by side in the main landmark */
+.workspace__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--result-w);
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace[data-plan-collapsed="true"] {
+  --plan-w: 52px;
+}
+
+.workspace[data-result-collapsed="true"] {
+  --result-w: 44px;
 }
 
 .workspace__plan {
   overflow: auto;
-  padding: 14px 10px;
+  padding: 8px 10px 14px;
   border-right: 1px solid var(--divider);
   background: var(--tree-bg);
   color: var(--tree-text);
+}
+
+.workspace[data-plan-collapsed="true"] .workspace__plan {
+  padding: 8px 4px;
 }
 
 .workspace__plan-toggle {
   display: none;
 }
 
+/* Head of the tree area: room for the counter (task #366), then "Collapse plan" / "Expand plan" */
+.workspace__plan-head {
+  display: flex;
+  align-items: center;
+  margin: 0 0 6px;
+  color: var(--tree-muted);
+}
+
+.workspace__plan-head-spacer {
+  flex: 1;
+}
+
+.workspace__plan-head .button--icon {
+  color: inherit;
+}
+
 .workspace__tree .loading-text {
   margin: 0 8px;
 }
 
-.workspace__node {
-  overflow: auto;
+/* Chat column: node header on top, the history scrolls, the input at the bottom */
+.workspace__chat {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  max-width: 1100px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.workspace__chat > .loading-text,
+.workspace__chat > .result-editor {
   padding: var(--work-pad);
 }
 
-/* Node area (UI-003): node header, objective, sections "Result" and "Chat" one below the other */
-.node-header {
+.workspace__chat > .node-header {
+  flex: none;
+  padding: 14px var(--work-pad) 10px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.workspace__chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px var(--work-pad);
+}
+
+/* Reading column of the chat up to 760 px, centred */
+.workspace__chat-scroll > * {
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+.workspace__chat > .chat-composer {
+  flex: none;
+  width: calc(100% - 2 * var(--work-pad));
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 8px 0 14px;
+}
+
+.workspace__result {
+  overflow: auto;
+  min-width: 0;
+  padding: 14px 16px;
+  border-left: 1px solid var(--divider);
+}
+
+.workspace[data-result-collapsed="true"] .workspace__result {
+  padding: 8px 4px;
+}
+
+/* Collapsed result area: "Expand result" and the status symbol */
+.workspace__result-strip {
   display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  margin: 0 0 8px;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.workspace__result-status {
+  display: inline-flex;
+}
+
+.workspace__result-status[data-status="open"] {
+  color: var(--status-none);
+}
+
+.workspace__result-status[data-status="concept"] {
+  color: var(--status-concept);
+}
+
+.workspace__result-status[data-status="fixed"] {
+  color: var(--status-fixed);
+}
+
+.result-section {
+  margin: 0;
+}
+
+.result-section__footer {
+  margin-top: 16px;
+}
+
+/* Node header (UI-003 "Knotenkopf"): title at most two lines and the objective in one line, actions on the right */
+.node-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.node-header__main {
+  min-width: 0;
+}
+
+.node-header__title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .node-header__title {
+  display: -webkit-box;
   flex: 1;
   min-width: 0;
   margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: var(--fs-h1);
   font-weight: var(--w-h);
   letter-spacing: var(--h-tracking);
@@ -799,25 +955,59 @@ code {
   white-space: nowrap;
 }
 
-/* Icon row of the node actions (TechSpec 2.16): 32 × 32, symbol text-muted, wraps below 1024 px */
 .node-header__actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  color: var(--text-muted);
+  align-items: center;
+  gap: 6px;
 }
 
-.node-header__actions .button--icon {
-  color: inherit;
+/* ⋯ menu of the node header (React Aria Menu) */
+.menu-popover {
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-l);
+  background: var(--bg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
 }
 
-/* "Delete" right of the icon row, after a separator line (UI-003 mockup) */
-.node-header__delete {
+.menu {
+  outline: none;
+}
+
+.menu__item {
   display: flex;
   align-items: center;
-  margin-left: -8px;
-  padding-left: 8px;
-  border-left: 1px solid var(--divider);
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--r-s);
+  color: var(--text);
+  cursor: default;
+  outline: none;
+}
+
+.menu__item[data-focused] {
+  background: var(--hover);
+}
+
+.menu__item[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.menu__item[data-disabled] {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.menu__item--danger {
+  color: var(--error-text);
+}
+
+.menu__separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--divider);
 }
 
 /* Numbers of the subtree in UI-007 */
@@ -836,13 +1026,43 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
+/* Objective in the node header: one line with "more"; expanded in place with "less" */
 .objective {
-  max-width: 84ch;
-  margin: 0 0 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.objective__text {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.objective[data-expanded="true"] .objective__text {
+  display: block;
+  flex-basis: 100%;
+  overflow: visible;
+}
+
+.objective[data-expanded="true"] .objective__more {
+  margin-left: auto;
 }
 
 .objective p {
   margin: 0;
+}
+
+.objective .button--text {
+  min-height: 0;
+  padding: 0;
 }
 
 .plain-text {
@@ -1222,6 +1442,16 @@ code {
   font-weight: 700;
 }
 
+/* Compact tree (collapsed tree area, 52 px): only the status symbols; name and keyboard use stay (TechSpec 2.19) */
+.plan-tree[data-compact] .tree-row {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.plan-tree[data-compact] :is(.tree-row__chevron, .tree-row__number, .tree-row__title, .tree-row__hidden, .tree-row__ai-running, .tree-row__draft) {
+  display: none;
+}
+
 .tree-row__chevron {
   display: inline-flex;
   flex: none;
@@ -1309,16 +1539,36 @@ code {
     width: 100vw;
   }
 
-  /* Plan column as an expandable area above the single-column node area (AL-05). */
-  .workspace {
+  /* One column: the tree as an expandable area above chat and result (AL-05); the page scrolls as a whole. */
+  .workspace-screen {
     display: block;
     height: auto;
+  }
+
+  .workspace,
+  .workspace__main {
+    display: block;
   }
 
   .workspace__plan {
     overflow: visible;
     border-right: 0;
     border-bottom: 1px solid var(--divider);
+  }
+
+  .workspace__plan-head {
+    display: none;
+  }
+
+  .workspace__chat,
+  .workspace__chat-scroll,
+  .workspace__result {
+    overflow: visible;
+  }
+
+  .workspace__result {
+    border-left: 0;
+    border-top: 1px solid var(--divider);
   }
 
   .workspace__plan-toggle {
@@ -1328,10 +1578,6 @@ code {
 
   .workspace[data-plan-open="false"] .workspace__tree {
     display: none;
-  }
-
-  .workspace__node {
-    overflow: visible;
   }
 
   /* UI-004: source above the preview */
@@ -1377,38 +1623,65 @@ code {
   }
 }
 
-/* Chat input (UI-003 "Message", mockup base.css `.composer`) */
+/* Chat input (UI-003 "Message"): banner slot and the row "Suggest sub-items" / "Show context" above the field, "Send"
+   below it on the right (K-02); DOM and tab order: field, tools, Send. */
 .chat-composer {
-  max-width: 84ch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "banners banners"
+    "tools tools"
+    "label label"
+    "field field"
+    ". send";
   margin-top: 14px;
 }
 
+.chat-composer__banners {
+  grid-area: banners;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-composer__banners:has(.banner) {
+  margin-bottom: 8px;
+}
+
+.chat-composer__tools {
+  grid-area: tools;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chat-composer__send {
+  grid-area: send;
+  margin-top: 8px;
+}
+
 .chat-composer label {
+  grid-area: label;
   display: block;
   margin-bottom: 4px;
   font-size: 0.9rem;
   font-weight: 600;
 }
 
+/* Grows with its text up to 6 lines, then scrolls (TechSpec 2.19 "Höhe"; no measuring by script). */
 .chat-composer textarea {
+  grid-area: field;
   width: 100%;
-  min-height: 76px;
+  field-sizing: content;
+  min-height: calc(2lh + 22px);
+  max-height: calc(6lh + 22px);
+  line-height: 1.5;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-m);
   background: var(--bg);
-  resize: vertical;
-}
-
-.chat-composer__bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.chat-composer__spacer {
-  flex: 1;
+  resize: none;
 }
 
 .chat-composer__send[aria-disabled="true"] {

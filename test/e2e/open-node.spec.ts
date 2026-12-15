@@ -106,14 +106,16 @@ test("AC-REQ-010-01, DER-23-04: 2.2 shows number, title, objective, result with 
   await openRagNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
   const main = nodeArea(page);
 
-  // Node header, then the block Objective, then the sections Result and Chat.
+  // Node header with the objective, then the section Chat; the section Result in the column on the right (TechSpec 2.19).
   const header = main.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" });
   const objective = main.getByRole("region", { name: "Objective" });
   const result = main.getByRole("region", { name: "Result" });
   const chat = main.getByRole("region", { name: "Chat" });
-  await expect(objective).toHaveText(`Objective${OBJECTIVE}`);
-  const tops = await Promise.all([header, objective, result, chat].map(async (l) => (await l.boundingBox())!.y));
+  await expect(objective).toContainText(OBJECTIVE);
+  const tops = await Promise.all([header, objective, chat].map(async (l) => (await l.boundingBox())!.y));
   expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+  const chatBox = (await chat.boundingBox())!;
+  expect((await result.boundingBox())!.x).toBeGreaterThanOrEqual(chatBox.x + chatBox.width);
 
   // Result: status pill "Concept" (symbol + word) and the content of the latest version.
   await expect(result.getByRole("heading", { level: 2 })).toHaveText("Result");
@@ -150,16 +152,19 @@ test("AC-REQ-010-01, DER-23-04: 2.2 shows number, title, objective, result with 
   await expectNoAxeViolations(page);
 });
 
-test("DER-23-03: opening scrolls the node area to the end of the chat; tree and header do not scroll with it (DER-23-04)", async ({
+test("DER-23-03: opening scrolls the chat history to the end of the chat; tree and header do not scroll with it (DER-23-04, DER-353-03)", async ({
   page,
 }) => {
+  // Low enough that the 4 messages overflow the chat column, which no longer shares its height with the result.
+  await page.setViewportSize({ width: 1280, height: 600 });
   await openRagNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
-  const main = nodeArea(page);
+  // The chat history scrolls on its own in the chat column (TechSpec 2.19 "Höhe").
+  const main = page.locator(".workspace__chat-scroll");
   const atEnd = () => main.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollHeight - e.scrollTop - e.clientHeight <= 1);
   await expect.poll(atEnd).toBe(true);
   await expect(page.getByRole("log").locator(".chat-message").last()).toBeInViewport();
 
-  // Only the node area scrolls: the window does not, header and tree keep their place.
+  // Only the chat history scrolls: the window does not, header and tree keep their place.
   const headerBox = await page.getByRole("banner").boundingBox();
   const treeBox = await tree(page).boundingBox();
   await main.evaluate((e) => e.scrollTo({ top: 0 }));
@@ -198,16 +203,13 @@ test("AC-REQ-010-02, DER-23-02: a new node shows No result yet., No messages yet
   await expect(chat.getByText("No messages yet.", { exact: true })).toBeVisible();
   await expect(chat.getByRole("log")).toHaveCount(0);
   // Empty states without symbol (DESIGN.md "Bewusst ohne Symbol").
-  // Only the pill and the node actions "Rename" (task #82), "Edit objective" (task #83), "Add child" (task #81),
-  // "Move up" and "Move down" (task #85), "Delete" (task #86), "Edit result" (task #90), "Summarize with AI"
-  // (task #129) and the chat input "Suggest sub-items", "Show context" and "Send" (task #109).
-  await expect(main.locator("[data-icon]")).toHaveCount(12);
-  await expect(main.locator('[data-icon="rename"]')).toHaveCount(1);
-  await expect(main.locator('[data-icon="edit-objective"]')).toHaveCount(1);
+  // Only the pill, the node actions "Add child" and "More actions" (Design 0.5, task #354), "Edit result" (task #90),
+  // "Summarize with AI" (task #129), "Collapse result" (task #354) and the chat input "Suggest sub-items", "Show
+  // context" and "Send" (task #109).
+  await expect(main.locator("[data-icon]")).toHaveCount(9);
   await expect(main.locator('[data-icon="add-child"]')).toHaveCount(1);
-  await expect(main.locator('[data-icon="move-up"]')).toHaveCount(1);
-  await expect(main.locator('[data-icon="move-down"]')).toHaveCount(1);
-  await expect(main.locator('[data-icon="delete"]')).toHaveCount(1);
+  await expect(main.locator('[data-icon="more-actions"]')).toHaveCount(1);
+  await expect(main.locator('[data-icon="column-right"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="edit-result"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="summarize"]')).toHaveCount(1);
   for (const name of ["suggest", "show-context", "send"]) await expect(main.locator(`[data-icon="${name}"]`)).toHaveCount(1);

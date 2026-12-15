@@ -106,7 +106,7 @@ test("UI-004.default (DER-30-01): Edit result opens the editor with the saved te
 
   // Node head "<number> <title>" without node actions, info banner, field with the unchanged saved text and focus.
   await expect(page.getByRole("heading", { level: 1, name: "1.1 Embedding-Modell" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Rename" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(0);
   const banner = page.locator(".banner").filter({ hasText: "Unsaved changes" });
   await expect(banner).toHaveAttribute("role", "status");
   await expect(banner.locator('[data-icon="info"]')).toHaveCount(1);

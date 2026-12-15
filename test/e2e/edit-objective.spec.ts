@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, nodeAction, nodeMenuItem, ramifoldTest as test } from "./fixtures";
 
 // UI-006 node form, mode "Edit objective" (docs/ux/screens/UI-006-node-form/screen.md), and the node action "Edit
 // objective", the block "Objective" and the toast "Saved" of UI-003; TechSpec 2.4, 2.16; story #26 (AC-REQ-013-02,
@@ -63,7 +63,7 @@ test.beforeEach(async ({ project }) => {
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
-const editObjectiveAction = (page: Page) => page.getByRole("button", { name: "Edit objective", exact: true });
+const moreActions = (page: Page) => page.getByRole("button", { name: "More actions", exact: true });
 const objectiveField = (page: Page) => page.getByRole("dialog").getByRole("textbox", { name: "Objective" });
 const saveObjectiveButton = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^(Save objective|Saving…)$/ });
 const objectiveBlock = (page: Page) => page.getByRole("region", { name: "Objective" });
@@ -92,17 +92,13 @@ async function expectNodeContentUnchanged(page: Page) {
 test("UI-006.default, mode Edit objective (DER-26-01): the action opens the dialog with title, filled field, Save objective", async ({ page }) => {
   await openNode(page, "2.2 Embedding, Concept", "2.2 Embedding");
 
-  // The icon button: symbol edit-objective (file-text), accessible name and tooltip "Edit objective" (also with
-  // keyboard focus), second in the icon row after "Rename".
-  await expect(editObjectiveAction(page).locator('[data-icon="edit-objective"]')).toHaveCount(1);
-  await expect(page.locator(".node-header__actions button").nth(1)).toHaveAccessibleName("Edit objective");
-  await editObjectiveAction(page).focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("tooltip")).toHaveText("Edit objective");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await expect(editObjectiveAction(page)).toBeFocused();
+  // The second entry of the ⋯ menu "More actions", after "Rename", with the symbol edit-objective (file-text)
+  // (TechSpec 2.19).
+  await moreActions(page).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await expect(nodeMenuItem(page, "Edit objective")).toBeFocused();
+  await expect(nodeMenuItem(page, "Edit objective").locator('[data-icon="edit-objective"]')).toHaveCount(1);
   await expectNoAxeViolations(page);
 
   await page.keyboard.press("Enter");
@@ -124,14 +120,14 @@ test("UI-006.default, mode Edit objective (DER-26-01): the action opens the dial
   await objectiveField(page).fill("Verworfen");
   await form.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(editObjectiveAction(page)).toBeFocused();
+  await expect(moreActions(page)).toBeFocused();
   await expect(objectiveBlock(page).getByText(OBJECTIVE, { exact: true })).toBeVisible();
 });
 
 test("UI-006.default, mode Edit objective: at the root the dialog title has no number; an empty objective is an empty field", async ({ page }) => {
   await page.goto(`/plans/${PLAN.planId}`);
   await expect(page.getByRole("heading", { level: 1, name: PLAN.title })).toBeVisible();
-  await editObjectiveAction(page).click();
+  await (await nodeAction(page, "Edit objective")).click();
   await expect(page.getByRole("dialog", { name: `Edit objective of ${PLAN.title}` })).toBeVisible();
   await expect(objectiveField(page)).toHaveValue("");
 });
@@ -140,7 +136,7 @@ test("AC-REQ-013-02, UI-006.success (DER-26-02): the new objective shows in the 
   await openNode(page, "2.2 Embedding, Concept", "2.2 Embedding");
   const fileBefore = JSON.parse(await fsp.readFile(nodeFile(project.dir, ID.n22), "utf8"));
   const before = await checksums(project.dir);
-  await editObjectiveAction(page).click();
+  await (await nodeAction(page, "Edit objective")).click();
   // A multi-line objective: Enter is a line break in the field, not a submit.
   await objectiveField(page).fill("");
   await objectiveField(page).pressSequentially("Welches **Open-Source**-Modell?");
@@ -198,7 +194,7 @@ test("AC-REQ-013-02, UI-006.success (DER-26-02): the new objective shows in the 
 
 test("UI-006.success: Ctrl+Enter saves an empty objective; the block shows No objective.", async ({ page }) => {
   await openNode(page, "2.2 Embedding, Concept", "2.2 Embedding");
-  await editObjectiveAction(page).click();
+  await (await nodeAction(page, "Edit objective")).click();
   await objectiveField(page).fill("");
   await page.keyboard.press("Control+Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
