@@ -217,9 +217,10 @@ test("DER-21-02 (UI-003 tree row): a collapsed node shows +n next to the status 
   await treeRow(page, ROOT).getByRole("button", { name: `Collapse ${ROOT}` }).click();
   await expect(treeRow(page, `${ROOT}, +7`)).toBeVisible();
   await expect(tree(page).getByRole("row")).toHaveCount(1);
-  // The tooltip has no "+n" (TechSpec 2.16): only the status word.
+  // The tooltip has no "+n" (TechSpec 2.16): the status word, with the full title before it when the title is cut off
+  // in the 260 px tree area (TechSpec 2.19).
   await tree(page).focus();
-  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("No result yet");
+  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText(/^(Eigenes produktives RAG · )?No result yet$/);
   await expectNoAxeViolations(page);
 
   // Expanded rows have no "+n".

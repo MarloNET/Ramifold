@@ -1,24 +1,46 @@
 import type { ReactNode } from "react";
-import { Button } from "react-aria-components";
-import { Icon } from "../../components/Icon";
+import { Button, Menu, MenuItem, MenuTrigger, Popover, Separator } from "react-aria-components";
+import { Icon, type IconName } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { messages } from "../../text/messages";
+import { ObjectiveSection } from "./ObjectiveSection";
 
-// Node header of UI-003 (TechSpec 2.16, 4.3): "<number> <title>" as the h1 of the page; the title wraps over several
-// lines. The root has no number. Right of it the icon row of the node actions in the order Rename, Edit objective,
-// Add child, Move up, Move down, then, after a separator line, "Delete" as a red text button with symbol `delete`;
-// "Rename", "Edit objective" and "Add child" (also at the root) open UI-006 in their mode. "Move up"/"Move down" are
-// not shown at the root and are disabled (`aria-disabled`, focusable) at the first or last child (UI-003.disabled).
-// "Delete" is not shown at the root (AC-REQ-015-04) and opens UI-007. `titleAction` stands right next to the title
-// ("Back to node" / "Show suggestions (n)" of UI-005). While the plan is read-only (TechSpec 2.12) all node actions are
-// `aria-disabled` and stay focusable; pressing does nothing.
+// Node header of UI-003 at the top of the chat column (TechSpec 2.19 "Knotenkopf", 4.3): "<number> <title>" exactly
+// once as the h1 of the page, at most two lines, the full title in the tooltip; the root has no number. Below it the
+// objective in one line with "more"/"less" (ObjectiveSection). Right of it "Add child" (text and symbol `add-child`,
+// opens UI-006) and "More actions" (icon button `more-actions`, React Aria `MenuTrigger`/`Menu`) with Rename, Edit
+// objective, Move up, Move down, a separator and "Delete node …" (red, `delete`; not at the root, AC-REQ-015-04).
+// "Move up" at the first and "Move down" at the last child are `disabledKeys`; at the root, the only node of its
+// level, both are. After an entry the menu closes and the focus goes back to "More actions" (React Aria). `titleAction`
+// stands right next to the title ("Back to node" / "Show suggestions (n)" of UI-005). While the plan is read-only
+// (TechSpec 2.12) or Ramifold has stopped, "Add child" is `aria-disabled` and stays focusable, and every entry of the
+// menu is disabled; the menu itself still opens.
 
 /** Place of the node among its siblings; null for the root. */
 export type NodeHeaderMove = { canMoveUp: boolean; canMoveDown: boolean; onMove: (direction: "up" | "down") => void };
 
+export type NodeMenuKey = "rename" | "edit-objective" | "move-up" | "move-down" | "delete";
+
+const MENU_ENTRIES: readonly { key: NodeMenuKey; icon: IconName; label: string }[] = [
+  { key: "rename", icon: "rename", label: messages["UI-003.rename"] },
+  { key: "edit-objective", icon: "edit-objective", label: messages["UI-003.editObjective"] },
+  { key: "move-up", icon: "move-up", label: messages["UI-003.moveUp"] },
+  { key: "move-down", icon: "move-down", label: messages["UI-003.moveDown"] },
+];
+
+/** Entries of the ⋯ menu that are disabled (TechSpec 2.19 "Knotenkopf"). */
+export function nodeMenuDisabledKeys(move: NodeHeaderMove | null, readOnly: boolean): NodeMenuKey[] {
+  if (readOnly) return ["rename", "edit-objective", "move-up", "move-down", "delete"];
+  const keys: NodeMenuKey[] = [];
+  if (move === null || !move.canMoveUp) keys.push("move-up");
+  if (move === null || !move.canMoveDown) keys.push("move-down");
+  return keys;
+}
+
 export function NodeHeader(props: {
   number: string | null;
   title: string;
+  objective: string;
   onRename: () => void;
   onEditObjective: () => void;
   onAddChild: () => void;
@@ -27,46 +49,61 @@ export function NodeHeader(props: {
   onDelete: (() => void) | null;
   /** A text button next to the title, or nothing. */
   titleAction?: ReactNode;
-  /** The plan is read-only: every action is disabled. */
+  /** The plan is read-only (or Ramifold has stopped): every action is disabled. */
   readOnly?: boolean;
 }) {
-  const { number, title, onRename, onEditObjective, onAddChild, move, onDelete, titleAction, readOnly = false } = props;
+  const { number, title, objective, onRename, onEditObjective, onAddChild, move, onDelete, titleAction, readOnly = false } = props;
+  const fullTitle = number === null ? title : `${number} ${title}`;
+  const onAction = (key: NodeMenuKey) => {
+    if (key === "rename") onRename();
+    else if (key === "edit-objective") onEditObjective();
+    else if (key === "move-up") move?.onMove("up");
+    else if (key === "move-down") move?.onMove("down");
+    else onDelete?.();
+  };
   return (
     <header className="node-header">
-      <h1 className="node-header__title">
-        {number !== null && <span className="node-header__number">{number} </span>}
-        {title}
-      </h1>
-      {titleAction}
-      <div className="node-header__actions">
-        <IconButton icon="rename" label={messages["UI-003.rename"]} onPress={onRename} isDisabled={readOnly} />
-        <IconButton icon="edit-objective" label={messages["UI-003.editObjective"]} onPress={onEditObjective} isDisabled={readOnly} />
-        <IconButton icon="add-child" label={messages["UI-003.addChild"]} onPress={onAddChild} isDisabled={readOnly} />
-        {move !== null && (
-          <>
-            <IconButton
-              icon="move-up"
-              label={messages["UI-003.moveUp"]}
-              onPress={() => move.onMove("up")}
-              isDisabled={readOnly || !move.canMoveUp}
-            />
-            <IconButton
-              icon="move-down"
-              label={messages["UI-003.moveDown"]}
-              onPress={() => move.onMove("down")}
-              isDisabled={readOnly || !move.canMoveDown}
-            />
-          </>
-        )}
-      </div>
-      {onDelete !== null && (
-        <div className="node-header__delete">
-          <Button className="button button--danger-text" aria-disabled={readOnly || undefined} onPress={() => !readOnly && onDelete()}>
-            <Icon name="delete" />
-            {messages["UI-003.delete"]}
-          </Button>
+      <div className="node-header__main">
+        <div className="node-header__title-row">
+          <h1 className="node-header__title" title={fullTitle}>
+            {number !== null && <span className="node-header__number">{number} </span>}
+            {title}
+          </h1>
+          {titleAction}
         </div>
-      )}
+        <ObjectiveSection objective={objective} />
+      </div>
+      <div className="node-header__actions">
+        <Button className="button" aria-disabled={readOnly || undefined} onPress={() => !readOnly && onAddChild()}>
+          <Icon name="add-child" />
+          {messages["UI-003.addChild"]}
+        </Button>
+        <MenuTrigger>
+          <IconButton icon="more-actions" label={messages["UI-003.moreActions"]} />
+          <Popover className="menu-popover" placement="bottom end">
+            <Menu<object>
+              className="menu"
+              aria-label={messages["UI-003.moreActions"]}
+              disabledKeys={nodeMenuDisabledKeys(move, readOnly)}
+              onAction={(key) => onAction(key as NodeMenuKey)}
+            >
+              {MENU_ENTRIES.map((entry) => (
+                <MenuItem key={entry.key} id={entry.key} className="menu__item" textValue={entry.label}>
+                  <Icon name={entry.icon} />
+                  {entry.label}
+                </MenuItem>
+              ))}
+              {onDelete !== null && <Separator className="menu__separator" />}
+              {onDelete !== null && (
+                <MenuItem id="delete" className="menu__item menu__item--danger" textValue={messages["UI-003.deleteNode"]}>
+                  <Icon name="delete" />
+                  {messages["UI-003.deleteNode"]}
+                </MenuItem>
+              )}
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      </div>
     </header>
   );
 }

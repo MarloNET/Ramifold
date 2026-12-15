@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, nodeAction, ramifoldTest } from "./fixtures";
 
 // Requesting, checking and showing sub-item suggestions (task #124, story #53): UI-005 default, loading, error and
 // inputs, "Suggest sub-items" below the chat input of UI-003, UI-009 before the first request.
@@ -254,7 +254,7 @@ test("UI-005.error (N-28): accepting on a node deleted in another window shows M
   const other = await otherContext.newPage();
   try {
     await openRetrieval(other);
-    await other.getByRole("button", { name: "Delete", exact: true }).click();
+    await (await nodeAction(other, "Delete node …")).click();
     await other.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
     await expect(other.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
 

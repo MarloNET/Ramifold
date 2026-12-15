@@ -93,6 +93,17 @@ async function tabTo(page: Page, target: Locator, key: "Tab" | "Shift+Tab" = "Ta
   throw new Error(`${target} not reached with ${key}`);
 }
 
+/** Tabs to "More actions" of the node header, opens the ⋯ menu with Enter, moves to the entry with the arrow keys and
+ * presses Enter (TechSpec 2.19 "Knotenkopf"). */
+async function openNodeMenuItem(page: Page, name: string) {
+  await tabTo(page, button(page, "More actions"));
+  await page.keyboard.press("Enter");
+  const item = page.getByRole("menuitem", { name, exact: true });
+  for (let presses = 0; presses < 6 && !(await isFocused(item)); presses++) await page.keyboard.press("ArrowDown");
+  await expect(item).toBeFocused();
+  await page.keyboard.press("Enter");
+}
+
 /** Moves the focus in the tree with the arrow keys to the row and opens it with Enter. */
 async function openWithKeyboard(page: Page, row: string, title: string, key: "ArrowDown" | "ArrowUp" = "ArrowDown") {
   await tabTo(page, tree(page).getByRole("row"));
@@ -164,8 +175,7 @@ for (const viewport of VIEWPORTS) {
 
         // Rename and edit the objective of 2.1.
         await openWithKeyboard(page, "2.1 Quellen, No result yet", "2.1 Quellen");
-        await tabTo(page, button(page, "Rename"));
-        await page.keyboard.press("Enter");
+        await openNodeMenuItem(page, "Rename");
         await tabTo(page, dialog(page).getByRole("textbox", { name: "Title (required)" }));
         await page.keyboard.press("ControlOrMeta+a");
         await page.keyboard.type("Quellen inventarisieren");
@@ -173,21 +183,21 @@ for (const viewport of VIEWPORTS) {
         await tabTo(page, button(dialog(page), "Save title"));
         await page.keyboard.press("Enter");
         await expect(heading(page, "2.1 Quellen inventarisieren")).toBeVisible();
-        await tabTo(page, button(page, "Edit objective"));
-        await page.keyboard.press("Enter");
+        await openNodeMenuItem(page, "Edit objective");
         await tabTo(page, dialog(page).getByRole("textbox", { name: "Objective" }));
         await page.keyboard.type("Alle Quellen auflisten.");
         await tabTo(page, button(dialog(page), "Save objective"));
         await page.keyboard.press("Enter");
         await expect(page.getByRole("region", { name: "Objective" })).toContainText("Alle Quellen auflisten.");
 
-        // Move 2 Datenquellen up; the focus stays on the action.
+        // Move 2 Datenquellen up; the focus goes to More actions.
         await openWithKeyboard(page, "2 Datenquellen, No result yet", "2 Datenquellen", "ArrowUp");
-        await tabTo(page, button(page, "Move up"));
-        await page.keyboard.press("Enter");
+        await openNodeMenuItem(page, "Move up");
         await expect(page.getByRole("status").filter({ hasText: "Moved to position 1" })).toBeVisible();
         await expect(heading(page, "1 Datenquellen")).toBeVisible();
-        await expect(button(page, "Move up")).toBeFocused();
+        await expect(button(page, "More actions")).toBeFocused();
+        // The tooltip of the focused icon button lies outside the landmarks (axe "region"); Esc closes it.
+        await page.keyboard.press("Escape");
         await checkView(page, "UI-003.disabled (Move up at the first child)");
 
         // Collapse and expand 1 Datenquellen with ← and →.
@@ -200,8 +210,7 @@ for (const viewport of VIEWPORTS) {
         await expect(treeRow(page, "1.1 Quellen inventarisieren, No result yet")).toBeVisible();
 
         // UI-007: delete 1 Datenquellen with its child after the warning.
-        await tabTo(page, button(page, "Delete"));
-        await page.keyboard.press("Enter");
+        await openNodeMenuItem(page, "Delete node …");
         const warning = page.getByRole("alertdialog");
         await expect(button(warning, "Cancel")).toBeFocused();
         await checkView(page, "UI-007.default");
@@ -309,7 +318,7 @@ for (const viewport of VIEWPORTS) {
         await expect(treeRow(page, "1.7 Plan verification, No result yet")).toBeVisible();
 
         // Flow 6: write the result of 1 and save it as fixed plan.
-        await tabTo(page, button(page, "Edit result"), "Shift+Tab");
+        await tabTo(page, button(page, "Edit result"));
         await page.keyboard.press("Enter");
         await tabTo(page, page.getByRole("textbox", { name: "Result (Markdown)" }));
         await page.keyboard.type("## Quellen\n\n- Confluence zuerst");
@@ -340,24 +349,26 @@ for (const viewport of VIEWPORTS) {
       test("2.4.3: in UI-003 the focus follows the reading order of the design", async ({ page }) => {
         await openPlan(page);
         await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
-        // From the last stop "Send" the focus wraps to the start of the page.
-        await tabTo(page, button(page, "Send"));
+        // From the last stop "Summarize with AI" the focus wraps to the start of the page.
+        await tabTo(page, button(page, "Summarize with AI"));
         await page.keyboard.press("Tab");
 
         const log = page.getByRole("log");
-        // Order of screen.md UI-003 "Responsive und Barrierefreiheit": header, tree, node head actions, result
-        // actions, chat history, message, Suggest sub-items, Show context, Send. Below 1024 px "Hide plan" precedes the tree.
+        // Order of screen.md UI-003 "Responsive und Barrierefreiheit" (Design 0.5): header, head of the tree area
+        // (Collapse plan; below 1024 px "Hide plan" instead), tree, node head (more, Add child, More actions), chat
+        // history, message, Suggest sub-items, Show context, Send, head of the result column.
         const expected: Locator[] = [
           page.getByRole("link", { name: "Projects" }),
           page.getByRole("banner").getByRole("link", { name: "Data notice" }),
           exportButton(page),
-          ...(viewport.width < 1024 ? [button(page, "Hide plan")] : []),
+          button(page, viewport.width < 1024 ? "Hide plan" : "Collapse plan"),
           treeRow(page, "2 Retrieval, Concept"),
-          ...["Rename", "Edit objective", "Add child", "Move up", "Move down", "Delete", "Edit result", "Summarize with AI"].map((name) => button(page, name)),
+          ...["more", "Add child", "More actions"].map((name) => button(page, name)),
           log,
           log.locator(".markdown__scroll"),
           message(page),
-          ...["Suggest sub-items", "Show context", "Send"].map((name) => button(page, name)),
+          ...["Suggest sub-items", "Show context", "Send", "Edit result", "Collapse result"].map((name) => button(page, name)),
+          button(page, "Summarize with AI"),
         ];
         let previous = -1;
         for (const element of expected) {
@@ -384,7 +395,7 @@ for (const viewport of VIEWPORTS) {
         await expect(tree(page)).toBeHidden();
         await checkView(page, "UI-003.default (plan hidden)");
         await page.keyboard.press("Tab");
-        await expect(button(page, "Rename")).toBeFocused();
+        await expect(button(page, "more")).toBeFocused();
         await page.keyboard.press("Shift+Tab");
         await page.keyboard.press("Space");
         await expect(tree(page)).toBeVisible();

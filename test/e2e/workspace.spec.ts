@@ -171,7 +171,8 @@ test("UI-003.loading (DER-19-02): Loading plan… in the tree, node area empty; 
 
   const plan = page.getByRole("complementary", { name: "Plan" });
   await expect(plan.getByText("Loading plan…")).toBeVisible();
-  await expect(page.locator("[data-icon]").filter({ visible: true })).toHaveCount(2); // only "Simulated AI" and "Export" (task #148) in the header
+  // Only "Simulated AI" and "Export" (task #148) in the header and "Collapse plan" in the head of the tree area (task #354).
+  await expect(page.locator("[data-icon]").filter({ visible: true })).toHaveCount(3);
   await expect(page.getByRole("main")).toBeEmpty();
   await expect(tree(page)).toHaveCount(0);
   await expectNoAxeViolations(page, "UI-003.loading");
@@ -341,6 +342,9 @@ test("UI-003 keyboard (DER-19-05): one tab stop, arrows, Home/End, Enter opens t
   await page.getByRole("banner").getByRole("link", { name: "Data notice" }).focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("banner").getByRole("button", { name: "Export", exact: true })).toBeFocused();
+  // Then the head of the tree area (task #354).
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Collapse plan", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(root).toBeFocused();
   await page.keyboard.press("Tab");
@@ -495,7 +499,7 @@ test.describe("UI-003 below 1024 px (DER-19-07)", () => {
     await openRag(page);
     await page.getByRole("button", { name: "Hide plan" }).click();
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByRole("button", { name: /plan/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Show|Hide) plan$/ })).toHaveCount(0);
     await expect(tree(page)).toBeVisible();
   });
 });

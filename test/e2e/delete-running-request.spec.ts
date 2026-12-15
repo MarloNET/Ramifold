@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, nodeAction, ramifoldTest } from "./fixtures";
 
 // Deleting a subtree while an AI request runs in it (task #87, story #28): AC-REQ-015-05. TechSpec 2.4 "Löschen" (1),
 // 2.6 "Ende jeder Anfrage", 2.7 "Knoten gelöscht"; fake-claude `slow_10s` (10 parts of 1 s each).
@@ -92,7 +92,7 @@ test("AC-REQ-015-05: a chat answer running in 2.1 ends when 2 is deleted and con
   await expect(treeRow(page, `${ROW_21}, AI running`)).toBeVisible();
 
   await selectNode(page, ROW_2, "2 Retrieval");
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await (await nodeAction(page, "Delete node …")).click();
   await expect(dialog(page)).toBeVisible();
   const deleted = page.waitForResponse((response) => response.request().method() === "DELETE");
   const confirmedAt = Date.now();

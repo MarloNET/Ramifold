@@ -1,15 +1,18 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { resultLockResponseSchema, type NodeDetailDto, type ResultLockDto } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
-import { resultLockedReasonOf, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
+import { resultLockedReasonOf, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
 import {
   AiRequestRunningBanner,
   Banner,
   ResultLockedBanner,
+  SaveFailedBanner,
   SummaryFailedBanner,
   type ReadOnlyNotice,
 } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
+import { IconButton } from "../../components/IconButton";
 import { MarkdownView } from "../../components/MarkdownView";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
@@ -32,12 +35,13 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // with "Review AI draft". "Summarize with AI" is the unit SummarizeAction (TechSpec 2.10 "Auslösen"): UI-009, then
 // UI-010 only if the node has an AI draft (`needsReplaceConfirmation` with `edit = null`), `409
 // replace_confirmation_required` opens UI-010 as well. A failed write of the summary request
-// (`500 save_failed`, an unexpected error) shows MSG-002 above the node head (`windowStore.saveFailure`, TechSpec 2.0);
-// "Summarize with AI" again is the retry.
+// (`500 save_failed`, an unexpected error) shows MSG-002 at the top of this section (TechSpec 2.0, 2.19); "Summarize with
+// AI" again is the retry, and the MSG-002 goes immediately before its `POST` (TechSpec 2.6).
 // Result lock between windows (TechSpec 2.5, REQ-071): "Edit result" and "Review AI draft" take the lock with
 // `POST …/result-lock` before UI-004 opens. While another window holds it (`resultLock` `other_window` when the node
 // was opened, or `409 result_locked` `other_window` from taking it with an older view, UI-004.permission), the section
-// is in state UI-003.permission: the info banner MSG-011 with "Check again" at the top, beside the status pill the lock
+// is in state UI-003.permission: the info banner MSG-011 with "Check again" in the banner strip of the workspace
+// (`bannerStrip`, TechSpec 2.19 "Aufbau", K-01; without one at the top of the section), beside the status pill the lock
 // with "being edited in another window", and "Edit result" and "Summarize with AI" `aria-disabled` and described by that
 // text; the saved result stays readable, title and objective stay editable (A-UX-05). An AI draft of the node shows
 // below the saved result, read-only, with the UI-004 notice "AI draft, not saved yet" (AC-REQ-071-08, DER-62-06); the
@@ -49,6 +53,8 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // `409 result_locked` is a view from during the request, so once no summary of the node runs any more the section
 // checks the lock anew (TechSpec 2.10 "Ende": unchanged and editable again after a failed or stopped summary). An
 // unexpected error while taking the lock shows MSG-002 like a failed write (TechSpec 2.0).
+// "Collapse result" (`column-right`, `aria-expanded`) in the head narrows the result area to 44 px (`onCollapse` of
+// WorkspaceLayout, TechSpec 2.19 "Eingeklappt"); it needs no server and stays usable in every state.
 // MSG-003 (REQ-069, TechSpec 2.7 UI-003.disabled, 2.10 "Auslösen" step 1): activating the disabled "Summarize with AI"
 // while an AI request of the instance runs, also a summary of this node, sends nothing and shows the warning banner
 // "AI request running in <Nr> <Titel>. Your request was not sent." at the top of the section, as does `409
@@ -77,6 +83,10 @@ export function ResultSection(props: {
   summaryFailure?: CauseCode | null;
   /** MSG-005 while the plan is read-only, null otherwise. */
   readOnly?: ReadOnlyNotice | null;
+  /** "Collapse result" in the head; without it the head has no such button. */
+  onCollapse?: () => void;
+  /** The banner strip of the workspace for MSG-011; null: MSG-011 at the top of the section. */
+  bannerStrip?: HTMLElement | null;
 }) {
   const {
     api,
@@ -92,10 +102,19 @@ export function ResultSection(props: {
     editResultRef,
     summaryFailure = null,
     readOnly = null,
+    onCollapse,
+    bannerStrip = null,
   } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const serverDown = useServerDown();
   const rejection = useSummarizeRejection(node.id);
+  // MSG-002 of a write of this section, for the node it happened in.
+  const [saveFailure, setSaveFailure] = useState<{ nodeId: string; cause: SaveFailureCause } | null>(null);
+  useEffect(() => setSaveFailure(null), [node.id]);
+  const failed = (error: unknown) => {
+    const cause = saveFailureCauseOf(error);
+    if (cause !== null) setSaveFailure({ nodeId: node.id, cause });
+  };
   // Guards against a second lock request before the answer to the first (double click).
   const requestingRef = useRef(false);
   // The lock as this window last checked it ("Check again", `409 result_locked`), valid while the node detail still has
@@ -137,13 +156,13 @@ export function ResultSection(props: {
     if (requestingRef.current || serverDown) return;
     requestingRef.current = true;
     windowStore.setSaveFailure(null);
+    setSaveFailure(null);
     try {
       await api.post(lockUrl, resultLockResponseSchema, {});
       open();
     } catch (error) {
       checkLocked(error);
-      const cause = saveFailureCauseOf(error);
-      if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
+      failed(error);
     } finally {
       requestingRef.current = false;
     }
@@ -168,15 +187,17 @@ export function ResultSection(props: {
   /** Other failures of "Summarize with AI" (TechSpec 2.10 "Auslösen" step 6): MSG-011 or MSG-002. */
   const summarizeFailed = (error: unknown) => {
     checkLocked(error);
-    const cause = saveFailureCauseOf(error);
-    if (cause !== null) windowStore.setSaveFailure({ planId, nodeId: node.id, cause });
+    failed(error);
   };
 
+  const lockedBanner = <ResultLockedBanner disabled={serverDown} onCheckAgain={() => void checkAgain()} />;
+
   return (
-    <section className="node-section" aria-labelledby="result-heading">
+    <section className="node-section result-section" aria-labelledby="result-heading">
       {rejection !== null && <AiRequestRunningBanner {...rejection} />}
+      {saveFailure?.nodeId === node.id && <SaveFailedBanner cause={saveFailure.cause} />}
       {summaryFailure !== null && <SummaryFailedBanner cause={summaryFailure} />}
-      {otherWindow && <ResultLockedBanner disabled={serverDown} onCheckAgain={() => void checkAgain()} />}
+      {otherWindow && (bannerStrip === null ? lockedBanner : createPortal(lockedBanner, bannerStrip))}
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}
       {aiDraft !== null && lock === "free" && (
         <Banner variant="info">
@@ -213,18 +234,9 @@ export function ResultSection(props: {
             <Icon name="edit-result" />
             {messages["UI-003.editResult"]}
           </button>
-          <SummarizeAction
-            api={api}
-            planId={planId}
-            node={node}
-            aiDraft={aiDraft}
-            view="UI-003"
-            readOnly={readOnly}
-            disabled={editDisabled}
-            describedBy={otherWindow ? lockNoteId : undefined}
-            onRequested={onSummaryRequested}
-            onFailed={summarizeFailed}
-          />
+          {onCollapse !== undefined && (
+            <IconButton icon="column-right" label={messages["UI-003.collapseResult"]} ariaExpanded onPress={onCollapse} />
+          )}
         </div>
       </div>
       {summaryRunning && !serverDown && (
@@ -248,6 +260,22 @@ export function ResultSection(props: {
           </div>
         </div>
       )}
+      {/* Below the result text, last in the tab order of the column (screen.md UI-003, Design 0.5). */}
+      <div className="result-section__footer">
+        <SummarizeAction
+          api={api}
+          planId={planId}
+          node={node}
+          aiDraft={aiDraft}
+          view="UI-003"
+          readOnly={readOnly}
+          disabled={editDisabled}
+          describedBy={otherWindow ? lockNoteId : undefined}
+          onOwnRequestSubmitting={() => setSaveFailure(null)}
+          onRequested={onSummaryRequested}
+          onFailed={summarizeFailed}
+        />
+      </div>
     </section>
   );
 }

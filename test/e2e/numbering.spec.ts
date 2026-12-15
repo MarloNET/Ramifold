@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, nodeAction, ramifoldTest as test } from "./fixtures";
 
 // Numbering by position (REQ-008) in the tree row and the node header of UI-003; TechSpec 2.4 "Baumregeln" (TreeModel);
 // story #22 (AC-REQ-008-01, AC-REQ-008-02), task #79.
@@ -118,7 +118,7 @@ test("AC-REQ-008-02: after deleting node 2 of 1, 2, 3 the former node 3 has the 
   expect(await headerOf(page, "Evaluation")).toEqual([["3 "], "3 Evaluation"]);
 
   expect(await headerOf(page, "Retrieval")).toEqual([["2 "], "2 Retrieval"]);
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await (await nodeAction(page, "Delete node …")).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 

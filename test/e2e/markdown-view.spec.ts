@@ -73,6 +73,8 @@ async function openNode(page: Page) {
   await page.goto(`/plans/${PLAN}`);
   await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "1 Embedding-Modell, Concept", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 Embedding-Modell");
+  // The objective shows one line until "more" expands it in place (TechSpec 2.19 "Knotenkopf").
+  await page.getByRole("button", { name: "more", exact: true }).click();
 }
 
 const objective = (page: Page) => page.getByRole("main").getByRole("region", { name: "Objective" });
@@ -128,7 +130,7 @@ test.describe("formatted elements", () => {
     await openNode(page);
     await expectAllElementsFormatted(result(page));
     await expectAllElementsFormatted(objective(page));
-    await page.getByRole("main").evaluate((e) => e.scrollTo({ top: 0 }));
+    await page.locator(".workspace__chat-scroll").evaluate((e) => e.scrollTo({ top: 0 }));
     await attachScreenshot(page, "UI-003.default-markdown-objective-result");
     await expectNoAxeViolations(page);
   });
@@ -244,7 +246,7 @@ test.describe("links, wide tables and code blocks", () => {
     // Neither the node area nor the window scroll sideways.
     expect(await main.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    await page.getByRole("main").evaluate((e) => e.scrollTo({ top: 0 }));
+    await page.locator(".workspace__chat-scroll").evaluate((e) => e.scrollTo({ top: 0 }));
     await attachScreenshot(page, "UI-003.default-markdown-scroll");
     await expectNoAxeViolations(page);
   });

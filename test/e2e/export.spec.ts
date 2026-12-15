@@ -111,6 +111,8 @@ test("UI-003.success, AC-REQ-049-01, DER-66-01: Export writes PLAN.md and shows 
   const banner = exportedBanner(page);
   await expect(banner).toBeVisible();
   await expect(banner.locator(".banner__text span")).toHaveText(MSG_010);
+  // In the banner strip above the three columns (TechSpec 2.19 "Aufbau", DER-353-02).
+  await expect(page.locator(".banner-strip").getByRole("status").filter({ hasText: "Exported to" })).toBeVisible();
   await expect(banner).toHaveAttribute("data-variant", "success");
   await expect(banner.locator("[data-icon]")).toHaveCount(0);
   await expect(banner.getByRole("button", { name: "Dismiss" })).toBeVisible();
@@ -260,7 +262,7 @@ test.describe("export errors (task #149)", () => {
 
   const MSG_002_NO_PERMISSION =
     "Your change was not saved. Cause: Ramifold has no permission to write to the project folder. Your input is still here; you can try again.";
-  const nodeArea = (page: Page) => page.locator(".workspace__node");
+  const bannerStrip = (page: Page) => page.locator(".banner-strip");
   const errorLog = (projectFolder: string) => fsp.readFile(path.join(projectFolder, ".ramifold", "local", "errors.log"), "utf8").catch(() => "");
 
   /** Makes every folder of the Ramifold area read-only; the returned function removes the write protection again. */
@@ -274,7 +276,7 @@ test.describe("export errors (task #149)", () => {
     };
   }
 
-  test("UI-003.error, AC-REQ-049-04, DER-66-03: Export into a read-only Ramifold area shows MSG-002 with its cause above the node head; the existing PLAN.md stays byte-identical", async ({
+  test("UI-003.error, AC-REQ-049-04, DER-66-03: Export into a read-only Ramifold area shows MSG-002 with its cause in the banner strip; the existing PLAN.md stays byte-identical", async ({
     page,
     project,
   }) => {
@@ -291,11 +293,11 @@ test.describe("export errors (task #149)", () => {
       await exportButton(page).click();
       expect((await answer).status()).toBe(500);
 
-      const banner = nodeArea(page).getByRole("alert");
+      const banner = bannerStrip(page).getByRole("alert");
       await expect(banner).toHaveText(MSG_002_NO_PERMISSION);
       await expect(banner).toHaveAttribute("data-variant", "error");
       await expect(banner.locator("[data-icon]")).toHaveAttribute("data-icon", "error");
-      // Above the node head: before the heading of the node in the node area.
+      // In the banner strip (TechSpec 2.19 "Aufbau", DER-353-02): before the heading of the node.
       await expect(heading(page)).toHaveText(PLAN.title);
       expect(await banner.evaluate((el) => Boolean(el.compareDocumentPosition(document.querySelector("h1")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
       await expect(exportedBanner(page)).toHaveCount(0);
@@ -309,7 +311,7 @@ test.describe("export errors (task #149)", () => {
 
     // Exporting again after the protection is removed is the retry: MSG-002 goes, MSG-010 comes.
     await exportNow(page);
-    await expect(nodeArea(page).getByRole("alert")).toHaveCount(0);
+    await expect(bannerStrip(page).getByRole("alert")).toHaveCount(0);
     await expect(exportedBanner(page)).toBeVisible();
   });
 
@@ -328,7 +330,7 @@ test.describe("export errors (task #149)", () => {
     await exportButton(page).click();
     expect((await answer).status()).toBe(409);
 
-    const banner = nodeArea(page).getByRole("alert");
+    const banner = bannerStrip(page).getByRole("alert");
     await expect(banner).toContainText(`"${PLAN.title}" was changed outside Ramifold.`);
     await expect(banner).not.toContainText("Affected:");
     await expect(banner).not.toContainText("Your change was not saved.");
