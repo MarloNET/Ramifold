@@ -139,6 +139,7 @@ export function NodeFormDialog(props: {
   return (
     <ModalDialog
       title={DIALOG_TITLE[kind](node.number, node.title)}
+      size="m"
       showClose
       onClose={() => !savingRef.current && onClose()}
       banner={
