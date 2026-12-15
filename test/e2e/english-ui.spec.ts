@@ -349,7 +349,8 @@ test.describe("AI requests", () => {
         await expect(answers).toHaveCount(index + 1, { timeout: 15_000 });
         await expect(button(page, "Stop")).toHaveCount(0, { timeout: 15_000 });
       }
-      // Hang limit (TechSpec 4.1 N-30 (a)): after the end the answer with MSG-008 is gone until the node is reloaded (bug #388).
+      // Hang limit (TechSpec 4.1 N-30 (a)): MSG-008 comes with the answer of the node reloaded after the end; the answer
+      // loaded while the run started may not carry `sessionRebuilt` yet.
       await expect(page.getByRole("log").getByText("Session was rebuilt from the saved chat history.", { exact: true })).toBeVisible({ timeout: 15_000 });
       await collect(page);
       await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
