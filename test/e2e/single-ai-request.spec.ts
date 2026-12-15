@@ -240,6 +240,7 @@ for (const end of ["complete", "error"] as const) {
     await expectWarningBanner(other, MSG_003_MESSAGE);
 
     // The end: the mark goes in window B, and Send is active again.
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(treeRow(other, ROW_22)).toBeVisible({ timeout: 20_000 });
     await expect(sendButton(other)).not.toHaveAttribute("aria-disabled", "true");
     const accepted = other.waitForResponse((response) => response.url().endsWith("/chat/messages"));
@@ -248,7 +249,7 @@ for (const end of ["complete", "error"] as const) {
     await expect(msg003(other)).toHaveCount(0);
     await expect(message(other)).toHaveValue("");
 
-    await expect(chatMessages(other).nth(1)).toContainText(DEMO_LINE, { timeout: 20_000 });
+    await expect(chatMessages(other).nth(1)).toContainText(DEMO_LINE);
     await expect(chatMessages(other).first()).toContainText(QUESTION_31);
     const runs = await records(project.dir);
     expect(runs).toHaveLength(2);

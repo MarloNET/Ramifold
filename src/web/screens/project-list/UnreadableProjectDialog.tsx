@@ -20,6 +20,7 @@ export function UnreadableProjectDialog(props: UnreadableProjectInfo & { onClose
   return (
     <ModalDialog
       title={title === null ? messages["UI-011.titleUntitled"] : messages["UI-011.title"](title)}
+      size="m"
       headIcon={{ icon: "error", tone: "error" }}
       onClose={onClose}
       footer={

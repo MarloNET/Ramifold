@@ -54,7 +54,7 @@ test("UI-003.running and UI-003.aborted: Stop keeps the shown part, marks it abo
   const { requestId } = await (await firstStarted).json() as { requestId: string };
   const answer = page.getByRole("log").locator('.chat-message[data-sender="ai"]');
   await expect(answer).toContainText("AI request running in Stop test");
-  await expect(answer).toContainText("Simulated answer", { timeout: 8_000 });
+  await expect(answer).toContainText("Simulated answer");
   await expect(answer.getByRole("button", { name: "Stop" })).toBeVisible();
   await expect(other.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await expectAccessible(page);

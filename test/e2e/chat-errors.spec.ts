@@ -130,7 +130,7 @@ test("UI-003.error AC-REQ-028-01, DER-47-01: network after 2 of 5 parts — the 
 
   const answer = chatMessages(page).nth(1);
   const mark = answer.locator('.status-badge[data-kind="incomplete"]');
-  await expect(mark).toHaveText("incomplete – There is no connection to the AI provider.", { timeout: 10_000 });
+  await expect(mark).toHaveText("incomplete – There is no connection to the AI provider.");
   await expect(mark.locator('[data-icon="error"]')).toHaveCount(1);
   await expect(chatMessages(page).first()).toContainText(QUESTION);
   await expect(answer.getByRole("heading", { name: DEMO_HEADING })).toBeVisible();
@@ -158,7 +158,7 @@ for (const [first, cause] of [
       await send(page);
 
       const answer = chatMessages(page).nth(1);
-      await expect(answer.locator('.status-badge[data-kind="incomplete"]')).toHaveText(`incomplete – ${cause}`, { timeout: 10_000 });
+      await expect(answer.locator('.status-badge[data-kind="incomplete"]')).toHaveText(`incomplete – ${cause}`);
       await expect(answer.locator(".markdown")).toHaveCount(0);
       await expect(chatMessages(page).first()).toContainText(QUESTION);
       await expect(warningBanner(page)).toHaveText(MSG_007(cause));
@@ -174,11 +174,11 @@ test("UI-003 Send again DER-47-02: the same question again without a copy; the i
   await seed(project.dir);
   await openEmbedding(page);
   await send(page);
-  await expect(sendAgain(page)).toBeVisible({ timeout: 10_000 });
+  await expect(sendAgain(page)).toBeVisible();
 
   await sendAgain(page).click();
   await expect(chatMessages(page)).toHaveCount(3);
-  await expect(chatMessages(page).nth(2)).toContainText(DEMO_LAST, { timeout: 10_000 });
+  await expect(chatMessages(page).nth(2)).toContainText(DEMO_LAST);
   await expect(chatMessages(page).filter({ hasText: QUESTION })).toHaveCount(1);
   await expect(chatMessages(page).nth(1).locator('.status-badge[data-kind="incomplete"]')).toBeVisible();
   await expect(chatMessages(page).nth(2).locator(".status-badge")).toHaveCount(0);
@@ -190,7 +190,7 @@ test("UI-003 Send again DER-47-02: the same question again without a copy; the i
   // A later question makes the incomplete answer no longer the latest: no Send again.
   await message(page).fill("Und welches ist am günstigsten?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(chatMessages(page)).toHaveCount(5, { timeout: 10_000 });
+  await expect(chatMessages(page)).toHaveCount(5);
   await expect(sendAgain(page)).toHaveCount(0);
 });
 
@@ -239,7 +239,7 @@ test.describe(() => {
     await dataNotice(page).getByRole("button", { name: "Continue" }).click();
     await expect(dataNotice(page)).toHaveCount(0);
     // The first request of the instance ends with usage_limit: a further incomplete answer below the first one.
-    await expect(chatMessages(page)).toHaveCount(3, { timeout: 10_000 });
+    await expect(chatMessages(page)).toHaveCount(3);
     expect(resends).toEqual([JSON.stringify({ messageId: RAG.question })]);
     await expect(chatMessages(page).nth(2).locator('.status-badge[data-kind="incomplete"]')).toHaveText(
       "incomplete – The usage limit of the AI provider was reached.",

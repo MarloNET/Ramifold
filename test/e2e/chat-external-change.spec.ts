@@ -139,6 +139,7 @@ test("AC-REQ-074-05, DER-64-02 (UI-003 read-only, MSG-012): a change by hand dur
   const afterChange = await checksums(planDir(project));
 
   // The answer arrives in full (slow_10s) and the run ends.
+  // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
   await expect(log.getByRole("status")).toHaveCount(0, { timeout: 20_000 });
   const answer = log.locator('.chat-message[data-sender="ai"]');
   await expect(answer).toHaveCount(1);

@@ -99,7 +99,7 @@ function recordRequests(page: Page): string[] {
 const treeRows = (page: Page) => tree(page).getByRole("row").allTextContents();
 
 async function expectDemoCards(page: Page) {
-  await expect(cards(page)).toHaveCount(3, { timeout: 10_000 });
+  await expect(cards(page)).toHaveCount(3);
   for (const [index, suggestion] of DEMO.entries()) {
     await expect(titleField(page, index + 1)).toHaveValue(suggestion.title);
     await expect(objectiveField(page, index + 1)).toHaveValue(suggestion.objective);
@@ -115,7 +115,7 @@ test("AC-REQ-037-01, DER-53-01 (UI-005.default): three suggestions with title an
   const rowsBefore = await treeRows(page);
   await suggestButton(page).click();
 
-  await expect(panel(page).getByRole("heading", { name: "Suggested sub-items" })).toBeVisible({ timeout: 10_000 });
+  await expect(panel(page).getByRole("heading", { name: "Suggested sub-items" })).toBeVisible();
   await expect(panel(page)).toContainText("3 suggestions from the AI. Nothing is added to the plan until you accept.");
   await expectDemoCards(page);
   // Tab order (screen.md): the head actions "Discard all" and "Accept all" before the cards; per card title,
@@ -170,7 +170,7 @@ test("DER-53-05 (UI-005.loading): while the request runs the node shows its stat
   await expectNoAxeViolations(page);
 
   await stop.click();
-  await expect(running(page)).toHaveCount(0, { timeout: 10_000 });
+  await expect(running(page)).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(panel(page)).toHaveCount(0);
 });
@@ -179,8 +179,6 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
   page,
   project,
 }) => {
-  // Five AI runs and three axe scans: the default 30 s leave too little reserve on a loaded CI host (#310).
-  test.setTimeout(60_000);
   await seed(project.dir);
   await openRetrieval(page);
   const rowsBefore = await treeRows(page);
@@ -198,7 +196,7 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
     await useScenario(project.dir, scenario);
     await suggestButton(page).click();
     const warning = page.getByRole("alert").filter({ hasText: "The AI returned no usable suggestions. The plan is unchanged. Try again." });
-    await expect(warning).toBeVisible({ timeout: 10_000 });
+    await expect(warning).toBeVisible();
     await expect(warning).toHaveAttribute("data-variant", "warn");
     await expect(warning.locator("[data-icon]")).toHaveAttribute("data-icon", "warning");
     await expect(panel(page)).toHaveCount(0);
@@ -213,7 +211,7 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
   const failed = page
     .getByRole("alert")
     .filter({ hasText: "The AI request failed. Cause: The usage limit of the AI provider was reached. The plan is unchanged. Try again." });
-  await expect(failed).toBeVisible({ timeout: 10_000 });
+  await expect(failed).toBeVisible();
   await expect(failed).toHaveAttribute("data-variant", "error");
   await expect(failed.locator("[data-icon]")).toHaveAttribute("data-icon", "error");
   await expect(page.getByRole("button", { name: "Send again" })).toHaveCount(0);
@@ -225,7 +223,7 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
     page
       .getByRole("alert")
       .filter({ hasText: 'The AI request failed. Cause: Claude Code is not signed in. The plan is unchanged. Open a terminal, run "claude" and sign in, then try again.' }),
-  ).toBeVisible({ timeout: 10_000 });
+  ).toBeVisible();
   await expect(running(page)).toHaveCount(0);
   expect(await treeRows(page)).toEqual(rowsBefore);
 
@@ -292,7 +290,7 @@ test("DER-53-03 (UI-005 inputs, KL-05): a new request discards the open suggesti
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Stop" }).click();
-  await expect(running(page)).toHaveCount(0, { timeout: 10_000 });
+  await expect(running(page)).toHaveCount(0);
 
   await useScenario(project.dir, "demo");
   await suggestButton(page).click();

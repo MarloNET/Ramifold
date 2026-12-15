@@ -88,7 +88,7 @@ test("AC-REQ-041-03, DER-57-03 (UI-003.error): provider_error shows MSG-016 with
   await summarize(page).click();
 
   const banner = msg016(page, "The AI provider reported an error. Your draft and the saved result are unchanged. Try again.");
-  await expect(banner).toBeVisible({ timeout: 10_000 });
+  await expect(banner).toBeVisible();
   await expect(banner).toHaveAttribute("data-variant", "error");
   await expect(banner.locator("[data-icon]")).toHaveAttribute("data-icon", "error");
   await expect(page.getByRole("alert")).toHaveCount(1);
@@ -116,14 +116,14 @@ test("DER-57-03 (UI-003.error): not signed in shows the step to sign in instead 
   await summarize(page).click();
   await expect(
     msg016(page, 'Claude Code is not signed in. Your draft and the saved result are unchanged. Open a terminal, run "claude" and sign in, then try again.'),
-  ).toBeVisible({ timeout: 10_000 });
+  ).toBeVisible();
   await expect(page.getByRole("alert")).not.toContainText("Try again.");
   await expectNoAxeViolations(page);
 
   await useScenario(project.dir, "summary_empty");
   await summarize(page).click();
   const unusable = msg016(page, "The AI answer was not in the expected format. Your draft and the saved result are unchanged. Try again.");
-  await expect(unusable).toBeVisible({ timeout: 10_000 });
+  await expect(unusable).toBeVisible();
   await expect(unusable).toHaveAttribute("data-variant", "error");
   await expect(unusable.locator("[data-icon]")).toHaveAttribute("data-icon", "error");
   await expect(page.getByRole("alert")).toHaveCount(1);
@@ -133,7 +133,7 @@ test("DER-57-03 (UI-003.error): not signed in shows the step to sign in instead 
   // A new request removes the banner; its draft opens in UI-004.
   await useScenario(project.dir, "demo");
   await summarize(page).click();
-  await expect(page.getByRole("textbox", { name: "Result (Markdown)" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("textbox", { name: "Result (Markdown)" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -142,9 +142,7 @@ test("DER-57-03: another node hides the banner of the failed summary", async ({ 
   await openRetrieval(page);
   await useScenario(project.dir, "usage_limit");
   await summarize(page).click();
-  await expect(msg016(page, "The usage limit of the AI provider was reached. Your draft and the saved result are unchanged. Try again.")).toBeVisible({
-    timeout: 10_000,
-  });
+  await expect(msg016(page, "The usage limit of the AI provider was reached. Your draft and the saved result are unchanged. Try again.")).toBeVisible();
 
   await tree(page).getByRole("row", { name: "1 Datenquellen und Ingestion", exact: false }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 Datenquellen und Ingestion");
@@ -173,7 +171,7 @@ test("DER-57-03: after Stop no banner appears and the saved concept A stays unch
     data: {},
   });
   expect(abort.status()).toBe(200);
-  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 10_000 });
+  await expect(runningIndicator(page)).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expectConceptA(page);
 });

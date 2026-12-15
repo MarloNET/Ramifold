@@ -13,6 +13,7 @@ const MESSAGE = "This node no longer exists. It was deleted in another window. Y
 // Every test starts an instance and two browser windows and runs an axe scan. Under CPU load the traces show every wait
 // condition met, but the sum of these steps (server start, navigations, axe scans of up to 8 s) passes the default
 // 30 s budget (bug #324); the budget is set for that work, not for a wait.
+// Hang limit above the central 60 s (TechSpec 4.1 (a)) for this longer flow.
 test.describe.configure({ timeout: 90_000 });
 
 test.beforeEach(async ({ project }) => {

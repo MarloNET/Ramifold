@@ -82,7 +82,6 @@ test("AC-REQ-020-01 (UI-003 Laufanzeige, auslösendes Fenster): with 5 parts 2 s
   page,
   project,
 }) => {
-  test.setTimeout(60_000);
   await seed(project.dir);
   await openNode22(page);
 
@@ -93,7 +92,7 @@ test("AC-REQ-020-01 (UI-003 Laufanzeige, auslösendes Fenster): with 5 parts 2 s
 
   // The first part shows in the running answer, above the running indicator, while the request still runs.
   const answer = chatMessages(page).nth(1);
-  await expect(answer.getByRole("heading", { name: FIRST_PART_HEADING })).toBeVisible({ timeout: 5_000 });
+  await expect(answer.getByRole("heading", { name: FIRST_PART_HEADING })).toBeVisible();
   const firstVisibleAt = Date.now();
   await expect(runningIndicator(page)).toBeVisible();
   await expect(answer.locator(".markdown + .chat-message__running")).toHaveCount(1);
@@ -102,6 +101,7 @@ test("AC-REQ-020-01 (UI-003 Laufanzeige, auslösendes Fenster): with 5 parts 2 s
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
 
   // After the end: the whole answer, no indicator.
+  // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
   await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
   await expect(chatMessages(page).nth(1).getByRole("link", { name: LAST_PART_LINK })).toBeVisible();
 

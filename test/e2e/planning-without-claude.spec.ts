@@ -73,7 +73,7 @@ async function expectNoAxeViolations(page: Page) {
 /** The only alert of the window is the error banner MSG-001 with `text` and the symbol circle-x. */
 async function expectOnlyBanner(page: Page, text: string) {
   const banner = page.getByRole("alert");
-  await expect(banner).toHaveText(text, { timeout: 10_000 });
+  await expect(banner).toHaveText(text);
   await expect(banner).toHaveAttribute("data-variant", "error");
   await expect(banner.locator("[data-icon]")).toHaveAttribute("data-icon", "error");
 }
@@ -225,7 +225,7 @@ notSignedIn.describe("Claude Code not signed in (scenario not_authenticated)", (
       await openEmbedding(page);
       await send(page, QUESTION);
 
-      await expect(notSentMark(page)).toHaveText("not sent – Claude Code is not signed in.", { timeout: 10_000 });
+      await expect(notSentMark(page)).toHaveText("not sent – Claude Code is not signed in.");
       await expect(notSentMark(page).locator("[data-icon]")).toHaveAttribute("data-icon", "error");
       await expect(chatMessages(page)).toHaveCount(1);
       await expect(chatMessages(page).first()).toContainText(QUESTION);
@@ -236,7 +236,7 @@ notSignedIn.describe("Claude Code not signed in (scenario not_authenticated)", (
 
       await sendAgain(page).click();
       await expect(chatMessages(page)).toHaveCount(2);
-      await expect(chatMessages(page).nth(1)).toContainText(DEMO_LAST, { timeout: 10_000 });
+      await expect(chatMessages(page).nth(1)).toContainText(DEMO_LAST);
       await expect(chatMessages(page).filter({ hasText: QUESTION })).toHaveCount(1);
       expect(await recordedStdins(project.dir)).toEqual([QUESTION, QUESTION]);
       await expect(notSentMark(page)).toHaveCount(0);
@@ -254,9 +254,9 @@ notSignedIn.describe("Claude Code not signed in (scenario not_authenticated)", (
       await seed(project.dir);
       await openEmbedding(page);
       await send(page, QUESTION);
-      await expect(notSentMark(page)).toHaveCount(1, { timeout: 10_000 });
+      await expect(notSentMark(page)).toHaveCount(1);
       await send(page, SECOND_QUESTION);
-      await expect(notSentMark(page)).toHaveCount(2, { timeout: 10_000 });
+      await expect(notSentMark(page)).toHaveCount(2);
 
       await expect(sendAgain(page)).toHaveCount(1);
       await expect(chatMessages(page).nth(1).getByRole("button", { name: "Send again" })).toBeVisible();
@@ -264,7 +264,7 @@ notSignedIn.describe("Claude Code not signed in (scenario not_authenticated)", (
 
       await sendAgain(page).click();
       await expect(chatMessages(page)).toHaveCount(3);
-      await expect(chatMessages(page).nth(2)).toContainText(DEMO_LAST, { timeout: 10_000 });
+      await expect(chatMessages(page).nth(2)).toContainText(DEMO_LAST);
       await expect(chatMessages(page).first().locator('.status-badge[data-kind="not_sent"]')).toHaveText(
         "not sent – Claude Code is not signed in.",
       );
@@ -319,7 +319,7 @@ vanishing(
     await fsp.rm(claudeLink);
     await send(page, QUESTION);
 
-    await expect(notSentMark(page)).toHaveText("not sent – Claude Code was not found or could not be started.", { timeout: 10_000 });
+    await expect(notSentMark(page)).toHaveText("not sent – Claude Code was not found or could not be started.");
     await expectOnlyBanner(page, NOT_INSTALLED);
     await expect(message(page)).toHaveValue("");
     await expect(sendAgain(page)).toBeVisible();
