@@ -97,8 +97,8 @@ describe("ResultSection", () => {
     for (const result of [null, { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "x", savedAt: "2026-11-24T10:00:00.000Z" }]) {
       const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} />);
       expect(html).toMatch(/class="node-section__head">[\s\S]*<button type="button" class="button"><svg[^>]*data-icon="edit-result"[\s\S]*Edit result<\/button>/);
-      // DER-57-01: "Summarize with AI" with the symbol sparkles after "Edit result".
-      expect(html).toMatch(/Edit result<\/button><button type="button" class="button"><svg[^>]*data-icon="summarize"[^>]*>[\s\S]*Summarize with AI<\/button>/);
+      // DER-57-01: "Summarize with AI" with the symbol sparkles, in the footer of the result column (TechSpec 2.19).
+      expect(html).toMatch(/class="result-section__footer"><button type="button" class="button"><svg[^>]*data-icon="summarize"[^>]*>[\s\S]*Summarize with AI<\/button>/);
     }
   });
 

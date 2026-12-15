@@ -72,16 +72,14 @@ async function expectNoAxeViolations(page: Page) {
 test("UI-006.default (DER-24-01): Add child opens the dialog with title, empty fields, Add node and focus in Title", async ({ page }) => {
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
 
-  // The icon button: symbol add-child, accessible name and tooltip "Add child" (also with keyboard focus).
+  // The button in the node header: text "Add child" and symbol add-child (TechSpec 2.19 "Knotenkopf"), no tooltip.
   await expect(addChild(page).locator('[data-icon="add-child"]')).toHaveCount(1);
+  await expect(addChild(page)).toHaveText("Add child");
   await addChild(page).focus();
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("tooltip")).toHaveText("Add child");
-  // Esc closes the tooltip (TechSpec 2.16). It is portalled outside the landmarks, so axe checks the page without it.
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await expect(addChild(page)).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await expectNoAxeViolations(page);
 
   await page.keyboard.press("Enter");
