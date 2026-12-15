@@ -4,6 +4,7 @@
 # Ramifold, the simulated agent (fake-claude) and Chromium reach 127.0.0.1 and nothing else.
 # Needs: Linux with unprivileged user namespaces (Ubuntu 24.04: sysctl kernel.apparmor_restrict_unprivileged_userns=0),
 # `npm ci`, `npm run build` and the Playwright Chromium installed before (these steps need the network).
+# Arguments go to `playwright test` (ci.yml: --project=chromium). Usage: test/nfr/offline.sh [playwright arguments]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -11,13 +12,13 @@ case "${RAMIFOLD_OFFLINE_STAGE:-}" in
   "")
     # 1. New user and network namespace; as root of the namespace bring up the loopback interface.
     exec unshare --user --map-root-user --net \
-      env RAMIFOLD_OFFLINE_STAGE=loopback RAMIFOLD_OFFLINE_UID="$(id -u)" RAMIFOLD_OFFLINE_GID="$(id -g)" "$0"
+      env RAMIFOLD_OFFLINE_STAGE=loopback RAMIFOLD_OFFLINE_UID="$(id -u)" RAMIFOLD_OFFLINE_GID="$(id -g)" "$0" "$@"
     ;;
   loopback)
     ip link set lo up
     # 2. Back to the own user ID in the same network namespace: Chromium refuses its sandbox when run as root.
     exec unshare --user --map-user="$RAMIFOLD_OFFLINE_UID" --map-group="$RAMIFOLD_OFFLINE_GID" \
-      env RAMIFOLD_OFFLINE_STAGE=run "$0"
+      env RAMIFOLD_OFFLINE_STAGE=run "$0" "$@"
     ;;
 esac
 
@@ -33,5 +34,5 @@ node -e '
 '
 
 node_modules/.bin/vitest run --project unit --project integration
-node_modules/.bin/playwright test
+node_modules/.bin/playwright test "$@"
 echo "offline.sh: all tests passed without network"

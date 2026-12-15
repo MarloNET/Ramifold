@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Lint, typecheck, unit, smoke E2E
+    name: Lint, typecheck, unit, build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -31,7 +31,25 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:unit
       - run: npm run build
-      - name: Install Chromium for Playwright
+
+  e2e:
+    # REQ-067 (issue #163, TechSpec 5): every E2E test in each engine at 1280 × 800, one job and report per engine.
+    name: E2E (${{ matrix.engine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install ${{ matrix.engine }} for Playwright
         run: |
           set -euo pipefail
           # Issue #327: the runner image ships the unused APT source packages.microsoft.com; when it fails
@@ -40,15 +58,15 @@ jobs:
             if grep -q packages.microsoft.com "$f"; then sudo rm -v "$f"; fi
           done
           if grep -rs packages.microsoft.com /etc/apt/sources.list /etc/apt/sources.list.d; then exit 1; fi
-          npx playwright install --with-deps chromium
-      - name: Allow the Chromium sandbox (Ubuntu 24.04 restricts unprivileged user namespaces)
+          npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Allow the browser sandbox (Ubuntu 24.04 restricts unprivileged user namespaces)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --project=${{ matrix.engine }}
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.engine }}
           path: playwright-report/
           retention-days: 14
 
@@ -99,7 +117,7 @@ jobs:
           git config --global user.name "Ramifold CI"
           git config --global user.email ci@example.invalid
           mkdir -p "$TMPDIR"
-          test/nfr/no-transfer.sh
+          test/nfr/no-transfer.sh --project=chromium
           test/nfr/no-credentials.sh "$TMPDIR"
 
   integration:
@@ -145,7 +163,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Allow unprivileged user namespaces (network namespace and Chromium sandbox)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: test/nfr/offline.sh
+      - run: test/nfr/offline.sh --project=chromium
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
