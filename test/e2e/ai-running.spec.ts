@@ -90,7 +90,8 @@ async function selectNode(page: Page, row: string, title: string) {
   // Away from the tree first: the tooltip of a hovered row covers the row below it.
   await page.mouse.move(900, 600);
   await treeRow(page, row).click();
-  await expect(heading(page)).toHaveText(title);
+  // Limit against hangs only: under CPU load the browser renders the node later than the default 5 s (bug #337).
+  await expect(heading(page)).toHaveText(title, { timeout: 15_000 });
 }
 
 /** Waits until `ms` have passed since `since`; fake-claude `slow_10s` has delivered parts from 1 s on. */
@@ -175,11 +176,11 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   project,
 }) => {
   // The checks in the other window, reopening and an axe scan must all happen while the request runs; under CPU load they
-  // take up to 30 s, longer than the 10 s of `slow_10s` (bug #337). `slow_60s` leaves them room; parts still come from 1 s on.
-  // The budget covers setup under load, the 60 s run and the checks after it; it is set for that work, not for a wait.
-  test.setTimeout(180_000);
+  // take up to 30 s, longer than the 10 s of `slow_10s` (bug #337). 45 parts of 1 s leave them room; parts still come from 1 s on.
+  // Under load setup, the run itself and the checks after it all stretch; the budget is set for that work, not for a wait.
+  test.setTimeout(240_000);
   await seed(project.dir);
-  await useScenario(project.dir, fakeScenarios.slow_60s);
+  await useScenario(project.dir, { requests: [], default: { actions: [{ type: "init" }, { type: "reply", parts: 45, partMs: 1000 }] } });
   await openPlan(page);
   await selectNode(page, ROW_22, "2.2 Embedding-Modell");
   const other = await page.context().newPage();
@@ -212,7 +213,7 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expect(runningIndicator(other)).toBeVisible();
 
   // After the end: the indicator and the mark disappear, the answer does not show by itself.
-  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 70_000 });
+  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 90_000 });
   await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(treeRow(other, ROW_22)).toBeVisible();
   await expect(runningIndicator(other)).toHaveCount(0);
