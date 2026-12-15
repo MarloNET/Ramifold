@@ -64,6 +64,7 @@ test.beforeEach(async ({ project }) => {
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
+// Polled: a change of the tier reaches React with the change event of the media query, after the new viewport.
 const width = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!.width;
 
 async function openEmbedding(page: Page) {
@@ -80,8 +81,8 @@ test.describe("at 1440 × 900", () => {
   }) => {
     await openEmbedding(page);
 
-    expect(await width(page, ".workspace__plan")).toBe(260);
-    expect(await width(page, ".workspace__result")).toBe(400);
+    await expect.poll(() => width(page, ".workspace__plan")).toBe(260);
+    await expect.poll(() => width(page, ".workspace__result")).toBe(400);
     const plan = (await page.locator(".workspace__plan").boundingBox())!;
     const chat = (await page.locator(".workspace__chat").boundingBox())!;
     const result = (await page.locator(".workspace__result").boundingBox())!;
@@ -161,7 +162,7 @@ test.describe("at 1440 × 900", () => {
   test("UI-003.collapsed (DER-353-04): tree 52 px with status symbols and full row names, result 44 px; both expand again", async ({ page }) => {
     await openEmbedding(page);
     await button(page, "Collapse plan").click();
-    expect(await width(page, ".workspace__plan")).toBe(52);
+    await expect.poll(() => width(page, ".workspace__plan")).toBe(52);
     await expect(button(page, /^Expand plan, \d+ of \d+ fixed$/)).toHaveAttribute("aria-expanded", "false");
     await expect(button(page, /^Expand plan, \d+ of \d+ fixed$/)).toBeFocused();
     // Rows stay rows with full name and keyboard use; only the status symbol shows.
@@ -177,7 +178,7 @@ test.describe("at 1440 × 900", () => {
     await expectNoAxeViolations(page);
 
     await button(page, "Collapse result").click();
-    expect(await width(page, ".workspace__result")).toBe(44);
+    await expect.poll(() => width(page, ".workspace__result")).toBe(44);
     await expect(button(page, "Expand result")).toBeFocused();
     await expect(page.locator(".workspace__result-status")).toHaveAttribute("data-status", "fixed");
     await expect(page.locator(".workspace__result-status")).toContainText("Fixed plan");
@@ -185,15 +186,15 @@ test.describe("at 1440 × 900", () => {
     // The state stays when the node changes.
     await treeRow(page, "2.2 Embedding-Modell, Concept").click();
     await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
-    expect(await width(page, ".workspace__result")).toBe(44);
-    expect(await width(page, ".workspace__plan")).toBe(52);
+    await expect.poll(() => width(page, ".workspace__result")).toBe(44);
+    await expect.poll(() => width(page, ".workspace__plan")).toBe(52);
     await expectNoAxeViolations(page);
 
     await button(page, "Expand result").click();
-    expect(await width(page, ".workspace__result")).toBe(400);
+    await expect.poll(() => width(page, ".workspace__result")).toBe(400);
     await expect(button(page, "Collapse result")).toBeFocused();
     await button(page, /^Expand plan, \d+ of \d+ fixed$/).click();
-    expect(await width(page, ".workspace__plan")).toBe(260);
+    await expect.poll(() => width(page, ".workspace__plan")).toBe(260);
     await expect(button(page, "Collapse plan")).toBeFocused();
   });
 });
@@ -277,8 +278,8 @@ for (const viewport of [{ width: 1100, height: 800 }, { width: 1024, height: 640
       page,
     }) => {
       await openEmbedding(page);
-      expect(await width(page, ".workspace__plan")).toBe(52);
-      expect(await width(page, ".workspace__result")).toBe(320);
+      await expect.poll(() => width(page, ".workspace__plan")).toBe(52);
+      await expect.poll(() => width(page, ".workspace__result")).toBe(320);
       await expect(separators(page)).toHaveCount(0);
       const expandPlan = button(page, "Expand plan, 1 of 6 fixed");
       await expect(expandPlan).toHaveAttribute("aria-expanded", "false");
@@ -286,30 +287,30 @@ for (const viewport of [{ width: 1100, height: 800 }, { width: 1024, height: 640
       await expectNoAxeViolations(page, "UI-003 medium");
 
       await expandPlan.click();
-      expect(await width(page, ".workspace__plan")).toBe(260);
+      await expect.poll(() => width(page, ".workspace__plan")).toBe(260);
       await expect(button(page, "Collapse plan")).toBeFocused();
       await button(page, "Collapse result").click();
-      expect(await width(page, ".workspace__result")).toBe(44);
+      await expect.poll(() => width(page, ".workspace__result")).toBe(44);
       await expect(button(page, "Expand result")).toBeFocused();
       // The state stays when the node changes.
       await treeRow(page, "2.1 Chunking, Fixed plan").click();
       await expect(page.getByRole("heading", { level: 1, name: "2.1 Chunking" })).toBeVisible();
-      expect(await width(page, ".workspace__plan")).toBe(260);
-      expect(await width(page, ".workspace__result")).toBe(44);
+      await expect.poll(() => width(page, ".workspace__plan")).toBe(260);
+      await expect.poll(() => width(page, ".workspace__result")).toBe(44);
       await expectNoAxeViolations(page, "UI-003 medium, tree open, result collapsed");
 
       // Zoom to 100 % (1440 px): the values of `wide` apply, unchanged by the window state of `medium` (AL-20).
       await page.setViewportSize({ width: 1440, height: 900 });
-      expect(await width(page, ".workspace__plan")).toBe(260);
-      expect(await width(page, ".workspace__result")).toBe(400);
+      await expect.poll(() => width(page, ".workspace__plan")).toBe(260);
+      await expect.poll(() => width(page, ".workspace__result")).toBe(400);
       await button(page, "Collapse plan").click();
-      expect(await width(page, ".workspace__plan")).toBe(52);
+      await expect.poll(() => width(page, ".workspace__plan")).toBe(52);
       // Back to the zoom level: the state of `medium` is still there.
       await page.setViewportSize(viewport);
-      expect(await width(page, ".workspace__plan")).toBe(260);
-      expect(await width(page, ".workspace__result")).toBe(44);
+      await expect.poll(() => width(page, ".workspace__plan")).toBe(260);
+      await expect.poll(() => width(page, ".workspace__result")).toBe(44);
       await button(page, "Expand result").click();
-      expect(await width(page, ".workspace__result")).toBe(320);
+      await expect.poll(() => width(page, ".workspace__result")).toBe(320);
       await expect(separators(page)).toHaveCount(0);
     });
   });
