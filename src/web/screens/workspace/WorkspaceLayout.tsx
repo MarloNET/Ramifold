@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components";
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon } from "../../components/Icon";
@@ -24,7 +25,9 @@ import { STATUS_WORD } from "./tree-row-text";
 // The head of the tree area holds the counter "x of n fixed" (TechSpec 2.18 "Ort"); while collapsed only in name and
 // tooltip of "Expand plan"; below 1024 px visible next to "Show plan"/"Hide plan" and in its name, where the head is
 // hidden (A-UX-32); no counter while the tree loads. `ResultSection` stays mounted (hidden while collapsed or while the
-// drawer is closed), so that MSG-011 it puts into the banner strip stays (§8.7 K-01).
+// drawer is closed), so that MSG-011 it puts into the banner strip stays (§8.7 K-01): it is rendered at one place of the
+// React tree into one element (`resultHome`), which moves between the result area and the drawer, so that opening and
+// closing the drawer keeps its state (checked lock, MSG-002; CR-413-01).
 
 type Folding = { planCollapsed: boolean; resultCollapsed: boolean };
 
@@ -68,6 +71,24 @@ export function WorkspaceLayout(props: {
   };
   const resultContent = result?.(narrow ? undefined : () => toggleResult(true)) ?? null;
   const inDrawer = narrow && drawerOpen && resultContent !== null;
+  const [resultHome] = useState(() => {
+    const home = document.createElement("div");
+    home.style.display = "contents";
+    return home;
+  });
+  const placeResult = useCallback(
+    (slot: HTMLElement | null) => {
+      slot?.appendChild(resultHome);
+    },
+    [resultHome],
+  );
+  // Outside the drawer in the React tree, keys in the result do not reach the Esc handling of the Modal.
+  useEffect(() => {
+    if (!inDrawer) return;
+    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && setDrawerOpen(false);
+    resultHome.addEventListener("keydown", closeOnEscape);
+    return () => resultHome.removeEventListener("keydown", closeOnEscape);
+  }, [inDrawer, resultHome]);
   // React Aria hides the rest of the page but does not set `aria-modal` (as ModalDialog).
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);
   const planLabel = messages[planOpen ? "UI-003.hidePlan" : "UI-003.showPlan"];
@@ -128,16 +149,17 @@ export function WorkspaceLayout(props: {
               )}
             </div>
           )}
-          {/* Stays mounted while collapsed: its messages for the whole node (MSG-011) stay in the banner strip (K-01). */}
-          {!inDrawer && <div hidden={resultCollapsed}>{resultContent}</div>}
+          {/* Hidden while collapsed; the result stays mounted (resultHome). */}
+          <div hidden={resultCollapsed} ref={inDrawer ? undefined : placeResult} />
         </div>
       </main>
+      {createPortal(resultContent, resultHome)}
       {inDrawer && (
         <ModalOverlay className="modal-overlay modal-overlay--panel" isOpen onOpenChange={(open) => !open && setDrawerOpen(false)}>
           <Modal className="modal modal--panel workspace__drawer">
             {/* Named by the heading "Result" of ResultSection. */}
             <Dialog className="modal-dialog workspace__drawer-dialog" aria-labelledby="result-heading" ref={setAriaModal}>
-              {resultContent}
+              <div ref={placeResult} style={{ display: "contents" }} />
               <IconButton
                 icon="close"
                 label={messages["ModalDialog.close"]}
