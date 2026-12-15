@@ -221,6 +221,9 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   page,
   project,
 }) => {
+  // Limit against hangs only (TechSpec 4.1 N-30 (a)): two windows, an axe scan and a run of 10 s together pass the default
+  // 30 s under CPU load; 60 s is the test time that task #387 sets for the whole suite.
+  test.setTimeout(60_000);
   await seed(project.dir);
   // The checks in the other window, reopening and the axe scan must all see the running request, however long they take
   // under CPU load (bug #337): fake-claude holds after its 2nd part (2 s) until the test creates the release file.
