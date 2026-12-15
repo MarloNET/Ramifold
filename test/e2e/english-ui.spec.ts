@@ -72,6 +72,8 @@ async function expectOnlyEnglish(texts: string[], projectDir: string, terminal: 
 }
 
 const { rag } = DEFAULT_SEED;
+/** A line of the chat answer of scenario `demo` (tools/fake-claude/scenarios.mjs). */
+const DEMO_LINE = "This answer comes from the simulated Claude Code, not from Claude.";
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -338,13 +340,17 @@ test.describe("AI requests", () => {
     test("MSG-008 after the session was rebuilt (REQ-029)", async ({ page, project, ramifold, texts, collect, initialContents }) => {
       await page.goto(`/plans/${rag.planId}`);
       await openNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
-      for (const message of [TYPED.message, TYPED.followUp]) {
+      const answers = page.getByRole("log").locator('.chat-message[data-sender="ai"]').filter({ hasText: DEMO_LINE });
+      for (const [index, message] of [TYPED.message, TYPED.followUp].entries()) {
         await page.getByRole("textbox", { name: "Message" }).fill(message);
         await button(page, "Send").click();
-        if (message === TYPED.message) await confirmDataNotice(page);
+        if (index === 0) await confirmDataNotice(page);
+        // End of this message's run: first its answer, then no "Stop". "Stop" alone is also absent before the run started.
+        await expect(answers).toHaveCount(index + 1, { timeout: 15_000 });
         await expect(button(page, "Stop")).toHaveCount(0, { timeout: 15_000 });
       }
-      await expect(page.getByRole("log").getByText("Session was rebuilt from the saved chat history.", { exact: true })).toBeVisible();
+      // Hang limit (TechSpec 4.1 N-30 (a)): after the end the answer with MSG-008 is gone until the node is reloaded (bug #388).
+      await expect(page.getByRole("log").getByText("Session was rebuilt from the saved chat history.", { exact: true })).toBeVisible({ timeout: 15_000 });
       await collect(page);
       await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
     });
