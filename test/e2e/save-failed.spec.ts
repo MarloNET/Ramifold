@@ -378,3 +378,18 @@ test("UI-003.error (DER-67-06): Summarize with AI with 413 → MSG-002 with the 
   await expectMsg002(page.locator(".result-section > .banner"), UNKNOWN);
   await expectNoAxeViolations(page);
 });
+
+test("UI-003.error (CR-383-07, TechSpec 2.6): MSG-002 of a summary goes immediately before the next POST, also if the retry fails with 409 agent_unavailable", async ({
+  page,
+}) => {
+  await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
+  await failOnce(page, "**/summary/request", "POST", 413, { code: "payload_too_large", details: { limitBytes: 10485760 } });
+  await page.getByRole("button", { name: "Summarize with AI" }).click();
+  await expectMsg002(page.locator(".result-section > .banner"), UNKNOWN);
+
+  await failOnce(page, "**/summary/request", "POST", 409, { code: "agent_unavailable", details: { cause: "agent_not_found" } });
+  const answer = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
+  await page.getByRole("button", { name: "Summarize with AI" }).click();
+  expect((await answer).status()).toBe(409);
+  await expect(page.getByText("Your change was not saved.")).toHaveCount(0);
+});

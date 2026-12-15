@@ -35,8 +35,8 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // with "Review AI draft". "Summarize with AI" is the unit SummarizeAction (TechSpec 2.10 "Auslösen"): UI-009, then
 // UI-010 only if the node has an AI draft (`needsReplaceConfirmation` with `edit = null`), `409
 // replace_confirmation_required` opens UI-010 as well. A failed write of the summary request
-// (`500 save_failed`, an unexpected error) shows MSG-002 above the node head (`windowStore.saveFailure`, TechSpec 2.0);
-// "Summarize with AI" again is the retry.
+// (`500 save_failed`, an unexpected error) shows MSG-002 at the top of this section (TechSpec 2.0, 2.19); "Summarize with
+// AI" again is the retry, and the MSG-002 goes immediately before its `POST` (TechSpec 2.6).
 // Result lock between windows (TechSpec 2.5, REQ-071): "Edit result" and "Review AI draft" take the lock with
 // `POST …/result-lock` before UI-004 opens. While another window holds it (`resultLock` `other_window` when the node
 // was opened, or `409 result_locked` `other_window` from taking it with an older view, UI-004.permission), the section
@@ -271,10 +271,8 @@ export function ResultSection(props: {
           readOnly={readOnly}
           disabled={editDisabled}
           describedBy={otherWindow ? lockNoteId : undefined}
-          onRequested={() => {
-            setSaveFailure(null);
-            onSummaryRequested();
-          }}
+          onOwnRequestSubmitting={() => setSaveFailure(null)}
+          onRequested={onSummaryRequested}
           onFailed={summarizeFailed}
         />
       </div>

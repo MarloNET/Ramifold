@@ -73,12 +73,14 @@ export function SummarizeAction(props: {
   disabled?: boolean;
   /** Id of the element that explains why the button is disabled. */
   describedBy?: string;
+  /** Immediately before the `POST`, after the checks and dialogs (TechSpec 2.6): the view drops its banners of an earlier attempt. */
+  onOwnRequestSubmitting?: () => void;
   /** After `202` of the request. */
   onRequested: () => void;
   /** Any other failure of the request, for the banner of the view (TechSpec 2.10 "Auslösen" step 6). */
   onFailed: (error: unknown) => void;
 }) {
-  const { api, planId, node, aiDraft, view, readOnly, disabled = false, describedBy, onRequested, onFailed } = props;
+  const { api, planId, node, aiDraft, view, readOnly, disabled = false, describedBy, onOwnRequestSubmitting, onRequested, onFailed } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const serverDown = useServerDown();
@@ -117,6 +119,7 @@ export function SummarizeAction(props: {
     }
     requestingRef.current = true;
     windowStore.setSaveFailure(null);
+    onOwnRequestSubmitting?.();
     const answered = windowStore.ownRequestSending();
     try {
       const { requestId } = await api.post(
