@@ -174,7 +174,12 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   page,
   project,
 }) => {
+  // The checks in the other window, reopening and an axe scan must all happen while the request runs; under CPU load they
+  // take longer than the 10 s of `slow_10s` (bug #337). A run of 30 parts of 1 s leaves them room; parts still come from 1 s on.
+  // The budget is set for that work, not for a wait.
+  test.setTimeout(90_000);
   await seed(project.dir);
+  await useScenario(project.dir, { requests: [], default: { actions: [{ type: "init" }, { type: "reply", parts: 30, partMs: 1000 }] } });
   await openPlan(page);
   await selectNode(page, ROW_22, "2.2 Embedding-Modell");
   const other = await page.context().newPage();
@@ -189,8 +194,9 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expect(runningIndicator(other)).toBeVisible();
   await expect(chatMessages(other)).toHaveCount(1);
   await expect(chatMessages(other).first()).toHaveAttribute("data-sender", "ai");
-  // Parts are delivered by now, but the other window shows none of them.
+  // Parts are delivered by now (the triggering window shows them), but the other window shows none of them.
   await waitUntil(other, sentAt, 3_000);
+  await expect(chatMessages(page).nth(1).locator(".markdown")).toBeVisible();
   await expect(chatMessages(other).first().locator(".markdown")).toHaveCount(0);
   await expect(other.getByRole("button", { name: "Stop" })).toHaveCount(0);
 
@@ -204,7 +210,7 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expectNoAxeViolations(other);
 
   // After the end: the indicator and the mark disappear, the answer does not show by itself.
-  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(runningIndicator(page)).toHaveCount(0, { timeout: 40_000 });
   await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(treeRow(other, ROW_22)).toBeVisible();
   await expect(runningIndicator(other)).toHaveCount(0);
