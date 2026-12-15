@@ -90,8 +90,7 @@ async function selectNode(page: Page, row: string, title: string) {
   // Away from the tree first: the tooltip of a hovered row covers the row below it.
   await page.mouse.move(900, 600);
   await treeRow(page, row).click();
-  // Limit against hangs only: under CPU load the browser renders the node later than the default 5 s (bug #337).
-  await expect(heading(page)).toHaveText(title, { timeout: 15_000 });
+  await expect(heading(page)).toHaveText(title);
 }
 
 /** Waits until `ms` have passed since `since`; fake-claude `slow_10s` has delivered parts from 1 s on. */
@@ -141,6 +140,7 @@ async function deliveredAt(projectDir: string): Promise<number[]> {
         }
         return delivered.length;
       },
+      // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
       { message: "parts delivered by fake-claude in request 1", timeout: 20_000 },
     )
     .toBe(10);
@@ -153,6 +153,7 @@ test("AC-REQ-019-01, DER-44-01 (UI-003 Laufanzeige): during the 10 s the chat of
 }) => {
   // The 10 s run, an axe scan and the checks around it: under CPU load the steps together pass the default 30 s budget
   // (bug #325); the budget is set for that work, not for a wait.
+  // Hang limit above the central 60 s (TechSpec 4.1 (a)) for this longer flow.
   test.setTimeout(90_000);
   await seed(project.dir);
   await useScenario(project.dir, { ...(fakeScenarios.slow_10s as object), timestamps: true });
@@ -175,6 +176,7 @@ test("AC-REQ-019-01, DER-44-01 (UI-003 Laufanzeige): during the 10 s the chat of
   await expectNoAxeViolations(page);
 
   // After the answer: no indicator, no mark, the answer shows (its parts show already while it runs, task #113).
+  // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
   await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
   await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(page.getByText(RUNNING_TEXT)).toHaveCount(0);
@@ -213,6 +215,7 @@ test("AC-REQ-019-02, DER-44-02 (UI-003 Markierung „AI running“): with 3 open
   await expectNoAxeViolations(page);
 
   // It disappears with the end of the request.
+  // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
   await expect(treeRow(page, ROW_22)).toBeVisible({ timeout: 20_000 });
   await expect(runningMark(page)).toHaveCount(0);
 });
@@ -221,9 +224,6 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   page,
   project,
 }) => {
-  // Limit against hangs only (TechSpec 4.1 N-30 (a)): two windows, an axe scan and a run of 10 s together pass the default
-  // 30 s under CPU load; 60 s is the test time that task #387 sets for the whole suite.
-  test.setTimeout(60_000);
   await seed(project.dir);
   // The checks in the other window, reopening and the axe scan must all see the running request, however long they take
   // under CPU load (bug #337): fake-claude holds after its 2nd part (2 s) until the test creates the release file.
@@ -246,8 +246,7 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expect(chatMessages(other).first()).toHaveAttribute("data-sender", "ai");
   // Parts are delivered by now (the triggering window shows them), but the other window shows none of them.
   await waitUntil(other, sentAt, 3_000);
-  // Limit against hangs only: under CPU load fake-claude delivers its first part later than the default 5 s.
-  await expect(chatMessages(page).nth(1).locator(".markdown")).toBeVisible({ timeout: 15_000 });
+  await expect(chatMessages(page).nth(1).locator(".markdown")).toBeVisible();
   await expect(chatMessages(other).first().locator(".markdown")).toHaveCount(0);
   await expect(other.getByRole("button", { name: "Stop" })).toHaveCount(0);
 
@@ -264,10 +263,9 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await fsp.writeFile(releaseFile, "");
 
   // After the end: the indicator and the mark disappear, the answer does not show by itself.
+  // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
   await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
-  // Limit against hangs only: after the end the triggering window shows the answer again only once the node is reloaded
-  // (bug #388); under CPU load that takes longer than the default 5 s.
-  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE, { timeout: 15_000 });
+  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
   await expect(treeRow(other, ROW_22)).toBeVisible();
   await expect(runningIndicator(other)).toHaveCount(0);
   await expect(chatMessages(other)).toHaveCount(1);
@@ -300,7 +298,7 @@ test("the indicator and the mark also disappear when the request ends with an er
   await expect(runningIndicator(page)).toBeVisible();
   await expect(treeRow(page, ROW_22_RUNNING)).toBeVisible();
 
-  await expect(treeRow(page, ROW_22)).toBeVisible({ timeout: 20_000 });
+  await expect(treeRow(page, ROW_22)).toBeVisible();
   await expect(runningIndicator(page)).toHaveCount(0);
   await expect(runningMark(page)).toHaveCount(0);
 });

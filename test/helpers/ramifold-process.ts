@@ -5,7 +5,7 @@ import path from "node:path";
 
 const STARTER = path.resolve(import.meta.dirname, "../../bin/ramifold.cjs");
 const READY_LINE = /^Open http:\/\/127\.0\.0\.1:(\d+) in your browser\.$/m;
-const START_TIMEOUT_MS = 10_000;
+const START_TIMEOUT_MS = 30_000;
 
 export type RamifoldRunOptions = {
   folder?: string;

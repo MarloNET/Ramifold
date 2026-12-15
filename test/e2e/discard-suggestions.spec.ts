@@ -91,7 +91,7 @@ async function openSuggestions(page: Page, count = SUGGESTIONS.length) {
   await tree(page).getByRole("row", { name: "2 Retrieval, No result yet", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
   await page.getByRole("button", { name: "Suggest sub-items" }).click();
-  await expect(cards(page)).toHaveCount(count, { timeout: 10_000 });
+  await expect(cards(page)).toHaveCount(count);
 }
 
 /** Every POST of the page to …/suggestions/discard with its body. */

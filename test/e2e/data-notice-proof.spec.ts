@@ -118,7 +118,7 @@ async function confirmAndExpectSent(page: Page, text: string) {
   await expect(dataNotice(page)).toBeHidden();
   await expect(chatMessages(page).first()).toContainText(text);
   await expect(message(page)).toHaveValue("");
-  await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
+  await expect(chatMessages(page)).toHaveCount(2);
 }
 
 /** Sends a message that must go out at once, without UI-009. */
@@ -127,7 +127,7 @@ async function sendWithoutNotice(page: Page, text: string, before: number) {
   await sendButton(page).click();
   await expect(chatMessages(page).nth(before)).toContainText(text);
   await expect(dataNotice(page)).toHaveCount(0);
-  await expect(chatMessages(page)).toHaveCount(before + 2, { timeout: 10_000 });
+  await expect(chatMessages(page)).toHaveCount(before + 2);
 }
 
 test.beforeEach(async ({ project }) => seed(project.dir));
@@ -300,7 +300,7 @@ test.describe("Git clone of a versioned project folder", () => {
       await dataNotice(page).getByRole("button", { name: "Continue" }).click();
       await expect(dataNotice(page)).toBeHidden();
       await expect(chatMessages(page).filter({ hasText: SECOND_QUESTION })).toHaveCount(1);
-      await expect(answers).toHaveCount(before + 1, { timeout: 10_000 });
+      await expect(answers).toHaveCount(before + 1);
       expect(sends).toEqual([JSON.stringify({ text: SECOND_QUESTION })]);
       expect(await agentRequests(recordClone)).toEqual([SECOND_QUESTION]);
       // The confirmation of the clone stays local as well.

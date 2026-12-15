@@ -294,6 +294,7 @@ test.describe("with a 409 in the window without the lock", () => {
     await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
     await summarize(a.page).click();
     await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(draftNotice(page).getByRole("button", { name: "Review AI draft" })).toBeVisible({ timeout: 20_000 });
 
     // Window C reviews the draft and so takes the lock.
@@ -400,6 +401,7 @@ test.describe("with a summary that fails after 10 seconds", () => {
       for (const action of [editResult(window), summarize(window)]) await expect(action).toHaveAttribute("aria-disabled", "true");
     }
 
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(a.page.getByRole("alert").filter({ hasText: "The AI request failed." })).toBeVisible({ timeout: 20_000 });
     for (const window of [a.page, page]) {
       await expect(window.getByRole("status").filter({ hasText: "AI request running" })).toHaveCount(0);
@@ -439,6 +441,7 @@ test.describe("an unsaved AI draft in another window (task #138, TechSpec 2.5 Zu
     // Window A requests the summary and stays on node 2: the draft opens in UI-004 there, and A holds the lock.
     await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
     await summarize(a.page).click();
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(resultField(a.page)).toHaveValue(DRAFT, { timeout: 20_000 });
 
     await openNode(page, "2 Retrieval, Concept, Draft", "2 Retrieval");
@@ -468,6 +471,7 @@ test.describe("an unsaved AI draft in another window (task #138, TechSpec 2.5 Zu
     await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
     await summarize(a.page).click();
     await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(tree(a.page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true })).toBeVisible({ timeout: 20_000 });
 
     await openNode(page, "2 Retrieval, Concept, Draft", "2 Retrieval");
@@ -568,6 +572,7 @@ test.describe("releasing the lock (task #137, TechSpec 2.5 Freigabe)", () => {
     const closing = Date.now();
     await a.page.context().close();
     // B opens 2.2 again until the node detail says free: 2 s after the end of A's SSE stream (RESULT_LOCK_RELEASE_DELAY_MS).
+    // Rule (b) of TechSpec 4.1: the programmed 2 s as lower bound, 15 s (AC-REQ-071-07) as upper bound below.
     await expect(async () => {
       const detail = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith(`/nodes/${RAG.n22}`));
       await reopenEmbedding(page);

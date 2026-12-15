@@ -36,6 +36,7 @@ async function attachScreenshot(page: Page, name: string) {
 test("demo plan: open, edit a node, chat with the simulated AI, save as concept, export to PLAN.md", async ({ page, project }) => {
   // The whole walkthrough with an AI run, two axe scans and four screenshots: under CPU load the traces show every wait
   // condition met, but the steps together pass the default 30 s budget (bug #324).
+  // Hang limit above the central 60 s (TechSpec 4.1 (a)) for this longer flow.
   test.setTimeout(90_000);
   // Project list: both demo plans are readable; the header shows "Simulated AI".
   await page.goto("/");
@@ -75,7 +76,7 @@ test("demo plan: open, edit a node, chat with the simulated AI, save as concept,
   const dataNotice = page.getByRole("dialog", { name: "Your content is sent to the AI provider" });
   await dataNotice.getByRole("checkbox", { name: "I understand and want to continue" }).check();
   await dataNotice.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("log")).toContainText(DEMO_LINE, { timeout: 10_000 });
+  await expect(page.getByRole("log")).toContainText(DEMO_LINE);
   await attachScreenshot(page, "demo.chat");
 
   // Save as concept: 1 is no longer open.

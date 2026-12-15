@@ -117,7 +117,7 @@ test("AC-REQ-017-01, DER-42-02: the message appears at once as 'You' with time, 
 
   // The answer of the simulated agent follows as "AI".
   const answer = chatMessages(page).nth(1);
-  await expect(answer).toContainText("AI", { timeout: 10_000 });
+  await expect(answer).toContainText("AI");
   await expect(answer).toHaveAttribute("data-sender", "ai");
   await expect(answer).toContainText(DEMO_LINE);
   await expect(answer.getByRole("heading", { name: "Simulated answer" })).toBeVisible();
@@ -181,7 +181,7 @@ test("AC-REQ-017-02, DER-42-01: multi-line field without placeholder; Send is ar
   await field.press("Control+Enter");
   await expect(chatMessages(page).first()).toContainText("Zeile 1");
   expect(sends).toEqual([JSON.stringify({ text: "Zeile 1\nZeile 2" })]);
-  await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
+  await expect(chatMessages(page)).toHaveCount(2);
 });
 
 test("DER-42-03: without confirmed data notice Send opens UI-009, the message stays; Cancel sends nothing; after Continue it is sent", async ({
@@ -208,7 +208,7 @@ test("DER-42-03: without confirmed data notice Send opens UI-009, the message st
   await expect(chatMessages(page).first()).toContainText(QUESTION);
   await expect(message(page)).toHaveValue("");
   expect(sends).toHaveLength(1);
-  await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
+  await expect(chatMessages(page)).toHaveCount(2);
   await expectNoAxeViolations(page);
 });
 
@@ -240,7 +240,7 @@ test.describe("409 consent_required", () => {
     await expect(chatMessages(page).first()).toContainText(QUESTION);
     await expect(message(page)).toHaveValue("");
     expect(sends).toHaveLength(2);
-    await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
+    await expect(chatMessages(page)).toHaveCount(2);
   });
 });
 
@@ -348,6 +348,7 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await expect(chatMessages(page).last().getByRole("status")).toHaveText("AI request running in 2.2 Embedding-Modell");
     await expect.poll(() => atEnd(page)).toBe(true);
     await expect(chatMessages(page).last()).toBeInViewport();
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
     await expect(chatMessages(page)).toHaveCount(14);
     await expect.poll(() => atEnd(page)).toBe(true);
@@ -373,6 +374,7 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await expect(chatMessages(page).nth(12)).toContainText(QUESTION);
     await expect.poll(() => atEnd(page)).toBe(true);
     await expect(chatMessages(page).last()).toBeInViewport();
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
     await expect.poll(() => atEnd(page)).toBe(true);
   });
@@ -387,6 +389,7 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await expect(chatMessages(page)).toHaveCount(14);
     await nodeArea(page).evaluate((e) => e.scrollTo({ top: 200 }));
     await expect.poll(() => nodeArea(page).evaluate((e) => e.scrollTop)).toBe(200);
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
     expect(await nodeArea(page).evaluate((e) => e.scrollTop)).toBe(200);
     await expectNoAxeViolations(page);
