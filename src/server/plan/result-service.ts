@@ -1,4 +1,5 @@
 import type {
+  AcquireResultLockRequestDto,
   ReleaseResultLockRequestDto,
   ResultLockResponseDto,
   SaveResultRequestDto,
@@ -9,7 +10,14 @@ import { isoNow, systemClock, type Clock } from "../clock";
 import { newId } from "../ids";
 import type { AiDraftStore } from "./ai-draft-store";
 import type { EditLockRegistry } from "./edit-lock-registry";
-import { NodeNotFoundError, PlanReadOnlyError, ResultLockedError, ValidationFailedError } from "./plan-errors";
+import {
+  AiDraftGoneError,
+  NodeNotFoundError,
+  PlanReadOnlyError,
+  ReplaceConfirmationRequiredError,
+  ResultLockedError,
+  ValidationFailedError,
+} from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTreeDto } from "./tree-model";
 
@@ -26,7 +34,7 @@ export class ResultService {
   constructor(
     private readonly deps: {
       planRegistry: Pick<PlanRegistry, "getLoaded" | "writeResultVersion">;
-      aiDraftStore: Pick<AiDraftStore, "delete" | "nodeIdsWithDraft">;
+      aiDraftStore: Pick<AiDraftStore, "get" | "delete" | "nodeIdsWithDraft">;
       editLockRegistry: Pick<EditLockRegistry, "acquire" | "view" | "release">;
       clock?: Clock;
     },
@@ -35,16 +43,34 @@ export class ResultService {
   }
 
   /**
-   * POST …/result-lock (TechSpec 2.5): window `windowId` takes the lock of the result before UI-004 opens. `404` for an
-   * unknown node, `409 plan_read_only` for a read-only plan, `409 result_locked` with `summary_running` (precedence) or
-   * `other_window`.
+   * POST …/result-lock (TechSpec 2.5 "Sperre holen nach Zweck", 2.17): window `windowId` takes the lock of the result
+   * for `input.purpose`. After `getLoaded` everything runs without another `await`, in this order: `404` for an unknown
+   * node, `409 plan_read_only`, `409 result_locked` with `summary_running` (precedence) or `other_window`, then the
+   * purpose: `edit` without further check; `review_ai_draft` needs the current AI draft (`409 ai_draft_gone`); `adopt`
+   * needs `discardAiDraftId` equal to the current AI draft (`409 replace_confirmation_required {aiDraftId}`; set without
+   * an AI draft: `409 ai_draft_gone`) and then removes exactly that draft. A `409` changes nothing.
    */
-  async acquireResultLock(planId: string, nodeId: string, windowId: string): Promise<ResultLockResponseDto> {
+  async acquireResultLock(
+    planId: string,
+    nodeId: string,
+    windowId: string,
+    input: AcquireResultLockRequestDto = { purpose: "edit" },
+  ): Promise<ResultLockResponseDto> {
     const runtime = await this.deps.planRegistry.getLoaded(planId);
     if (!runtime.plan.nodes.some((node) => node.id === nodeId)) throw new NodeNotFoundError(planId, nodeId);
     if (runtime.state === "read_only") throw new PlanReadOnlyError(planId, runtime.plan.title);
+    const view = this.deps.editLockRegistry.view(planId, nodeId, windowId);
+    if (view === "other_window" || view === "summary_running") throw new ResultLockedError(view);
+    const draftId = this.deps.aiDraftStore.get(planId, nodeId)?.draftId ?? null;
+    if (input.purpose === "review_ai_draft" && input.aiDraftId !== draftId) throw new AiDraftGoneError();
+    if (input.purpose === "adopt") {
+      if (draftId !== null && input.discardAiDraftId !== draftId) throw new ReplaceConfirmationRequiredError(draftId);
+      if (draftId === null && input.discardAiDraftId !== null) throw new AiDraftGoneError();
+    }
     const resultLock = this.deps.editLockRegistry.acquire(planId, nodeId, windowId);
-    if (resultLock === "other_window" || resultLock === "summary_running") throw new ResultLockedError(resultLock);
+    if (input.purpose === "adopt" && input.discardAiDraftId !== null) {
+      this.deps.aiDraftStore.delete(planId, nodeId, input.discardAiDraftId);
+    }
     return { resultLock };
   }
 
@@ -85,15 +111,20 @@ export class ResultService {
   }
 
   /**
-   * DELETE …/result-lock (TechSpec 2.5): ends the edit of window `windowId` without saving ("Discard draft") and frees
-   * its lock. With `discardAiDraftId` the AI draft is removed if it is still the current one (`409 plan_read_only` only
-   * then, the lock stays). `404` for an unknown node.
+   * DELETE …/result-lock (TechSpec 2.5 "Verwerfen auf dem Server"): ends the edit of window `windowId` without saving
+   * ("Discard draft") and frees its lock. `404` for an unknown node. With `discardAiDraftId` also, without another
+   * `await`: `409 plan_read_only`, `409 result_locked` while another window holds the lock or a summary runs, `409
+   * ai_draft_gone` unless it names the current AI draft; then exactly that draft is removed. A `409` changes nothing.
    */
   async releaseResultLock(planId: string, nodeId: string, windowId: string, input: ReleaseResultLockRequestDto): Promise<void> {
     const runtime = await this.deps.planRegistry.getLoaded(planId);
     if (!runtime.plan.nodes.some((node) => node.id === nodeId)) throw new NodeNotFoundError(planId, nodeId);
     if (input.discardAiDraftId !== null) {
       if (runtime.state === "read_only") throw new PlanReadOnlyError(planId, runtime.plan.title);
+      // TechSpec 2.5 "Verwerfen auf dem Server" (N-31): a free lock is not rejected, as when saving (Baseline 9).
+      const view = this.deps.editLockRegistry.view(planId, nodeId, windowId);
+      if (view === "other_window" || view === "summary_running") throw new ResultLockedError(view);
+      if (this.deps.aiDraftStore.get(planId, nodeId)?.draftId !== input.discardAiDraftId) throw new AiDraftGoneError();
       this.deps.aiDraftStore.delete(planId, nodeId, input.discardAiDraftId);
     }
     this.deps.editLockRegistry.release(planId, nodeId, windowId);

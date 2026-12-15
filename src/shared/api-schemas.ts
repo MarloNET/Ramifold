@@ -318,8 +318,16 @@ export type SaveResultRequestDto = z.infer<typeof saveResultRequestSchema>;
 export const saveResultResponseSchema = z.object({ result: resultSchema, backflow: backflowSchema, tree: z.array(treeNodeSchema) });
 export type SaveResultResponseDto = z.infer<typeof saveResultResponseSchema>;
 
-/** POST /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): takes the lock before UI-004 opens; body `{}`. */
-export const acquireResultLockRequestSchema = z.strictObject({});
+/**
+ * POST /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5 "Sperre holen nach Zweck"): takes the lock for a
+ * purpose: `edit`, `review_ai_draft` with the id of the shown AI draft, or `adopt` (2.17) with the id of the AI draft
+ * the planner confirmed to discard (`null` without confirmation); `{}` counts as `edit`.
+ */
+export const acquireResultLockRequestSchema = z.union([
+  z.strictObject({ purpose: z.literal("edit").default("edit") }),
+  z.strictObject({ purpose: z.literal("review_ai_draft"), aiDraftId: z.string() }),
+  z.strictObject({ purpose: z.literal("adopt"), discardAiDraftId: z.string().nullable() }),
+]);
 export type AcquireResultLockRequestDto = z.infer<typeof acquireResultLockRequestSchema>;
 
 /**
@@ -333,8 +341,8 @@ export const resultLockedDetailsSchema = z.object({ reason: z.enum(["other_windo
 export type ResultLockedDetailsDto = z.infer<typeof resultLockedDetailsSchema>;
 
 /**
- * DELETE /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): ends an edit; `discardAiDraftId` names the AI
- * draft the discarded edit started from, which is then removed.
+ * DELETE /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5 "Verwerfen auf dem Server"): ends an edit;
+ * `discardAiDraftId` names the AI draft the discarded edit started from, which is then removed.
  */
 export const releaseResultLockRequestSchema = z.object({ discardAiDraftId: z.string().nullable() });
 export type ReleaseResultLockRequestDto = z.infer<typeof releaseResultLockRequestSchema>;
