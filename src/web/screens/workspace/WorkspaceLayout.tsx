@@ -12,7 +12,8 @@ import { STATUS_WORD } from "./tree-row-text";
 // collapsed 44 px) side by side; from 1024 px the frame has the height of the window below header and banner strip and
 // every column scrolls on its own (CSS in base.css, no measuring by script). The head of the tree area has room for the
 // counter (task #366) and "Collapse plan"/"Expand plan"; the collapsed tree shows `PlanTree` `compact`. The collapsed
-// result area shows the status symbol and "Expand result"; "Collapse result" is in the head of `ResultSection`.
+// result area shows the status symbol and "Expand result"; "Collapse result" is in the head of `ResultSection`, which
+// stays mounted but hidden while collapsed, so that MSG-011 it puts into the banner strip stays (§8.7 K-01).
 // Collapsing is state of this window for the lifetime of the layout (kept across node changes; remembering it in the
 // browser follows with task #369); it needs no server and stays usable while Ramifold is stopped (UI-003 server-down).
 // Below 1024 px the tree area is an expandable area ("Show plan"/"Hide plan", initially open, window-local; only CSS and
@@ -80,7 +81,7 @@ export function WorkspaceLayout(props: {
       <main className="workspace__main">
         <div className="workspace__chat">{chat}</div>
         <div className="workspace__result">
-          {resultCollapsed ? (
+          {resultCollapsed && (
             <div className="workspace__result-strip">
               <IconButton
                 icon="column-left"
@@ -95,9 +96,9 @@ export function WorkspaceLayout(props: {
                 </span>
               )}
             </div>
-          ) : (
-            result?.(() => toggleResult(true))
           )}
+          {/* Stays mounted while collapsed: its messages for the whole node (MSG-011) stay in the banner strip (K-01). */}
+          <div hidden={resultCollapsed}>{result?.(() => toggleResult(true))}</div>
         </div>
       </main>
     </div>
