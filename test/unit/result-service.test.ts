@@ -3,7 +3,14 @@ import type { NodeFile, ResultVersionFile } from "../../src/server/area/file-sch
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { AiDraftStore } from "../../src/server/plan/ai-draft-store";
 import { EditLockRegistry } from "../../src/server/plan/edit-lock-registry";
-import { NodeNotFoundError, PlanReadOnlyError, ResultLockedError, ValidationFailedError } from "../../src/server/plan/plan-errors";
+import {
+  AiDraftGoneError,
+  NodeNotFoundError,
+  PlanReadOnlyError,
+  ReplaceConfirmationRequiredError,
+  ResultLockedError,
+  ValidationFailedError,
+} from "../../src/server/plan/plan-errors";
 import type { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { ResultService } from "../../src/server/plan/result-service";
 
@@ -256,5 +263,133 @@ describe("ResultService lock release (TechSpec 2.5 Freigabe, DER-62-05)", () => 
     readOnly.aiDraftStore.set(PLAN_ID, NODE, DRAFT);
     await expect(readOnly.service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: DRAFT.draftId })).rejects.toBeInstanceOf(PlanReadOnlyError);
     expect(readOnly.editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("other_window");
+  });
+});
+
+describe("ResultService.acquireResultLock by purpose (TechSpec 2.5 Sperre holen nach Zweck, 2.17; task #341)", () => {
+  const DRAFT = { draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R1D1", content: "## Draft", createdAt: at };
+  const OLD_DRAFT_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1D0";
+  const UNKNOWN = "01JDQ7Z8M3A6Y2W4X5V7T9R1N9";
+  const adopt = (discardAiDraftId: string | null) => ({ purpose: "adopt" as const, discardAiDraftId });
+  const review = (aiDraftId: string) => ({ purpose: "review_ai_draft" as const, aiDraftId });
+  const rejection = (promise: Promise<unknown>) => promise.then(() => expect.unreachable(), (e: unknown) => e);
+
+  it("edit takes the lock and keeps an AI draft", async () => {
+    const { service, aiDraftStore } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await expect(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, { purpose: "edit" })).resolves.toEqual({ resultLock: "mine" });
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+  });
+
+  it("adopt without an AI draft and discardAiDraftId null is 200 mine, also when the window holds the lock already", async () => {
+    const { service, editLockRegistry } = setup();
+    await expect(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, adopt(null))).resolves.toEqual({ resultLock: "mine" });
+    await expect(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, adopt(null))).resolves.toEqual({ resultLock: "mine" });
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("other_window");
+  });
+
+  it("adopt with an AI draft and discardAiDraftId null or another id is 409 replace_confirmation_required {aiDraftId}; nothing changes", async () => {
+    const { service, aiDraftStore, editLockRegistry } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    for (const discardAiDraftId of [null, OLD_DRAFT_ID]) {
+      const error = await rejection(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, adopt(discardAiDraftId)));
+      expect(error).toBeInstanceOf(ReplaceConfirmationRequiredError);
+      expect((error as ReplaceConfirmationRequiredError).details).toEqual({ aiDraftId: DRAFT.draftId });
+    }
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("free");
+  });
+
+  it("adopt with the id of the current AI draft is 200 mine and deletes exactly that draft", async () => {
+    const { service, aiDraftStore, editLockRegistry } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    const other = { ...DRAFT, draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R1D2" };
+    aiDraftStore.set(PLAN_ID, ROOT, other);
+    await expect(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, adopt(DRAFT.draftId))).resolves.toEqual({ resultLock: "mine" });
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
+    expect(aiDraftStore.get(PLAN_ID, ROOT)).toEqual(other);
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("other_window");
+  });
+
+  it("adopt with a set id but no AI draft any more is 409 ai_draft_gone; no lock is given", async () => {
+    const { service, editLockRegistry } = setup();
+    const error = await rejection(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, adopt(DRAFT.draftId)));
+    expect(error).toBeInstanceOf(AiDraftGoneError);
+    expect((error as AiDraftGoneError).details).toBeUndefined();
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("free");
+  });
+
+  it("review_ai_draft with the current id is 200 mine and keeps the draft; another id or no draft is 409 ai_draft_gone without a lock", async () => {
+    const { service, aiDraftStore, editLockRegistry } = setup();
+    await expect(rejection(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, review(DRAFT.draftId)))).resolves.toBeInstanceOf(AiDraftGoneError);
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await expect(rejection(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, review(OLD_DRAFT_ID)))).resolves.toBeInstanceOf(AiDraftGoneError);
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("free");
+    await expect(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, review(DRAFT.draftId))).resolves.toEqual({ resultLock: "mine" });
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+  });
+
+  it("order of the checks: 404, plan_read_only, result_locked, then the purpose", async () => {
+    const readOnly = setup("read_only");
+    readOnly.aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    readOnly.editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_B);
+    await expect(rejection(readOnly.service.acquireResultLock(PLAN_ID, UNKNOWN, WINDOW_A, adopt(null)))).resolves.toBeInstanceOf(NodeNotFoundError);
+    await expect(rejection(readOnly.service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, adopt(null)))).resolves.toBeInstanceOf(PlanReadOnlyError);
+
+    const { service, aiDraftStore, editLockRegistry } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_B);
+    for (const input of [adopt(null), adopt(DRAFT.draftId), review(OLD_DRAFT_ID)]) {
+      const error = await rejection(service.acquireResultLock(PLAN_ID, NODE, WINDOW_A, input));
+      expect((error as ResultLockedError).details).toEqual({ reason: "other_window" });
+    }
+    editLockRegistry.setSummaryRunning(PLAN_ID, NODE);
+    const running = await rejection(service.acquireResultLock(PLAN_ID, NODE, WINDOW_B, adopt(DRAFT.draftId)));
+    expect((running as ResultLockedError).details).toEqual({ reason: "summary_running" });
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+  });
+});
+
+describe("ResultService.releaseResultLock with discardAiDraftId (TechSpec 2.5 Verwerfen auf dem Server; task #341)", () => {
+  const DRAFT = { draftId: "01JDQ7Z8M3A6Y2W4X5V7T9R1D1", content: "## Draft", createdAt: at };
+  const rejection = (promise: Promise<unknown>) => promise.then(() => expect.unreachable(), (e: unknown) => e);
+
+  it("the holder discards the current AI draft: the draft is deleted and the lock is free", async () => {
+    const { service, aiDraftStore, editLockRegistry } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_A);
+    await service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: DRAFT.draftId });
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toBeNull();
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_B)).toBe("free");
+  });
+
+  it("from a window that does not hold the lock, or while a summary runs, it is 409 result_locked {reason}; nothing changes", async () => {
+    const { service, aiDraftStore, editLockRegistry } = setup();
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_A);
+    const other = await rejection(service.releaseResultLock(PLAN_ID, NODE, WINDOW_B, { discardAiDraftId: DRAFT.draftId }));
+    expect((other as ResultLockedError).details).toEqual({ reason: "other_window" });
+    editLockRegistry.setSummaryRunning(PLAN_ID, NODE);
+    const running = await rejection(service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: DRAFT.draftId }));
+    expect((running as ResultLockedError).details).toEqual({ reason: "summary_running" });
+    editLockRegistry.clearSummaryRunning(PLAN_ID, NODE);
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_A)).toBe("mine");
+  });
+
+  it("an id that is not the current AI draft is 409 ai_draft_gone; the draft and the lock stay", async () => {
+    const { service, aiDraftStore, editLockRegistry } = setup();
+    editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_A);
+    await expect(rejection(service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: DRAFT.draftId }))).resolves.toBeInstanceOf(AiDraftGoneError);
+    aiDraftStore.set(PLAN_ID, NODE, DRAFT);
+    await expect(rejection(service.releaseResultLock(PLAN_ID, NODE, WINDOW_A, { discardAiDraftId: "01JDQ7Z8M3A6Y2W4X5V7T9R1D0" }))).resolves.toBeInstanceOf(AiDraftGoneError);
+    expect(aiDraftStore.get(PLAN_ID, NODE)).toEqual(DRAFT);
+    expect(editLockRegistry.view(PLAN_ID, NODE, WINDOW_A)).toBe("mine");
+  });
+
+  it("read-only is checked before the lock: 409 plan_read_only also from another window", async () => {
+    const readOnly = setup("read_only");
+    readOnly.editLockRegistry.acquire(PLAN_ID, NODE, WINDOW_A);
+    await expect(rejection(readOnly.service.releaseResultLock(PLAN_ID, NODE, WINDOW_B, { discardAiDraftId: DRAFT.draftId }))).resolves.toBeInstanceOf(PlanReadOnlyError);
   });
 });
