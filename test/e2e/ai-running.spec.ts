@@ -90,7 +90,8 @@ async function selectNode(page: Page, row: string, title: string) {
   // Away from the tree first: the tooltip of a hovered row covers the row below it.
   await page.mouse.move(900, 600);
   await treeRow(page, row).click();
-  await expect(heading(page)).toHaveText(title);
+  // Limit against hangs only: under CPU load the browser renders the node later than the default 5 s (bug #337).
+  await expect(heading(page)).toHaveText(title, { timeout: 15_000 });
 }
 
 /** Waits until `ms` have passed since `since`; fake-claude `slow_10s` has delivered parts from 1 s on. */
@@ -220,7 +221,15 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   page,
   project,
 }) => {
+  // Limit against hangs only (TechSpec 4.1 N-30 (a)): two windows, an axe scan and a run of 10 s together pass the default
+  // 30 s under CPU load; 60 s is the test time that task #387 sets for the whole suite.
+  test.setTimeout(60_000);
   await seed(project.dir);
+  // The checks in the other window, reopening and the axe scan must all see the running request, however long they take
+  // under CPU load (bug #337): fake-claude holds after its 2nd part (2 s) until the test creates the release file.
+  const releaseFile = path.join(project.dir, "release");
+  const reply = { type: "reply", parts: 10, partMs: 1000, holdAfter: 2, releaseFile };
+  await useScenario(project.dir, { requests: [], default: { actions: [{ type: "init" }, reply] } });
   await openPlan(page);
   await selectNode(page, ROW_22, "2.2 Embedding-Modell");
   const other = await page.context().newPage();
@@ -235,8 +244,10 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expect(runningIndicator(other)).toBeVisible();
   await expect(chatMessages(other)).toHaveCount(1);
   await expect(chatMessages(other).first()).toHaveAttribute("data-sender", "ai");
-  // Parts are delivered by now, but the other window shows none of them.
+  // Parts are delivered by now (the triggering window shows them), but the other window shows none of them.
   await waitUntil(other, sentAt, 3_000);
+  // Limit against hangs only: under CPU load fake-claude delivers its first part later than the default 5 s.
+  await expect(chatMessages(page).nth(1).locator(".markdown")).toBeVisible({ timeout: 15_000 });
   await expect(chatMessages(other).first().locator(".markdown")).toHaveCount(0);
   await expect(other.getByRole("button", { name: "Stop" })).toHaveCount(0);
 
@@ -248,10 +259,15 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expect(chatMessages(other).nth(1).getByRole("status")).toHaveText(RUNNING_TEXT);
   await expect(chatMessages(other).nth(1).locator(".markdown")).toHaveCount(0);
   await expectNoAxeViolations(other);
+  // The scan above saw the running state: the request has not ended yet.
+  await expect(runningIndicator(other)).toBeVisible();
+  await fsp.writeFile(releaseFile, "");
 
   // After the end: the indicator and the mark disappear, the answer does not show by itself.
   await expect(runningIndicator(page)).toHaveCount(0, { timeout: 20_000 });
-  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE);
+  // Limit against hangs only: after the end the triggering window shows the answer again only once the node is reloaded
+  // (bug #388); under CPU load that takes longer than the default 5 s.
+  await expect(chatMessages(page).nth(1)).toContainText(DEMO_LINE, { timeout: 15_000 });
   await expect(treeRow(other, ROW_22)).toBeVisible();
   await expect(runningIndicator(other)).toHaveCount(0);
   await expect(chatMessages(other)).toHaveCount(1);

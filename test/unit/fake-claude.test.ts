@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -67,7 +68,13 @@ interface Outcome {
 }
 
 /** Runs fake-claude in-process with a fake clock; a run that hangs is reported as "pending". */
-async function simulate(argv: string[], env: Record<string, string | undefined>, stdin = "Hello"): Promise<Outcome> {
+async function simulate(
+  argv: string[],
+  env: Record<string, string | undefined>,
+  stdin = "Hello",
+  /** Called on every sleep with its duration and the output so far. */
+  onSleep?: (ms: number, stdout: string) => void,
+): Promise<Outcome> {
   let clock = 1_000_000;
   const start = clock;
   let stdout = "";
@@ -83,6 +90,7 @@ async function simulate(argv: string[], env: Record<string, string | undefined>,
       stderr += text;
     },
     sleep: (ms) => {
+      onSleep?.(ms, stdout);
       if (ms === Infinity) {
         hung = true;
         return new Promise(() => {});
@@ -168,6 +176,24 @@ const SINGLE_RUN: Array<[string, string, Expected]> = [
   ["summary_empty", SUMMARY_TASK, { sequence: completed(1), exitCode: 0, ms: 300 }],
   ["timestamps", "Hello", { sequence: completed(5), exitCode: 0, ms: 250 }],
 ];
+
+/** Scenario files with an invalid hold of a reply (`holdAfter`, `releaseFile`), with the expected error. */
+function holdCases(): Array<[string, unknown, RegExp]> {
+  const withReply = (hold: Record<string, unknown>) => ({
+    requests: [],
+    default: { actions: [{ type: "init" }, { type: "reply", parts: 3, partMs: 10, ...hold }] },
+  });
+  const both = /default: "holdAfter" and "releaseFile" only together/;
+  const range = /default: "holdAfter" must be an integer from 1 to "parts"/;
+  return [
+    ["with holdAfter without releaseFile", withReply({ holdAfter: 1 }), both],
+    ["with releaseFile without holdAfter", withReply({ releaseFile: "/tmp/release" }), both],
+    ["with holdAfter 0", withReply({ holdAfter: 0, releaseFile: "/tmp/release" }), range],
+    ["with holdAfter above parts", withReply({ holdAfter: 4, releaseFile: "/tmp/release" }), range],
+    ["with a fractional holdAfter", withReply({ holdAfter: 1.5, releaseFile: "/tmp/release" }), range],
+    ["with a relative releaseFile", withReply({ holdAfter: 1, releaseFile: "release" }), /default: "releaseFile" must be an absolute path/],
+  ];
+}
 
 function textOf(events: Array<Record<string, unknown>>): string {
   return events
@@ -364,6 +390,44 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
     expect(results).toEqual(["one", "two", "rest", "rest"]);
   });
 
+  it("holdAfter: delivers n parts, waits until releaseFile exists (checked every 100 ms), then the rest and the result", async () => {
+    const file = path.join(tmp, "scenario.json");
+    const releaseFile = path.join(tmp, "release");
+    const reply = { type: "reply", text: "abcdef", parts: 6, partMs: 1000, holdAfter: 2, releaseFile };
+    await writeFile(file, JSON.stringify({ requests: [], default: { actions: [{ type: "init" }, reply] } }));
+    let polls = 0;
+    let atRelease: string[] = [];
+    const outcome = await simulate(RUN_ARGS, { RAMIFOLD_FAKE_SCENARIO_FILE: file }, "Hello", (ms, stdout) => {
+      if (ms !== 100) return;
+      polls += 1;
+      if (polls === 5) {
+        atRelease = lineSequence(stdout.split("\n").filter((line) => line !== ""));
+        writeFileSync(releaseFile, "");
+      }
+    });
+    expect(atRelease).toEqual(["init", "text", "text"]);
+    expect(polls).toBe(5);
+    expect(lineSequence(outcome.lines)).toEqual(completed(6));
+    expect(textOf(outcome.events)).toBe("abcdef");
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.elapsedMs).toBe(6 * 1000 + 5 * 100);
+  });
+
+  it("holdAfter: does not wait when releaseFile exists already", async () => {
+    const file = path.join(tmp, "scenario.json");
+    const releaseFile = path.join(tmp, "release");
+    writeFileSync(releaseFile, "");
+    const reply = { type: "reply", parts: 3, partMs: 1000, holdAfter: 3, releaseFile };
+    await writeFile(file, JSON.stringify({ requests: [], default: { actions: [{ type: "init" }, reply] } }));
+    const outcome = await simulate(RUN_ARGS, { RAMIFOLD_FAKE_SCENARIO_FILE: file });
+    expect(lineSequence(outcome.lines)).toEqual(completed(3));
+    expect(outcome.elapsedMs).toBe(3000);
+  });
+
+  it("ships no scenario with holdAfter", () => {
+    expect(JSON.stringify(fakeScenarios)).not.toMatch(/holdAfter|releaseFile/);
+  });
+
   it("rejects an unknown scenario name with exit code 2", async () => {
     const outcome = await simulate(RUN_ARGS, scenarioEnv("no_such_scenario"));
     expect(outcome.exitCode).toBe(2);
@@ -377,6 +441,7 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
     ["without default", { requests: [] }, /default: "actions" must be an array/],
     ["with an unknown action", { requests: [], default: { actions: [{ type: "dance" }] } }, /default: unknown action "dance"/],
     ["that is not an object", [validStep], /must be a JSON object/],
+    ...holdCases(),
   ])("rejects a scenario file %s with exit code 2 before recording", async (_case, content, message) => {
     const file = path.join(tmp, "scenario.json");
     const recordDir = path.join(tmp, "record");

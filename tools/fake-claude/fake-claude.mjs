@@ -10,7 +10,7 @@
 //                                        settings, stdin, resumeId, forked) and the counter <dir>/state.json
 
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -39,7 +39,16 @@ function checkScenario(scenario, file) {
     if (!Array.isArray(step?.actions)) fail(`${where}: "actions" must be an array`);
     for (const action of step.actions) {
       if (!ACTION_TYPES.has(action?.type)) fail(`${where}: unknown action "${action?.type}"`);
+      if (action.type === "reply") checkHold(action, where);
     }
+  };
+  const checkHold = ({ parts, holdAfter, releaseFile }, where) => {
+    if (holdAfter === undefined && releaseFile === undefined) return;
+    if (holdAfter === undefined || releaseFile === undefined) fail(`${where}: "holdAfter" and "releaseFile" only together`);
+    if (!Number.isInteger(holdAfter) || holdAfter < 1 || holdAfter > parts) {
+      fail(`${where}: "holdAfter" must be an integer from 1 to "parts"`);
+    }
+    if (typeof releaseFile !== "string" || !path.isAbsolute(releaseFile)) fail(`${where}: "releaseFile" must be an absolute path`);
   };
   if (scenario === null || typeof scenario !== "object" || Array.isArray(scenario)) fail("must be a JSON object");
   if (!Array.isArray(scenario.requests)) fail('"requests" must be an array of steps');
@@ -177,17 +186,24 @@ async function runStep(step, { io, sessionId, resumeId, task, deliveredAt }) {
   return exitCode;
 }
 
-/** Streams `text` like Claude Code with --include-partial-messages; with `stopAfter` it stops without a result. */
-async function streamReply({ parts, partMs, stopAfter }, text, { io, emit, deliveredAt }) {
+/** How often a held reply checks for its release file. */
+const RELEASE_POLL_MS = 100;
+
+/**
+ * Streams `text` like Claude Code with --include-partial-messages; with `stopAfter` it stops without a result.
+ * With `holdAfter` it waits after that part until `releaseFile` exists, so that a test decides when the run goes on.
+ */
+async function streamReply({ parts, partMs, stopAfter, holdAfter, releaseFile }, text, { io, emit, deliveredAt }) {
   const messageId = `msg_fake_${randomUUID()}`;
   const stream = (event) => emit({ type: "stream_event", event });
   stream({ type: "message_start", message: { id: messageId, type: "message", role: "assistant", content: [] } });
   stream({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
   const chunks = splitParts(text, parts).slice(0, stopAfter ?? parts);
-  for (const chunk of chunks) {
+  for (const [index, chunk] of chunks.entries()) {
     await io.sleep(partMs);
     stream({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: chunk } });
     deliveredAt.push(io.now());
+    if (index + 1 === holdAfter) while (!existsSync(releaseFile)) await io.sleep(RELEASE_POLL_MS);
   }
   if (stopAfter !== undefined) return;
   stream({ type: "content_block_stop", index: 0 });

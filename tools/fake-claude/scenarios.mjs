@@ -11,6 +11,10 @@
 //                                                      each; then assistant message and successful result. Without
 //                                                      `text` the demo answer for the task on stdin (chat, suggest,
 //                                                      summarize). With `stopAfter` only that many parts, no result.
+//                                                      With `holdAfter` (1 to `parts`) and `releaseFile` (absolute
+//                                                      path), only both together: after part `holdAfter` it waits
+//                                                      until `releaseFile` exists (checked every 100 ms), then goes
+//                                                      on. Only for scenario files of tests; no shipped scenario.
 //   {"type": "error", "message"}                       result with is_error true; exit code 1
 //   {"type": "session_unknown"}                        result with is_error true, "No conversation found …"; exit code 1
 //   {"type": "raw", "line"}                            writes `line` unchanged to stdout (not JSON)
