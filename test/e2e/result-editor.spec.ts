@@ -94,6 +94,7 @@ const saveShortcutPrevented = (page: Page) => page.evaluate(() => (window as unk
 
 test("UI-004.default (DER-30-01): Edit result opens the editor with the saved text, preview, foot and info banner; chat hidden", async ({ page }) => {
   // Two axe scans and two screenshots: under CPU load the steps together pass the default 30 s budget (bug #324).
+  // Hang limit above the central 60 s (TechSpec 4.1 (a)) for this longer flow.
   test.setTimeout(90_000);
   await page.clock.install({ time: new Date("2026-11-24T10:00:00Z") });
   await openNode(page, "1.1 Embedding-Modell, Concept", "1.1 Embedding-Modell");

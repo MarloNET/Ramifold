@@ -77,7 +77,7 @@ test("AC-REQ-028-04: the agent aborts during Suggest sub-items; MSG-015 reports 
   const failed = page
     .getByRole("alert")
     .filter({ hasText: "The AI request failed. Cause: Claude Code stopped unexpectedly. The plan is unchanged. Try again." });
-  await expect(failed).toBeVisible({ timeout: 10_000 });
+  await expect(failed).toBeVisible();
   await expectNoAxeViolations(page);
   await expect(failed).toHaveAttribute("data-variant", "error");
   await expect(page.getByRole("region", { name: "Suggested sub-items" })).toHaveCount(0);

@@ -88,7 +88,7 @@ test("AC-REQ-015-05: a chat answer running in 2.1 ends when 2 is deleted and con
   await page.getByRole("button", { name: "Send", exact: true }).click();
   expect((await accepted).status()).toBe(202);
   // The answer is running: its first parts show in the requesting window.
-  await expect(chatLog(page)).toContainText(ANSWER_TEXT, { timeout: 5_000 });
+  await expect(chatLog(page)).toContainText(ANSWER_TEXT);
   await expect(treeRow(page, `${ROW_21}, AI running`)).toBeVisible();
 
   await selectNode(page, ROW_2, "2 Retrieval");

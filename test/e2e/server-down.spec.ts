@@ -105,7 +105,7 @@ test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disa
   await message.fill("What about chunking?");
   await button(page, "Send").click();
   const answer = page.getByRole("log").locator('.chat-message[data-sender="ai"]');
-  await expect(answer).toContainText("Simulated answer", { timeout: 8_000 });
+  await expect(answer).toContainText("Simulated answer");
   await message.fill("Keep this text");
 
   await ramifold.stop();

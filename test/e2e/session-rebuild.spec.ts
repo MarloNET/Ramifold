@@ -138,7 +138,7 @@ test("UI-003 MSG-008, UI-008.default, DER-48-01, AC-REQ-029-01/-02, AC-REQ-036-0
   await page.getByRole("button", { name: "Send", exact: true }).click();
 
   const answer = chatMessages(page).nth(5);
-  await expect(answer).toContainText(DEMO_LINE, { timeout: 15_000 });
+  await expect(answer).toContainText(DEMO_LINE);
   await expect(answer).toHaveAttribute("data-sender", "ai");
   // Exactly one system line, directly before the new answer, after the question.
   await expect(systemLines(page)).toHaveCount(1);

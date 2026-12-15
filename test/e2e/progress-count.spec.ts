@@ -195,11 +195,11 @@ test.describe("at 1440 × 900", () => {
     // AI draft for 2.3.
     await openNode(page, "2.3 Reranking, No result yet", "2.3 Reranking");
     await button(page, "Summarize with AI").click();
-    await expect(row(page, "2.3 Reranking, No result yet, Draft")).toBeVisible({ timeout: 20_000 });
+    await expect(row(page, "2.3 Reranking, No result yet, Draft")).toBeVisible();
     // Three open suggestions for 2.
     await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
     await button(page, "Suggest sub-items").click();
-    await expect(page.getByRole("region", { name: "Suggested sub-items" }).getByRole("group")).toHaveCount(3, { timeout: 20_000 });
+    await expect(page.getByRole("region", { name: "Suggested sub-items" }).getByRole("group")).toHaveCount(3);
     // Node 2 collapsed in the tree.
     await row(page, "2 Retrieval, Concept").getByRole("button", { name: "Collapse" }).click();
     await expect(row(page, "2.1 Chunking, Fixed plan")).toHaveCount(0);
@@ -214,7 +214,7 @@ test.describe("at 1440 × 900", () => {
     await openNode(page, "2.3 Reranking, No result yet", "2.3 Reranking");
     await button(page, "Suggest sub-items").click();
     const panel = page.getByRole("region", { name: "Suggested sub-items" });
-    await expect(panel.getByRole("group")).toHaveCount(3, { timeout: 20_000 });
+    await expect(panel.getByRole("group")).toHaveCount(3);
     for (const [n, title] of [[1, "Cross-Encoder"], [2, "Score-Schwelle"]] as const) {
       await panel.getByRole("group", { name: "Suggestion 1", exact: true }).getByRole("button", { name: "Accept", exact: true }).click();
       await expect(row(page, `2.3.${n} ${title}, No result yet`)).toBeVisible();

@@ -121,6 +121,7 @@ test("AC-REQ-017-04: while the request of 2.2 runs, the planner opens 3 and adds
   await expectNoAxeViolations(page);
 
   // The answer arrives (fake-claude `slow_10s`) and is saved as complete.
+  // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
   await expect.poll(() => answerEnd(project.dir), { timeout: 20_000 }).toBe("complete");
   // The window of 3.1 still shows only the chat of 3.1.
   await expect(heading(page)).toHaveText("3.1 Prompt-Vorlage");

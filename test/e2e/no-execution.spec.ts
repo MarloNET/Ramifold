@@ -212,14 +212,14 @@ test("REQ-060 K1, K2: a question, a streamed AI answer and AI suggestions with t
   await page.getByRole("textbox", { name: "Message" }).fill(CORPUS);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(chatMessages(page)).toHaveCount(4);
-  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   for (const n of [2, 3]) await expectCorpusAsText(chatMessages(page).nth(n));
   await expectNothingExecuted(page, seen);
 
   // Suggestions (UI-005, scenario request 2): title and objective are field values.
   await page.getByRole("button", { name: "Suggest sub-items" }).click();
   const card = page.getByRole("region", { name: "Suggested sub-items" }).getByRole("group", { name: "Suggestion 1", exact: true });
-  await expect(card.getByRole("textbox", { name: "Title (required)" })).toHaveValue(SUGGESTED_TITLE, { timeout: 10_000 });
+  await expect(card.getByRole("textbox", { name: "Title (required)" })).toHaveValue(SUGGESTED_TITLE);
   await expect(card.getByRole("textbox", { name: "Objective" })).toHaveValue(CORPUS);
   await expectNothingExecuted(page, seen);
 
