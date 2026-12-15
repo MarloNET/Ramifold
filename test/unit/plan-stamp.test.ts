@@ -86,9 +86,10 @@ describe("PlanStamp", () => {
   });
 });
 
-// TechSpec 2.12 "Prüfhinweise", REQ-053: the comparison with `stat` takes at most 50 ms for a plan with 200 nodes.
-describe("PlanStamp measurement (TechSpec 2.12, REQ-053)", () => {
-  it("matchesDisk compares a plan with 200 nodes, results and chats in at most 50 ms (95 % of 20 runs)", async () => {
+// TechSpec 2.12 "Prüfhinweise", REQ-053: functional check of the plan with 200 nodes; the 50 ms limit is measured
+// only in test/perf/plan-stamp.spec.ts (TechSpec 4.1 "Testordner und CI-Gate", N-03).
+describe("PlanStamp with 200 nodes (TechSpec 2.12, REQ-053)", () => {
+  it("records a plan with 200 nodes, results and chats and matchesDisk stays true on repeated calls", async () => {
     const planId = "01JDQ7Z8M3A6Y2W4X5V7T9R2P0";
     const id = (i: number) => `01JDQ7Z8M3A6Y2W4X5V7T9${String(i).padStart(4, "0")}`;
     const nodes = Array.from({ length: 200 }, (_, i) => ({ id: id(i), parentId: i === 0 ? null : id(Math.floor((i - 1) / 4)), title: `Node ${i}` }));
@@ -102,14 +103,6 @@ describe("PlanStamp measurement (TechSpec 2.12, REQ-053)", () => {
     });
     const stamp = await PlanStamp.capture(areaPaths(project.dir), planId);
     expect(stamp.paths()).toHaveLength(351);
-    await stamp.matchesDisk();
-    const durations: number[] = [];
-    for (let run = 0; run < 20; run += 1) {
-      const start = performance.now();
-      await expect(stamp.matchesDisk()).resolves.toBe(true);
-      durations.push(performance.now() - start);
-    }
-    durations.sort((a, b) => a - b);
-    expect(durations[18]!).toBeLessThanOrEqual(50);
+    for (let run = 0; run < 20; run += 1) await expect(stamp.matchesDisk()).resolves.toBe(true);
   });
 });

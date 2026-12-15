@@ -93,7 +93,9 @@ async function watchSaveShortcut(page: Page) {
 const saveShortcutPrevented = (page: Page) => page.evaluate(() => (window as unknown as { saveShortcutPrevented: boolean | null }).saveShortcutPrevented);
 
 test("UI-004.default (DER-30-01): Edit result opens the editor with the saved text, preview, foot and info banner; chat hidden", async ({ page }) => {
-  await page.clock.install();
+  // Two axe scans and two screenshots: under CPU load the steps together pass the default 30 s budget (bug #324).
+  test.setTimeout(90_000);
+  await page.clock.install({ time: new Date("2026-11-24T10:00:00Z") });
   await openNode(page, "1.1 Embedding-Modell, Concept", "1.1 Embedding-Modell");
 
   // UI-003: "Edit result" with the symbol pencil in the section "Result", next to the status pill with symbol and word.
@@ -134,13 +136,16 @@ test("UI-004.default (DER-30-01): Edit result opens the editor with the saved te
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.default");
 
-  // The preview follows the field 250 ms (≤ 300 ms) after the last input.
+  // The preview follows the field 250 ms (≤ 300 ms) after the last input. The clock is paused first: an installed clock
+  // keeps ticking with real time, so under load the 250 ms passed before runFor(200) and the preview was already shown.
+  await page.clock.pauseAt(new Date("2026-11-24T11:00:00Z"));
   await resultField(page).press("End");
   await resultField(page).pressSequentially("\n**Hybrid-Suche**");
   await page.clock.runFor(200);
   await expect(preview(page).locator("strong")).toHaveCount(0);
   await page.clock.runFor(100);
   await expect(preview(page).locator("strong")).toHaveText("Hybrid-Suche");
+  await page.clock.resume();
 
   // Two columns side by side from 1024 px; below, the source stands above the preview.
   const fieldBox = (await resultField(page).boundingBox())!;

@@ -1,27 +1,31 @@
-# UI-005 – Unterpunkt-Vorschläge prüfen (Sub-item suggestions)
+# UI-005 – Unterpunkt-Vorschläge prüfen (Dialog „Suggested sub-items“)
 
 - Zweck: Von der KI vorgeschlagene Unterpunkte prüfen, ändern, übernehmen oder verwerfen.
 - Flows: FLOW-004
 - Anforderungen: REQ-037, REQ-038, REQ-039, REQ-040, REQ-005 (Regeln), REQ-069; AC-REQ-037-* bis AC-REQ-040-*
 - Rollen: Planer. Nur der Planer macht Vorschläge zu Knoten (LP-03).
-- Gerät(e): Desktop ab 1280 px
-- Artefakte: default.png (Viewport 1366 px, gerendert 2026-11-24; Stand: aktuell; Quelle `default.html`)
+- Gerät(e): Desktop ab 1280 px; darunter Dialog füllt die Breite
+- Stand: **Entwurf zur Änderung MAR-2096**, Freigabe ausstehend (bis dahin gilt v0.4.8). UI-005 ist ein **Dialog der Größe M (640 px)** über UI-003 und liegt nicht mehr als Panel im Chat.
+- Artefakte: `../../redesign/UI-005-suggestions-dialog.png` (Quelle `.html`, Viewport 1440 px, Look „Werkbank“)
 
 ## Screen-Konzept
-- Hauptaufgabe: KI-Vorschläge für Unterpunkte prüfen, anpassen und übernehmen oder verwerfen.
-- Nutzung: gelegentlich, wenige Karten, Tastatur.
-- Primär: Vorschlagskarten (Title, Objective); Aktion „Accept all“.
-- Sekundär: „Accept“ je Karte, „Discard all“, Hinweis „<n> suggestions …“.
-- Bei Bedarf: Fehlertexte unter dem Titel, Rückfrage-Dialog bei „Discard all“ mit geänderten Karten.
-- Muster: Sammelbereich mit Karten (jede Karte ist ein bearbeitbares Formular, daher Rahmen), Baum bleibt sichtbar.
+- Hauptaufgabe: KI-Vorschläge für Unterpunkte prüfen, anpassen und gezielt übernehmen.
+- Nutzung: gelegentlich, wenige Vorschläge, Tastatur; der Chat dahinter bleibt stabil.
+- Primär: Liste der Vorschläge mit Häkchen; Aktion „Add selected (n)“ ganz rechts.
+- Sekundär: Checkbox „Select all“, „Close“, „Discard“ je Vorschlag, „Discard all“.
+- Bei Bedarf: Fehlertexte unter dem Titel, Rückfrage bei „Discard all“ mit geänderten Vorschlägen.
+- Muster: Dialog M mit Auswahlliste (Zeile = Häkchen, Titel und Auftrag direkt bearbeitbar), Fußleiste rechts mit primär ganz rechts.
 - Akzent: keiner.
+
+## Aufbau
+Kopf: Titel „Suggested sub-items for <Nr> <Titel>“, Schließen-Kreuz. Hinweiszeile: „<n> suggestions from the AI. Nothing is added to the plan until you add it. Suggestions you do not add stay open.“ Liste: je Vorschlag eine Zeile mit Häkchen („Select suggestion <n>“), Feld „Title“, Feld „Objective“ und Icon-Button „Discard“ (`trash-2`, Name „Discard suggestion <n>“). Fußleiste: links die Checkbox „Select all“ mit Zähler „<k> of <n> selected“ (Zustand gemischt, wenn nur ein Teil markiert ist; Klick markiert alle bzw. entfernt alle Häkchen) und „Discard all“, rechts „Close“ und **„Add selected (n)“** (primär). Beim Öffnen sind **alle Vorschläge markiert**.
 
 ## Angezeigte Daten
 | Element | Inhalt | Quelle | Hinweise |
 |---|---|---|---|
-| Knotenkopf | „<Nr> <Titel>“ | Knoten | – |
-| Abschnitt „Suggested sub-items“ | „<n> suggestions from the AI. Nothing is added to the plan until you accept.“ | Vorschlagsliste der Instanz | n aktualisiert sich |
-| Karte je Vorschlag | Felder „Title (required)“, „Objective“ (vorbelegt mit KI-Vorschlag), Buttons „Discard“, „Accept“ | Vorschlag | Reihenfolge der KI; zeigt Vorschläge in jedem Fenster der Instanz (REQ-071) |
+| Kopf | „Suggested sub-items for <Nr> <Titel>“ | Knoten | – |
+| Hinweiszeile | siehe Aufbau; n aktualisiert sich | Vorschlagsliste der Instanz | zeigt Vorschläge in jedem Fenster der Instanz (REQ-071) |
+| Vorschlag | Häkchen, Feld „Title (required)“, Feld „Objective“ (vorbelegt mit KI-Vorschlag), „Discard“ | Vorschlag | Reihenfolge der KI |
 
 ## Eingaben und Validierung
 | Feld | Typ | Pflicht | Regel | Fehlermeldung (Wortlaut) |
@@ -34,31 +38,37 @@
 ## Aktionen
 | Aktion | Auslöser | Voraussetzung / Rolle | Ergebnis bei Erfolg | Ergebnis bei Fehler | Navigation danach |
 |---|---|---|---|---|---|
-| Accept | Sekundärbutton je Karte | Titel gültig | Knoten wird als letztes Kind angelegt (Status „No result yet“, leerer Chat); Karte verschwindet; Statusmeldung „Added <Nr> <Titel>“; Fokus auf nächste Karte | Titel ungültig: Fehlertext, Karte bleibt; Speichern scheitert: MSG-002; von außen geändert: MSG-005 | bleibt; nach letzter Karte siehe empty |
-| Accept all | Primärbutton | alle Titel gültig | alle Knoten in Reihenfolge der Vorschläge angelegt, Liste leer | mindestens ein Titel ungültig: nichts wird übernommen, Fokus auf das erste ungültige Feld, Meldung „Fix the titles marked above to accept all.“ | empty |
-| Discard | Textbutton je Karte | – | Karte entfernt; Baum unverändert | – | – |
-| Discard all | Sekundärbutton | – | alle Karten entfernt, nach Rückfrage-Dialog nur wenn Karten geändert wurden („Discard all suggestions? / Discard / Keep“) | – | empty |
-| Back to node / Show suggestions (n) | Textbutton neben Knotentitel (nicht im Mockup) | – | blendet Panel aus bzw. wieder ein, ohne Vorschläge zu verwerfen | – | UI-003 |
+| Add selected (n) | Primärbutton ganz rechts (Tastatur: Strg/Cmd+Enter; Enter im Feld „Title“ macht keinen Zeilenwechsel und löst nichts aus) | n ≥ 1 markiert, alle markierten Titel gültig | Die markierten Knoten werden **in Reihenfolge der Vorschläge** als letzte Kinder angelegt (Status „No result yet“, leerer Chat; REQ-038/-039); sie verschwinden aus der Liste; **nicht markierte bleiben offen**; Statusmeldung „Added <n> sub-items“; sind keine mehr offen, schließt der Dialog (Toast „No suggestions left“) | mindestens ein markierter Titel ungültig: nichts wird angelegt, Fokus auf das erste ungültige Feld, Meldung „Fix the titles marked above to add the selection.“; Speichern scheitert: MSG-002; von außen geändert: MSG-005; n = 0: Button `aria-disabled` | bleibt; nach dem letzten Vorschlag UI-003 |
+| Select all | Checkbox „Select all“ mit Zähler („<k> of <n> selected“), Zustand gemischt (`aria-checked="mixed"`) | – | alle Häkchen gesetzt bzw. entfernt (entspricht „Accept all“ nach REQ-040 mit anschließendem „Add selected“) | – | – |
+| Discard (je Vorschlag) | Icon-Button (Symbol `file-x`, zugänglicher Name und Tooltip „Discard“) | – | Vorschlag entfernt, ohne Rückfrage; Fokus auf den nächsten Vorschlag | – | – |
+| Discard all | Textbutton | – | alle Vorschläge entfernt; Rückfrage (Größe S: „Discard all suggestions? / Keep / Discard all“) **nur wenn Vorschläge geändert wurden**; danach Dialog schließt | – | UI-003 |
+| Close | Button, Schließen-Kreuz, Esc | – | Dialog schließt, **alle offenen Vorschläge bleiben erhalten** (REQ-037, #125); in UI-003 steht „Show suggestions (n)“ neben „Suggest sub-items“; auch beim Knotenwechsel bleiben sie erhalten | – | UI-003 |
+
+Änderungen an Titel und Objective bleiben Eingaben dieses Fensters, bis der Vorschlag übernommen oder verworfen wird. **„Suggest sub-items“ (UI-003) bei bereits offenen Vorschlägen ersetzt alle offenen Vorschläge sofort, auch geänderte, ohne Rückfrage (KL-05, REQ-037).**
 
 ## Zustände
 | Zustand | Darstellung | Artefakt | Text / Microcopy |
 |---|---|---|---|
-| default | Liste mit Karten | default.png | siehe oben |
-| loading | Nach „Suggest sub-items“: im Knoten Status „AI request running in <Nr> <Titel>“ + „Stop“ (Should); Panel erscheint erst, wenn Vorschläge da sind | nur Text | – |
-| empty | Alle Karten übernommen/verworfen: Panel schließt, Knoten zeigt UI-003 | – | Toast „No suggestions left“ |
-| error | Keine verwertbare Liste: Warnbanner MSG-009 (`triangle-alert`); Fehler: Fehlerbanner MSG-015 (`circle-x`) („The AI request failed. Cause: <cause>. The plan is unchanged. Try again.“; bei Ursache `not_authenticated` statt „Try again.“ der Schritt zur Anmeldung, Wortlaut siehe MSG-015; kein „Send again“), nach „Stop“ kein Banner; Claude Code: MSG-001 (`circle-x`); läuft anderswo: MSG-003 (`triangle-alert`) | nur Text | siehe Meldungen |
+| default | Liste mit Karten | `../../redesign/UI-005-suggestions-dialog.png` | siehe oben |
+| loading | Nach „Suggest sub-items“: in der Chat-Spalte Status „AI request running in <Nr> <Titel>“ + „Stop“ (Should); der Dialog öffnet erst, wenn Vorschläge da sind | nur Text | – |
+| empty | Alle Vorschläge übernommen/verworfen: Dialog schließt, UI-003 dahinter | – | Toast „No suggestions left“ |
+| error | Keine verwertbare Liste: Warnbanner MSG-009 (`triangle-alert`); Fehler: Fehlerbanner MSG-015 (in der Chat-Spalte, nicht im Dialog) (`circle-x`) („The AI request failed. Cause: <cause>. The plan is unchanged. Try again.“; bei Ursache `not_authenticated` statt „Try again.“ der Schritt zur Anmeldung, Wortlaut siehe MSG-015; kein „Send again“), nach „Stop“ kein Banner; Claude Code: MSG-001 (`circle-x`); läuft anderswo: MSG-003 (`triangle-alert`) | nur Text | siehe Meldungen |
 | validation | Fehlertext unter Titel mit Symbol `circle-x` | Muster UI-006 | siehe oben |
-| permission / disabled | „Accept all“ bleibt aktiv; während Speichern „Accepting…“ und Buttons deaktiviert | nur Text | – |
+| permission / disabled | „Add selected“ bleibt aktiv; während Speichern „Adding…“ und Buttons deaktiviert | nur Text | – |
 | success | Statusmeldung „Added …“ | nur Text | – |
 
 ## Responsive und Barrierefreiheit
-Karten sind `role="group"` mit Beschriftung „Suggestion <n>“; Tab-Reihenfolge Titel → Objective → Discard → Accept je Karte, danach Discard all / Accept all? Reihenfolge: Kopfaktionen stehen im DOM vor den Karten. Bei 200 % Zoom einspaltig, Buttons umbrechen.
+- Dialog: `role=dialog`, `aria-modal`, Fokusfalle, Esc = „Close“, Hintergrund `inert`, Titel per `aria-labelledby`. Fokus beim Öffnen: auf den Dialogtitel (Hinweisdialog-Schema), nicht auf „Add selected“; beim Schließen zurück auf „Show suggestions (n)“ bzw. „Suggest sub-items“.
+- Zeilen sind `role="group"` mit Beschriftung „Suggestion <n>“; Tab-Reihenfolge je Zeile: Häkchen → Title → Objective → Discard; dann Select all → Discard all → Close → Add selected (n). Unter 1024 px füllt der Dialog die Breite, Buttons der Fußleiste brechen um.
 
 ## Bekannte Abweichungen im Mockup
-keine. Der Knopf „Back to node / Show suggestions (n)“ ist nicht dargestellt, aber in diesem `screen.md` festgelegt; Beispieltexte fiktiv.
+- Das Mockup zeigt „Cancel“; festgelegt ist **„Close“** (behält die Vorschläge), „Discard all“ ist ergänzt; der Icon-Button „Discard“ je Vorschlag (REQ-039) ist im Mockup noch **nicht gezeichnet**, aber hier festgelegt.
+- Nicht gezeichnet: ungültiger Titel, Rückfrage „Discard all“. Beispieltexte fiktiv.
 
 ## Annahmen und offene Fragen
-- „Accept all“ blockiert bei ungültigem Titel (Auslegung; REQ-038 sagt: Übernahme dieses Vorschlags nicht zulässig).
+- **Korrektur gegenüber dem Chat-Stand:** Nicht markierte Vorschläge werden bei „Add selected“ **nicht** verworfen, sondern bleiben offen (sonst wäre „Close“ widersprüchlich zu REQ-037/#125). Einzelverwerfen und „Discard all“ sind eigene Aktionen.
+- Strg/Cmd+Enter für „Add selected“ ist eine Entscheidung des Designs.
+- „Add selected“ blockiert bei ungültigem markiertem Titel (Auslegung; REQ-038: Übernahme dieses Vorschlags nicht zulässig).
 
-## Ergänzung Runde 2
-Zustand „read-only“ (MSG-005): Karten lesbar, Accept/Accept all/Discard/Discard all deaktiviert; „server-down“ (MSG-013): Eingaben bleiben, Aktionen deaktiviert. Siehe UI-003.
+## Ergänzung
+Zustand „read-only“ (MSG-005): Vorschläge lesbar, „Add selected“, „Discard“, „Discard all“ deaktiviert; „Close“ aktiv; „server-down“ (MSG-013): Eingaben bleiben, Aktionen deaktiviert. Siehe UI-003.
