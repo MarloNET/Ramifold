@@ -413,6 +413,18 @@ describe("shownChatEntries", () => {
   it("a suggestion or summary request shows no running answer in the chat", () => {
     expect(shownChatEntries([question], { ...running, kind: "suggest" })).toEqual([question]);
   });
+
+  it("bug #388: after the own end the answer keeps the text shown so far until the reload, without running indicator", () => {
+    const ended = { planId: running.planId, nodeId: running.nodeId, text: "Erster Teil" };
+    const shown = shownChatEntries([question, runningAnswer()], null, ended);
+    expect(shown).toEqual([question, { ...runningAnswer(), text: "Erster Teil" }]);
+    const html = renderToStaticMarkup(<ChatMessageView entry={shown[1]!} />);
+    expect(html).toContain("Erster Teil");
+    expect(html).not.toContain("chat-message__running");
+    // The reloaded chat has the saved answer: nothing to keep, no second entry.
+    const saved: ChatEntryDto = { ...(runningAnswer("Erster Teil") as Extract<ChatEntryDto, { kind: "ai" }>), status: "complete" };
+    expect(shownChatEntries([question, saved], null, ended)).toEqual([question, saved]);
+  });
 });
 
 describe("ResultSection while an AI request runs (DER-57-01, TechSpec 2.10)", () => {
