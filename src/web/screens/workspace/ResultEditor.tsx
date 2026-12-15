@@ -290,6 +290,7 @@ export function ResultEditor(props: {
       {confirmDiscard && (
         <ModalDialog
           title={messages["UI-004.discardTitle"]}
+          size="s"
           onClose={() => setConfirmDiscard(false)}
           banner={readOnly === null ? undefined : <ReadOnlyBanner {...readOnly} />}
           footer={

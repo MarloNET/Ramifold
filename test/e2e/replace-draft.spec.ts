@@ -138,6 +138,9 @@ test("UI-010.default (DER-59-01, DER-59-02, AC-REQ-073-03): with an AI draft Sum
   await expect(summarizeAndReplace(page).locator("[data-icon='summarize']")).toHaveCount(1);
   // Initial focus on the safe choice; the focus stays in the dialog (focus trap).
   await expect(keepDraft(page)).toBeFocused();
+  // Size s, 480 px at 1280 px (DER-362-01, DER-362-02; TechSpec 2.19 "Dialoge"); "Keep my draft" left of the primary.
+  expect((await page.locator(".modal").boundingBox())!.width).toBe(480);
+  await expect(dialog.locator(".modal-dialog__foot").getByRole("button")).toHaveText(["Keep my draft", "Summarize and replace"]);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-010.default");
   await page.keyboard.press("Tab");

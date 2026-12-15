@@ -78,6 +78,7 @@ export function CreateProjectDialog(props: { api: ApiClient; onClose: () => void
   return (
     <ModalDialog
       title={messages["UI-002.title"]}
+      size="m"
       showClose
       onClose={() => !creatingRef.current && onClose()}
       banner={saveFailure === null ? undefined : <SaveFailedBanner cause={saveFailure} />}
