@@ -122,9 +122,19 @@ export class ResultLockedError extends DomainError {
   }
 }
 
-/** `409 replace_confirmation_required`: a summary would replace an AI draft without confirmation (TechSpec 2.10). */
+/**
+ * `409 replace_confirmation_required`: a summary (TechSpec 2.10) or an adoption from the chat (2.5, 2.17, then with the
+ * id of the current AI draft) would replace an AI draft without confirmation.
+ */
 export class ReplaceConfirmationRequiredError extends DomainError {
+  constructor(aiDraftId?: string) {
+    super("replace_confirmation_required", aiDraftId === undefined ? undefined : { aiDraftId });
+  }
+}
+
+/** `409 ai_draft_gone`: the AI draft the window named is no longer the current one (TechSpec 2.0, 2.5, 2.17). */
+export class AiDraftGoneError extends DomainError {
   constructor() {
-    super("replace_confirmation_required");
+    super("ai_draft_gone");
   }
 }

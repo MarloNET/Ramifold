@@ -394,6 +394,43 @@ describe("POST …/summary/request (TechSpec 2.10)", () => {
     window.close();
   });
 
+  it("F-SUM-14, DER-59-07, DER-59-12: server rules after option E: own lock without AI draft → 202; own lock with AI draft → 409 replace_confirmation_required; lock of another window → 409 result_locked other_window and no run", async () => {
+    t = await startTestApp({ projectFolder });
+    const a = await openWindow(t.port);
+    const b = await openWindow(t.port);
+    const lockUrl = `${nodeUrl(ID.n22)}/result-lock`;
+    expect(await request(a, "POST", lockUrl, {})).toEqual({ status: 200, body: { resultLock: "mine" } });
+
+    // Rule 3: the own lock (a result edit of A) is no reason for a 409; the window decides about UI-010.
+    const first = await summarize(a, ID.n22);
+    expect(first.status).toBe(202);
+    await finishedEvent(a, first.body.requestId);
+    expect((await openNode(a, ID.n22)).aiDraft).not.toBeNull();
+    expect((await openNode(a, ID.n22)).resultLock).toBe("mine");
+
+    // Rule 2: an AI draft without replaceConfirmed stays protected, also while A holds the lock.
+    expect(await summarize(a, ID.n22)).toEqual({ status: 409, body: { error: { code: "replace_confirmation_required" } } });
+    expect(await records()).toHaveLength(1);
+
+    // Rule 1: another window's lock refuses the request whatever replaceConfirmed is, and no run starts.
+    const startedBefore = b.events.filter((event) => event.name === "ai_request_started").length;
+    for (const replaceConfirmed of [false, true]) {
+      expect(await summarize(b, ID.n22, replaceConfirmed)).toEqual({
+        status: 409,
+        body: { error: { code: "result_locked", details: { reason: "other_window" } } },
+      });
+    }
+    expect(await records()).toHaveLength(1);
+    expect(b.events.filter((event) => event.name === "ai_request_started")).toHaveLength(startedBefore);
+    expect((await openNode(b, ID.n22)).aiRequest).toBeNull();
+    // The edit of A is untouched: A still holds the lock and the AI draft is the one A knows.
+    const inA = await openNode(a, ID.n22);
+    expect(inA.resultLock).toBe("mine");
+    expect(inA.aiDraft?.content).toBe(demoAnswers.summarize);
+    a.close();
+    b.close();
+  });
+
   it("node deleted while the summary runs and the run fails: failed with reason node_deleted, no cause, no log entry", async () => {
     await scenario([{ actions: [{ type: "init" }, { type: "reply", parts: 5, partMs: 300, stopAfter: 2 }, { type: "error", message: "Connection error: fetch failed" }] }]);
     t = await startTestApp({ projectFolder });

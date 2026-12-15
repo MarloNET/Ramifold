@@ -160,12 +160,11 @@ export class PlanService {
   }
 
   /**
-   * POST /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): checks the body `{}` (schema → 400) and takes the
-   * lock of the result for window `windowId`.
+   * POST /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5): checks the body with its purpose (schema → 400,
+   * `{}` counts as `edit`) and takes the lock of the result for window `windowId`.
    */
   async acquireResultLock(planId: string, nodeId: string, windowId: string, body: unknown): Promise<ResultLockResponseDto> {
-    acquireResultLockRequestSchema.parse(body);
-    return this.deps.resultService.acquireResultLock(planId, nodeId, windowId);
+    return this.deps.resultService.acquireResultLock(planId, nodeId, windowId, acquireResultLockRequestSchema.parse(body));
   }
 
   /** GET /api/plans/:planId/nodes/:nodeId/result-lock (TechSpec 2.5, "Check again"): the lock from the view of `windowId`. */

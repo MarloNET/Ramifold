@@ -19,6 +19,7 @@ export const ERROR_CODES = [
   "agent_unavailable",
   "result_locked",
   "replace_confirmation_required",
+  "ai_draft_gone",
   "not_resendable",
   "move_not_possible",
   "root_not_deletable",
