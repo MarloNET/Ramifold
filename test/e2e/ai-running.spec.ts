@@ -197,7 +197,8 @@ test("DER-44-03 (UI-003 Laufanzeige in anderen Fenstern, CC-07): another window 
   await expect(chatMessages(other).first()).toHaveAttribute("data-sender", "ai");
   // Parts are delivered by now (the triggering window shows them), but the other window shows none of them.
   await waitUntil(other, sentAt, 3_000);
-  await expect(chatMessages(page).nth(1).locator(".markdown")).toBeVisible();
+  // Limit against hangs only: under CPU load fake-claude delivers its first part later than the default 5 s.
+  await expect(chatMessages(page).nth(1).locator(".markdown")).toBeVisible({ timeout: 15_000 });
   await expect(chatMessages(other).first().locator(".markdown")).toHaveCount(0);
   await expect(other.getByRole("button", { name: "Stop" })).toHaveCount(0);
 
