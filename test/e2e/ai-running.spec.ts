@@ -316,8 +316,7 @@ for (const outcome of ["complete", "aborted", "incomplete"] as const) {
     await selectNode(page, ROW_22, "2.2 Embedding-Modell");
     await send(page);
     const answer = chatMessages(page).nth(1);
-    // Limit against hangs only: under CPU load fake-claude delivers its first part later than the default 5 s.
-    await expect(answer.locator(".markdown")).toBeVisible({ timeout: 15_000 });
+    await expect(answer.locator(".markdown")).toBeVisible();
     const shownBefore = await answer.locator(".markdown").innerText();
 
     // Hold the reload of the node after the end until the checks of the gap are done.
