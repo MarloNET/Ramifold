@@ -280,18 +280,20 @@ test.describe("below 1024 px", () => {
     await seedRag(project.dir);
   });
 
-  test("DER-365-01, UI-003.default narrow: the counter stands in Hide plan / Show plan and in its name, no second counter", async ({ page }) => {
-    await openRag(page);
-    const hide = button(page, "Hide plan, 3 of 6 fixed");
-    await expect(hide).toHaveAttribute("aria-expanded", "true");
-    await expect(hide).toContainText("3 of 6 fixed");
+  // Since task #371 the bar starts closed (B-1) and the counter stands next to the button (mockup UI-003-narrow.800).
+  test("DER-365-01, UI-003.default narrow: the counter stands in the bar Show plan / Hide plan and in its name, no second counter", async ({ page }) => {
+    await page.goto(`/plans/${RAG.planId}`);
+    const bar = page.locator(".workspace__plan-bar");
+    const show = button(page, "Show plan, 3 of 6 fixed");
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    await expect(bar).toContainText("3 of 6 fixed");
     await expect(visibleCounters(page)).toHaveCount(1);
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.default");
-    await hide.click();
-    const show = button(page, "Show plan, 3 of 6 fixed");
-    await expect(show).toHaveAttribute("aria-expanded", "false");
-    await expect(show).toContainText("3 of 6 fixed");
+    await show.click();
+    const hide = button(page, "Hide plan, 3 of 6 fixed");
+    await expect(hide).toHaveAttribute("aria-expanded", "true");
+    await expect(bar).toContainText("3 of 6 fixed");
     await expect(visibleCounters(page)).toHaveCount(1);
   });
 });

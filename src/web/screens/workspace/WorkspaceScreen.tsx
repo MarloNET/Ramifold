@@ -43,6 +43,7 @@ import { PlanTree } from "./PlanTree";
 import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
 import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
+import { useInResultId } from "./UseInResultAction";
 import { countFixedNodes } from "./progress-count";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 
@@ -74,7 +75,9 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // this window. Closing keeps a changed edit in the window's input store; an unchanged one ends and its lock is freed.
 // After `201` of "Save as concept" or "Save as fixed plan" the dialog closes, the section "Result" and the tree row show
 // the text and the status from the answer (no reload), and the toast "Saved as concept" or "Saved as fixed plan" shows.
-// When the dialog closes, the focus returns to the element that opened it, or to "Edit result" if that is gone.
+// When the dialog closes, the focus returns to the element that opened it; if that is gone or not shown, to "Use in
+// result" of the used answer if the edit started from the chat, else to "Edit result", and while that is not shown to
+// "Result" (drawer closed) or "Expand result" (collapsed).
 // "Send" in the chat (TechSpec 2.7): after `202` the node is loaded anew, so the question shows at once; once
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
 // arrive before the `202` (two connections), so ends of requests are remembered until their `202`. An answer of this
@@ -150,6 +153,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   /** The element with the focus when UI-004 opened; the focus returns to it. */
   const resultDialogOpener = useRef<Element | null>(null);
   const resultDialogWasOpen = useRef(false);
+  /** The chat answer the edit in UI-004 started from, for the focus after closing; null without one. */
+  const resultDialogAnswerId = useRef<string | null>(null);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const goneNodeId = usePlanViewState((s) => s.goneNodeId);
@@ -186,6 +191,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   // During the render, because the dialog takes the focus before any effect of this component runs.
   if (resultDialogMode !== null && !resultDialogWasOpen.current && typeof document !== "undefined") resultDialogOpener.current = document.activeElement;
   resultDialogWasOpen.current = resultDialogMode !== null;
+  if (resultDialogMode !== null) resultDialogAnswerId.current = editing?.adoptedFrom?.messageId ?? null;
   const shownSummaryFailure =
     summaryFailure !== null && planViewStore.showsNode(summaryFailure.planId, summaryFailure.nodeId) ? summaryFailure : null;
   const summaryNodeDeleted = shownSummaryFailure?.reason === "node_deleted";
@@ -257,9 +263,20 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     const opener = resultDialogOpener.current;
     if (resultDialogMode !== null || opener === null) return;
     resultDialogOpener.current = null;
-    // The opener can be gone, for example "Continue editing" after saving.
-    const usable = opener instanceof HTMLElement && opener !== document.body && opener.isConnected && opener.checkVisibility();
-    (usable ? opener : editResultRef.current)?.focus();
+    const answerId = resultDialogAnswerId.current;
+    const targets = [
+      // The opener can be gone, for example "Continue editing" after saving.
+      opener === document.body ? null : opener,
+      answerId === null ? null : document.getElementById(useInResultId(answerId))?.querySelector("button"),
+      editResultRef.current,
+      document.querySelector(".node-header__result, .workspace__result-strip button"),
+    ];
+    for (const target of targets) {
+      if (!(target instanceof HTMLElement)) continue;
+      target.focus();
+      // An element that is gone or not shown does not take the focus.
+      if (document.activeElement === target) return;
+    }
   }, [resultDialogMode]);
 
   const reloadNode = (nodeId: string) => {
@@ -440,11 +457,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const showNodeDeleted =
     (selectedNodeId !== null && goneNodeId === selectedNodeId) || (summaryNodeDeleted && goneNodeId !== selectedNodeId);
 
-  let chatColumn: ReactNode = null;
+  let chatColumn: (onOpenResult: (() => void) | undefined) => ReactNode = () => null;
   if (selectedNodeId !== null && node === null) {
-    chatColumn = goneNodeId === selectedNodeId ? <h1 className="visually-hidden">{view?.title}</h1> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>;
+    chatColumn = () => goneNodeId === selectedNodeId ? <h1 className="visually-hidden">{view?.title}</h1> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>;
   } else if (node !== null) {
-    chatColumn = (
+    chatColumn = (onOpenResult) => (
       <>
         <NodeHeader
           key={node.node.id}
@@ -465,6 +482,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           }
           onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
           readOnly={readOnly !== null || serverDown}
+          onOpenResult={onOpenResult}
+          resultStatus={node.result?.status ?? "open"}
           titleAction={
             suggestionCount > 0 && (
               <SuggestionsToggle

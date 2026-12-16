@@ -325,6 +325,58 @@ test.describe("with a 409 in the window without the lock", () => {
     await a.page.context().close();
   });
 
+  test("UI-003 narrow drawer, UI-003.permission (DER-62-02, DER-62-03, K-01, CR-413-01): the lock checked in or next to the drawer stays when the drawer closes and opens", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 853, height: 533 });
+    await seed(project.dir);
+    const a = await secondWindow(browser, baseURL!);
+    // B shows 2.2 while it is free (the tree behind "Show plan"), then A takes the lock.
+    await page.goto(`/plans/${RAG.planId}`);
+    await page.getByRole("button", { name: /^Show plan/ }).click();
+    await openEmbedding(page);
+    await openEmbedding(a.page);
+    await editResult(a.page).click();
+    await expect(resultField(a.page)).toBeVisible();
+
+    const resultButton = page.getByRole("button", { name: /^Result, / });
+    const drawer = page.getByRole("dialog", { name: "Result" });
+    const stripBanner = page.locator(".banner-strip").getByRole("status").filter({ hasText: MSG_011 });
+    await resultButton.click();
+    const refused = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/result-lock"));
+    await drawer.getByRole("button", { name: "Edit result" }).click();
+    expect((await refused).status()).toBe(409);
+    await expect(drawer.locator(".result-lock-note")).toHaveText("being edited in another window");
+
+    // Esc closes the drawer; MSG-011 stays in the banner strip and the drawer opens again in UI-003.permission.
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(resultButton).toBeFocused();
+    await expect(stripBanner).toBeVisible();
+    await resultButton.click();
+    await expect(drawer.getByRole("button", { name: "Edit result" })).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await expect(stripBanner).toBeVisible();
+
+    // A frees the lock; "Check again" in the strip finds it free, and the drawer opened afterwards agrees.
+    await discardDraft(a.page).click();
+    await expect(resultField(a.page)).toHaveCount(0);
+    const free = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/result-lock"));
+    await checkAgain(page).click();
+    expect(await (await free).json()).toEqual({ resultLock: "free" });
+    await expect(lockBanner(page)).toHaveCount(0);
+    await resultButton.click();
+    await expect(drawer.getByRole("button", { name: "Edit result" })).not.toHaveAttribute("aria-disabled", "true");
+    await expect(drawer.locator(".result-lock-note")).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Escape");
+    await expect(lockBanner(page)).toHaveCount(0);
+    await a.page.context().close();
+  });
+
   test("UI-004.permission (DER-62-03): with an older view, Review AI draft gets 409 result_locked other_window; UI-004 does not open and UI-003.permission shows", async ({
     page,
     project,

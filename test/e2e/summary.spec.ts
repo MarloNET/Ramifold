@@ -95,6 +95,8 @@ async function openRetrieval(page: Page) {
   const consent = page.waitForResponse((response) => response.url().endsWith("/api/consent"));
   await page.goto(`/plans/${RAG.planId}`);
   await consent;
+  // Below 1024 px the tree starts closed (TechSpec 2.19, B-1).
+  if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: /^Show plan/ }).click();
   await tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
 }
@@ -354,8 +356,14 @@ test.describe("own summary completion in the project list", () => {
       };
       const accepted = page.waitForResponse((response) =>
         response.url().endsWith(nodePath + "/summary/request") && response.status() === 202);
+      // Below 1024 px the result is a drawer, opened with "Result" in the node header (TechSpec 2.19).
+      const openDrawer = async (window: Page) => {
+        if (viewport.width < 1024) await window.getByRole("button", { name: /^Result, / }).click();
+      };
+      await openDrawer(page);
       await summarize(page).click();
       await accepted;
+      if (viewport.width < 1024) await page.keyboard.press("Escape");
       page.on("request", record);
       await page.getByRole("link", { name: "Projects" }).click();
       const projectLink = page.getByRole("link", { name: "Eigenes produktives RAG" });
@@ -369,7 +377,9 @@ test.describe("own summary completion in the project list", () => {
       page.off("request", record);
 
       await projectLink.click();
+      if (viewport.width < 1024) await page.getByRole("button", { name: /^Show plan/ }).click();
       await row(page, true).click();
+      await openDrawer(page);
       const notice = page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
       await expect(notice.getByRole("button", { name: "Review AI draft" })).toBeVisible();
       await expect(resultField(page)).toHaveCount(0);
@@ -377,6 +387,7 @@ test.describe("own summary completion in the project list", () => {
       await notice.scrollIntoViewIfNeeded();
       await attachScreenshot(page, "UI-003.default-draft-after-projects");
 
+      await openDrawer(other);
       await other.getByRole("button", { name: "Review AI draft" }).click();
       await expect(resultField(other)).toHaveValue(/Simulated draft of the result\./);
       await expect(other.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();

@@ -253,6 +253,75 @@ test.describe("data notice confirmed", () => {
   });
 });
 
+// Closing UI-004 returns the focus to its trigger (screen.md UI-004 "Close", "Responsive und Barrierefreiheit"; TechSpec
+// 2.5 "Schließen von UI-004"; REQ-062, WCAG 2.4.3), also where "Edit result" is not shown: the drawer is closed (below
+// 1024 px) or the result area is collapsed (CR-413-03).
+test.describe("UI-004.success: the focus returns to Use in result of the used answer", () => {
+  test.beforeEach(async ({ project }) => seed(project.dir, true));
+
+  async function adoptWithKeyboard(page: Page, text: string) {
+    await useInResult(chatMessage(page, text)).focus();
+    await page.keyboard.press("Enter");
+    await expect(menu(page).getByRole("menuitem", { name: "Append as section" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(field(page)).toBeFocused();
+  }
+
+  async function saveAsConcept(page: Page) {
+    await page.getByRole("button", { name: "Save as concept" }).focus();
+    await page.keyboard.press("Enter");
+  }
+
+  async function discardDraft(page: Page) {
+    await page.getByRole("button", { name: "Discard draft" }).focus();
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("alertdialog", { name: "Discard the draft?" });
+    await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await question.getByRole("button", { name: "Discard draft" }).focus();
+    await page.keyboard.press("Enter");
+  }
+
+  async function expectFocusOnUsedAnswer(page: Page, text: string) {
+    await expect(field(page)).toHaveCount(0);
+    await expect(useInResult(chatMessage(page, text))).toBeFocused();
+    await expect(useInResult(chatMessage(page, text))).toBeInViewport();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+
+  for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }]) {
+    test.describe(`tier narrow at ${viewport.width} × ${viewport.height}`, () => {
+      test.use({ viewport });
+
+      test("after Save as concept and after Discard draft, also for an older answer", async ({ page }) => {
+        await openPlan(page);
+        await page.getByRole("button", { name: /^Show plan/ }).click();
+        await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+
+        await adoptWithKeyboard(page, ANSWER_SHOWN);
+        await saveAsConcept(page);
+        await expectFocusOnUsedAnswer(page, ANSWER_SHOWN);
+        await expectNoAxeViolations(page);
+
+        await adoptWithKeyboard(page, OLDER_ANSWER);
+        await discardDraft(page);
+        await expectFocusOnUsedAnswer(page, OLDER_ANSWER);
+      });
+    });
+  }
+
+  test("at 1280 px with the result area collapsed", async ({ page }) => {
+    await openPlan(page);
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    await page.getByRole("button", { name: "Collapse result", exact: true }).click();
+    await adoptWithKeyboard(page, ANSWER_SHOWN);
+    await saveAsConcept(page);
+    await expectFocusOnUsedAnswer(page, ANSWER_SHOWN);
+    await adoptWithKeyboard(page, ANSWER_SHOWN);
+    await discardDraft(page);
+    await expectFocusOnUsedAnswer(page, ANSWER_SHOWN);
+  });
+});
+
 test.describe("F-ADO-08, AC-REQ-075-14: a chat request in 3.1 runs (fake-claude slow_10s)", () => {
   test.use({ agentScenario: "slow_10s" });
   test.beforeEach(async ({ project }) => seed(project.dir, true));

@@ -52,6 +52,8 @@ async function expectButtonOrder(dialog: Locator, names: [safe: string, primary:
 
 async function openNode(page: Page) {
   await page.goto(`/plans/${PLAN.planId}`);
+  // Below 1024 px the tree is closed at first (TechSpec 2.19, B-1).
+  if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: /^Show plan/ }).click();
   await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "1 Retrieval, Concept", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "1 Retrieval" })).toBeVisible();
 }
@@ -104,6 +106,8 @@ for (const viewport of [
       await expect(confirm).toHaveCount(0);
 
       // "Discard the draft?" of UI-004: s, focus on Keep editing.
+      // Below 1024 px the result is a drawer opened with "Result" in the node header (TechSpec 2.19).
+      if (viewport.width < 1024) await page.getByRole("button", { name: /^Result, / }).click();
       await page.getByRole("button", { name: "Edit result", exact: true }).click();
       await page.getByRole("textbox", { name: "Result (Markdown)" }).fill("Verworfen");
       await page.getByRole("button", { name: "Discard draft" }).click();
