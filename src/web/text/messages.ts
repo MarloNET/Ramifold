@@ -51,6 +51,8 @@ export const messages = {
   "MSG-010": (relativePath: string) => `Exported to ${relativePath}. Each export overwrites this file.`,
   "MSG-011":
     "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
+  // MSG-017 (TechSpec v0.31 2.5, 2.17): the AI draft was discarded in another window before this window used it.
+  "MSG-017": "This draft was discarded in another window. The node was reloaded. Your text stays here so you can copy it.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
   // "Try again." (H-01, AC-REQ-004-03). The short texts `MSG-015.<code>` are also the causes of MSG-007 and of the marks
@@ -202,7 +204,6 @@ export const messages = {
   "UI-004.savedAsConcept": "Saved as concept",
   "UI-004.savedAsFixedPlan": "Saved as fixed plan",
   "UI-004.discardTitle": "Discard the draft?",
-  "UI-004.discard": "Discard",
   "UI-004.keepEditing": "Keep editing",
 
   "UI-005.heading": "Suggested sub-items",

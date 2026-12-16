@@ -1,8 +1,13 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
-import { resultLockResponseSchema, type NodeDetailDto, type ResultLockDto } from "../../../shared/api-schemas";
+import {
+  resultLockResponseSchema,
+  type AcquireResultLockRequestDto,
+  type NodeDetailDto,
+  type ResultLockDto,
+} from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
-import { resultLockedReasonOf, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { ApiError, resultLockedReasonOf, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
 import {
   AiRequestRunningBanner,
   Banner,
@@ -52,7 +57,10 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // itself (`aiRequest`, live in every window) disables both: `summary_running` from the node detail or a
 // `409 result_locked` is a view from during the request, so once no summary of the node runs any more the section
 // checks the lock anew (TechSpec 2.10 "Ende": unchanged and editable again after a failed or stopped summary). An
-// unexpected error while taking the lock shows MSG-002 like a failed write (TechSpec 2.0).
+// unexpected error while taking the lock shows MSG-002 like a failed write (TechSpec 2.0). "Edit result" takes the lock
+// with `purpose: "edit"`, "Review AI draft" with `purpose: "review_ai_draft"` and the id of the shown AI draft (TechSpec
+// v0.31 2.5 "Sperre holen nach Zweck"); `409 ai_draft_gone` (discarded in another window, DER-350-02) opens nothing and
+// tells the workspace (`onDraftGone`: MSG-017 in the banner strip, node loaded anew).
 // "Collapse result" (`column-right`, `aria-expanded`) in the head narrows the result area to 44 px (`onCollapse` of
 // WorkspaceLayout, TechSpec 2.19 "Eingeklappt"); it needs no server and stays usable in every state.
 // MSG-003 (REQ-069, TechSpec 2.7 UI-003.disabled, 2.10 "Auslösen" step 1): activating the disabled "Summarize with AI"
@@ -75,6 +83,8 @@ export function ResultSection(props: {
   backflow: NodeDetailDto["backflow"];
   onEditResult: () => void;
   onReviewAiDraft: () => void;
+  /** `409 ai_draft_gone` from "Review AI draft": the AI draft was discarded in another window. */
+  onDraftGone: () => void;
   /** After `202` of the summary request. */
   onSummaryRequested: () => void;
   /** "Edit result", so that the focus can return to it when the editor closes (UI-004 "Discard draft"). */
@@ -98,6 +108,7 @@ export function ResultSection(props: {
     backflow,
     onEditResult,
     onReviewAiDraft,
+    onDraftGone,
     onSummaryRequested,
     editResultRef,
     summaryFailure = null,
@@ -152,15 +163,19 @@ export function ResultSection(props: {
   }, [staleSummaryLock, api, lockUrl, resultLock]);
 
   /** "Edit result" and "Review AI draft": UI-004 opens only once this window holds the lock (TechSpec 2.5). */
-  const openWithLock = async (open: () => void) => {
+  const openWithLock = async (open: () => void, body: AcquireResultLockRequestDto) => {
     if (requestingRef.current || serverDown) return;
     requestingRef.current = true;
     windowStore.setSaveFailure(null);
     setSaveFailure(null);
     try {
-      await api.post(lockUrl, resultLockResponseSchema, {});
+      await api.post(lockUrl, resultLockResponseSchema, body);
       open();
     } catch (error) {
+      if (error instanceof ApiError && error.body?.error.code === "ai_draft_gone") {
+        onDraftGone();
+        return;
+      }
       checkLocked(error);
       failed(error);
     } finally {
@@ -203,7 +218,7 @@ export function ResultSection(props: {
         <Banner variant="info">
           <div className="result-draft-notice">
             <span>{messages["UI-003.aiDraftNotice"]}</span>
-            <button type="button" className="button" aria-disabled={serverDown || undefined} onClick={() => void openWithLock(onReviewAiDraft)}>
+            <button type="button" className="button" aria-disabled={serverDown || undefined} onClick={() => void openWithLock(onReviewAiDraft, { purpose: "review_ai_draft", aiDraftId: aiDraft.draftId })}>
               {messages["UI-003.reviewAiDraft"]}
             </button>
           </div>
@@ -229,7 +244,7 @@ export function ResultSection(props: {
             }}
             aria-disabled={editDisabled || undefined}
             aria-describedby={otherWindow ? lockNoteId : undefined}
-            onClick={() => !editDisabled && void openWithLock(onEditResult)}
+            onClick={() => !editDisabled && void openWithLock(onEditResult, { purpose: "edit" })}
           >
             <Icon name="edit-result" />
             {messages["UI-003.editResult"]}
