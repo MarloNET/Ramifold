@@ -104,8 +104,34 @@ async function openNodeMenuItem(page: Page, name: string) {
   await page.keyboard.press("Enter");
 }
 
-/** Moves the focus in the tree with the arrow keys to the row and opens it with Enter. */
+/** Below 1024 px (tier `narrow`, TechSpec 2.19) the tree starts closed and the result is a drawer. */
+const narrow = (page: Page) => page.viewportSize()!.width < 1024;
+const showPlan = (page: Page) => button(page, /^Show plan, \d+ of \d+ fixed$/);
+const resultDrawer = (page: Page) => page.getByRole("dialog", { name: "Result" });
+
+/** Below 1024 px: opens the drawer of the result with "Result" in the node header. */
+async function openResultDrawer(page: Page) {
+  if (!narrow(page)) return;
+  await tabTo(page, button(page, /^Result, /), "Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(resultDrawer(page)).toBeVisible();
+}
+
+/** Below 1024 px: closes the drawer of the result with Esc if it is open. */
+async function closeResultDrawer(page: Page) {
+  if (!narrow(page) || !(await resultDrawer(page).isVisible())) return;
+  await page.keyboard.press("Escape");
+  await expect(resultDrawer(page)).toHaveCount(0);
+}
+
+/** Moves the focus in the tree with the arrow keys to the row and opens it with Enter; below 1024 px first opens the
+ * tree with "Show plan" if it is closed. */
 async function openWithKeyboard(page: Page, row: string, title: string, key: "ArrowDown" | "ArrowUp" = "ArrowDown") {
+  if (narrow(page) && (await showPlan(page).count()) > 0) {
+    await tabTo(page, showPlan(page), "Shift+Tab");
+    await page.keyboard.press("Enter");
+    await expect(tree(page)).toBeVisible();
+  }
   await tabTo(page, tree(page).getByRole("row"));
   for (let presses = 0; presses < 40 && !(await isFocused(treeRow(page, row))); presses++) {
     await page.keyboard.press(key);
@@ -227,7 +253,7 @@ for (const viewport of VIEWPORTS) {
         await tabTo(page, page.getByRole("link", { name: "Eigenes produktives RAG" }));
         await checkView(page, "UI-001.default");
         await page.keyboard.press("Enter");
-        await expect(tree(page)).toBeVisible();
+        await expect(narrow(page) ? showPlan(page) : tree(page)).toBeVisible();
         expect(await pointerEvents()).toEqual([]);
       });
     });
@@ -325,6 +351,7 @@ for (const viewport of VIEWPORTS) {
         await expect(treeRow(page, "1.7 Plan verification, No result yet")).toBeVisible();
 
         // Flow 6: write the result of 1 and save it as fixed plan.
+        await openResultDrawer(page);
         await tabTo(page, button(page, "Edit result"));
         await page.keyboard.press("Enter");
         await tabTo(page, page.getByRole("textbox", { name: "Result (Markdown)" }));
@@ -333,9 +360,11 @@ for (const viewport of VIEWPORTS) {
         await tabTo(page, button(page, "Save as fixed plan"));
         await page.keyboard.press("Enter");
         await expect(treeRow(page, "1 Datenquellen und Ingestion, Fixed plan")).toBeVisible();
+        await closeResultDrawer(page);
 
         // Flow 6: summarize 2 with the AI and save the draft as concept.
         await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
+        await openResultDrawer(page);
         await tabTo(page, button(page, "Summarize with AI"));
         await page.keyboard.press("Enter");
         await expect(page.getByText("AI draft, not saved yet")).toBeVisible();
@@ -344,6 +373,7 @@ for (const viewport of VIEWPORTS) {
         await page.keyboard.press("Enter");
         await expect(page.locator(".toast").filter({ hasText: "Saved as concept" })).toBeVisible();
         await expect(button(page, "Edit result")).toBeVisible();
+        await closeResultDrawer(page);
 
         // Flow 7: export.
         await tabTo(page, exportButton(page), "Shift+Tab");
@@ -356,27 +386,31 @@ for (const viewport of VIEWPORTS) {
       test("2.4.3: in UI-003 the focus follows the reading order of the design", async ({ page }) => {
         await openPlan(page);
         await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
-        // From the last stop "Summarize with AI" the focus wraps to the start of the page.
-        await tabTo(page, button(page, "Summarize with AI"));
+        // From the last stop the focus wraps to the start of the page: "Summarize with AI", below 1024 px "Send" (the
+        // result is a drawer behind "Result").
+        await tabTo(page, button(page, narrow(page) ? "Send" : "Summarize with AI"));
         await page.keyboard.press("Tab");
 
         const log = page.getByRole("log");
         // Order of screen.md UI-003 "Responsive und Barrierefreiheit" (Design 0.5): header, head of the tree area
-        // (Collapse plan; below 1024 px "Hide plan" instead), tree, node head (more, Add child, More actions), chat
-        // history with "Use in result" of each complete answer in reading order (TechSpec 2.17), message, Suggest sub-items, Show context, Send, head of the result column.
+        // (Collapse plan; below 1024 px "Hide plan" instead), tree, node head (more, below 1024 px Result, Add child,
+        // More actions), chat history with "Use in result" of each complete answer in reading order (TechSpec 2.17),
+        // message, Suggest sub-items, Show context, Send, head of the result column.
         const expected: Locator[] = [
           page.getByRole("link", { name: "Projects" }),
           page.getByRole("banner").getByRole("link", { name: "Data notice" }),
           exportButton(page),
-          button(page, viewport.width < 1024 ? /^Hide plan, \d+ of \d+ fixed$/ : "Collapse plan"),
+          button(page, narrow(page) ? /^Hide plan, \d+ of \d+ fixed$/ : "Collapse plan"),
           treeRow(page, "2 Retrieval, Concept"),
-          ...["more", "Add child", "More actions"].map((name) => button(page, name)),
+          button(page, "more"),
+          ...(narrow(page) ? [button(page, /^Result, /)] : []),
+          ...["Add child", "More actions"].map((name) => button(page, name)),
           log,
           log.locator(".markdown__scroll"),
           ...[0, 1].map((n) => log.getByRole("button", { name: "Use in result" }).nth(n)),
           message(page),
-          ...["Suggest sub-items", "Show context", "Send", "Edit result", "Collapse result"].map((name) => button(page, name)),
-          button(page, "Summarize with AI"),
+          ...["Suggest sub-items", "Show context", "Send"].map((name) => button(page, name)),
+          ...(narrow(page) ? [] : ["Edit result", "Collapse result", "Summarize with AI"].map((name) => button(page, name))),
         ];
         let previous = -1;
         for (const element of expected) {
@@ -389,24 +423,25 @@ for (const viewport of VIEWPORTS) {
         }
       });
 
-      test("1.4.4: at 200 % zoom the plan column is a collapsible area operable with the keyboard (DER-19-07)", async ({ page }) => {
+      test("1.4.4: at 200 % zoom the plan column is a collapsible area operable with the keyboard, initially closed (DER-19-07, DER-370-02)", async ({ page }) => {
         test.skip(viewport.width >= 1024, "only below 1024 px");
         await openPlan(page);
-        const toggle = button(page, /^Hide plan, \d+ of \d+ fixed$/);
-        await tabTo(page, toggle);
-        await expect(toggle).toHaveAttribute("aria-expanded", "true");
-        await expect(tree(page)).toBeVisible();
-        await page.keyboard.press("Enter");
-        const show = button(page, /^Show plan, \d+ of \d+ fixed$/);
-        await expect(show).toBeFocused();
+        const show = showPlan(page);
+        await tabTo(page, show);
         await expect(show).toHaveAttribute("aria-expanded", "false");
         await expect(tree(page)).toBeHidden();
         await checkView(page, "UI-003.default (plan hidden)");
         await page.keyboard.press("Tab");
         await expect(button(page, "more")).toBeFocused();
         await page.keyboard.press("Shift+Tab");
-        await page.keyboard.press("Space");
+        await page.keyboard.press("Enter");
+        const hide = button(page, /^Hide plan, \d+ of \d+ fixed$/);
+        await expect(hide).toBeFocused();
+        await expect(hide).toHaveAttribute("aria-expanded", "true");
         await expect(tree(page)).toBeVisible();
+        await checkView(page, "UI-003.default (plan shown)");
+        await page.keyboard.press("Space");
+        await expect(tree(page)).toBeHidden();
       });
     });
   });
