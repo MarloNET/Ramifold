@@ -295,13 +295,28 @@ function recordAnswerLoss() {
   }).observe(document, { subtree: true, childList: true, characterData: true });
 }
 
+type EntryWindow = { replacedEntries: number };
+
+/** Runs in the page: counts chat messages that leave the log from now on (removed and inserted anew included). */
+function recordReplacedEntries() {
+  const recorded = window as unknown as EntryWindow;
+  recorded.replacedEntries = 0;
+  new MutationObserver((records) => {
+    for (const node of records.flatMap((record) => [...record.removedNodes])) {
+      if (node instanceof Element && node.matches(".chat-message")) recorded.replacedEntries++;
+    }
+  }).observe(document.querySelector('[role="log"]')!, { childList: true });
+}
+const replacedEntries = (page: Page) => page.evaluate(() => (window as unknown as EntryWindow).replacedEntries);
+
 const ANSWER = "Erster Teil der Antwort. Zweiter Teil der Antwort.";
 
 // Bug #388 (TechSpec 2.7 N-33 „Übergang im auslösenden Fenster“; UI-003 „Send“, „Stop“; AC-REQ-017-01, DER-42-02): until
 // the reload of the node after the end delivers the saved answer, the requesting window keeps the answer with the text
 // shown so far, without running indicator and without "Stop". The reload is held by the test, so the gap is certain.
+// Bug #435 (REQ-062): the reload keeps the DOM element of the answer, so that `aria-live` does not announce it again.
 for (const outcome of ["complete", "aborted", "incomplete"] as const) {
-  test(`bug #388 (UI-003 Send, Stop): after an end ${outcome} the answer stays while the reload of the node is pending`, async ({ page, project }) => {
+  test(`bug #388, #435 (UI-003 Send, Stop): after an end ${outcome} the answer stays in place until and after the reload of the node`, async ({ page, project }) => {
     await seed(project.dir);
     const releaseFile = path.join(project.dir, "release");
     // fake-claude holds after the 1st of 2 parts; `incomplete` ends there with a broken connection.
@@ -342,17 +357,87 @@ for (const outcome of ["complete", "aborted", "incomplete"] as const) {
     await expect(answer.locator(".markdown")).toHaveText(outcome === "complete" ? ANSWER : shownBefore);
     await expectNoAxeViolations(page);
 
-    // The reload delivers the saved answer in the same place, without a second entry.
+    // The reload delivers the saved answer in the same place and the same element, without a second entry.
+    const element = (await answer.elementHandle())!;
+    await page.evaluate(recordReplacedEntries);
     const reloaded = page.waitForResponse((response) => response.url().endsWith(`/nodes/${RAG.n22}`));
     releaseReload();
     await reloaded;
+    // The saved answer has its time.
+    await expect(answer.locator("time")).toBeVisible();
     if (outcome === "aborted") await expect(answer).toContainText("aborted");
     if (outcome === "incomplete") await expect(answer).toContainText("incomplete");
     await expect(chatMessages(page)).toHaveCount(2);
     await expect(answer.locator(".markdown")).toHaveText(outcome === "complete" ? ANSWER : shownBefore);
     expect(await page.evaluate(() => (window as unknown as AnswerWindow).answerLost)).toBe(false);
+    expect(await answer.evaluate((now, before) => now === before, element)).toBe(true);
+    expect(await replacedEntries(page)).toBe(0);
   });
 }
+
+// Bug #435, finding 2 (CR-412-02): the run ends while the reload after the `202` is still pending, and that older answer
+// arrives last.
+test("bug #435 (UI-003 Stop): the answer stays if the run ends before the first reload, and a late older reload does not replace the saved answer", async ({
+  page,
+  project,
+}) => {
+  await seed(project.dir);
+  const reply = { type: "reply", parts: 2, partMs: 100, text: ANSWER, holdAfter: 1, releaseFile: path.join(project.dir, "release") };
+  await useScenario(project.dir, { requests: [], default: { actions: [{ type: "init" }, reply] } });
+  await page.addInitScript(recordAnswerLoss);
+  await openPlan(page);
+  await selectNode(page, ROW_22, "2.2 Embedding-Modell");
+  await expect(page.getByText("No messages yet.")).toBeVisible();
+
+  // Both reloads (after the `202`, after the end) get their state from Ramifold at once and wait for the test.
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    return { open, opened };
+  };
+  const reloads = [0, 1].map(() => ({ fetched: gate(), release: gate() }));
+  let count = 0;
+  await page.route(`**/api/plans/${RAG.planId}/nodes/${RAG.n22}`, async (route) => {
+    const reload = reloads[count++]!;
+    const response = await route.fetch();
+    reload.fetched.open();
+    await reload.release.opened;
+    await route.fulfill({ response });
+  });
+  const releaseReload = async (index: number) => {
+    const arrived = page.waitForResponse((response) => response.url().endsWith(`/nodes/${RAG.n22}`));
+    reloads[index]!.release.open();
+    await (await arrived).finished();
+  };
+
+  await send(page);
+  await reloads[0]!.fetched.opened;
+  const answer = chatLog(page).locator('.chat-message[data-sender="ai"]');
+  await expect(answer.locator(".markdown")).toBeVisible();
+  const shownBefore = await answer.locator(".markdown").innerText();
+  const element = (await answer.elementHandle())!;
+  await page.evaluate(recordReplacedEntries);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await reloads[1]!.fetched.opened;
+
+  // (a) No reload has arrived: the answer stays with the text shown so far.
+  await expect(runningIndicator(page)).toHaveCount(0);
+  await expect(answer.locator(".markdown")).toHaveText(shownBefore);
+
+  await releaseReload(1);
+  await expect(chatMessages(page)).toHaveCount(2);
+  await expect(answer).toContainText("aborted");
+
+  // (b) The older state (answer still running) arrives last and changes nothing.
+  await releaseReload(0);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(() => requestAnimationFrame(resolve), 0)));
+  await expect(chatMessages(page)).toHaveCount(2);
+  await expect(answer).toContainText("aborted");
+  await expect(answer.locator(".markdown")).toHaveText(shownBefore);
+  expect(await page.evaluate(() => (window as unknown as AnswerWindow).answerLost)).toBe(false);
+  expect(await answer.evaluate((now, before) => now === before, element)).toBe(true);
+  expect(await replacedEntries(page)).toBe(0);
+});
 
 test("the indicator and the mark also disappear when the request ends with an error", async ({ page, project }) => {
   await seed(project.dir);
