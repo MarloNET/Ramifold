@@ -34,7 +34,8 @@ function expectedWidth(size: "s" | "m", viewport: number): number {
 
 async function expectSize(page: Page, size: "s" | "m") {
   const viewport = page.viewportSize()!.width;
-  const box = await page.locator(".modal").boundingBox();
+  // The dialog on top: "Discard the draft?" opens over UI-004 (size l: result-dialog.spec.ts).
+  const box = await page.locator(".modal").last().boundingBox();
   expect(box!.width).toBeCloseTo(expectedWidth(size, viewport), 0);
   expect(box!.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.9 + 1);
 }

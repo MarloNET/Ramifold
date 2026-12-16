@@ -6,6 +6,7 @@ import type { ResultEditor } from "../../src/web/screens/workspace/ResultEditor"
 import { WorkspaceScreen } from "../../src/web/screens/workspace/WorkspaceScreen";
 import { inputStore, resultEditKey, type ResultEdit } from "../../src/web/state/input-store";
 import { planViewStore } from "../../src/web/state/plan-view-store";
+import { windowStore } from "../../src/web/state/window-store";
 
 // WorkspaceScreen ends `planViewStore.resultDialog` when UI-004 closes (TechSpec 2.5, 2.17 step 5): no stale state stays
 // after "Discard draft" or a save. ResultEditor is replaced only to reach the callbacks that WorkspaceScreen gives it.
@@ -18,6 +19,8 @@ vi.mock("../../src/web/screens/workspace/ResultEditor", () => ({
     return null;
   },
 }));
+// The columns of UI-003 need a browser; the dialog is rendered beside them.
+vi.mock("../../src/web/screens/workspace/WorkspaceLayout", () => ({ WorkspaceLayout: () => null }));
 
 const PLAN = "01JPLAN0000000000000000000";
 const ROOT = "01JROOT0000000000000000000";
@@ -34,14 +37,14 @@ const detail: NodeDetailDto = {
 const edit: ResultEdit = { text: "x", basis: "empty", aiDraftId: null, originalText: "" };
 
 /** Shows CHILD with an edit and the dialog state, as after "Use in result"; returns the callbacks of UI-004. */
-function openEditor(): EditorProps {
+function openEditor(current: ResultEdit = edit, api = {} as ApiClient): EditorProps {
   planViewStore.startLoading(PLAN);
   planViewStore.setLoaded({ planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes });
   planViewStore.select(CHILD);
   planViewStore.setNode(PLAN, detail);
-  inputStore.set(resultEditKey(PLAN, CHILD), JSON.stringify(edit));
+  inputStore.set(resultEditKey(PLAN, CHILD), JSON.stringify(current));
   planViewStore.openResultDialog(PLAN, CHILD, "edit");
-  renderToStaticMarkup(<WorkspaceScreen api={{} as ApiClient} connected planId={PLAN} folderName="rag" />);
+  renderToStaticMarkup(<WorkspaceScreen api={api} connected planId={PLAN} folderName="rag" />);
   return shown.editor as EditorProps;
 }
 const saved: SaveResultResponseDto = {
@@ -56,7 +59,7 @@ describe("WorkspaceScreen: closing UI-004 ends resultDialog", () => {
   });
 
   it("after discarding and after saving", () => {
-    for (const end of [(editor: EditorProps) => editor.onClose(), (editor: EditorProps) => editor.onSaved(saved)]) {
+    for (const end of [(editor: EditorProps) => editor.onDiscarded(), (editor: EditorProps) => editor.onSaved(saved)]) {
       const editor = openEditor();
       expect(planViewStore.getState().resultDialog).toEqual({ nodeId: CHILD, mode: "edit" });
       end(editor);
@@ -71,5 +74,35 @@ describe("WorkspaceScreen: closing UI-004 ends resultDialog", () => {
     planViewStore.openResultDialog(PLAN, ROOT, "edit");
     editor.onSaved(saved);
     expect(planViewStore.getState().resultDialog).toEqual({ nodeId: ROOT, mode: "edit" });
+  });
+
+  // TechSpec 2.5 "Schließen von UI-004" (DER-355-03, AL-16).
+  const unchanged: ResultEdit = { text: "x", basis: "saved", aiDraftId: null, originalText: "x" };
+  it.each([
+    ["a changed text keeps the edit", { ...unchanged, text: "y" }, false, true],
+    ["a text from Use in result keeps it before the first input", { ...unchanged, adoptedFrom: { messageId: "M", at: "2026-12-14T09:31:00.000Z" } }, false, true],
+    ["an unchanged text ends it", unchanged, false, false],
+    ["an unchanged AI draft ends it", { ...unchanged, basis: "ai_draft", aiDraftId: "D" }, false, false],
+    ["after MSG-017 in the dialog also a changed text ends it", { ...unchanged, basis: "ai_draft", aiDraftId: "D", text: "y" }, true, false],
+  ] as const)("Close: %s", (_, current, draftGone, kept) => {
+    const api = { delete: vi.fn().mockResolvedValue({}), get: vi.fn().mockResolvedValue(detail) };
+    openEditor(current, api as unknown as ApiClient).onClose(draftGone);
+    expect(planViewStore.getState().resultDialog).toBeNull();
+    expect(inputStore.hasResultEdit(PLAN, CHILD)).toBe(kept);
+    if (kept) expect(api.delete).not.toHaveBeenCalled();
+    else expect(api.delete).toHaveBeenCalledExactlyOnceWith(`/api/plans/${PLAN}/nodes/${CHILD}/result-lock`, expect.anything(), { discardAiDraftId: null });
+  });
+
+  it("Close while a summary of the node runs keeps an unchanged edit and its lock", () => {
+    const api = { delete: vi.fn() };
+    const running = { requestId: "R", planId: PLAN, nodeId: CHILD, nodeNumber: "1", nodeTitle: "Child", kind: "summarize" as const };
+    windowStore.aiRequestStarted(running);
+    try {
+      openEditor(unchanged, api as unknown as ApiClient).onClose(false);
+      expect(inputStore.hasResultEdit(PLAN, CHILD)).toBe(true);
+      expect(api.delete).not.toHaveBeenCalled();
+    } finally {
+      windowStore.aiRequestFinished({ requestId: "R", planId: PLAN, nodeId: CHILD, kind: "summarize", outcome: "failed", cause: "network", saved: false, reason: null });
+    }
   });
 });

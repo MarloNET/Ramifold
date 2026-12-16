@@ -245,7 +245,7 @@ test("REQ-053 save a result", async ({ page }) => {
     await page.getByRole("button", { name: "Edit result", exact: true }).click();
     await page.getByRole("textbox", { name: "Result (Markdown)" }).fill(text);
     const save = page.getByRole("button", { name: "Save as concept" });
-    times.push(await measure(page, [{ selector: ".result-editor", absent: true }, { selector: ".result-content", text }], save));
+    times.push(await measure(page, [{ selector: ".modal--l", absent: true }, { selector: ".result-content", text }], save));
   }
   await report("Save a result", times);
 });

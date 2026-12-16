@@ -203,14 +203,15 @@ test("AC-REQ-010-02, DER-23-02: a new node shows No result yet., No messages yet
   await expect(chat.getByText("No messages yet.", { exact: true })).toBeVisible();
   await expect(chat.getByRole("log")).toHaveCount(0);
   // Empty states without symbol (DESIGN.md "Bewusst ohne Symbol").
-  // Only the pill, the node actions "Add child" and "More actions" (Design 0.5, task #354), "Edit result" (task #90),
+  // Only the pill, the node actions "Add child" and "More actions" (Design 0.5, task #354), "Edit result" (task #90), "Open result in large view" (task #356),
   // "Summarize with AI" (task #129), "Collapse result" (task #354) and the chat input "Suggest sub-items", "Show
   // context" and "Send" (task #109).
-  await expect(main.locator("[data-icon]")).toHaveCount(9);
+  await expect(main.locator("[data-icon]")).toHaveCount(10);
   await expect(main.locator('[data-icon="add-child"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="more-actions"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="column-right"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="edit-result"]')).toHaveCount(1);
+  await expect(main.locator('[data-icon="open-large"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="summarize"]')).toHaveCount(1);
   for (const name of ["suggest", "show-context", "send"]) await expect(main.locator(`[data-icon="${name}"]`)).toHaveCount(1);
   await expectNoAxeViolations(page);

@@ -178,6 +178,8 @@ test("AC-REQ-074-01, DER-63-05, UI-004 read-only: after git pull, Save as concep
   await expect(readOnlyMark(page)).toBeVisible();
   await expect(field).toHaveValue("Hybrid-Suche");
   await expect(field).toHaveAttribute("readonly", "");
+  // MSG-005 in the dialog as well, because the banner of the window is behind it.
+  await expectMsg005(page.getByRole("dialog", { name: "Edit result" }).getByRole("alert"), "2 Retrieval");
   for (const name of ["Save as concept", "Save as fixed plan", "Discard draft"]) {
     await expect(button(page, name)).toHaveAttribute("aria-disabled", "true");
   }
@@ -190,8 +192,17 @@ test("AC-REQ-074-01, DER-63-05, UI-004 read-only: after git pull, Save as concep
   await button(page, "Discard draft").click({ force: true });
   await field.press("ControlOrMeta+s");
   await expect(field).toHaveValue("Hybrid-Suche");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(writes.map((request) => request.url())).toEqual([]);
+
+  // "Close" works and keeps the text; the read mode opens, with "Edit" disabled.
+  const foot = page.locator(".modal-dialog__foot");
+  await foot.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText("You have unsaved changes to this result.")).toBeVisible();
+  await button(page, "Open result in large view").click();
+  await expectMsg005(page.getByRole("dialog", { name: "Result", exact: true }).getByRole("alert"), "2 Retrieval");
+  for (const name of ["Edit", "Summarize with AI"]) await expect(foot.getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
+  await expectNoAxeViolations(page);
 
   expect(await checksums(planDir(project))).toEqual(afterPull);
   expect(ramifold.stdout()).toBe(stdout);

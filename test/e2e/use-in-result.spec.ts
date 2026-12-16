@@ -136,7 +136,7 @@ async function expectAdopted(page: Page, text: string, time: string) {
   await expect(page.getByText(`Started from the message of ${time}`, { exact: true })).toBeVisible();
   // No UI-010, no UI-009.
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
 }
 
 test.describe("data notice confirmed", () => {
@@ -271,6 +271,7 @@ test.describe("F-ADO-08, AC-REQ-075-14: a chat request in 3.1 runs (fake-claude 
     await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
     await expectNoAxeViolations(page);
 
+    await page.keyboard.press("Escape");
     await selectNode(page, "3.1 Metriken, No result yet", "3.1 Metriken");
     // Hang limit above the central 15 s (TechSpec 4.1 (a)): the answer of fake-claude `slow_10s` takes 10 s.
     await expect(page.getByRole("log").locator('.chat-message[data-sender="ai"]')).toContainText("simulated Claude Code", { timeout: 30_000 });

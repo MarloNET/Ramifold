@@ -201,15 +201,27 @@ test("UI-004.server-down: saving is disabled, the result text stays and can be s
   await expect(serverDownBanner(page)).toBeVisible({ timeout: 1_000 });
   const requests = recordRequests(page);
   await expectWindowBanner(page);
-  for (const name of ["Save as concept", "Save as fixed plan", "Discard draft"]) {
-    await expect(button(page, name), name).toHaveAttribute("aria-disabled", "true");
+  const dialog = page.getByRole("dialog", { name: "Edit result" });
+  for (const name of ["Summarize with AI", "Save as concept", "Save as fixed plan", "Discard draft"]) {
+    await expect(button(dialog, name), name).toHaveAttribute("aria-disabled", "true");
   }
   await button(page, "Save as fixed plan").click({ force: true });
-  await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(dialog.getByRole("alert")).toHaveCount(1);
+  await expect(dialog.getByRole("alert")).toHaveText(MSG_013);
   await expect(field).toHaveValue("An unsaved result");
   expect(await copyField(page, field)).toBe("An unsaved result");
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.server-down");
+
+  // Closing keeps the text; the read mode opens with "Edit" disabled.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await button(page, "Open result in large view").click();
+  const reading = page.getByRole("dialog", { name: "Result", exact: true });
+  await expect(reading.getByRole("alert")).toHaveText(MSG_013);
+  await expect(button(reading, "Edit")).toHaveAttribute("aria-disabled", "true");
+  await button(reading, "Continue editing").click();
+  await expect(field).toHaveValue("An unsaved result");
   expect(requests).toEqual([]);
 });
 

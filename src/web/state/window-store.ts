@@ -26,7 +26,7 @@ export type Connection = "connecting" | "connected" | "server_down";
 export type SaveFailure = { planId: string; nodeId: string | null; cause: SaveFailureCause };
 
 /** The failed end of an own summary for the shown node (MSG-016 or MSG-004). */
-type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause" | "reason">;
+export type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause" | "reason">;
 
 /** The text parts of the running chat answer from `ai_chunk` (only the requesting window gets them, CC-07). */
 export type LiveAnswer = { requestId: string; messageId: string; seq: number; text: string; saved: boolean };

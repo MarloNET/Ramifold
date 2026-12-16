@@ -196,6 +196,8 @@ test.describe("at 1440 × 900", () => {
     await openNode(page, "2.3 Reranking, No result yet", "2.3 Reranking");
     await button(page, "Summarize with AI").click();
     await expect(row(page, "2.3 Reranking, No result yet, Draft")).toBeVisible();
+    await expect(page.getByText("AI draft, not saved yet")).toBeVisible();
+    await page.keyboard.press("Escape");
     // Three open suggestions for 2.
     await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
     await button(page, "Suggest sub-items").click();

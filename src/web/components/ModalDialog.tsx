@@ -18,8 +18,9 @@ import { ServerDownBanner } from "./ServerDownBanner";
 // width below 1024 px); its content fills the space between head and foot.
 // `size` (TechSpec 2.19 "Dialoge", DESIGN.md): s 480 px (confirmations), m 640 px (forms, notices), l 1240 px; widths
 // per layout tier and the height limit (90 %, content scrolls) are in base.css. Initial focus per kind of dialog is set by
-// the caller: `focusTitle` for notices, `autoFocus` on the first field for forms, on the safe choice for confirmations;
+// the caller: `focusTitle` for notices, `focusClose` for reading (UI-004), `autoFocus` on the first field for forms, on the safe choice for confirmations;
 // the footer lists the safe choice first and the primary action last (rightmost).
+// `headDetails` stands beside the heading (UI-004: node, status pill, mark of the edit) and is not part of the name.
 // In the state server-down every open dialog shows MSG-013 in its banner place, before its own banner (TechSpec 2.2,
 // UI-003 "Zustand server-down in Dialogen"); each dialog disables its confirmation.
 
@@ -34,6 +35,8 @@ export type ModalDialogHeadIcon = { icon: IconName; tone: "error" | "status-conc
 
 export function ModalDialog(props: {
   title: string;
+  /** Further content of the head, after the heading. */
+  headDetails?: ReactNode;
   headIcon?: ModalDialogHeadIcon;
   /** Called on ESC and on the close button; the dialog stays open until the caller removes it. */
   onClose: () => void;
@@ -44,6 +47,8 @@ export function ModalDialog(props: {
   describedBy?: string;
   /** Initial focus on the heading instead of the dialog or an `autoFocus` element. */
   focusTitle?: boolean;
+  /** Initial focus on the close button "x" (with `showClose`). */
+  focusClose?: boolean;
   /** Width of a centered dialog: s 480 px, m 640 px, l 1240 px (TechSpec 2.19). */
   size?: ModalDialogSize;
   /** "panel": side panel at the right edge (UI-008) instead of a centered dialog. */
@@ -53,7 +58,7 @@ export function ModalDialog(props: {
   /** Content between head and foot; a confirmation like "Discard the draft?" has none. */
   children?: ReactNode;
 }) {
-  const { title, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, variant = "dialog", size = "m", footer, children } = props;
+  const { title, headDetails, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, focusClose = false, variant = "dialog", size = "m", footer, children } = props;
   const panel = variant === "panel";
   const serverDown = useServerDown();
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);
@@ -75,13 +80,14 @@ export function ModalDialog(props: {
             <Heading slot="title" level={2} ref={heading} tabIndex={focusTitle ? -1 : undefined}>
               {title}
             </Heading>
+            {headDetails}
           </div>
           {serverDown && <ServerDownBanner />}
           {banner}
           {children}
           <div className="modal-dialog__foot">{footer}</div>
           {showClose && (
-            <IconButton icon="close" label={messages["ModalDialog.close"]} onPress={onClose} className="modal-dialog__close" />
+            <IconButton icon="close" label={messages["ModalDialog.close"]} onPress={onClose} className="modal-dialog__close" autoFocus={focusClose} />
           )}
         </Dialog>
       </Modal>

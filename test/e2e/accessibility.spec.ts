@@ -370,7 +370,7 @@ for (const viewport of VIEWPORTS) {
           log.locator(".markdown__scroll"),
           ...[0, 1].map((n) => log.getByRole("button", { name: "Use in result" }).nth(n)),
           message(page),
-          ...["Suggest sub-items", "Show context", "Send", "Edit result", "Collapse result"].map((name) => button(page, name)),
+          ...["Suggest sub-items", "Show context", "Send", "Edit result", "Open result in large view", "Collapse result"].map((name) => button(page, name)),
           button(page, "Summarize with AI"),
         ];
         let previous = -1;

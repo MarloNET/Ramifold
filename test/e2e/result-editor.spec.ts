@@ -58,7 +58,10 @@ const preview = (page: Page) => page.getByRole("region", { name: "Preview" });
 const discardDraft = (page: Page) => page.getByRole("button", { name: "Discard draft" });
 const saveAsConcept = (page: Page) => page.getByRole("button", { name: "Save as concept" });
 const primaryButton = (page: Page) => page.getByRole("button", { name: /^(Save as fixed plan|Saving…)$/ });
-const resultSection = (page: Page) => page.getByRole("region", { name: "Result" });
+const resultSection = (page: Page) => page.locator(".result-section");
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Edit result" });
+const foot = (page: Page) => page.locator(".modal--l .modal-dialog__foot");
+const mark = (page: Page) => page.locator(".result-editor__mark");
 const resultsDir = (projectFolder: string, nodeId: string) => path.join(projectFolder, ".ramifold", "plans", PLAN.planId, "results", nodeId);
 
 /** Opens the plan and the node with the given row name; waits for its header. */
@@ -92,7 +95,7 @@ async function watchSaveShortcut(page: Page) {
 }
 const saveShortcutPrevented = (page: Page) => page.evaluate(() => (window as unknown as { saveShortcutPrevented: boolean | null }).saveShortcutPrevented);
 
-test("UI-004.default (DER-30-01): Edit result opens the editor with the saved text, preview, foot and info banner; chat hidden", async ({ page }) => {
+test("UI-004.default (DER-30-01): Edit result opens the dialog with the saved text, preview, foot and mark over the workspace", async ({ page }) => {
   // Two axe scans and two screenshots: under CPU load the steps together pass the default 30 s budget (bug #324).
   // Hang limit above the central 60 s (TechSpec 4.1 (a)) for this longer flow.
   test.setTimeout(90_000);
@@ -105,12 +108,11 @@ test("UI-004.default (DER-30-01): Edit result opens the editor with the saved te
   await expect(editResult(page).locator('[data-icon="edit-result"]')).toHaveCount(1);
   await editResult(page).click();
 
-  // Node head "<number> <title>" without node actions, info banner, field with the unchanged saved text and focus.
-  await expect(page.getByRole("heading", { level: 1, name: "1.1 Embedding-Modell" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(0);
-  const banner = page.locator(".banner").filter({ hasText: "Unsaved changes" });
-  await expect(banner).toHaveAttribute("role", "status");
-  await expect(banner.locator('[data-icon="info"]')).toHaveCount(1);
+  // Head with the node and the mark, field with the unchanged saved text and focus.
+  await expect(dialog(page).locator(".modal-dialog__head")).toContainText("1.1 Embedding-Modell");
+  await expect(mark(page)).toHaveText("Unsaved changes");
+  await expect(mark(page)).toHaveAttribute("role", "status");
+  await expect(mark(page).locator('[data-icon="draft"]')).toHaveCount(1);
   await expect(resultField(page)).toBeFocused();
   await expect(resultField(page)).toHaveValue(RESULT);
 
@@ -119,20 +121,15 @@ test("UI-004.default (DER-30-01): Edit result opens the editor with the saved te
   await expect(preview(page).getByRole("heading", { level: 1, name: "Embedding-Modell" })).toBeVisible();
   await expect(preview(page).locator("code")).toHaveText("BAAI/bge-m3");
 
-  // Foot: "Discard draft" (file-x), "Unsaved draft" without symbol, "Save as concept" (secondary), "Save as fixed plan"
-  // (primary with circle-check).
+  // Foot: "Discard draft" (file-x), "Save as concept" (secondary), "Save as fixed plan" (primary with circle-check).
   await expect(discardDraft(page).locator('[data-icon="discard"]')).toHaveCount(1);
-  await expect(page.locator(".result-editor__status")).toHaveText("Unsaved draft");
-  await expect(page.locator(".result-editor__status [data-icon]")).toHaveCount(0);
   await expect(saveAsConcept(page)).not.toHaveClass(/button--primary/);
   await expect(primaryButton(page)).toHaveText("Save as fixed plan");
   await expect(primaryButton(page)).toHaveClass(/button--primary/);
   await expect(primaryButton(page).locator('[data-icon="status-fixed"]')).toHaveCount(1);
 
-  // The chat (and the objective and section "Result") of the node are hidden; the tree stays.
-  await expect(page.getByText(CHAT_MESSAGE)).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Chat" })).toHaveCount(0);
-  await expect(page.getByText(OBJECTIVE)).toHaveCount(0);
+  // Tree and chat of the node stay behind the dialog.
+  await expect(page.getByText(CHAT_MESSAGE)).toBeVisible();
   await expect(tree(page)).toBeVisible();
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.default");
@@ -148,30 +145,27 @@ test("UI-004.default (DER-30-01): Edit result opens the editor with the saved te
   await expect(preview(page).locator("strong")).toHaveText("Hybrid-Suche");
   await page.clock.resume();
 
-  // Two columns side by side from 1024 px; below, the source stands above the preview.
+  // Two columns side by side from 1024 px; below, the preview is behind its tab (DER-355-04).
   const fieldBox = (await resultField(page).boundingBox())!;
   const previewBox = (await preview(page).boundingBox())!;
   expect(previewBox.x).toBeGreaterThan(fieldBox.x + fieldBox.width);
   await page.setViewportSize({ width: 1000, height: 800 });
-  const narrowField = (await resultField(page).boundingBox())!;
-  const narrowPreview = (await preview(page).boundingBox())!;
-  expect(narrowPreview.y).toBeGreaterThan(narrowField.y + narrowField.height);
-  expect(Math.abs(narrowPreview.x - narrowField.x)).toBeLessThan(2);
+  await expect(preview(page)).toHaveCount(0);
+  await page.getByRole("tab", { name: "Preview" }).click();
+  await expect(preview(page).locator("strong")).toHaveText("Hybrid-Suche");
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.default");
 });
 
-test("UI-004.empty (DER-30-02): Edit result at No result yet starts empty with banner New result, not saved yet", async ({ page }) => {
+test("UI-004.empty (DER-30-02): Edit result at No result yet starts empty with the mark New result, not saved yet", async ({ page }) => {
   await openNode(page, "1.2 Reranking, No result yet", "1.2 Reranking");
   await expect(resultSection(page).getByText("No result yet.", { exact: true })).toBeVisible();
   await editResult(page).click();
 
   await expect(resultField(page)).toBeFocused();
   await expect(resultField(page)).toHaveValue("");
-  const banner = page.locator(".banner").filter({ hasText: "New result, not saved yet" });
-  await expect(banner).toHaveAttribute("role", "status");
-  await expect(banner.locator('[data-icon="info"]')).toHaveCount(1);
-  await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  await expect(mark(page)).toHaveText("New result, not saved yet");
+  await expect(mark(page)).toHaveAttribute("role", "status");
   await expect(preview(page)).toHaveText("Nothing to preview.");
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.empty");
@@ -290,11 +284,11 @@ test("UI-004 keyboard (DER-30-05): Ctrl/Cmd+S saves as concept without the brows
   expect(await saveShortcutPrevented(page)).toBe(false);
 
   await editResult(page).click();
-  // Tab order: field, preview, "Summarize with AI", "Discard draft" (design 0.5, TechSpec v0.31 2.10), "Save as concept",
-  // "Save as fixed plan".
+  // Tab order: field, preview, "Summarize with AI", "Discard draft", "Close" (design 0.5, TechSpec v0.31 2.10), "Save as
+  // concept", "Save as fixed plan".
   await expect(resultField(page)).toBeFocused();
-  const summarize = page.getByRole("button", { name: "Summarize with AI" });
-  for (const next of [preview(page), summarize, discardDraft(page), saveAsConcept(page), primaryButton(page)]) {
+  const summarize = foot(page).getByRole("button", { name: "Summarize with AI" });
+  for (const next of [preview(page), summarize, discardDraft(page), foot(page).getByRole("button", { name: "Close" }), saveAsConcept(page), primaryButton(page)]) {
     await page.keyboard.press("Tab");
     await expect(next).toBeFocused();
   }
@@ -315,7 +309,7 @@ test("UI-004 keyboard (DER-30-05): Ctrl/Cmd+S saves as concept without the brows
   await expect(resultSection(page).getByText("BAAI/bge-m3 und e5")).toBeVisible();
   expect(await fsp.readdir(resultsDir(project.dir, ID.n11))).toHaveLength(3);
 
-  // The shortcut does not depend on the focus while the editor is open: focus on the body, then on a tree row.
+  // The shortcut does not depend on the focus while the editor is open: focus on the body, then in the foot.
   await editResult(page).click();
   await resultField(page).fill("## Gewählt\nFokus auf body");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -326,11 +320,11 @@ test("UI-004 keyboard (DER-30-05): Ctrl/Cmd+S saves as concept without the brows
   expect(await fsp.readdir(resultsDir(project.dir, ID.n11))).toHaveLength(4);
 
   await editResult(page).click();
-  await resultField(page).fill("## Gewählt\nFokus im Baum");
-  await treeRow(page, "1.1 Embedding-Modell, Concept, Draft").focus();
+  await resultField(page).fill("## Gewählt\nFokus im Fuß");
+  await discardDraft(page).focus();
   await page.keyboard.press("Control+s");
   expect(await saveShortcutPrevented(page)).toBe(true);
-  await expect(resultSection(page).getByText("Fokus im Baum")).toBeVisible();
+  await expect(resultSection(page).getByText("Fokus im Fuß")).toBeVisible();
   expect(await fsp.readdir(resultsDir(project.dir, ID.n11))).toHaveLength(5);
 
   // After the editor closed, Ctrl+S belongs to the browser again.
@@ -355,29 +349,29 @@ test("UI-004 discard (DER-30-06): unchanged closes at once; changed asks Discard
   await editResult(page).click();
   await resultField(page).fill("Verworfen");
   await discardDraft(page).click();
-  const dialog = page.getByRole("alertdialog", { name: "Discard the draft?" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await expect(dialog.getByRole("button", { name: "Discard draft" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeVisible();
+  const question = page.getByRole("alertdialog", { name: "Discard the draft?" });
+  await expect(question).toBeVisible();
+  await expect(question).toHaveAttribute("aria-modal", "true");
+  await expect(question.getByRole("button", { name: "Discard draft" })).toBeVisible();
+  await expect(question.getByRole("button", { name: "Keep editing" })).toBeVisible();
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.discard");
 
   // "Keep editing" returns to the editor with the text.
-  await dialog.getByRole("button", { name: "Keep editing" }).click();
-  await expect(dialog).toHaveCount(0);
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(question).toHaveCount(0);
   await expect(resultField(page)).toHaveValue("Verworfen");
 
   // ESC closes the question like "Keep editing".
   await discardDraft(page).click();
   await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
+  await expect(question).toHaveCount(0);
   await expect(resultField(page)).toHaveValue("Verworfen");
 
   // "Discard draft" closes the editor without saving; the focus returns to "Edit result".
   await discardDraft(page).click();
-  await dialog.getByRole("button", { name: "Discard draft" }).click();
-  await expect(dialog).toHaveCount(0);
+  await question.getByRole("button", { name: "Discard draft" }).click();
+  await expect(question).toHaveCount(0);
   await expect(resultField(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
   await expect(resultSection(page).getByRole("heading", { level: 1, name: "Embedding-Modell" })).toBeVisible();

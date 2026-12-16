@@ -24,7 +24,7 @@ export type PlanViewState = {
   draftGoneNodeId: string | null;
   /**
    * UI-004 open over the selected node (TechSpec 2.5 "Öffnen eines Knotens"); null while closed and after every change of
-   * the selection. Until UI-004 is a dialog (task #356) the window shows it by its entry in the `inputStore`.
+   * the selection.
    */
   resultDialog: ResultDialog | null;
 };
@@ -221,6 +221,11 @@ export function createPlanViewStore() {
     aiRequestRejected(planId: string, nodeId: string, place: AiRequestRejectionNotice["place"], rejection: AiRequestRejection | null) {
       if (!showsNode(planId, nodeId)) return;
       set({ aiRequestRejection: rejection === null ? null : { nodeId, place, rejection } });
+    },
+    /** The result lock of the shown node as this window last learned it ("Check again", `409 result_locked`). */
+    resultLockChecked(planId: string, nodeId: string, resultLock: NodeDetailDto["resultLock"]) {
+      if (planId !== state.planId || state.node?.node.id !== nodeId) return;
+      set({ node: { ...state.node, resultLock } });
     },
     /** `409 ai_draft_gone` for the selected node (MSG-017); ignored for a node that is no longer selected. */
     draftGone(planId: string, nodeId: string) {

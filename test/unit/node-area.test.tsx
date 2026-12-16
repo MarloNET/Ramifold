@@ -87,15 +87,16 @@ describe("nodeMenuDisabledKeys (DER-353-01)", () => {
 });
 
 const noEdit = () => undefined;
+const noRequest = () => Promise.resolve();
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
 const NODE = { id: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", number: "2", title: "Retrieval" };
 /** Props for "Summarize with AI"; rendering never sends a request. */
-const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, aiDraft: null, resultLock: "free" as const, onReviewAiDraft: noEdit, onDraftGone: noEdit, onSummaryRequested: noEdit };
+const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, aiDraft: null, resultLock: "free" as const, hasEdit: false, onEditResult: noRequest, onReviewAiDraft: noRequest, onContinueEditing: noEdit, onOpenLargeView: noEdit, onCheckLock: () => Promise.resolve("free" as const), onSummaryRequested: noEdit };
 
 describe("ResultSection", () => {
   it("has the action Edit result with the symbol pencil in the head of the section, with and without a result", () => {
     for (const result of [null, { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "x", savedAt: "2026-11-24T10:00:00.000Z" }]) {
-      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} />);
+      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} />);
       expect(html).toMatch(/class="node-section__head">[\s\S]*<button type="button" class="button"><svg[^>]*data-icon="edit-result"[\s\S]*Edit result<\/button>/);
       // DER-57-01: "Summarize with AI" with the symbol sparkles, in the footer of the result column (TechSpec 2.19).
       expect(html).toMatch(/class="result-section__footer"><button type="button" class="button"><svg[^>]*data-icon="summarize"[^>]*>[\s\S]*Summarize with AI<\/button>/);
@@ -103,7 +104,7 @@ describe("ResultSection", () => {
   });
 
   it("without a version: No result yet. with the pill No result yet (status-none)", () => {
-    const html = renderToStaticMarkup(<ResultSection result={null} backflow={[]} onEditResult={noEdit} {...summary} />);
+    const html = renderToStaticMarkup(<ResultSection result={null} backflow={[]} {...summary} />);
     expect(html).toContain("No result yet.");
     expect(html).toContain('data-kind="open"');
     expect(html).toContain('data-icon="status-none"');
@@ -114,7 +115,7 @@ describe("ResultSection", () => {
     ["fixed", "Fixed plan", "status-fixed"],
   ] as const)("with a %s version: its content and the pill %s", (status, word, icon) => {
     const html = renderToStaticMarkup(
-      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status, content: "Hybride Suche", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} {...summary} />,
+      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status, content: "Hybride Suche", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} {...summary} />,
     );
     expect(html).toContain(`>${word}</span>`);
     expect(html).toContain(`data-icon="${icon}"`);
@@ -127,7 +128,7 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
   const result = { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "## Embedding", savedAt: "2026-11-24T10:00:00.000Z" };
 
   it("DER-62-01: other_window shows MSG-011 with Check again, the lock note, and Edit result and Summarize with AI aria-disabled and described by the note", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="other_window" />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} resultLock="other_window" />);
     expect(html).toContain(messages["MSG-011"]);
     expect(html).toContain("Check again");
     const note = /<span class="result-lock-note" id="([^"]+)"><svg[^>]*data-icon="locked"[^>]*>[\s\S]*?being edited in another window<\/span>/.exec(html);
@@ -141,7 +142,7 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
   });
 
   it.each(["free", "mine"] as const)("%s shows no MSG-011, no lock note, and both actions are active", (resultLock) => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock={resultLock} />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} resultLock={resultLock} />);
     expect(html).not.toContain(messages["MSG-011"]);
     expect(html).not.toContain("being edited in another window");
     expect(html).not.toContain("aria-disabled");
@@ -156,9 +157,25 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
   ] as const)("FIND-251-03: with an AI draft and %s the notice with Review AI draft shows: %s (TechSpec 2.5: only while free)", (resultLock, shown) => {
     // UI-003 shows only without an edit of this window, and saving or discarding released its lock (DER-62-05): a mine
     // from a node detail loaded during the edit is from before the release and counts as free.
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} aiDraft={aiDraft} resultLock={resultLock} />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} aiDraft={aiDraft} resultLock={resultLock} />);
     expect(html.includes(messages["UI-003.aiDraftNotice"])).toBe(shown);
     expect(html.includes(messages["UI-003.reviewAiDraft"])).toBe(shown);
+  });
+
+  it("DER-355-03: with an edit of this window the notice You have unsaved changes to this result. with Continue editing stands instead of the AI draft notice", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} aiDraft={aiDraft} resultLock="mine" hasEdit />);
+    expect(html).toContain("You have unsaved changes to this result.");
+    expect(html).toContain(">Continue editing</button>");
+    expect(html).not.toContain(messages["UI-003.reviewAiDraft"]);
+    // Below it stays the saved result.
+    expect(html).toContain("Embedding");
+  });
+
+  it.each(["free", "mine", "other_window", "summary_running"] as const)("DER-355-02: Open result in large view (open-large) is active with the lock %s", (resultLock) => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} resultLock={resultLock} />);
+    const button = /<button[^>]*aria-label="Open result in large view"[^>]*><svg[^>]*data-icon="open-large"/.exec(html);
+    expect(button).not.toBeNull();
+    expect(button![0]).not.toContain("aria-disabled");
   });
 
   const running = { requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId: NODE.id, nodeNumber: "2", nodeTitle: "Retrieval", kind: "summarize" as const };
@@ -166,7 +183,7 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
   it("DER-62-04: summary_running while the summary runs disables Edit result and Summarize with AI without MSG-011", () => {
     windowStore.aiRequestStarted(running);
     try {
-      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="summary_running" />);
+      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} resultLock="summary_running" />);
       expect(html).not.toContain(messages["MSG-011"]);
       expect(html.match(/aria-disabled="true"/g)).toHaveLength(2);
       expect(html).toMatch(/aria-disabled="true">[\s\S]*?Edit result<\/button>/);
@@ -177,7 +194,7 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
   });
 
   it("FIND-251-01: summary_running from the node detail no longer disables the actions once no summary of the node runs (TechSpec 2.10 Ende)", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} resultLock="summary_running" />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} resultLock="summary_running" />);
     expect(html).not.toContain("aria-disabled");
     expect(html).not.toContain("AI request running");
     expect(html).not.toContain(messages["MSG-011"]);
@@ -190,19 +207,19 @@ describe("ResultSection with a backflow note (REQ-046, DER-33-01)", () => {
   const chunking = { nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R8A3", number: "2.1", title: "Chunking" };
 
   it("one child: an info banner (role status, symbol info) with the singular text before the head of the section", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[embedding]} onEditResult={noEdit} {...summary} />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[embedding]} {...summary} />);
     expect(html).toMatch(
       /<div class="banner" data-variant="info" role="status"><svg[^>]*data-icon="info"[\s\S]*Child 2\.2 Embedding-Modell was fixed after this result was last saved\.<\/div><\/div><div class="node-section__head">/,
     );
   });
 
   it("several children: the plural text with the children in the given order", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[chunking, embedding]} onEditResult={noEdit} {...summary} />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[chunking, embedding]} {...summary} />);
     expect(html).toContain("Children 2.1 Chunking, 2.2 Embedding-Modell were fixed after this result was last saved.");
   });
 
   it("an empty note: no banner", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} />);
     expect(html).not.toContain("banner");
   });
 });
@@ -210,7 +227,7 @@ describe("ResultSection with a backflow note (REQ-046, DER-33-01)", () => {
 describe("ResultSection with Markdown", () => {
   it("shows the content as Markdown (AC-REQ-048-02)", () => {
     const html = renderToStaticMarkup(
-      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} {...summary} />,
+      <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} {...summary} />,
     );
     expect(html).toContain('<div class="result-content"><div class="markdown"><h2>Wahl</h2>');
     expect(html).toContain("<td>1</td>");
@@ -429,7 +446,7 @@ describe("shownChatEntries", () => {
 
 describe("ResultSection while an AI request runs (DER-57-01, TechSpec 2.10)", () => {
   const info = (nodeId: string, kind: "chat" | "summarize") => ({ requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId, nodeNumber: "2", nodeTitle: "Retrieval", kind });
-  const render = () => renderToStaticMarkup(<ResultSection result={null} backflow={[]} onEditResult={noEdit} {...summary} />);
+  const render = () => renderToStaticMarkup(<ResultSection result={null} backflow={[]} {...summary} />);
   const button = (html: string, name: string) => new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*${name}</button>`).exec(html)?.[0] ?? "";
 
   it("no request: both actions enabled, no running indicator", () => {
@@ -468,7 +485,7 @@ describe("ResultSection after a failed summary (DER-57-03, TechSpec 2.10 UI-003.
   const result = { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "A", savedAt: "2026-11-24T10:00:00.000Z" };
 
   it("shows MSG-016 as an error banner above the head; the saved result stays shown", () => {
-    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} summaryFailure="provider_error" />);
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} summaryFailure="provider_error" />);
     expect(html).toMatch(
       /^<section[^>]*><div class="banner" data-variant="error" role="alert"><svg[^>]*data-icon="error"[\s\S]*The AI request failed\. Cause: The AI provider reported an error\. Your draft and the saved result are unchanged\. Try again\.<\/div><\/div><div class="node-section__head">/,
     );
@@ -478,7 +495,7 @@ describe("ResultSection after a failed summary (DER-57-03, TechSpec 2.10 UI-003.
 
   it("without a failure or after Stop no banner", () => {
     for (const summaryFailure of [null, "aborted_by_planner" as const]) {
-      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} onEditResult={noEdit} {...summary} summaryFailure={summaryFailure} />);
+      const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} summaryFailure={summaryFailure} />);
       expect(html).not.toContain('role="alert"');
     }
   });

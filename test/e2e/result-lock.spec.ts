@@ -162,8 +162,10 @@ test("AC-REQ-071-05, UI-003.permission (DER-62-01): window B shows the saved con
   expect(lockRequests).toEqual([]);
 
   // Window A opens 2.2 again (its tree row has the mark Draft for the edit): the edit with the line is still there.
+  await a.page.keyboard.press("Escape");
   await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
   await openNode(a.page, "2.2 Embedding-Modell, Concept, Draft", "2.2 Embedding-Modell");
+  await a.page.getByRole("button", { name: "Continue editing" }).click();
   await expect(resultField(a.page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
   expect(a.consoleErrors).toEqual([]);
   await a.page.context().close();
@@ -718,9 +720,11 @@ test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-00
     await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
     await expectNoAxeViolations(page);
 
-    // The inputStore entry is unchanged: the row keeps its draft mark, and opening 2.2 again shows UI-004 with the text.
+    // The inputStore entry is unchanged: the row keeps its draft mark, and opening 2.2 again continues with the text.
+    await page.keyboard.press("Escape");
     await openNode(page, "2.1 Chunking, No result yet", "2.1 Chunking");
     await openNode(page, "2.2 Embedding-Modell, Concept, Draft", "2.2 Embedding-Modell");
+    await page.getByRole("button", { name: "Continue editing" }).click();
     await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
 
     await page.unroute("**/result-lock");
