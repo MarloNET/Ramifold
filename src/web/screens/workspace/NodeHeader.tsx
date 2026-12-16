@@ -85,7 +85,7 @@ export function NodeHeader(props: {
       </div>
       <div className="node-header__actions">
         {onOpenResult !== undefined && (
-          <Button className="button" aria-label={`${messages["UI-003.result"]}, ${STATUS_WORD[resultStatus]}`} onPress={onOpenResult}>
+          <Button className="button node-header__result" aria-label={`${messages["UI-003.result"]}, ${STATUS_WORD[resultStatus]}`} onPress={onOpenResult}>
             <span className="workspace__result-status" data-status={resultStatus}>
               <Icon name={STATUS_BADGE_ICON[resultStatus]} />
             </span>

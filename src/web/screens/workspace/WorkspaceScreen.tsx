@@ -40,6 +40,7 @@ import { PlanTree } from "./PlanTree";
 import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
 import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
+import { useInResultId } from "./UseInResultAction";
 import { countFixedNodes } from "./progress-count";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 
@@ -70,7 +71,8 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // usable, and selecting another node keeps the editor entry in the window's input store. After `201` of "Save as concept" or "Save as fixed plan" the
 // editor closes, the section "Result" and the tree row show the text and the status from the answer (no reload), and
 // the toast "Saved as concept" or "Saved as fixed plan" shows; after saving
-// or discarding the focus returns to "Edit result".
+// or discarding the focus returns to the trigger of UI-004: "Use in result" of the used answer if the edit started from
+// the chat, else "Edit result"; while that is not shown, to "Result" (drawer closed) or "Expand result" (collapsed).
 // "Send" in the chat (TechSpec 2.7): after `202` the node is loaded anew, so the question shows at once; once
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
 // arrive before the `202` (two connections), so ends of requests are remembered until their `202`. An answer of this
@@ -143,7 +145,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   /** The incomplete end of this window's last chat answer (MSG-007). */
   const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
-  const returnFocusToEditResult = useRef(false);
+  /** UI-004 ended and the focus has to return; `answerId`: the chat answer its edit started from, null without one. */
+  const returnFocus = useRef<{ answerId: string | null } | null>(null);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const goneNodeId = usePlanViewState((s) => s.goneNodeId);
@@ -244,9 +247,19 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   }, [selectedNodeId]);
 
   useEffect(() => {
-    if (editingResult || !returnFocusToEditResult.current) return;
-    returnFocusToEditResult.current = false;
-    editResultRef.current?.focus();
+    if (editingResult || returnFocus.current === null) return;
+    const { answerId } = returnFocus.current;
+    returnFocus.current = null;
+    const targets = [
+      answerId === null ? null : document.getElementById(useInResultId(answerId))?.querySelector("button"),
+      editResultRef.current,
+      document.querySelector<HTMLElement>(".node-header__result, .workspace__result-strip button"),
+    ];
+    for (const target of targets) {
+      target?.focus();
+      // An element that is not shown does not take the focus.
+      if (target && document.activeElement === target) return;
+    }
   }, [editingResult]);
 
   const reloadNode = (nodeId: string) => {
@@ -327,7 +340,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   };
 
   const closeResultEditor = () => {
-    returnFocusToEditResult.current = true;
+    returnFocus.current = { answerId: editing?.adoptedFrom?.messageId ?? null };
     // A saved or discarded AI draft is removed in the instance; the node is loaded again without it.
     if (editing?.basis === "ai_draft" && node !== null) reloadNode(node.node.id);
     if (editKey !== null) inputStore.set(editKey, "");

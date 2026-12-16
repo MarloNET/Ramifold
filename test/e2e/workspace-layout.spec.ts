@@ -400,6 +400,37 @@ for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }
       await expectNoAxeViolations(page, "UI-003 narrow, drawer closed");
     });
 
+    test("UI-004 closed in the narrow tier (DER-370-02, REQ-062): the focus returns to Edit result in the drawer, or to Result while the drawer is closed", async ({
+      page,
+    }) => {
+      await page.goto(`/plans/${PLAN.planId}`);
+      await showPlan(page).click();
+      await treeRow(page, "2.2 Embedding-Modell, Concept").click();
+      const editor = page.getByRole("textbox", { name: "Result (Markdown)" });
+      const editResult = button(page, "Edit result");
+
+      // Opened in the drawer: the drawer shows again.
+      await resultButton(page).click();
+      await editResult.click();
+      await expect(editor).toBeFocused();
+      await button(page, "Discard draft").click();
+      await expect(drawer(page)).toBeVisible();
+      await expect(editResult).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(drawer(page)).toHaveCount(0);
+
+      // Opened from 1024 px, then zoomed: "Edit result" is behind the closed drawer.
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await editResult.click();
+      await expect(editor).toBeFocused();
+      await page.setViewportSize(viewport);
+      await expect(showPlan(page).or(hidePlan(page))).toBeVisible();
+      await button(page, "Discard draft").click();
+      await expect(editor).toHaveCount(0);
+      await expect(drawer(page)).toHaveCount(0);
+      await expect(resultButton(page)).toBeFocused();
+    });
+
     test("UI-003 narrow height, B-2 (DER-370-03): the page scrolls as a whole, chat history at least 160 px scrolling in itself, input at the end of the page, banner strip scrolls with it", async ({
       page,
     }) => {
