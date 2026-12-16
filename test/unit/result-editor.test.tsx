@@ -45,6 +45,7 @@ const render = (props: Partial<Props>) =>
       aiDraft={null}
       edit={EDIT}
       summaryFailure={null}
+      onStop={null}
       readOnly={null}
       onEdit={() => Promise.resolve()}
       onCheckLock={() => Promise.resolve("free")}
@@ -145,5 +146,74 @@ describe("ResultEditor in edit mode", () => {
   it("UI-004.error: MSG-016 of a failed summary, and MSG-004 when the node was deleted", () => {
     expect(render({ summaryFailure: { planId: PLAN, nodeId: NODE.id, cause: "network", reason: null } })).toContain('role="alert"');
     expect(render({ summaryFailure: { planId: PLAN, nodeId: NODE.id, cause: null, reason: "node_deleted" } })).toContain(messages["MSG-004"]);
+  });
+});
+
+/** The opening tag of the button with the visible text `name`. */
+function buttonTag(html: string, name: string): string {
+  const match = new RegExp(`<button[^>]*>(?:(?!</button>).)*${name}</button>`).exec(html);
+  if (match === null) throw new Error(`no button ${name}`);
+  return match[0].slice(0, match[0].indexOf(">") + 1);
+}
+const statusBanners = (html: string) => [...html.matchAll(/<div class="banner" data-variant="([a-z]+)" role="status">/g)].map((m) => m[1]!);
+const RUNNING_TEXT = "AI request running in 2.2 Embedding-Modell. A summary is being created. The draft stays untouched until it arrives.";
+const ACTIONS = ["Summarize with AI", "Discard draft", "Save as concept", "Save as fixed plan"];
+const noop = () => undefined;
+
+// UI-004.disabled (TechSpec 2.10 "UI-004 während der Anfrage"; task #133). The window store is the module's own and
+// server-down is final, so that test comes last.
+describe("ResultEditor in edit mode while a summary of the node runs (UI-004.disabled)", () => {
+  it("without a running summary: the mark, no banner, no Stop, no aria-readonly", () => {
+    const html = render({ onStop: noop });
+    expect(html).toContain("Unsaved changes");
+    expect(html).not.toContain(RUNNING_TEXT);
+    expect(html).not.toContain(">Stop<");
+    expect(html).not.toContain("aria-readonly");
+    for (const name of ACTIONS) expect(buttonTag(html, name)).not.toContain("aria-disabled");
+  });
+
+  it("DER-60-01: running banner with Stop instead of the mark; field read-only; the four actions aria-disabled", () => {
+    windowStore.aiRequestStarted(running);
+    const html = render({ onStop: noop });
+    expect(statusBanners(html)).toEqual(["running"]);
+    expect(html).toContain('data-icon="ai-running"');
+    expect(html).toContain(RUNNING_TEXT);
+    expect(html).not.toContain("Unsaved changes");
+    expect(buttonTag(html, "Stop")).not.toContain("aria-disabled");
+    expect(html).toContain('data-icon="stop"');
+    expect(html).toMatch(/<textarea[^>]*aria-readonly="true"/);
+    expect(html).toMatch(/<textarea[^>]*readOnly=""/);
+    expect(html).toContain("Geändert");
+    for (const name of ACTIONS) expect(buttonTag(html, name)).toContain('aria-disabled="true"');
+  });
+
+  it("DER-60-01: without onStop (not the requesting window) the banner has no Stop", () => {
+    windowStore.aiRequestStarted(running);
+    const html = render({ onStop: null });
+    expect(html).toContain(RUNNING_TEXT);
+    expect(html).not.toContain(">Stop<");
+  });
+
+  it("DER-60-06: read-only keeps Stop usable (not aria-disabled); the actions stay aria-disabled", () => {
+    windowStore.aiRequestStarted(running);
+    const html = render({ onStop: noop, readOnly: { planTitle: "Plan", affected: null } });
+    expect(buttonTag(html, "Stop")).not.toContain("aria-disabled");
+    for (const name of ACTIONS) expect(buttonTag(html, name)).toContain('aria-disabled="true"');
+  });
+
+  it("DER-60-05: server-down drops the banner (no disabled Stop) and shows the mark as before the request, in its variant", () => {
+    windowStore.aiRequestStarted(running);
+    windowStore.setServerDown();
+    expect(windowStore.summaryRunningIn(PLAN, NODE.id)).toBe(true);
+    const html = render({ onStop: noop });
+    expect(html).not.toContain(RUNNING_TEXT);
+    expect(html).not.toContain(">Stop<");
+    expect(statusBanners(html)).toEqual([]);
+    expect(html).toContain("Unsaved changes");
+    expect(render({ onStop: noop, edit: { ...EDIT, basis: "ai_draft", aiDraftId: "d1" } })).toContain("AI draft, not saved yet");
+    expect(render({ onStop: noop, edit: { ...EDIT, basis: "empty" } })).toContain("New result, not saved yet");
+    expect(html).toMatch(/<textarea[^>]*aria-readonly="true"/);
+    expect(html).toContain("Geändert");
+    for (const name of ACTIONS) expect(buttonTag(html, name)).toContain('aria-disabled="true"');
   });
 });

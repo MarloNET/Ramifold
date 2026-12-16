@@ -67,8 +67,11 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // `409 ai_draft_gone` from "Discard draft" is UI-004 `permission (Entwurf verworfen)` (AL-18): MSG-017 (with "Dismiss"),
 // the text stays in the field to copy, saving and discarding are disabled, and closing ends the edit.
 // read-only (TechSpec 2.12), server-down (2.2) and disabled (a summary of the node runs, `summaryRunningIn`, 2.10): the
-// field is only readable, the actions are `aria-disabled` and do nothing, Ctrl/Cmd+S has no effect, closing works. The
-// running indicator with "Stop" and the focus after the end of the summary follow with task #133.
+// field is only readable (`aria-readonly`, text selectable), the actions are `aria-disabled` and do nothing, Ctrl/Cmd+S
+// has no effect, closing works. UI-004.disabled shows the running indicator banner (`Banner` `running`) instead of the
+// mark, with "Stop" only with `onStop` (the requesting window, `windowStore.ownSummaryIn`), also while read-only. At
+// server-down the banner goes (no disabled "Stop") and the mark shows again as before the request. A failed end shows
+// MSG-016, "Stop" no banner; SummarizeAction sets the focus.
 // An edit from a chat answer ("Use in result", TechSpec 2.17 "Herkunft") has the mark "Unsaved changes", also for a node
 // without result, and the line "Started from the message of <time>" with the answer last used.
 
@@ -92,6 +95,8 @@ type ResultEditorProps = {
   edit: ResultEdit | null;
   /** The failed end of this window's last summary of the node (MSG-016, MSG-004). */
   summaryFailure: SummaryFailure | null;
+  /** "Stop" in the running indicator banner; only in the window that requested the running summary, null otherwise. */
+  onStop: (() => void) | null;
   /** MSG-005 while the plan is read-only, null otherwise. */
   readOnly: ReadOnlyNotice | null;
   /** Changes to edit mode, after taking the lock if there is no edit yet; rejects with the error of the lock. */
@@ -270,10 +275,12 @@ function ReadMode(props: ResultEditorProps) {
 }
 
 function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
-  const { api, planId, node, saved, edit, readOnly, onSaved, onDiscarded, onClose } = props;
+  const { api, planId, node, saved, edit, readOnly, onStop, onSaved, onDiscarded, onClose } = props;
   const { banners, headDetails, summarizeAction, clearFailures, failed, setSaveFailure, setNodeNotFound } = useResultDialog(props);
   const serverDown = useServerDown();
   const summaryRunning = useSummaryRunning(planId, node.id);
+  // The request stays recorded after server-down, where the banner goes (AL-13).
+  const showRunning = summaryRunning && !serverDown;
   const narrow = useLayoutTier() === "narrow";
   // UI-004 `permission (Entwurf verworfen)`: MSG-017 shows until "Dismiss"; the state itself stays.
   const [draftGone, setDraftGone] = useState<"shown" | "dismissed" | null>(null);
@@ -369,7 +376,7 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
       autoFocus
     >
       <Label>{messages["UI-004.resultLabel"]}</Label>
-      <TextArea ref={field} spellCheck={false} />
+      <TextArea ref={field} spellCheck={false} aria-readonly={disabled || undefined} />
       {required && (
         <Text slot="errorMessage" className="field__error" role="alert">
           <Icon name="error" size="compact" />
@@ -395,10 +402,12 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
       headDetails={
         <>
           {headDetails}
-          <span className="result-editor__mark" role="status">
-            <Icon name="draft" size="compact" />
-            {mark}
-          </span>
+          {!showRunning && (
+            <span className="result-editor__mark" role="status">
+              <Icon name="draft" size="compact" />
+              {mark}
+            </span>
+          )}
         </>
       }
       size="l"
@@ -407,6 +416,19 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
       banner={
         <>
           {banners}
+          {showRunning && (
+            <Banner variant="running">
+              <div className="banner__with-action">
+                <span>{messages["UI-004.summaryRunning"](node.number, node.title)}</span>
+                {onStop !== null && (
+                  <button type="button" className="button" onClick={onStop}>
+                    <Icon name="stop" />
+                    {messages["UI-003.stop"]}
+                  </button>
+                )}
+              </div>
+            </Banner>
+          )}
           {draftGone === "shown" && <DraftGoneBanner onDismiss={() => setDraftGone("dismissed")} />}
           {adoptedFrom !== null && <p className="result-editor__meta">{messages["UI-004.startedFromMessage"](formatTime(adoptedFrom.at))}</p>}
         </>
@@ -421,7 +443,7 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
             nodeId={node.id}
             saved={saved}
             readOnly={readOnly}
-            disabled={saving || draftGone !== null}
+            disabled={saving || summaryRunning || draftGone !== null}
             onDiscarded={onDiscarded}
             onFailed={discardFailed}
           />

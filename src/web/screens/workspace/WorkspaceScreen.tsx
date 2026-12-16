@@ -88,7 +88,9 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // node is loaded again and, if it is still selected, UI-004 opens with its AI draft (ownSummaryEnd). Every
 // window marks the tree row of a completed summary with "Draft". Saving the AI draft drops it from the shown node at
 // once; after saving or discarding it the node is loaded again, so the removed draft is gone from it. A failed end
-// shows MSG-016 in the section "Result" of the node until the next summary request or another node; Stop shows nothing.
+// shows MSG-016 in the section "Result" of the node, or at the top of UI-004 while the editor is open (UI-004.error),
+// until the next summary request or another node; Stop shows nothing. While this window's summary of the node runs,
+// UI-004 gets `onStop` (`windowStore.ownSummaryIn`, TechSpec 2.10 "Stop").
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
 // `complete` loads the node and shows the panel above the chat history, `failed` shows MSG-009 or MSG-015 in the chat
@@ -167,6 +169,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const agentProblem = useWindowState((s) => s.agentProblem);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const ownsRunningRequest = useWindowState((s) => s.aiRequest !== null && windowStore.isOwnRequest(s.aiRequest.requestId));
+  /** This window's running summary of the shown node (TechSpec 2.10, v0.27): the source of "Stop" in UI-004.disabled. */
+  const ownSummary = useWindowState(() => (node === null ? null : windowStore.ownSummaryIn(planId, node.node.id)));
   const saveFailure = useWindowState((s) => s.saveFailure);
   const readOnlyPlan = useWindowState((s) => s.readOnlyPlans.get(planId) ?? null);
   const serverDown = useServerDown();
@@ -617,6 +621,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           aiDraft={node.aiDraft}
           edit={editing}
           summaryFailure={shownSummaryFailure}
+          onStop={ownSummary === null ? null : () => stopAiRequest(ownSummary)}
           readOnly={readOnly}
           onEdit={() => openResultEditor("edit")}
           onCheckLock={() => checkResultLock(node.node.id)}
