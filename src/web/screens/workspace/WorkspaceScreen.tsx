@@ -10,6 +10,7 @@ import {
   resultLockResponseSchema,
   type AcquireResultLockRequestDto,
   type DeletionImpactDto,
+  type NodeDetailDto,
   type SuggestionDto,
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
@@ -42,7 +43,7 @@ import { NodeHeader } from "./NodeHeader";
 import { PlanTree } from "./PlanTree";
 import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
-import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
+import { SuggestionsPanel } from "./SuggestionsPanel";
 import { useInResultId } from "./UseInResultAction";
 import { countFixedNodes } from "./progress-count";
 import { WorkspaceLayout } from "./WorkspaceLayout";
@@ -93,11 +94,11 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // UI-004 gets `onStop` (`windowStore.ownSummaryIn`, TechSpec 2.10 "Stop").
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
-// `complete` loads the node and shows the panel above the chat history, `failed` shows MSG-009 or MSG-015 in the chat
-// column, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Accept" on a card
-// (task #126) takes the tree and the open rest of the suggestions from the `201`; the node stays selected. Opening the
-// node again shows its open suggestions (task #125); "Back to node" in the node head hides the panel of this window
-// until "Show suggestions (n)", another node or a new suggestion request.
+// `complete` loads the node and opens the dialog UI-005 if the window still shows the node, `failed` shows MSG-009 or
+// MSG-015 in the chat column, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Add
+// selected" takes the tree and the open rest of the suggestions from the `201`; the node stays selected. Opening the node
+// again opens no dialog; "Show suggestions (n)" in ChatComposer does, as long as the node has open suggestions (task
+// #125, #359).
 // A failed write of a node action in UI-003 shows MSG-002 with its cause (UI-003.error, TechSpec 2.0, 2.4) until the next
 // attempt or another node: "Move up"/"Move down" in the banner strip (`moveFailure`), "Send" and "Suggest sub-items"
 // in the chat column (`windowStore.saveFailure` of the node), "Summarize with AI" in ResultSection.
@@ -146,8 +147,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
   /** The failed end of this window's last suggestion request (MSG-009, MSG-015). */
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
-  /** The node whose suggestions panel this window hid with "Back to node", or null. */
-  const [suggestionsHiddenFor, setSuggestionsHiddenFor] = useState<string | null>(null);
+  /** UI-005 was opened and not closed; it shows only with open suggestions (`suggestionsShown`). */
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const summaryFailure = useWindowState((s) => s.summaryFailure);
   /** The incomplete end of this window's last chat answer (MSG-007). */
   const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
@@ -185,9 +186,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
   const suggestRunning =
     node !== null && aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null;
-  /** Open suggestions the panel can show: "Back to node" / "Show suggestions (n)" only while there are some. */
+  /** Open suggestions UI-005 can show; none while a new request runs. */
   const suggestionCount = suggestRunning === null ? (node?.suggestions?.length ?? 0) : 0;
-  const suggestionsHidden = suggestionCount > 0 && suggestionsHiddenFor === node?.node.id;
+  const suggestionsShown = suggestionsOpen && suggestionCount > 0;
   const editKey = node === null ? null : resultEditKey(planId, node.node.id);
   const editJson = editKey === null ? "" : inputStore.get(editKey);
   const editing: ResultEdit | null = editJson === "" ? null : JSON.parse(editJson) as ResultEdit;
@@ -253,15 +254,20 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   }, [api, connected, planId, loaded, selectedNodeId]);
 
   // A node change hides the banners of a failed suggestion request, summary or write; its result edit stays in the input
-  // store. The suggestions panel of the next node shows again.
+  // store. UI-005 belongs to the node it was opened for.
   useEffect(() => {
     setSuggestFailure(null);
-    setSuggestionsHiddenFor(null);
+    setSuggestionsOpen(false);
     windowStore.setSummaryFailure(null);
     setChatIncomplete(null);
     windowStore.setSaveFailure(null);
     setMoveFailure(null);
   }, [selectedNodeId]);
+
+  // Without open suggestions UI-005 is closed for good; later ones do not open it by themselves.
+  useEffect(() => {
+    if (suggestionCount === 0) setSuggestionsOpen(false);
+  }, [suggestionCount]);
 
   useEffect(() => {
     const opener = resultDialogOpener.current;
@@ -283,18 +289,21 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     }
   }, [resultDialogMode]);
 
-  const reloadNode = (nodeId: string) => {
+  const reloadNode = (nodeId: string, onLoaded?: (detail: NodeDetailDto) => void) => {
     if (!planViewStore.showsNode(planId, nodeId)) return;
     api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
-      (detail) => planViewStore.setNode(planId, detail),
+      (detail) => {
+        planViewStore.setNode(planId, detail);
+        onLoaded?.(detail);
+      },
       () => undefined,
     );
   };
   /**
-   * After `save_failed` with created nodes (TechSpec 2.9): tree and open suggestions of the node load anew. Resolves
-   * with the open suggestions, null if loading failed.
+   * After `save_failed` with created nodes or `suggestion_not_found` (TechSpec 2.9): tree and open suggestions of the
+   * node load anew. Resolves with the open suggestions, null if loading failed.
    */
-  const reloadAfterPartialAccept = (nodeId: string): Promise<readonly SuggestionDto[] | null> =>
+  const reloadSuggestions = (nodeId: string): Promise<readonly SuggestionDto[] | null> =>
     Promise.all([api.get(`/api/plans/${planId}`, planViewSchema), api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema)]).then(
       ([view, detail]) => {
         const remaining = detail.suggestions ?? [];
@@ -312,8 +321,12 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       chatEndedOnDeletedNode(planViewStore, planId, nodeId, end);
       if (end.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId, cause: end.cause });
     } else if (request.kind === "suggest") {
-      if (end.outcome === "complete") reloadNode(nodeId);
-      else if (end.outcome === "failed" && end.reason === null && end.cause !== null) setSuggestFailure({ nodeId, cause: end.cause });
+      if (end.outcome === "complete") {
+        // UI-005.default: the dialog opens once its suggestions are loaded, if the window still shows the node.
+        reloadNode(nodeId, (detail) => {
+          if (planViewStore.showsNode(planId, nodeId) && detail.suggestions !== null && detail.suggestions.length > 0) setSuggestionsOpen(true);
+        });
+      } else if (end.outcome === "failed" && end.reason === null && end.cause !== null) setSuggestFailure({ nodeId, cause: end.cause });
     }
   };
   const requestEndedRef = useRef(requestEnded);
@@ -343,8 +356,6 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
 
   const suggestionsRequested = (nodeId: string) => {
     setSuggestFailure(null);
-    // The new suggestions open the panel (TechSpec 2.9 UI-005.default).
-    setSuggestionsHiddenFor(null);
     reloadNode(nodeId);
   };
 
@@ -488,30 +499,21 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           readOnly={readOnly !== null || serverDown}
           onOpenResult={onOpenResult}
           resultStatus={node.result?.status ?? "open"}
-          titleAction={
-            suggestionCount > 0 && (
-              <SuggestionsToggle
-                count={suggestionCount}
-                hidden={suggestionsHidden}
-                onToggle={() => setSuggestionsHiddenFor(suggestionsHidden ? null : node.node.id)}
-              />
-            )
-          }
         />
         <div className="workspace__chat-scroll">
-          {!suggestionsHidden && (
+          {(suggestRunning !== null || suggestionsShown) && (
             <SuggestionsPanel
               key={node.node.id}
               api={api}
               planId={planId}
-              nodeId={node.node.id}
-              suggestions={node.suggestions}
+              node={node.node}
+              suggestions={node.suggestions ?? []}
               running={suggestRunning}
               onStop={ownsRunningRequest && aiRequest?.kind === "suggest" ? () => stopAiRequest(aiRequest.requestId) : null}
               onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
               onDiscarded={(remaining) => planViewStore.suggestionsDiscarded(planId, node.node.id, remaining)}
-              onSuggestionGone={() => reloadNode(node.node.id)}
-              onPartlyAccepted={() => reloadAfterPartialAccept(node.node.id)}
+              onReload={() => reloadSuggestions(node.node.id)}
+              onClose={() => setSuggestionsOpen(false)}
               readOnly={readOnly}
             />
           )}
@@ -535,6 +537,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           nodeTitle={node.node.title}
           onSent={() => chatMessageSent(node.node.id)}
           onSuggested={() => suggestionsRequested(node.node.id)}
+          suggestionCount={suggestionCount}
+          suggestionsOpen={suggestionsShown}
+          onShowSuggestions={() => setSuggestionsOpen(true)}
           readOnly={readOnly !== null}
           banners={
             <>

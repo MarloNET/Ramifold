@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Planning without Claude Code and the rejection of AI requests (task #98, story #35): MSG-001 in its variants on
 // request ("not installed", "too old", "not signed in") in the chat and for suggestions, the mark "not sent" with its
@@ -126,7 +126,7 @@ async function expectSuggestRejected(page: Page, projectDir: string, banner: str
   await suggestButton(page).click();
   expect((await answer).status()).toBe(409);
   await expectOnlyBanner(page, banner);
-  await expect(page.getByRole("region", { name: "Suggested sub-items" })).toHaveCount(0);
+  await expect(suggestionsDialog(page)).toHaveCount(0);
   expect(await treeRows(page)).toEqual(rowsBefore);
   expect(await checksums(planFolder(projectDir))).toEqual(before);
 }
@@ -284,7 +284,7 @@ notSignedIn.describe("Claude Code not signed in (scenario not_authenticated)", (
       await suggestButton(page).click();
       await expectOnlyBanner(page, MSG_015_NOT_SIGNED_IN);
       await expect(sendAgain(page)).toHaveCount(0);
-      await expect(page.getByRole("region", { name: "Suggested sub-items" })).toHaveCount(0);
+      await expect(suggestionsDialog(page)).toHaveCount(0);
       expect(await treeRows(page)).toEqual(rowsBefore);
       expect(await checksums(planFolder(project.dir))).toEqual(before);
       await expectNoAxeViolations(page);

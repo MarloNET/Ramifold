@@ -64,7 +64,12 @@ export function ModalDialog(props: {
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (focusTitle) heading.current?.focus();
+    if (!focusTitle) return;
+    heading.current?.focus();
+    if (document.activeElement === heading.current) return;
+    // Over another open dialog React Aria moves the focus on to the first field until this dialog contains the focus.
+    const frame = requestAnimationFrame(() => heading.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [focusTitle]);
   return (
     <ModalOverlay className={panel ? "modal-overlay modal-overlay--panel" : "modal-overlay"} isOpen onOpenChange={(open) => !open && onClose()}>

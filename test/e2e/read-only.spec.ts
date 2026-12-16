@@ -7,7 +7,7 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
-import { expect, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
+import { addSelectedButton, expect, nodeAction, openNodeMenu, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // The state "read-only" in the window (task #140, story #63): MSG-005 in the banner strip with "Affected: <number>
 // <title>", the mark "Read-only" in the header, all changing actions `aria-disabled`, reading and navigating stay
@@ -385,7 +385,7 @@ test("DER-63-06 (UI-007): Delete permanently after a change from outside deletes
   expect(await checksums(planDir(project))).toEqual(afterPull);
 });
 
-test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; the panel shows MSG-005, Accept, Accept all, Discard and Discard all are disabled, the cards keep their text", async ({
+test("DER-63-06 (UI-005): Add selected after a change from outside creates nothing; the dialog shows MSG-005, Add selected, Discard and Discard all are disabled, Close is not, the cards keep their text", async ({
   page,
   project,
 }) => {
@@ -393,7 +393,7 @@ test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; th
   await openPlan(page);
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
   await button(page, "Suggest sub-items").click();
-  const panel = page.getByRole("region", { name: "Suggested sub-items" });
+  const panel = suggestionsDialog(page);
   const card = panel.getByRole("group", { name: "Suggestion 1", exact: true });
   const title = card.getByRole("textbox", { name: "Title (required)" });
   await expect(title).toHaveValue("Hybrid-Suche");
@@ -402,15 +402,13 @@ test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; th
   await retitle(nodeFile(project.dir, RAG.n1), "Datenquellen (von Hand)");
   const afterChange = await checksums(planDir(project));
   const answer = page.waitForResponse((response) => response.url().endsWith("/suggestions/accept"));
-  await card.getByRole("button", { name: "Accept" }).click();
+  await addSelectedButton(page).click();
   expect((await answer).status()).toBe(409);
 
   await expectMsg005(panel.getByRole("alert"), "2 Retrieval");
   await expectMsg005(windowBanner(page), "2 Retrieval");
-  for (const name of ["Accept all", "Discard all"]) await expect(panel.getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
-  for (const name of ["Accept", "Discard"]) {
-    for (const each of await panel.getByRole("button", { name, exact: true }).all()) await expect(each).toHaveAttribute("aria-disabled", "true");
-  }
+  for (const name of ["Add selected (2)", "Discard all"]) await expect(panel.getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
+  for (const each of await panel.getByRole("button", { name: "Discard", exact: true }).all()) await expect(each).toHaveAttribute("aria-disabled", "true");
   await expect(panel.getByRole("group")).toHaveCount(2);
   await expect(title).toHaveValue("Hybrid-Suche (BM25)");
   await expect(panel.getByRole("group", { name: "Suggestion 2", exact: true }).getByRole("textbox", { name: "Title (required)" })).toHaveValue("Reranking");
@@ -418,11 +416,14 @@ test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; th
   await attachScreenshot(page, "UI-005.read-only");
 
   const writes = recordWrites(page);
-  await panel.getByRole("button", { name: "Accept all" }).click({ force: true });
+  await addSelectedButton(page).click({ force: true });
   await panel.getByRole("button", { name: "Discard all" }).click({ force: true });
   await card.getByRole("button", { name: "Discard" }).click({ force: true });
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByRole("dialog", { name: "Discard all suggestions?" })).toHaveCount(0);
   await expect(panel.getByRole("group")).toHaveCount(2);
+  await panel.locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
   expect(writes).toEqual([]);
   expect(await checksums(planDir(project))).toEqual(afterChange);
 });
