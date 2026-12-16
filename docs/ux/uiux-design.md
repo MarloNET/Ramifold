@@ -479,6 +479,9 @@ Quelle: Info des Software Architects (MAR-2140), Technical Specification v0.31 R
 ### 11.9f Changelog Zitat in UI-004 `read-running` (2026-12-14, H-35 / MAR-2145)
 Quelle: Hinweis H-35. Nur Text, keine inhaltliche Änderung, kein Bild, keine Requirement. `UI-004/screen.md`, Zustand `read-running`: Das Zitat der Laufanzeige lautet jetzt „The saved result stays untouched until it arrives.“ wie `UI-003.summarizing` (Technical Specification, F-SUM-22); vorher stand dort fälschlich „The draft stays untouched …“. Zustand `disabled` unverändert (dort ist der Entwurf gemeint). Geprüft: Kein Mockup/PNG zeigt `read-running` (nur Text); weitere Zitate in `docs/ux/` gibt es nicht (die Historie in `briefing-delta-v0.4.7.md` betrifft `disabled` und bleibt).
 
+### 11.9h Changelog redaktioneller Nachtrag (2026-12-16, MAR-2206)
+Quelle: GitHub-Inbox #421 (Punkt 1) und #430, Product Owner (MAR-2205). Redaktionell: kein neues Verhalten, keine neuen Elemente, Mockups und PNGs unverändert. (1) `UI-003/screen.md`, Zeile „Baumzeile“: Titel bis zu zwei Zeilen, dann „…“ (so zeigt es `redesign/UI-003-default.png`, CSS `.ws-tree .row .t` mit `line-clamp:2`); gilt für Wurzel und alle Ebenen, Baum 260 px; eingeklappt 52 px unverändert. (2) `UI-004/screen.md`, Zustand `validation` und Tabelle „Eingaben und Validierung“: Meldung und roter Rand verschwinden, sobald das Feld nicht mehr leer ist; Erneutes Leeren zeigt sie erst beim nächsten Speichern. „Muster UI-006“ gilt nur für den Aufbau; UI-002, UI-006, UI-007 unverändert. (3) #426 Punkt 4: keine Höchstbreite für Banner oder Textfelder (84ch stammte nur aus dem alten `mockups/base.css` für 0.4.x; Chat-Lesespalte 760 px bleibt).
+
 ### 11.10 Historie aus dem Freigabe-Briefing (verschoben, MAR-2126, 2026-12-14)
 Diese Absätze standen bis Commit `b96122b` im Freigabe-Briefing unter „Was sich geändert hat“. Sie sind wörtlich übernommen; das Briefing enthält nur noch das Delta 0.5.
 
