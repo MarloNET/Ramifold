@@ -539,3 +539,56 @@ describe("plan view store draftGone (MSG-017, TechSpec v0.31 2.5, 2.17; DER-350-
     expect(store.getState().draftGoneNodeId).toBeNull();
   });
 });
+
+describe("plan view store resultDialog (UI-004 open, TechSpec 2.5, 2.17 step 5)", () => {
+  const nodes = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)];
+  const withDialog = () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.openResultDialog(PLAN, CHILD, "edit");
+    return store;
+  };
+
+  it("names the selected node and the mode; closeResultDialog ends it", () => {
+    const store = loadedStore(nodes);
+    expect(store.getState().resultDialog).toBeNull();
+    store.openResultDialog(PLAN, ROOT, "read");
+    expect(store.getState().resultDialog).toEqual({ nodeId: ROOT, mode: "read" });
+    store.openResultDialog(PLAN, ROOT, "edit");
+    expect(store.getState().resultDialog).toEqual({ nodeId: ROOT, mode: "edit" });
+    store.closeResultDialog();
+    expect(store.getState().resultDialog).toBeNull();
+  });
+
+  it("ignores a node that is no longer selected and another plan", () => {
+    const store = loadedStore(nodes);
+    store.openResultDialog(PLAN, CHILD, "edit");
+    store.openResultDialog("01JOTHER000000000000000000", ROOT, "edit");
+    expect(store.getState().resultDialog).toBeNull();
+  });
+
+  it("ends with every change of the selection, startLoading, setLoaded and close", () => {
+    const view: PlanViewDto = { planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes };
+    const ends: Array<(store: ReturnType<typeof withDialog>) => void> = [
+      (store) => store.select(ROOT),
+      (store) => store.nodeAdded(PLAN, [...nodes, treeNode(NEW, CHILD, 2, 0)], NEW),
+      (store) => store.nodeDeleted(PLAN, [treeNode(ROOT, null, 0, 0)], ROOT),
+      (store) => store.startLoading(PLAN),
+      (store) => store.setLoaded(view),
+      (store) => store.close(),
+    ];
+    for (const end of ends) {
+      const store = withDialog();
+      expect(store.getState().resultDialog).toEqual({ nodeId: CHILD, mode: "edit" });
+      end(store);
+      expect(store.getState().resultDialog).toBeNull();
+    }
+  });
+
+  it("stays when the same node is selected again or its detail loads anew", () => {
+    const store = withDialog();
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    expect(store.getState().resultDialog).toEqual({ nodeId: CHILD, mode: "edit" });
+  });
+});

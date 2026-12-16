@@ -1,10 +1,13 @@
 import type { ChatEntryDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
+import type { ApiClient } from "../../api/api-client";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { StatusBadge } from "../../components/StatusBadge";
+import { isAdoptableAnswer } from "../../state/result-adoption";
 import { useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { UseInResultAction } from "./UseInResultAction";
 
 // One chat message of UI-003 (TechSpec 2.7, 2.16): sender ("You", or the bot symbol with "AI"), time in local time
 // ("Nov 24, 10:42") and text as Markdown (MarkdownView, REQ-048). A derived answer without time shows no time (TechSpec
@@ -23,6 +26,8 @@ import { messages } from "../../text/messages";
 // (TechSpec 2.7, AL-01).
 // MSG-012 (TechSpec 2.12 "Zustandsabbildung"): a running answer whose live parts come with `saved: false`, and an answer
 // that ended with `external_change` (`notSaved`), carry the mark "not saved"; the latter with the cause.
+// "Use in result" (UseInResultAction, TechSpec 2.17) hangs only at an answer that can be used (`isAdoptableAnswer`);
+// other messages have no such element (AC-REQ-075-06).
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -45,8 +50,10 @@ export function ChatMessageView(props: {
   onSendAgain?: (messageId: string) => void;
   /** The answer ended with `external_change` and is shown from the live parts only (MSG-012). */
   notSaved?: boolean;
+  /** "Use in result" of the chat of this node; `latest`: this is the latest answer that can be used. */
+  adoption?: { api: ApiClient; planId: string; nodeId: string; latest: boolean };
 }) {
-  const { entry, running = null, onStop = null, onSendAgain, notSaved = false } = props;
+  const { entry, running = null, onStop = null, onSendAgain, notSaved = false, adoption } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
   const serverDown = useServerDown();
@@ -118,6 +125,7 @@ export function ChatMessageView(props: {
             </button>
           </div>
         )}
+        {adoption !== undefined && isAdoptableAnswer(entry, notSaved) && <UseInResultAction {...adoption} answer={entry} />}
       </div>
     </>
   );

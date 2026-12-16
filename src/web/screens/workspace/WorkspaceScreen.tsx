@@ -331,6 +331,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     // A saved or discarded AI draft is removed in the instance; the node is loaded again without it.
     if (editing?.basis === "ai_draft" && node !== null) reloadNode(node.node.id);
     if (editKey !== null) inputStore.set(editKey, "");
+    // A late save answer must not close UI-004 of the node shown meanwhile.
+    if (node !== null && planViewStore.showsNode(planId, node.node.id)) planViewStore.closeResultDialog();
   };
 
   const openResultEditor = (basis: ResultEdit["basis"]) => {

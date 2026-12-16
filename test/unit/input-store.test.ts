@@ -137,7 +137,7 @@ describe("needsReplaceConfirmation (TechSpec 2.5 \"Begriffe\", D-1, AL-09; DER-5
   });
 });
 
-describe("needsDiscardConfirmation (TechSpec 2.5 \"Verwerfen\"; DER-350-01, AC-REQ-073-08)", () => {
+describe("needsDiscardConfirmation (TechSpec 2.5 \"Verwerfen\", 2.17 step 2; DER-350-01, AC-REQ-073-08, REQ-075 rule 4 b)", () => {
   const saved = { versionId: "V1", status: "concept" as const, content: "A", savedAt: "2026-11-24T09:00:00.000Z" };
   const edit = (basis: ResultEdit["basis"], text: string, originalText = text): ResultEdit => ({
     text,
