@@ -8,6 +8,7 @@ import {
   type SaveResultResponseDto,
 } from "../../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../../shared/validation-rules";
+import type { CauseCode } from "../../../shared/codes";
 import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
 import {
   AgentFindingBanner,
@@ -16,12 +17,13 @@ import {
   DraftGoneBanner,
   NodeDeletedBanner,
   SaveFailedBanner,
+  SummaryFailedBanner,
   type ReadOnlyNotice,
 } from "../../components/Banner";
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
-import { useServerDown, useWindowState } from "../../state/window-store";
+import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { DiscardDraftAction, type DiscardFailure } from "./DiscardDraftAction";
 import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
@@ -55,8 +57,15 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // the header (App). "Summarize with AI" (SummarizeAction, TechSpec 2.10 "Auslösen") stands in the foot before
 // "Discard draft": UI-010 only if something unsaved would be replaced (`needsReplaceConfirmation` with this edit),
 // otherwise the request starts at once; the view stays UI-004. Its MSG-003 and MSG-001 show at the top of the editor,
-// `404 node_not_found` shows MSG-004 and other failures MSG-002 (UI-004.error). The state during a summary
-// (UI-004.disabled) follows with its task.
+// `404 node_not_found` shows MSG-004 and other failures MSG-002 (UI-004.error).
+// UI-004.disabled (TechSpec 2.10 "UI-004 während der Anfrage"): while `windowStore.summaryRunningIn` holds for the node,
+// the field is only readable (`aria-readonly`, text selectable, preview follows), "Summarize with AI", "Discard draft",
+// "Save as concept" and "Save as fixed plan" are `aria-disabled`, Ctrl/Cmd+S does nothing, and the running indicator
+// banner (`Banner` `running`) stands instead of the draft notice, with "Stop" only with `onStop` (the requesting window,
+// `windowStore.ownSummaryIn`). "Stop" stays usable while read-only. At server-down the banner goes (no disabled "Stop")
+// and the draft notice stands again in its variant from before the request; the entry in the `inputStore` is never
+// touched during the request. A failed end shows MSG-016 (`summaryFailure`, from WorkspaceScreen) at the top; then the
+// editor is editable again with the draft notice (UI-004.error); after "Stop" no banner.
 // Started from a chat answer ("Use in result", TechSpec 2.17 "Herkunft"): the mark says "Unsaved changes", also for a node
 // without result, and below it the line "Started from the message of <time>" names the answer last used ("10:31"); the
 // line exists only in this window and only until the edit is saved or discarded.
@@ -79,16 +88,23 @@ export function ResultEditor(props: {
   onSaved: (saved: SaveResultResponseDto) => void;
   /** Discarding ends the editor without saving. */
   onClose: () => void;
+  /** "Stop" in the running indicator banner; only in the window that requested the running summary, null otherwise. */
+  onStop: (() => void) | null;
+  /** Cause of the failed end of this window's summary of the node (MSG-016), null without one. */
+  summaryFailure: CauseCode | null;
   /** MSG-005 while the plan is read-only, null otherwise. */
   readOnly?: ReadOnlyNotice | null;
 }) {
-  const { api, planId, node, saved, aiDraft, edit, onSaved, onSummaryRequested, onClose, readOnly = null } = props;
+  const { api, planId, node, saved, aiDraft, edit, onSaved, onSummaryRequested, onClose, onStop, summaryFailure, readOnly = null } = props;
   const serverDown = useServerDown();
   const agentProblem = useWindowState((s) => s.agentProblem);
   const summarizeRejection = useSummarizeRejection(node.id);
   // UI-004 `permission (Entwurf verworfen)`: MSG-017 shows until "Dismiss"; the state itself stays.
   const [draftGone, setDraftGone] = useState<"shown" | "dismissed" | null>(null);
-  const locked = readOnly !== null || serverDown || draftGone !== null;
+  // UI-004.disabled; the request stays recorded after server-down, where the banner goes (v0.29, AL-13).
+  const summaryRunning = useWindowState(() => windowStore.summaryRunningIn(planId, node.id));
+  const showRunning = summaryRunning && !serverDown;
+  const locked = readOnly !== null || serverDown || draftGone !== null || summaryRunning;
   const { basis, aiDraftId, adoptedFrom = null } = edit;
   const [text, setText] = useState(edit.text);
   const [preview, setPreview] = useState(edit.text);
@@ -174,19 +190,34 @@ export function ResultEditor(props: {
       {draftGone === "shown" && <DraftGoneBanner onDismiss={() => setDraftGone("dismissed")} />}
       {nodeNotFound && <NodeDeletedBanner />}
       {saveFailure !== null && <SaveFailedBanner cause={saveFailure} />}
+      {summaryFailure !== null && <SummaryFailedBanner cause={summaryFailure} />}
       <header className="node-header">
         <h1 id="result-editor-heading" className="node-header__title">
           {node.number !== null && <span className="node-header__number">{node.number} </span>}
           {node.title}
         </h1>
       </header>
-      <Banner variant="info">
-        {basis === "ai_draft"
-          ? messages["UI-004.aiDraft"]
-          : basis === "empty" && adoptedFrom === null
-            ? messages["UI-004.newResult"]
-            : messages["UI-004.unsavedChanges"]}
-      </Banner>
+      {showRunning ? (
+        <Banner variant="running">
+          <div className="banner__with-action">
+            <span>{messages["UI-004.summaryRunning"](node.number, node.title)}</span>
+            {onStop !== null && (
+              <button type="button" className="button" onClick={onStop}>
+                <Icon name="stop" />
+                {messages["UI-003.stop"]}
+              </button>
+            )}
+          </div>
+        </Banner>
+      ) : (
+        <Banner variant="info">
+          {basis === "ai_draft"
+            ? messages["UI-004.aiDraft"]
+            : basis === "empty" && adoptedFrom === null
+              ? messages["UI-004.newResult"]
+              : messages["UI-004.unsavedChanges"]}
+        </Banner>
+      )}
       {adoptedFrom !== null && (
         <p className="result-editor__origin">{messages["UI-004.startedFromMessage"](originTime.format(new Date(adoptedFrom.at)))}</p>
       )}
@@ -203,7 +234,7 @@ export function ResultEditor(props: {
           autoFocus
         >
           <Label>{messages["UI-004.resultLabel"]}</Label>
-          <TextArea ref={field} spellCheck={false} />
+          <TextArea ref={field} spellCheck={false} aria-readonly={saving || locked || undefined} />
           {required && (
             <Text slot="errorMessage" className="field__error" role="alert">
               <Icon name="error" size="compact" />
@@ -229,7 +260,7 @@ export function ResultEditor(props: {
           aiDraft={aiDraft}
           view="UI-004"
           readOnly={readOnly}
-          disabled={saving}
+          disabled={saving || summaryRunning}
           onRequested={() => {
             setSaveFailure(null);
             setNodeNotFound(false);
@@ -243,7 +274,7 @@ export function ResultEditor(props: {
           nodeId={node.id}
           saved={saved}
           readOnly={readOnly}
-          disabled={saving || draftGone !== null}
+          disabled={saving || draftGone !== null || summaryRunning}
           onDiscarded={onClose}
           onFailed={discardFailed}
         />

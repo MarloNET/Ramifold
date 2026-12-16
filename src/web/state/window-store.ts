@@ -182,6 +182,17 @@ export function createWindowStore() {
         request.kind === "summarize" && request.planId === planId && request.nodeId === nodeId;
       return (state.aiRequest !== null && matches(state.aiRequest)) || [...ownRequests.values()].some(matches);
     },
+    /**
+     * The requestId of this window's own summary of the node from its `202` answer until its end, else null (TechSpec
+     * 4.3, v0.27): the only source of "Stop" in UI-004.disabled and UI-003.summarizing. An end before the `202` answer
+     * never makes it own.
+     */
+    ownSummaryIn(planId: string, nodeId: string): string | null {
+      for (const request of ownRequests.values()) {
+        if (request.kind === "summarize" && request.planId === planId && request.nodeId === nodeId) return request.requestId;
+      }
+      return null;
+    },
     aiRequestFinished(event: AiRequestFinishedEvent) {
       const request = ownRequests.get(event.requestId);
       if (request === undefined) unclaimedEnds.set(event.requestId, event);
