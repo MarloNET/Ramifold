@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   chatInputKey,
   createInputStore,
+  needsDiscardConfirmation,
   needsReplaceConfirmation,
   resultEditKey,
   suggestionCardKey,
@@ -133,5 +134,22 @@ describe("needsReplaceConfirmation (TechSpec 2.5 \"Begriffe\", D-1, AL-09; DER-5
       expect(needsReplaceConfirmation(null, edit("ai_draft", text))).toBe(true);
       expect(needsReplaceConfirmation(aiDraft, edit("ai_draft", text))).toBe(true);
     }
+  });
+});
+
+describe("needsDiscardConfirmation (TechSpec 2.5 \"Verwerfen\", 2.17 step 2, REQ-075 rule 4 b)", () => {
+  const saved = { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "Hybrid-Suche", savedAt: "2026-11-24T09:00:00.000Z" };
+  const edit = (text: string): ResultEdit => ({ text, basis: "saved", aiDraftId: null, originalText: saved.content });
+
+  it("with a saved result: true only while the text differs from it", () => {
+    expect(needsDiscardConfirmation(edit("Hybrid-Suche"), saved)).toBe(false);
+    expect(needsDiscardConfirmation(edit("Hybrid-Suche, überarbeitet"), saved)).toBe(true);
+    expect(needsDiscardConfirmation(edit(""), saved)).toBe(true);
+  });
+
+  it("without a saved result: true only for text that is not blank", () => {
+    expect(needsDiscardConfirmation(edit(""), null)).toBe(false);
+    expect(needsDiscardConfirmation(edit("  \n"), null)).toBe(false);
+    expect(needsDiscardConfirmation(edit("Erste Idee"), null)).toBe(true);
   });
 });
