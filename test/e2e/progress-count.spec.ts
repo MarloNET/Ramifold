@@ -254,8 +254,7 @@ test.describe("at 1440 × 900", () => {
     await expect(visibleCounters(page)).toHaveCount(0);
     await expect(headCounter(page)).toHaveCount(0);
     await expect(button(page, "Collapse plan")).toBeVisible();
-    // The loading state has no heading of level 1 yet (as before this task); every other rule applies.
-    const axe = await new AxeBuilder({ page }).disableRules(["page-has-heading-one"]).analyze();
+    const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations.map((v) => v.id)).toEqual([]);
     await attachScreenshot(page, "UI-003.loading");
     release();

@@ -1,8 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // UI-002 create project (docs/ux/screens/UI-002-create-project/screen.md): states default, validation, loading,
 // success, actions and keyboard; TechSpec 2.3; story #20 (AC-REQ-005-01 to -04, DER-20-01 to -05). Wording from the
@@ -35,13 +34,6 @@ function countCreateRequests(page: Page): () => number {
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/plans") count++;
   });
   return () => count;
-}
-
-async function expectNoAxeViolations(page: Page, options: { workspace?: boolean } = {}) {
-  // The h1 of UI-003 is the node header that comes with task #78 (as in workspace.spec.ts).
-  const builder = new AxeBuilder({ page });
-  const axe = await (options.workspace ? builder.disableRules(["page-has-heading-one"]) : builder).analyze();
-  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
 }
 
 test("UI-002.default (DER-20-01): modal, focus in Title, empty fields, tab order and focus trap", async ({ page }) => {
@@ -208,7 +200,7 @@ test("UI-002 success (DER-20-04, AC-REQ-005-01): toast, UI-003 with the root sel
   await expect(root).toHaveAttribute("aria-selected", "true");
   await expect(tree(page).getByRole("row")).toHaveCount(1);
   await expect(page.getByRole("banner").getByText(RAG_TITLE)).toBeVisible();
-  await expectNoAxeViolations(page, { workspace: true });
+  await expectNoAxeViolations(page);
 
   // The plan in the area: root node with this objective (shown in the node area with task #78) and status open (no result).
   expect(await planFolders(project.dir)).toEqual([planId]);
