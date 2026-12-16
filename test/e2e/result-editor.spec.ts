@@ -309,14 +309,16 @@ test("UI-004 keyboard (DER-30-05): Ctrl/Cmd+S saves as concept without the brows
   await expect(resultSection(page).getByText("BAAI/bge-m3 und e5")).toBeVisible();
   expect(await fsp.readdir(resultsDir(project.dir, ID.n11))).toHaveLength(3);
 
-  // The shortcut does not depend on the focus while the editor is open: focus on the body, then in the foot.
+  // The shortcut does not depend on the focus while the editor is open: focus on the dialog itself, then in the foot.
+  // Not on the body: the focus trap of the dialog (DER-355-01) takes a lost focus back in the next frame.
   await editResult(page).click();
-  await resultField(page).fill("## Gewählt\nFokus auf body");
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await expect(page.locator("body")).toBeFocused();
+  await resultField(page).fill("## Gewählt\nFokus auf Dialog");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("heading").first().click();
+  await expect(dialog).toBeFocused();
   await page.keyboard.press("Control+s");
   expect(await saveShortcutPrevented(page)).toBe(true);
-  await expect(resultSection(page).getByText("Fokus auf body")).toBeVisible();
+  await expect(resultSection(page).getByText("Fokus auf Dialog")).toBeVisible();
   expect(await fsp.readdir(resultsDir(project.dir, ID.n11))).toHaveLength(4);
 
   await editResult(page).click();

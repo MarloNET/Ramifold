@@ -6,7 +6,7 @@ import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures"
 
 // UI-004 as a dialog over UI-003 with the modes read and edit (task #356, story #355, DER-355-01 to DER-355-05):
 // docs/ux/screens/UI-004-result-editor/screen.md; TechSpec 2.5 "Öffnen eines Knotens", "Schließen von UI-004", 2.10, 2.19
-// "Dialoge"; F-LAY-06 (dialog l), F-SUM-21, F-DIS-04. Saving, validation and Ctrl/Cmd+S are in result-editor.spec.ts,
+// "Dialoge"; F-LAY-11 (dialog l), F-LAY-06 (tabs at 853 px), F-SUM-21, F-DIS-04. Saving, validation and Ctrl/Cmd+S are in result-editor.spec.ts,
 // "Summarize with AI" in edit mode (F-SUM-03, F-SUM-04) in summarize-editor.spec.ts.
 
 const RAG = {
@@ -96,7 +96,7 @@ const lockRequests = (page: Page) => {
 
 test.beforeEach(async ({ project }) => seed(project.dir));
 
-test("UI-004.default read (DER-355-01, DER-355-02, F-LAY-06): size l, focus on the x, focus trap, inert background, Saved time, backflow; Esc returns the focus", async ({ page }) => {
+test("UI-004.default read (DER-355-01, DER-355-02, F-LAY-11): size l, focus on the x, focus trap, inert background, Saved time, backflow; Esc returns the focus", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openRetrieval(page);
   const requests = lockRequests(page);
@@ -235,12 +235,13 @@ test("UI-004 (DER-355-03): reloading the browser asks first while a closed edit 
   await reload;
 });
 
-for (const [width, height] of [
-  [1023, 800],
-  [853, 533],
-  [640, 400],
+for (const [width, height, flow] of [
+  [1023, 800, "F-LAY-11"],
+  [853, 533, "F-LAY-06"],
+  [800, 600, "F-LAY-11"],
+  [640, 400, "F-LAY-11"],
 ] as const) {
-  test(`UI-004 at ${width} px (DER-355-04, F-LAY-06): the dialog fills the window, tabs Edit and Preview, the foot wraps with the primary action last`, async ({ page }) => {
+  test(`UI-004 at ${width} px (DER-355-04, ${flow}): the dialog fills the window, tabs Edit and Preview, the foot wraps with the primary action last`, async ({ page }) => {
     await openRetrievalAt(page, width, height);
     await editResult(page).click();
     await expect(field(page)).toBeFocused();
@@ -279,7 +280,7 @@ for (const [width, height] of [
   });
 }
 
-test("UI-004 at 1100 px (DER-355-04, F-LAY-06): 92 % of the width with two columns", async ({ page }) => {
+test("UI-004 at 1100 px (DER-355-04, F-LAY-11): 92 % of the width with two columns", async ({ page }) => {
   await openRetrievalAt(page, 1100, 800);
   await editResult(page).click();
   await expect(preview(page)).toBeVisible();
