@@ -96,6 +96,40 @@ describe("windowStore own AI requests", () => {
     expect(store.summaryRunningIn(planId, nodeId)).toBe(false);
   });
 
+  // TechSpec 4.3 and 6 (after F-SUM-19): the only source of "Stop" in UI-004.disabled and UI-003.summarizing.
+  it("ownSummaryIn is the requestId of the own summary of the node from its 202 answer until its end", () => {
+    const store = createWindowStore();
+    const own = { kind: "summarize", planId, nodeId } as const;
+
+    expect(store.ownSummaryIn(planId, nodeId)).toBeNull();
+    store.aiRequestStarted({ ...request, kind: "summarize" });
+    expect(store.ownSummaryIn(planId, nodeId)).toBeNull();
+    store.ownRequestStarted(requestId, own);
+    expect(store.ownSummaryIn(planId, nodeId)).toBe(requestId);
+    expect(store.ownSummaryIn("other-plan", nodeId)).toBeNull();
+    expect(store.ownSummaryIn(planId, "other-node")).toBeNull();
+
+    store.aiRequestFinished({ requestId, ...own, outcome: "aborted", saved: true, cause: null, reason: null });
+    expect(store.ownSummaryIn(planId, nodeId)).toBeNull();
+  });
+
+  it("ownSummaryIn never delivers an own summary whose end arrived before its 202 answer", () => {
+    const store = createWindowStore();
+    const own = { kind: "summarize", planId, nodeId } as const;
+    store.aiRequestFinished({ requestId, ...own, outcome: "failed", saved: true, cause: "usage_limit", reason: null });
+    store.ownRequestStarted(requestId, own);
+    expect(store.ownSummaryIn(planId, nodeId)).toBeNull();
+  });
+
+  it("ownSummaryIn is null for a summary of another window and for own requests of other kinds", () => {
+    const store = createWindowStore();
+    store.aiRequestStarted({ ...request, kind: "summarize" });
+    expect(store.ownSummaryIn(planId, nodeId)).toBeNull();
+    store.ownRequestStarted("chat-request", { kind: "chat", planId, nodeId });
+    store.ownRequestStarted("suggest-request", { kind: "suggest", planId, nodeId });
+    expect(store.ownSummaryIn(planId, nodeId)).toBeNull();
+  });
+
   it("reports an instance summary from another window without attributing ownership", () => {
     const store = createWindowStore();
     store.ownRequestStarted(requestId, { kind: "chat", planId, nodeId });

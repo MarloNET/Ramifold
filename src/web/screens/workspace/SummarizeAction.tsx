@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { requestSummaryResponseSchema, type NodeDetailDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { ApiError, isNodeNotFound, type ApiClient } from "../../api/api-client";
@@ -28,6 +28,9 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 //    `404 node_not_found` from UI-003 → `planViewStore.nodeGone` (MSG-004, N-28); every other error goes
 //    to the view (`onFailed`), which shows its banner. The result edit in the input store stays unchanged.
 // 7. When UI-009 or UI-010 closes, the focus returns to this button.
+// After `failed` or `aborted` of the own summary of its node, and when the window goes server-down during it (the
+// running indicator banner disappears), the button takes the focus by `takesFocusAfterSummary` (TechSpec 2.10 "Wer was
+// tut"). Wired for UI-004 here; the instance in UI-003 (ResultSection) follows with task #259 and uses the same rule.
 
 /**
  * What activating the button does before any dialog (TechSpec 2.10 "Auslösen" step 1): nothing while read-only or
@@ -44,6 +47,18 @@ export function summarizeActivation(state: {
   if (state.aiRequest !== null) return "ai-request-running";
   return state.disabled ? "disabled" : "go";
 }
+
+/**
+ * Whether the button takes the focus after the own summary of its node ended with `failed` or `aborted`, or when the
+ * window went server-down during it (TechSpec 2.10 "Wer was tut", v0.27; v0.29 AL-13): UI-004 always after an end;
+ * at server-down, and in UI-003, only if the focus was lost with the running indicator banner (`focusLost`:
+ * `document.activeElement` is null or body after the render without the banner).
+ */
+export function takesFocusAfterSummary(state: { view: "UI-003" | "UI-004"; serverDown: boolean; focusLost: boolean }): boolean {
+  return (state.view === "UI-004" && !state.serverDown) || state.focusLost;
+}
+
+const focusLost = () => document.activeElement === null || document.activeElement === document.body;
 
 /** MSG-003 of "Summarize with AI" for the node, shown by the view at its top; null without one. */
 export function useSummarizeRejection(nodeId: string): AiRequestRejection | null {
@@ -89,6 +104,24 @@ export function SummarizeAction(props: {
   // Guards against a second request before the answer to the first (double click).
   const requestingRef = useRef(false);
   const returnFocus = useRef(false);
+  const ownSummary = useWindowState(() => windowStore.ownSummaryIn(planId, node.id));
+  // UI-003 follows with task #259.
+  const handlesFocus = view === "UI-004";
+  useEffect(
+    () =>
+      windowStore.onOwnRequestEnded((request, end) => {
+        if (!handlesFocus || request.kind !== "summarize" || request.planId !== planId || request.nodeId !== node.id) return;
+        if (end.outcome !== "failed" && end.outcome !== "aborted") return;
+        if (takesFocusAfterSummary({ view, serverDown: false, focusLost: focusLost() })) button.current?.focus();
+      }),
+    [handlesFocus, planId, node.id, view],
+  );
+  // After the render in which server-down removed the running indicator banner (and a focused "Stop" with it).
+  useLayoutEffect(() => {
+    if (!handlesFocus || !serverDown || ownSummary === null) return;
+    if (takesFocusAfterSummary({ view, serverDown, focusLost: focusLost() })) button.current?.focus();
+    // Only the switch to server-down counts; the own summary stays recorded after it (no end arrives any more).
+  }, [serverDown]);
   const setRejection = (next: AiRequestRejection | null) => planViewStore.aiRequestRejected(planId, node.id, "result", next);
 
   const closeDialog = (next: Dialog = null) => {

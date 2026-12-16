@@ -172,6 +172,8 @@ describe("ResultEditor after Use in result (DER-342-02)", () => {
         onSummaryRequested={() => undefined}
         onSaved={() => undefined}
         onClose={() => undefined}
+        onStop={null}
+        summaryFailure={null}
       />,
     );
 
