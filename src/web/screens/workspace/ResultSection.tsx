@@ -4,7 +4,6 @@ import {
   resultLockResponseSchema,
   type AcquireResultLockRequestDto,
   type NodeDetailDto,
-  type ResultLockDto,
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import { ApiError, resultLockedReasonOf, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
@@ -20,6 +19,7 @@ import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { MarkdownView } from "../../components/MarkdownView";
 import { StatusBadge } from "../../components/StatusBadge";
+import { planViewStore } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
@@ -128,13 +128,9 @@ export function ResultSection(props: {
   };
   // Guards against a second lock request before the answer to the first (double click).
   const requestingRef = useRef(false);
-  // The lock as this window last checked it ("Check again", `409 result_locked`), valid while the node detail still has
-  // the `resultLock` it was checked against; opening the node again mounts the section anew.
-  const [checkedLock, setCheckedLock] = useState<{ basedOn: ResultLockDto; resultLock: ResultLockDto } | null>(null);
-  const viewed = checkedLock !== null && checkedLock.basedOn === resultLock ? checkedLock.resultLock : resultLock;
   // The section shows only without an edit of this window (opening rule, TechSpec 2.5), and saving or discarding the
   // edit released the lock (DER-62-05): a `mine` from a node detail loaded during the edit is from before the release.
-  const lock = viewed === "mine" ? "free" : viewed;
+  const lock = resultLock === "mine" ? "free" : resultLock;
   const otherWindow = lock === "other_window";
   const summaryRunning = aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id;
   const editDisabled = summaryRunning || otherWindow || readOnly !== null || serverDown;
@@ -143,7 +139,7 @@ export function ResultSection(props: {
   const lockUrl = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
   const checkLocked = (error: unknown) => {
     const reason = resultLockedReasonOf(error);
-    if (reason !== null) setCheckedLock({ basedOn: resultLock, resultLock: reason });
+    if (reason !== null) planViewStore.resultLockChecked(planId, node.id, reason);
   };
 
   // `summary_running` seen while no summary of the node runs (any more): the request ended, so the view is stale.
@@ -152,7 +148,7 @@ export function ResultSection(props: {
     if (!staleSummaryLock) return;
     let current = true;
     api.get(lockUrl, resultLockResponseSchema).then(
-      ({ resultLock: checked }) => current && setCheckedLock({ basedOn: resultLock, resultLock: checked }),
+      ({ resultLock: checked }) => current && planViewStore.resultLockChecked(planId, node.id, checked),
       () => {
         // The actions stay active; taking the lock asks the server again.
       },
@@ -160,7 +156,7 @@ export function ResultSection(props: {
     return () => {
       current = false;
     };
-  }, [staleSummaryLock, api, lockUrl, resultLock]);
+  }, [staleSummaryLock, api, lockUrl, planId, node.id]);
 
   /** "Edit result" and "Review AI draft": UI-004 opens only once this window holds the lock (TechSpec 2.5). */
   const openWithLock = async (open: () => void, body: AcquireResultLockRequestDto) => {
@@ -189,7 +185,8 @@ export function ResultSection(props: {
     requestingRef.current = true;
     try {
       const { resultLock: checked } = await api.get(lockUrl, resultLockResponseSchema);
-      setCheckedLock({ basedOn: resultLock, resultLock: checked });
+      // In the node detail, so that "Use in result" in the chat follows as well (TechSpec 2.17 "Gesperrt").
+      planViewStore.resultLockChecked(planId, node.id, checked);
       // The banner with the focused "Check again" goes unless the lock is still held by another window.
       if (checked !== "other_window") editResultButton.current?.focus();
     } catch {

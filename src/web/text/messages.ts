@@ -32,7 +32,7 @@ export const messages = {
   "MSG-002.file_system_error": "A file system error occurred. Details are in the terminal and the error log.",
   "MSG-002.unknown": "An unknown error occurred. Details are in the terminal and the error log.",
   // MSG-003 (REQ-069, TechSpec 2.7 UI-003.disabled) with number and title of the node of the running request: "message"
-  // after "Send", "request" after "Suggest sub-items" and "Summarize with AI".
+  // after "Send", "request" after "Suggest sub-items", "Summarize with AI" and "Use in result".
   "MSG-003.message": (number: string | null, title: string) =>
     `AI request running in ${number === null ? title : `${number} ${title}`}. Your message was not sent.`,
   "MSG-003.request": (number: string | null, title: string) =>
@@ -163,6 +163,12 @@ export const messages = {
   "UI-003.appendAsSectionDescription": "Opens the result editor with this answer added at the end",
   "UI-003.replaceResult": "Replace result",
   "UI-003.replaceResultDescription": "Opens the result editor with this answer; the saved result stays until you save",
+  // "Use in result" not available (TechSpec 2.17 "Gesperrt"): short text beside the button and tooltip with the reason.
+  "UI-003.useInResultSummaryRunning": "Summary running",
+  "UI-003.useInResultSummaryRunningReason": "Not available: a summary is running for this node",
+  "UI-003.useInResultOtherWindow": "Edited in another window",
+  "UI-003.useInResultOtherWindowReason": "Not available: this result is being edited in another window",
+  "UI-003.useInResultReadOnlyReason": "Not available: this project is read-only until you restart Ramifold",
   "UI-003.suggestSubItems": "Suggest sub-items",
   "UI-003.aiRequestRunning": (number: string | null, title: string) =>
     number === null ? `AI request running in ${title}` : `AI request running in ${number} ${title}`,

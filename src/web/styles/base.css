@@ -1457,6 +1457,14 @@ code {
   opacity: 1;
 }
 
+/* Why "Use in result" is not available, beside the button (mockup UI-003-summarizing `.hint`) */
+.use-in-result__reason {
+  margin-left: 8px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .use-in-result__menu {
   max-width: 320px;
 }
