@@ -48,6 +48,7 @@ const MESSAGE_SAMPLES: { [K in FunctionKey]: Parameters<Messages[K]>[] } = {
   "UI-003.movedToPosition": counts,
   "UI-003.progressCount": [[3, 12]],
   "UI-003.backflow": [[one], [[...one, ...one]]],
+  "UI-003.newSection": [[SLOT]],
   "UI-004.startedFromMessage": [[SLOT]],
   "UI-005.title": nodeRef,
   "UI-005.count": counts,

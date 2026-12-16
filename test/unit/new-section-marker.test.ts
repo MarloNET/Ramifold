@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { firstContentLine } from "../../src/web/state/new-section-marker";
+import { findNewSectionLine, firstContentLine } from "../../src/web/state/new-section-marker";
 
 // newSectionMarker (TechSpec 2.17 "Herkunft und New"): the first line of an appended answer that is not empty, as kept in
-// `appendedFirstLine` of the result edit. `findNewSectionLine` follows with the marker "New" (task #344).
+// `appendedFirstLine` of the result edit, and the place of exactly that line in the saved text for the marker "New".
 
 describe("firstContentLine", () => {
   it("is the first line of the text", () => {
@@ -23,5 +23,20 @@ describe("firstContentLine", () => {
 
   it("is null for a text without content", () => {
     expect(firstContentLine(" \n\n ")).toBeNull();
+  });
+});
+
+describe("findNewSectionLine", () => {
+  it.each([
+    ["one place", "## Auswahl\nbge-m3\n\n## Kosten\nca. 40 €", 4],
+    ["line ends \\r\\n", "## Auswahl\r\nbge-m3\r\n\r\n## Kosten\r\nca. 40 €", 4],
+    ["line ends \\r", "## Auswahl\r\r## Kosten", 3],
+    ["white space at the end of the line", "## Auswahl\n\n## Kosten \t \nca. 40 €", 3],
+    ["the first line", "## Kosten", 1],
+    ["no place", "## Auswahl\n\n## Kosten pro Monat", null],
+    ["white space at the start of the line is a different line", "## Auswahl\n\n  ## Kosten", null],
+    ["two places", "## Kosten\nalt\n\n## Kosten\nneu", null],
+  ])("%s", (_name, saved, expected) => {
+    expect(findNewSectionLine(saved, "## Kosten")).toBe(expected);
   });
 });

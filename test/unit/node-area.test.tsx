@@ -212,7 +212,7 @@ describe("ResultSection with Markdown", () => {
     const html = renderToStaticMarkup(
       <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} onEditResult={noEdit} {...summary} />,
     );
-    expect(html).toContain('<div class="result-content"><div class="markdown"><h2>Wahl</h2>');
+    expect(html).toContain('<div class="result-content" tabindex="-1"><div class="markdown"><h2>Wahl</h2>');
     expect(html).toContain("<td>1</td>");
     expect(html).not.toContain("|---|");
   });

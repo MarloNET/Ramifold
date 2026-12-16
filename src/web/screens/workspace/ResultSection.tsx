@@ -19,7 +19,8 @@ import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { MarkdownView } from "../../components/MarkdownView";
 import { StatusBadge } from "../../components/StatusBadge";
-import { planViewStore } from "../../state/plan-view-store";
+import { findNewSectionLine } from "../../state/new-section-marker";
+import { planViewStore, usePlanViewState } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
@@ -72,6 +73,11 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // them does nothing; the result stays readable. An open UI-010 stays open with MSG-005 and "Summarize and replace"
 // disabled. server-down (TechSpec 2.2, AL-12): "Edit result", "Summarize with AI", "Review AI draft" and "Check again"
 // are `aria-disabled` and do nothing (no MSG-003), the running indicator of a summary goes, the result stays as loaded.
+// Marker "New, <time>" with "Seen" (TechSpec 2.17, A-UX-33): before the section this window appended and saved last, only
+// while that version is shown and its first line is found exactly once and starts a top-level block.
+
+/** "10:31" in the local time zone, like the line "Started from the message of <time>" in UI-004. */
+const savedTime = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export function ResultSection(props: {
   api: ApiClient;
@@ -135,6 +141,15 @@ export function ResultSection(props: {
   const summaryRunning = aiRequest?.kind === "summarize" && aiRequest.planId === planId && aiRequest.nodeId === node.id;
   const editDisabled = summaryRunning || otherWindow || readOnly !== null || serverDown;
   const lockNoteId = useId();
+  const newSection = usePlanViewState((s) => s.newSection);
+  const newSectionLine =
+    result !== null && newSection?.versionId === result.versionId ? findNewSectionLine(result.content, newSection.firstLine) : null;
+  const content = useRef<HTMLDivElement>(null);
+  const seen = () => {
+    // "Seen" goes with the marker; the focus stays at the result text.
+    content.current?.focus({ preventScroll: true });
+    planViewStore.clearNewSection();
+  };
   const editResultButton = useRef<HTMLButtonElement | null>(null);
   const lockUrl = `/api/plans/${planId}/nodes/${node.id}/result-lock`;
   const checkLocked = (error: unknown) => {
@@ -260,8 +275,25 @@ export function ResultSection(props: {
       {result === null ? (
         <p className="result-empty">{messages["UI-003.noResult"]}</p>
       ) : (
-        <div className="result-content">
-          <MarkdownView text={result.content} />
+        <div className="result-content" ref={content} tabIndex={-1}>
+          <MarkdownView
+            text={result.content}
+            markBeforeLine={
+              newSectionLine === null
+                ? null
+                : {
+                    line: newSectionLine,
+                    mark: (
+                      <div className="new-section-mark">
+                        <span>{messages["UI-003.newSection"](savedTime.format(new Date(result.savedAt)))}</span>
+                        <button type="button" onClick={seen}>
+                          {messages["UI-003.newSectionSeen"]}
+                        </button>
+                      </div>
+                    ),
+                  }
+            }
+          />
         </div>
       )}
       {aiDraft !== null && otherWindow && (

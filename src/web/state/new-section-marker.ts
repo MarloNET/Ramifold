@@ -7,3 +7,10 @@ const lines = (text: string) => text.replace(/\r\n?/gu, "\n").split("\n").map((l
 export function firstContentLine(text: string): string | null {
   return lines(text).find((line) => line !== "") ?? null;
 }
+
+/** 1-based number of the only line of `saved` that equals `line`; null for none or several (no guessed place). */
+export function findNewSectionLine(saved: string, line: string): number | null {
+  const all = lines(saved);
+  const index = all.indexOf(line);
+  return index === -1 || all.lastIndexOf(line) !== index ? null : index + 1;
+}
