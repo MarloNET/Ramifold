@@ -766,10 +766,11 @@ code {
   color: var(--text-muted);
 }
 
-/* Workspace (UI-003, TechSpec 2.19 "Aufbau", "Höhe"): banner strip over the three columns; from 1024 px the frame has the
-   height of the window below the header (48 px) and the banner strip, and every column scrolls on its own. Tier `wide`
-   (from 1280 px): tree 260 px (collapsed 52 px), chat the rest, result 400 px (collapsed 44 px). The tiers `medium` and
-   `narrow` (task #371) use the same widths until then; below 1024 px see the media query further down. */
+/* Workspace (UI-003, TechSpec 2.19 "Aufbau", "Layout-Stufen", "Höhe"): banner strip over the three columns; from 1024 px
+   the frame has the height of the window below the header (48 px) and the banner strip, and every column scrolls on its
+   own. Tier `wide` (from 1280 px): tree 260 px (collapsed 52 px), chat the rest, result 400 px (collapsed 44 px). Tier
+   `medium`: result 320 px (media query below; the tree starts collapsed, WorkspaceLayout). Tier `narrow` (below
+   1024 px): see the media query further down. The limits are those of useLayoutTier (layout-tier.ts). */
 .workspace-screen {
   display: flex;
   flex-direction: column;
@@ -833,15 +834,16 @@ code {
   padding: 8px 4px;
 }
 
-.workspace__plan-toggle {
+/* The bar "Show plan" / "Hide plan" exists only below 1024 px. */
+.workspace__plan-bar {
   display: none;
 }
 
-/* Counter "x of n fixed" (TechSpec 2.18): in the head of the tree area, below 1024 px in "Show plan" / "Hide plan" */
+/* Counter "x of n fixed" (TechSpec 2.18): in the head of the tree area, below 1024 px next to "Show plan" / "Hide plan" */
 .workspace__plan-count {
   padding: 0 8px;
   color: var(--tree-muted);
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 400;
 }
 
@@ -863,6 +865,13 @@ code {
 
 .workspace__tree .loading-text {
   margin: 0 8px;
+}
+
+/* Tier `medium` (1024 to below 1280 px): the result area has the fixed width 320 px; collapsed 44 px as in `wide`. */
+@media (max-width: 1279.98px) {
+  .workspace {
+    --result-w: 320px;
+  }
 }
 
 /* Chat column: node header on top, the history scrolls, the input at the bottom */
@@ -915,6 +924,13 @@ code {
 
 .workspace[data-result-collapsed="true"] .workspace__result {
   padding: 8px 4px;
+}
+
+/* Drawer of the result below 1024 px (WorkspaceLayout): the result area in a side panel, scrolling in itself; the
+   close "x" at the top right above the content, which can start with a banner. */
+.workspace__drawer-dialog {
+  overflow: auto;
+  padding: 48px 16px 14px;
 }
 
 /* Collapsed result area: "Expand result" and the status symbol */
@@ -1635,45 +1651,67 @@ code {
     width: 100vw;
   }
 
-  /* One column: the tree as an expandable area above chat and result (AL-05); the page scrolls as a whole. */
+  /* Tier `narrow` (TechSpec 2.19, B-1, B-2): one column. The bar "Show plan"/"Hide plan" with the counter next to it
+     stands above the node header; the open tree is at most 40 % of the window height (at least 120 px) and scrolls in
+     itself. The result is a drawer (WorkspaceLayout). The page scrolls as a whole, the banner strip with it; the chat
+     history is at least 160 px high and scrolls in itself beyond that; the input stands at the end of the page, at the
+     bottom of the window when everything fits (flex and min-height, not sticky, no measuring by script). */
   .workspace-screen {
-    display: block;
     height: auto;
+    min-height: calc(100vh - 48px);
   }
 
   .workspace,
   .workspace__main {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
   }
 
   .workspace__plan {
     overflow: visible;
+    padding: 8px var(--work-pad-x);
     border-right: 0;
     border-bottom: 1px solid var(--divider);
+  }
+
+  .workspace__plan-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
 
   .workspace__plan-head {
     display: none;
   }
 
-  .workspace__chat,
-  .workspace__chat-scroll,
-  .workspace__result {
+  .workspace__chat {
+    flex: 1 0 auto;
     overflow: visible;
   }
 
-  .workspace__result {
-    border-left: 0;
-    border-top: 1px solid var(--divider);
+  .workspace__chat-scroll {
+    flex: 1 1 0;
+    min-height: 160px;
   }
 
-  .workspace__plan-toggle {
-    display: inline-flex;
-    margin: 0 0 8px;
+  .workspace__result {
+    display: none;
+  }
+
+  .workspace__tree {
+    max-height: max(40vh, 120px);
+    margin-top: 8px;
+    overflow: auto;
   }
 
   .workspace[data-plan-open="false"] .workspace__tree {
     display: none;
+  }
+
+  /* The drawer of the result: from the right, 420 px or 92 % of the width; same content as the result area. */
+  .modal--panel.workspace__drawer {
+    width: min(420px, 92vw);
   }
 
   /* UI-004: source above the preview */

@@ -42,6 +42,8 @@ const textArea = (page: Page) => panel(page).getByRole("region", { name: "Contex
 
 async function openPanel(page: Page) {
   await page.goto(`/plans/${PLAN.planId}`);
+  // Below 1024 px the tree is closed at first (TechSpec 2.19, B-1).
+  if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: /^Show plan/ }).click();
   await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.2 Embedding-Modell, No result yet", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
   await showContext(page).click();
