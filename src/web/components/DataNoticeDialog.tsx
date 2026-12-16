@@ -1,16 +1,18 @@
 import { useId, useRef, useState } from "react";
-import { Button } from "react-aria-components";
+import { Button, Disclosure, DisclosurePanel } from "react-aria-components";
 import { confirmConsentResponseSchema, saveFailedDetailsSchema } from "../../shared/api-schemas";
 import { ApiError, type ApiClient } from "../api/api-client";
 import { useServerDown } from "../state/window-store";
 import { messages } from "../text/messages";
 import { Banner } from "./Banner";
+import { Icon } from "./Icon";
 import { ModalDialog } from "./ModalDialog";
 
 // UI-009 data notice (docs/ux/screens/UI-009-data-notice/screen.md, TechSpec 2.11, REQ-030): modal dialog without head
-// symbol and without close "x", initial focus on the title. Both modes show the same text: what is sent to the AI
-// provider of Claude Code, the lines about the session logs in ~/.claude/ and the web search, and that Ramifold itself
-// sends nothing anywhere else.
+// symbol and without close "x", initial focus on the title. Both modes show the same text: always visible what is sent
+// to the AI provider of Claude Code and that Ramifold itself sends nothing anywhere else (AC-REQ-030-05); below it the
+// disclosure "What exactly is sent", closed at every opening, with the list and the lines about the session logs in
+// ~/.claude/ and the web search.
 // Mode "confirm": checkbox "I understand and want to continue" (empty), "Cancel" and "Continue". "Continue" stays
 // focusable with `aria-disabled` and `aria-describedby` on the checkbox until it is checked; then it sends
 // PUT /api/consent and shows "Saving…" (UI-009.loading; checkbox, Cancel and ESC are locked). On success the caller
@@ -89,16 +91,25 @@ export function DataNoticeDialog(props: {
       }
     >
       <p>{messages["UI-009.intro"]}</p>
-      <ul className="data-notice__list">
-        <li>{messages["UI-009.objectives"]}</li>
-        <li>{messages["UI-009.results"]}</li>
-        <li>{messages["UI-009.chatMessages"]}</li>
-        <li>{messages["UI-009.context"]}</li>
-        <li>{messages["UI-009.files"]}</li>
-      </ul>
-      <p>{messages["UI-009.sessionLogs"]}</p>
-      <p>{messages["UI-009.webSearch"]}</p>
-      <p>{messages["UI-009.noCloud"]}</p>
+      <Disclosure className="data-notice__details">
+        {({ isExpanded }) => (
+          <>
+            <Button slot="trigger" className="data-notice__details-toggle">
+              <Icon name={isExpanded ? "collapse" : "expand"} />
+              {messages["UI-009.details"]}
+            </Button>
+            <DisclosurePanel className="data-notice__details-panel">
+              <ul className="data-notice__list">
+                <li>{messages["UI-009.planContent"]}</li>
+                <li>{messages["UI-009.context"]}</li>
+                <li>{messages["UI-009.files"]}</li>
+              </ul>
+              <p>{messages["UI-009.sessionLogs"]}</p>
+              <p>{messages["UI-009.webSearch"]}</p>
+            </DisclosurePanel>
+          </>
+        )}
+      </Disclosure>
       {mode === "view" ? (
         <p className="data-notice__confirmed">{messages["UI-009.confirmed"]}</p>
       ) : (

@@ -394,6 +394,11 @@ textarea {
   border-radius: 0;
 }
 
+/* The focus ring of the title ends before the close "x" (UIP-9-01). */
+.modal--panel .modal-dialog__head {
+  margin-right: 32px;
+}
+
 /* UI-008 context: hint, then the read-only text area that fills the panel and scrolls (mockup default.png). */
 .context-panel__hint {
   color: var(--text-muted);
@@ -428,7 +433,37 @@ textarea {
   color: var(--error);
 }
 
-/* UI-009 data notice: list, checkbox with visible label, "Continue" muted while `aria-disabled` (mockup base.css) */
+/* UI-009 data notice: details as disclosure, list, checkbox with visible label, "Continue" muted while `aria-disabled` (mockup base.css) */
+.data-notice__details {
+  border: 1px solid var(--divider);
+  border-radius: var(--r-m);
+}
+
+.data-notice__details[data-expanded] {
+  background: var(--surface);
+}
+
+.data-notice__details-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.data-notice__details-panel {
+  padding: 0 14px;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
 .data-notice__list {
   margin: 0 0 12px;
   padding-left: 20px;

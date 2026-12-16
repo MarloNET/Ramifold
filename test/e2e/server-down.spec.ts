@@ -188,6 +188,22 @@ test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confir
   expect(requests).toEqual([]);
 });
 
+test("UI-008.server-down: the open context panel shows MSG-013 in its banner and Close still works (TechSpec 2.2, N-36)", async ({ page, project, ramifold }) => {
+  await seed(project.dir);
+  await page.goto(`/plans/${PLAN.planId}`);
+  await expect(heading(page)).toHaveText(PLAN.title);
+  await button(page, "Show context").click();
+  const panel = page.getByRole("dialog", { name: `Context for ${PLAN.title}` });
+  await expect(panel).toContainText("<ramifold-context");
+
+  await ramifold.stop();
+  await expect(panel.getByRole("alert")).toHaveText(MSG_013);
+  await expect(panel).toContainText("<ramifold-context");
+  await expectNoAxeViolations(page);
+  await panel.locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+});
+
 test("UI-004.server-down: saving is disabled, the result text stays and can be selected and copied (DER-65-02)", async ({ page, context, project, ramifold }) => {
   await seed(project.dir);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
