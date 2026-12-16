@@ -12,8 +12,15 @@ import { expect, expectNoAxeViolations, nodeAction, ramifoldTest, suggestionsDia
 /** The shipped scenarios of fake-claude as data, written into the scenario file the instance reads per run. */
 const { fakeScenarios } = (await import(path.resolve("tools/fake-claude/scenarios.mjs"))) as { fakeScenarios: Record<string, unknown> };
 const scenarioFile = (projectDir: string) => path.join(projectDir, "scenario.json");
-/** Switches the scenario of the simulated Claude Code; it applies from the next run on. */
-const useScenario = (projectDir: string, name: string) => fsp.writeFile(scenarioFile(projectDir), JSON.stringify(fakeScenarios[name]));
+/**
+ * Switches the scenario of the simulated Claude Code; it applies from the next run on. Replaces the file at once, because
+ * the version check at the start of Ramifold may read it at the same time.
+ */
+async function useScenario(projectDir: string, name: string) {
+  const next = `${scenarioFile(projectDir)}.next`;
+  await fsp.writeFile(next, JSON.stringify(fakeScenarios[name]));
+  await fsp.rename(next, scenarioFile(projectDir));
+}
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9RKP1";
 const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9RKA0";
