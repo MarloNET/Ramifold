@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NodeDetailDto, SaveResultResponseDto, TreeNodeDto } from "../../src/shared/api-schemas";
 import type { ApiClient } from "../../src/web/api/api-client";
 import type { ResultEditor } from "../../src/web/screens/workspace/ResultEditor";
+import type { WorkspaceLayout } from "../../src/web/screens/workspace/WorkspaceLayout";
 import { WorkspaceScreen } from "../../src/web/screens/workspace/WorkspaceScreen";
 import { inputStore, resultEditKey, type ResultEdit } from "../../src/web/state/input-store";
 import { planViewStore } from "../../src/web/state/plan-view-store";
@@ -17,6 +18,10 @@ vi.mock("../../src/web/screens/workspace/ResultEditor", () => ({
     shown.editor = props;
     return null;
   },
+}));
+// The frame needs a browser (`matchMedia`, the portal of the result); only its chat column with UI-004 matters here.
+vi.mock("../../src/web/screens/workspace/WorkspaceLayout", () => ({
+  WorkspaceLayout: (props: Parameters<typeof WorkspaceLayout>[0]) => props.chat(undefined),
 }));
 
 const PLAN = "01JPLAN0000000000000000000";

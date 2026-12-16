@@ -456,13 +456,34 @@ test.describe("UI-003 page title with a long plan title (DER-19-06)", () => {
 test.describe("UI-003 below 1024 px (DER-19-07)", () => {
   test.use({ viewport: { width: 1000, height: 800 } });
 
-  test("the plan column is an expandable area, initially open; the state stays when the node changes", async ({ page }) => {
-    await openRag(page);
-    const toggle = page.getByRole("button", { name: "Hide plan" });
-    await expect(toggle).toBeVisible();
+  /** Opens the plan from the project list; below 1024 px the tree starts closed (B-1, task #371). */
+  async function openRagNarrow(page: Page) {
+    await page.goto("/");
+    await page.getByRole("link", { name: RAG.title }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(RAG.title);
+  }
+
+  test("the plan column is an expandable area, initially closed; the state stays when the node changes", async ({ page }) => {
+    await openRagNarrow(page);
+    const show = page.getByRole("button", { name: /^Show plan/ });
+    await expect(show).toBeVisible();
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    await expect(show.locator('[data-icon="expand"]')).toHaveCount(1);
+    await expect(show).toHaveAttribute("aria-controls", "plan-column");
+    await expect(tree(page)).toBeHidden();
+    // Not in the tab order: Tab from the button does not reach the tree.
+    await show.focus();
+    await page.keyboard.press("Tab");
+    await expect(tree(page).locator(":focus")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expectNoAxeViolations(page, "UI-003");
+
+    await show.click();
+    const toggle = page.getByRole("button", { name: /^Hide plan/ });
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(toggle.locator('[data-icon="collapse"]')).toHaveCount(1);
-    await expect(toggle).toHaveAttribute("aria-controls", "plan-column");
+    await expect(toggle).toBeFocused();
     await expect(tree(page)).toBeVisible();
     // Above the single-column node area.
     const treeBox = (await tree(page).boundingBox())!;
@@ -474,32 +495,17 @@ test.describe("UI-003 below 1024 px (DER-19-07)", () => {
     await treeRow(page, "2 Retrieval, Concept").click();
     await expect(treeRow(page, "2 Retrieval, Concept")).toHaveAttribute("aria-selected", "true");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-
     await toggle.click();
-    const show = page.getByRole("button", { name: "Show plan" });
     await expect(show).toHaveAttribute("aria-expanded", "false");
-    await expect(show.locator('[data-icon="expand"]')).toHaveCount(1);
     await expect(show).toBeFocused();
     await expect(tree(page)).toBeHidden();
-    // Not in the tab order: Tab from the button does not reach the tree.
-    await page.keyboard.press("Tab");
-    await expect(tree(page).locator(":focus")).toHaveCount(0);
-    // Tab reaches the node actions, whose icon button shows its tooltip outside the landmarks; Esc closes it.
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await expectNoAxeViolations(page, "UI-003");
-
-    await show.click();
-    await expect(page.getByRole("button", { name: "Hide plan" })).toHaveAttribute("aria-expanded", "true");
-    await expect(treeRow(page, "2 Retrieval, Concept")).toHaveAttribute("aria-selected", "true");
   });
 
   test("at 1280 px there is no button and the tree is always visible", async ({ page }) => {
-    await page.setViewportSize({ width: 1000, height: 800 });
-    await openRag(page);
-    await page.getByRole("button", { name: "Hide plan" }).click();
+    await openRagNarrow(page);
+    await expect(page.getByRole("button", { name: /^Show plan/ })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByRole("button", { name: /^(Show|Hide) plan$/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Show|Hide) plan/ })).toHaveCount(0);
     await expect(tree(page)).toBeVisible();
   });
 });

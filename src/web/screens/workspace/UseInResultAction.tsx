@@ -25,6 +25,9 @@ import { messages } from "../../text/messages";
 
 export type AdoptionMode = "append" | "replace";
 
+/** Element id of the action at an answer, so that the focus can return to its button when UI-004 closes. */
+export const useInResultId = (answerId: string) => `use-in-result-${answerId}`;
+
 /**
  * Steps 1, 2 (case without question) and 5 of TechSpec 2.17 "Ablauf": takes the lock with purpose `adopt`, then sets the
  * result edit of the node to the start text with the answer and opens UI-004. Resolves true if the edit was set.
@@ -90,7 +93,7 @@ export function UseInResultAction(props: {
   };
 
   return (
-    <div className="chat-message__actions use-in-result" data-latest={latest || undefined}>
+    <div id={useInResultId(answer.id)} className="chat-message__actions use-in-result" data-latest={latest || undefined}>
       <MenuTrigger>
         <Button className="button use-in-result__button">
           {messages["UI-003.useInResult"]}

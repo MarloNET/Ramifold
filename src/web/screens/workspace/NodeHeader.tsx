@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover, Separator } from "react-aria-components";
+import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon, type IconName } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
+import { STATUS_BADGE_ICON } from "../../components/StatusBadge";
 import { messages } from "../../text/messages";
 import { ObjectiveSection } from "./ObjectiveSection";
+import { STATUS_WORD } from "./tree-row-text";
 
 // Node header of UI-003 at the top of the chat column (TechSpec 2.19 "Knotenkopf", 4.3): "<number> <title>" exactly
 // once as the h1 of the page, at most two lines, the full title in the tooltip; the root has no number. Below it the
@@ -14,7 +17,9 @@ import { ObjectiveSection } from "./ObjectiveSection";
 // level, both are. After an entry the menu closes and the focus goes back to "More actions" (React Aria). `titleAction`
 // stands right next to the title ("Back to node" / "Show suggestions (n)" of UI-005). While the plan is read-only
 // (TechSpec 2.12) or Ramifold has stopped, "Add child" is `aria-disabled` and stays focusable, and every entry of the
-// menu is disabled; the menu itself still opens.
+// menu is disabled; the menu itself still opens. Below 1024 px "Result" (status symbol and text, the status word in the
+// name) stands before "Add child" and opens the drawer of the result, only when WorkspaceLayout passes `onOpenResult`
+// (TechSpec 2.19); it needs no server and stays active while read-only or stopped.
 
 /** Place of the node among its siblings; null for the root. */
 export type NodeHeaderMove = { canMoveUp: boolean; canMoveDown: boolean; onMove: (direction: "up" | "down") => void };
@@ -51,8 +56,13 @@ export function NodeHeader(props: {
   titleAction?: ReactNode;
   /** The plan is read-only (or Ramifold has stopped): every action is disabled. */
   readOnly?: boolean;
+  /** Opens the drawer of the result (below 1024 px); without it there is no "Result". */
+  onOpenResult?: () => void;
+  /** Status of the saved result for the symbol of "Result". */
+  resultStatus?: TreeNodeDto["resultStatus"];
 }) {
   const { number, title, objective, onRename, onEditObjective, onAddChild, move, onDelete, titleAction, readOnly = false } = props;
+  const { onOpenResult, resultStatus = "open" } = props;
   const fullTitle = number === null ? title : `${number} ${title}`;
   const onAction = (key: NodeMenuKey) => {
     if (key === "rename") onRename();
@@ -74,6 +84,14 @@ export function NodeHeader(props: {
         <ObjectiveSection objective={objective} />
       </div>
       <div className="node-header__actions">
+        {onOpenResult !== undefined && (
+          <Button className="button node-header__result" aria-label={`${messages["UI-003.result"]}, ${STATUS_WORD[resultStatus]}`} onPress={onOpenResult}>
+            <span className="workspace__result-status" data-status={resultStatus}>
+              <Icon name={STATUS_BADGE_ICON[resultStatus]} />
+            </span>
+            {messages["UI-003.result"]}
+          </Button>
+        )}
         <Button className="button" aria-disabled={readOnly || undefined} onPress={() => !readOnly && onAddChild()}>
           <Icon name="add-child" />
           {messages["UI-003.addChild"]}
