@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Page, Request } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
 
 // The result edit survives a failed or stopped summary (task #133, story #60): UI-004.disabled while the summary runs
 // (field only readable, the four actions aria-disabled, running indicator banner with "Stop" instead of the draft
@@ -222,6 +222,31 @@ slowTest.describe("scenario slow_60s", () => {
     await expect(draftNotice(page, "Unsaved changes")).toBeVisible();
     await expect(resultField(page)).toHaveValue(EDITED);
     await expectNoAxeViolations(page);
+  });
+
+  slowTest("UI-004.error (MSG-004): the node is deleted in another window during the run; MSG-004 stands once, no MSG-016, the text stays to copy", async ({
+    browser,
+    page,
+    project,
+  }) => {
+    await startSummaryOfEditedResult(page, project.dir);
+    const otherContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const other = await otherContext.newPage();
+      await other.route("**/*", (route) => (new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort()));
+      await other.goto(`/plans/${RAG.planId}`);
+      await row(other, /^2 Retrieval, /).click();
+      await (await nodeAction(other, "Delete node …")).click();
+      await other.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+
+      await expect(page.getByRole("alert").filter({ hasText: "This node no longer exists." })).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveCount(1);
+      await expect(runningBanner(page)).toHaveCount(0);
+      await expect(resultField(page)).toHaveValue(EDITED);
+      await expectNoAxeViolations(page);
+    } finally {
+      await otherContext.close();
+    }
   });
 
   slowTest("UI-004.server-down (DER-60-05, F-SUM-19 (c)): with the focus on Stop, Ramifold ends; the banner goes, the draft notice stands, the focus moves to Summarize with AI, which then shows nothing", async ({
