@@ -1288,6 +1288,13 @@ code {
   border-radius: var(--r-l);
 }
 
+/* "Started from the message of <time>" below the mark (TechSpec 2.17 "Herkunft") */
+.result-editor__origin {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 /* Result editor UI-004: source left, preview right, foot with the actions; the field grows with the window height */
 .result-editor__columns {
   display: grid;
@@ -1443,6 +1450,40 @@ code {
 .chat-message__mark,
 .chat-message__actions {
   margin: 6px 0 0;
+}
+
+/* "Use in result" (TechSpec 2.17, mockup UI-003-use-in-result-menu): outlined in the primary color; visible at the
+   latest answer that can be used, at older ones only while the message is hovered or holds the focus or the menu is
+   open. It always stays in the DOM and in the tab order. */
+.use-in-result__button {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.chat-message .use-in-result:not([data-latest]) {
+  opacity: 0;
+}
+
+.chat-message:hover .use-in-result,
+.chat-message:focus-within .use-in-result,
+.chat-message .use-in-result:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+
+.use-in-result__menu {
+  max-width: 320px;
+}
+
+.menu__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+}
+
+.menu__description {
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 /* System line MSG-008: a quiet text line without symbol, centred in the chat (TechSpec 2.7, 2.16, AL-01). */

@@ -56,8 +56,14 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // otherwise the request starts at once; the view stays UI-004. Its MSG-003 and MSG-001 show at the top of the editor,
 // `404 node_not_found` shows MSG-004 and other failures MSG-002 (UI-004.error). The state during a summary
 // (UI-004.disabled) follows with its task.
+// Started from a chat answer ("Use in result", TechSpec 2.17 "Herkunft"): the mark says "Unsaved changes", also for a node
+// without result, and below it the line "Started from the message of <time>" names the answer last used ("10:31"); the
+// line exists only in this window and only until the edit is saved or discarded.
 
 const PREVIEW_DELAY_MS = 250;
+
+/** "10:31" in the local time zone, like the line "Saved <time>" (TechSpec 2.17 "Herkunft"). */
+const originTime = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export function ResultEditor(props: {
   api: ApiClient;
@@ -80,7 +86,7 @@ export function ResultEditor(props: {
   const agentProblem = useWindowState((s) => s.agentProblem);
   const summarizeRejection = useSummarizeRejection(node.id);
   const locked = readOnly !== null || serverDown;
-  const { originalText, basis, aiDraftId } = edit;
+  const { originalText, basis, aiDraftId, adoptedFrom = null } = edit;
   const [text, setText] = useState(edit.text);
   const [preview, setPreview] = useState(edit.text);
   const [required, setRequired] = useState(false);
@@ -192,8 +198,15 @@ export function ResultEditor(props: {
         </h1>
       </header>
       <Banner variant="info">
-        {basis === "ai_draft" ? messages["UI-004.aiDraft"] : basis === "empty" ? messages["UI-004.newResult"] : messages["UI-004.unsavedChanges"]}
+        {basis === "ai_draft"
+          ? messages["UI-004.aiDraft"]
+          : basis === "empty" && adoptedFrom === null
+            ? messages["UI-004.newResult"]
+            : messages["UI-004.unsavedChanges"]}
       </Banner>
+      {adoptedFrom !== null && (
+        <p className="result-editor__origin">{messages["UI-004.startedFromMessage"](originTime.format(new Date(adoptedFrom.at)))}</p>
+      )}
       <div className="result-editor__columns">
         <TextField
           className="field result-editor__source"

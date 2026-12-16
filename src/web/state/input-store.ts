@@ -7,7 +7,16 @@ import type { NodeDetailDto } from "../../shared/api-schemas";
 type UnloadTarget = { addEventListener(type: "beforeunload", listener: (event: BeforeUnloadEvent) => void): void };
 
 export type InputStore = ReturnType<typeof createInputStore>;
-export type ResultEdit = { text: string; basis: "saved" | "ai_draft" | "empty"; aiDraftId: string | null; originalText: string };
+export type ResultEdit = {
+  text: string;
+  basis: "saved" | "ai_draft" | "empty";
+  aiDraftId: string | null;
+  originalText: string;
+  /** The chat answer last used in the result ("Use in result", TechSpec 2.17 "Herkunft"); absent or null otherwise. */
+  adoptedFrom?: { messageId: string; at: string } | null;
+  /** First line of the answer last appended with "Append as section" (marker "New"); null after "Replace result". */
+  appendedFirstLine?: string | null;
+};
 
 /** Window-local edit of one result, kept as JSON in the input store. */
 export function resultEditKey(planId: string, nodeId: string): string {
@@ -75,6 +84,14 @@ export function needsReplaceConfirmation(aiDraft: NodeDetailDto["aiDraft"], edit
   if (aiDraft !== null) return true;
   if (edit === null) return false;
   return edit.basis === "ai_draft" || (edit.text.trim() !== "" && edit.text !== edit.originalText);
+}
+
+/**
+ * Whether the result edit differs from the saved result (TechSpec 2.5 "Verwerfen"; REQ-075 rule 4 b): without a saved
+ * result its text is not blank, otherwise it is not the saved content.
+ */
+export function needsDiscardConfirmation(edit: ResultEdit, saved: NodeDetailDto["result"]): boolean {
+  return saved === null ? edit.text.trim() !== "" : edit.text !== saved.content;
 }
 
 /** Key of the chat input of a node (UI-003 "Message"). */
