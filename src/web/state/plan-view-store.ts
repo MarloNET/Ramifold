@@ -35,8 +35,8 @@ export type ResultDialog = { nodeId: string; mode: "read" | "edit" };
 export type AiRequestRejection = { variant: "message" | "request"; nodeNumber: string | null; nodeTitle: string };
 
 /**
- * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send" and
- * "Suggest sub-items", `result` for "Summarize with AI". One at a time: a later attempt replaces it.
+ * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send",
+ * "Suggest sub-items" and "Use in result", `result` for "Summarize with AI". One at a time: a later attempt replaces it.
  */
 export type AiRequestRejectionNotice = { nodeId: string; place: "composer" | "result"; rejection: AiRequestRejection };
 
@@ -221,6 +221,11 @@ export function createPlanViewStore() {
     aiRequestRejected(planId: string, nodeId: string, place: AiRequestRejectionNotice["place"], rejection: AiRequestRejection | null) {
       if (!showsNode(planId, nodeId)) return;
       set({ aiRequestRejection: rejection === null ? null : { nodeId, place, rejection } });
+    },
+    /** The result lock of the shown node as this window last learned it ("Check again", `409 result_locked`). */
+    resultLockChecked(planId: string, nodeId: string, resultLock: NodeDetailDto["resultLock"]) {
+      if (planId !== state.planId || state.node?.node.id !== nodeId) return;
+      set({ node: { ...state.node, resultLock } });
     },
     /** `409 ai_draft_gone` for the selected node (MSG-017); ignored for a node that is no longer selected. */
     draftGone(planId: string, nodeId: string) {
