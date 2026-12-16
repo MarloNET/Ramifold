@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
 
@@ -91,6 +91,15 @@ function recordSends(page: Page): string[] {
   return sends;
 }
 
+/** Dispatches an Enter keydown as an IME reports it; `keyCode` cannot be set by the event's init dictionary in every engine. */
+async function pressImeEnter(field: Locator, ime: { isComposing: boolean; keyCode: number }) {
+  await field.evaluate((element, { isComposing, keyCode }) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", isComposing, bubbles: true, cancelable: true });
+    Object.defineProperty(event, "keyCode", { get: () => keyCode });
+    element.dispatchEvent(event);
+  }, ime);
+}
+
 async function records(projectFolder: string): Promise<Array<{ stdin: string; context: string }>> {
   const dir = path.join(projectFolder, "record");
   const names = (await fsp.readdir(dir).catch(() => [] as string[])).filter((name) => /^\d+\.json$/.test(name)).sort();
@@ -117,7 +126,7 @@ test("AC-REQ-017-01, DER-42-02: the message appears at once as 'You' with time, 
 
   // The answer of the simulated agent follows as "AI".
   const answer = chatMessages(page).nth(1);
-  await expect(answer).toContainText("AI", { timeout: 10_000 });
+  await expect(answer).toContainText("AI");
   await expect(answer).toHaveAttribute("data-sender", "ai");
   await expect(answer).toContainText(DEMO_LINE);
   await expect(answer.getByRole("heading", { name: "Simulated answer" })).toBeVisible();
@@ -134,7 +143,7 @@ test("AC-REQ-017-01, DER-42-02: the message appears at once as 'You' with time, 
   await expect(page.getByText("No messages yet.")).toBeVisible();
 });
 
-test("AC-REQ-017-02, DER-42-01: multi-line field without placeholder; Send is aria-disabled while empty or spaces only and sends nothing; Enter is a line break, Ctrl+Enter sends", async ({
+test("AC-REQ-017-02, DER-42-01, DER-360-01, DER-360-02, F-KEY-01, UI-003.empty: multi-line field without placeholder with the hint line; Send is aria-disabled while empty or spaces only and Send or Enter sends nothing; Shift+Enter is a line break, Enter sends, never during an IME composition", async ({
   page,
   project,
 }) => {
@@ -168,22 +177,36 @@ test("AC-REQ-017-02, DER-42-01: multi-line field without placeholder; Send is ar
   await field.fill("   \n  ");
   await expect(sendButton(page)).toHaveAttribute("aria-disabled", "true");
   await sendButton(page).click({ force: true });
-  await field.press("Control+Enter");
+  await field.press("Enter");
+  await expect(field).toHaveValue("   \n  ");
   await expect(page.getByRole("alert")).toHaveCount(0);
+  // The hint line below the field describes it (DER-360-01, screen.md UI-003 "Message").
+  const hint = page.getByText("Enter sends, Shift+Enter adds a line.", { exact: true });
+  await expect(hint).toBeVisible();
+  expect((await hint.boundingBox())!.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
+  await expect(field).toHaveAccessibleDescription("Enter sends, Shift+Enter adds a line.");
   await expectNoAxeViolations(page);
 
-  // Enter makes a line break; Ctrl+Enter sends.
+  // Shift+Enter makes a line break; Ctrl/Cmd+Enter no longer sends (A-UX-24).
   await field.fill("");
   await field.pressSequentially("Zeile 1");
-  await field.press("Enter");
+  await field.press("Shift+Enter");
   await field.pressSequentially("Zeile 2");
   await expect(field).toHaveValue("Zeile 1\nZeile 2");
   await expect(sendButton(page)).not.toHaveAttribute("aria-disabled");
+  await field.press("ControlOrMeta+Enter");
+  await field.press("Alt+Enter");
+  // Enter that ends an IME composition (isComposing, or keyCode 229 with isComposing false as in Safari) sends nothing.
+  await pressImeEnter(field, { isComposing: true, keyCode: 13 });
+  await pressImeEnter(field, { isComposing: false, keyCode: 229 });
+  await expect(field).toHaveValue("Zeile 1\nZeile 2");
   expect(sends).toEqual([]);
-  await field.press("Control+Enter");
+
+  // Enter sends like "Send".
+  await field.press("Enter");
   await expect(chatMessages(page).first()).toContainText("Zeile 1");
   expect(sends).toEqual([JSON.stringify({ text: "Zeile 1\nZeile 2" })]);
-  await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
+  await expect(chatMessages(page)).toHaveCount(2);
 });
 
 test("DER-42-03: without confirmed data notice Send opens UI-009, the message stays; Cancel sends nothing; after Continue it is sent", async ({
@@ -210,7 +233,7 @@ test("DER-42-03: without confirmed data notice Send opens UI-009, the message st
   await expect(chatMessages(page).first()).toContainText(QUESTION);
   await expect(message(page)).toHaveValue("");
   expect(sends).toHaveLength(1);
-  await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
+  await expect(chatMessages(page)).toHaveCount(2);
   await expectNoAxeViolations(page);
 });
 
@@ -242,7 +265,7 @@ test.describe("409 consent_required", () => {
     await expect(chatMessages(page).first()).toContainText(QUESTION);
     await expect(message(page)).toHaveValue("");
     expect(sends).toHaveLength(2);
-    await expect(chatMessages(page)).toHaveCount(2, { timeout: 10_000 });
+    await expect(chatMessages(page)).toHaveCount(2);
   });
 });
 
@@ -351,6 +374,7 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await expect(chatMessages(page).last().getByRole("status")).toHaveText("AI request running in 2.2 Embedding-Modell");
     await expect.poll(() => atEnd(page)).toBe(true);
     await expect(chatMessages(page).last()).toBeInViewport();
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
     await expect(chatMessages(page)).toHaveCount(14);
     await expect.poll(() => atEnd(page)).toBe(true);
@@ -376,6 +400,7 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await expect(chatMessages(page).nth(12)).toContainText(QUESTION);
     await expect.poll(() => atEnd(page)).toBe(true);
     await expect(chatMessages(page).last()).toBeInViewport();
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
     await expect.poll(() => atEnd(page)).toBe(true);
   });
@@ -390,6 +415,7 @@ test.describe("DER-23-03 (rest): a long chat while sending", () => {
     await expect(chatMessages(page)).toHaveCount(14);
     await nodeArea(page).evaluate((e) => e.scrollTo({ top: 200 }));
     await expect.poll(() => nodeArea(page).evaluate((e) => e.scrollTop)).toBe(200);
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(chatMessages(page).last()).toContainText(DEMO_LINE, { timeout: 20_000 });
     expect(await nodeArea(page).evaluate((e) => e.scrollTop)).toBe(200);
     await expectNoAxeViolations(page);

@@ -99,6 +99,7 @@ test.describe("views and dialogs", () => {
   test.use({ scenario: "default" });
 
   test("UI-001 to UI-010 with the simulated AI: every text is English and from messages", async ({ page, project, ramifold, texts, collect, initialContents }) => {
+    // Hang limit above the central 60 s (TechSpec 4.1 (a)): one test walks through many screens with axe scans and AI runs.
     test.setTimeout(120_000);
     await page.goto("/");
     expect(await page.evaluate(() => [navigator.language, Intl.DateTimeFormat().resolvedOptions().locale])).toEqual(["de-DE", "de-DE"]);
@@ -140,13 +141,13 @@ test.describe("views and dialogs", () => {
     await expect(page.getByRole("dialog", { name: "Your content is sent to the AI provider" })).toBeVisible();
     await collect(page);
     await confirmDataNotice(page);
-    await expect(page.getByRole("log")).toContainText("This answer comes from the simulated Claude Code", { timeout: 15_000 });
-    await expect(button(page, "Stop")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByRole("log")).toContainText("This answer comes from the simulated Claude Code");
+    await expect(button(page, "Stop")).toHaveCount(0);
     await collect(page);
 
     // UI-005: suggestions, accepting one, the confirmation of "Discard all".
     await button(page, "Suggest sub-items").click();
-    await expect(page.getByRole("heading", { name: "Suggested sub-items" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Suggested sub-items" })).toBeVisible();
     await collect(page);
     await page.getByRole("group", { name: "Suggestion 1" }).getByRole("button", { name: "Accept" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Added" })).toBeVisible();
@@ -165,7 +166,7 @@ test.describe("views and dialogs", () => {
     await button(page, "Summarize with AI").click();
     await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
     const drafted = tree(page).getByRole("row", { name: "1 Datenquellen und Ingestion, No result yet, Draft", exact: true });
-    await expect(drafted).toBeVisible({ timeout: 20_000 });
+    await expect(drafted).toBeVisible();
     await drafted.click();
     await expect(page.getByText("There is an unsaved AI draft for this node.")).toBeVisible();
     await collect(page);
@@ -270,7 +271,7 @@ test.describe("provoked messages", () => {
       await page.goto(`/plans/${rag.planId}`);
       await expect(tree(page)).toBeVisible();
       await ramifold.stop();
-      await expect(page.getByRole("alert").filter({ hasText: "Ramifold is no longer running." })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("alert").filter({ hasText: "Ramifold is no longer running." })).toBeVisible();
       await expect(page).toHaveTitle(/^Stopped – /);
       await collect(page);
       await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
@@ -313,13 +314,13 @@ test.describe("AI requests", () => {
       await page.getByRole("textbox", { name: "Message" }).fill(TYPED.message);
       await button(page, "Send").click();
       await confirmDataNotice(page);
-      await expect(page.getByRole("log")).toContainText("The usage limit of the AI provider was reached.", { timeout: 15_000 });
+      await expect(page.getByRole("log")).toContainText("The usage limit of the AI provider was reached.");
       await collect(page);
       await button(page, "Suggest sub-items").click();
-      await expect(page.getByRole("alert").filter({ hasText: "The AI request failed." })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("alert").filter({ hasText: "The AI request failed." })).toBeVisible();
       await collect(page);
       await button(page, "Summarize with AI").click();
-      await expect(page.getByRole("alert").filter({ hasText: "Your draft and the saved result are unchanged." })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("alert").filter({ hasText: "Your draft and the saved result are unchanged." })).toBeVisible();
       await collect(page);
       await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
     });
@@ -346,11 +347,12 @@ test.describe("AI requests", () => {
         await button(page, "Send").click();
         if (index === 0) await confirmDataNotice(page);
         // End of this message's run: first its answer, then no "Stop". "Stop" alone is also absent before the run started.
-        await expect(answers).toHaveCount(index + 1, { timeout: 15_000 });
-        await expect(button(page, "Stop")).toHaveCount(0, { timeout: 15_000 });
+        await expect(answers).toHaveCount(index + 1);
+        await expect(button(page, "Stop")).toHaveCount(0);
       }
-      // Hang limit (TechSpec 4.1 N-30 (a)): after the end the answer with MSG-008 is gone until the node is reloaded (bug #388).
-      await expect(page.getByRole("log").getByText("Session was rebuilt from the saved chat history.", { exact: true })).toBeVisible({ timeout: 15_000 });
+      // MSG-008 comes with the answer of the node reloaded after the end; the answer loaded while the run started may not
+      // carry `sessionRebuilt` yet.
+      await expect(page.getByRole("log").getByText("Session was rebuilt from the saved chat history.", { exact: true })).toBeVisible();
       await collect(page);
       await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
     });
@@ -365,7 +367,7 @@ test.describe("AI requests", () => {
       await page.getByRole("textbox", { name: "Message" }).fill(TYPED.message);
       await button(page, "Send").click();
       await confirmDataNotice(page);
-      await expect(page.getByRole("log")).toContainText("incomplete – There is no connection to the AI provider.", { timeout: 15_000 });
+      await expect(page.getByRole("log")).toContainText("incomplete – There is no connection to the AI provider.");
       await collect(page);
       await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
     });
@@ -380,10 +382,10 @@ test.describe("AI requests", () => {
       await page.getByRole("textbox", { name: "Message" }).fill(TYPED.message);
       await button(page, "Send").click();
       await confirmDataNotice(page);
-      await expect(page.getByRole("log")).toContainText("Claude Code is not signed in.", { timeout: 15_000 });
+      await expect(page.getByRole("log")).toContainText("Claude Code is not signed in.");
       await collect(page);
       await button(page, "Suggest sub-items").click();
-      await expect(page.getByRole("alert").filter({ hasText: "The AI request failed. Cause: Claude Code is not signed in." })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("alert").filter({ hasText: "The AI request failed. Cause: Claude Code is not signed in." })).toBeVisible();
       await collect(page);
       await expectOnlyEnglish(texts, project.dir, ramifold.stdout() + ramifold.stderr(), initialContents);
     });

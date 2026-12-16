@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ICON_MAP } from "../../src/web/components/Icon";
 
 // Maintained list: the 35 meanings of the icon table of docs/ux/DESIGN.md v0.4.4 with the canonical Lucide
-// export of TechSpec 2.16, plus the meanings of Design 0.5 added so far (more-actions, column-left, column-right).
+// export of TechSpec 2.16, plus the meanings of Design 0.5 added so far (more-actions, column-left, column-right, use-in-result).
 const EXPECTED: Record<string, string> = {
   "status-none": "CircleDashed",
   "status-concept": "CircleDot",
@@ -38,12 +38,13 @@ const EXPECTED: Record<string, string> = {
   "show-context": "Eye",
   export: "Download",
   delete: "Trash",
-  "discard-draft": "FileX",
+  discard: "FileX",
   expand: "ChevronRight",
   collapse: "ChevronDown",
   "more-actions": "Ellipsis",
   "column-left": "ChevronsLeft",
   "column-right": "ChevronsRight",
+  "use-in-result": "CornerDownRight",
   "breadcrumb-separator": "ChevronRight",
 };
 
@@ -51,8 +52,8 @@ const EXPECTED: Record<string, string> = {
 const ALLOWED_SHARED_PAIR = ["breadcrumb-separator", "expand"];
 
 describe("ICON_MAP", () => {
-  it("contains exactly the 38 meanings of the icon table built so far", () => {
-    expect(Object.keys(EXPECTED)).toHaveLength(38);
+  it("contains exactly the 39 meanings of the icon table built so far", () => {
+    expect(Object.keys(EXPECTED)).toHaveLength(39);
     expect(Object.keys(ICON_MAP).sort()).toEqual(Object.keys(EXPECTED).sort());
   });
 

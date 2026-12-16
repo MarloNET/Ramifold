@@ -36,7 +36,7 @@ const MSG_008 = "Session was rebuilt from the saved chat history.";
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
-const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
+const button = (scope: Page | Locator, name: string | RegExp) => scope.getByRole("button", { name, exact: true });
 const dialog = (page: Page) => page.getByRole("dialog");
 const message = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const exportButton = (page: Page) => page.getByRole("banner").getByRole("button", { name: "Export", exact: true });
@@ -133,6 +133,7 @@ for (const viewport of VIEWPORTS) {
       test.use({ scenario: "empty" });
 
       test("flows 1 and 2 of 5.2: create and open a project, add, rename, edit, move, collapse and delete nodes", async ({ page }) => {
+        // Hang limit above the central 60 s (TechSpec 4.1 (a)): one test walks through many screens with axe scans and AI runs.
         test.setTimeout(120_000);
         const pointerEvents = await recordPointerEvents(page);
         await page.goto("/");
@@ -235,6 +236,7 @@ for (const viewport of VIEWPORTS) {
       test.use({ scenario: "default" });
 
       test("flows 3 to 7 of 5.2: chat, context, suggestions, result and summary, Markdown and export", async ({ page }) => {
+        // Hang limit above the central 60 s (TechSpec 4.1 (a)): one test walks through many screens with axe scans and AI runs.
         test.setTimeout(120_000);
         const pointerEvents = await recordPointerEvents(page);
         await page.goto("/");
@@ -251,7 +253,7 @@ for (const viewport of VIEWPORTS) {
         await openWithKeyboard(page, "1 Datenquellen und Ingestion, No result yet", "1 Datenquellen und Ingestion", "ArrowUp");
         await tabTo(page, message(page));
         await page.keyboard.type("Welche Formate kommen vor?");
-        await page.keyboard.press("ControlOrMeta+Enter");
+        await page.keyboard.press("Enter");
         const notice = page.getByRole("dialog", { name: "Your content is sent to the AI provider" });
         await expect(notice).toBeVisible();
         await checkView(page, "UI-009.default");
@@ -259,13 +261,13 @@ for (const viewport of VIEWPORTS) {
         await page.keyboard.press("Space");
         await tabTo(page, button(notice, "Continue"));
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("log")).toContainText(DEMO_LINE, { timeout: 10_000 });
+        await expect(page.getByRole("log")).toContainText(DEMO_LINE);
         await checkView(page, "UI-003.default (chat answer)");
 
         // Flow 4: show the context; ESC returns the focus to the action.
         await tabTo(page, button(page, "Show context"));
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("dialog", { name: "Context for 1 Datenquellen und Ingestion" })).toContainText("Datenquellen", { timeout: 10_000 });
+        await expect(page.getByRole("dialog", { name: "Context for 1 Datenquellen und Ingestion" })).toContainText("Datenquellen");
         await checkView(page, "UI-008.default");
         await page.keyboard.press("Escape");
         await expect(button(page, "Show context")).toBeFocused();
@@ -276,7 +278,7 @@ for (const viewport of VIEWPORTS) {
         const suggestions = page.getByRole("region", { name: "Suggested sub-items" });
         const cards = suggestions.getByRole("group");
         const card = (n: number) => suggestions.getByRole("group", { name: `Suggestion ${n}`, exact: true });
-        await expect(cards).toHaveCount(3, { timeout: 10_000 });
+        await expect(cards).toHaveCount(3);
         await checkView(page, "UI-005.default");
         await tabTo(page, card(1).getByRole("textbox", { name: "Title (required)" }), "Shift+Tab");
         await page.keyboard.press("ControlOrMeta+a");
@@ -311,7 +313,7 @@ for (const viewport of VIEWPORTS) {
         // Flow 5: suggest again and accept them all.
         await tabTo(page, button(page, "Suggest sub-items"));
         await page.keyboard.press("Enter");
-        await expect(cards).toHaveCount(3, { timeout: 10_000 });
+        await expect(cards).toHaveCount(3);
         await tabTo(page, button(suggestions, "Accept all"), "Shift+Tab");
         await page.keyboard.press("Enter");
         await expect(treeRow(page, "1.5 Clarify requirements, No result yet")).toBeVisible();
@@ -331,7 +333,7 @@ for (const viewport of VIEWPORTS) {
         await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
         await tabTo(page, button(page, "Summarize with AI"));
         await page.keyboard.press("Enter");
-        await expect(page.getByText("AI draft, not saved yet")).toBeVisible({ timeout: 10_000 });
+        await expect(page.getByText("AI draft, not saved yet")).toBeVisible();
         await checkView(page, "UI-004.default (AI draft)");
         await tabTo(page, button(page, "Save as concept"));
         await page.keyboard.press("Enter");
@@ -356,16 +358,17 @@ for (const viewport of VIEWPORTS) {
         const log = page.getByRole("log");
         // Order of screen.md UI-003 "Responsive und Barrierefreiheit" (Design 0.5): header, head of the tree area
         // (Collapse plan; below 1024 px "Hide plan" instead), tree, node head (more, Add child, More actions), chat
-        // history, message, Suggest sub-items, Show context, Send, head of the result column.
+        // history with "Use in result" of each complete answer in reading order (TechSpec 2.17), message, Suggest sub-items, Show context, Send, head of the result column.
         const expected: Locator[] = [
           page.getByRole("link", { name: "Projects" }),
           page.getByRole("banner").getByRole("link", { name: "Data notice" }),
           exportButton(page),
-          button(page, viewport.width < 1024 ? "Hide plan" : "Collapse plan"),
+          button(page, viewport.width < 1024 ? /^Hide plan, \d+ of \d+ fixed$/ : "Collapse plan"),
           treeRow(page, "2 Retrieval, Concept"),
           ...["more", "Add child", "More actions"].map((name) => button(page, name)),
           log,
           log.locator(".markdown__scroll"),
+          ...[0, 1].map((n) => log.getByRole("button", { name: "Use in result" }).nth(n)),
           message(page),
           ...["Suggest sub-items", "Show context", "Send", "Edit result", "Collapse result"].map((name) => button(page, name)),
           button(page, "Summarize with AI"),
@@ -384,12 +387,12 @@ for (const viewport of VIEWPORTS) {
       test("1.4.4: at 200 % zoom the plan column is a collapsible area operable with the keyboard (DER-19-07)", async ({ page }) => {
         test.skip(viewport.width >= 1024, "only below 1024 px");
         await openPlan(page);
-        const toggle = button(page, "Hide plan");
+        const toggle = button(page, /^Hide plan, \d+ of \d+ fixed$/);
         await tabTo(page, toggle);
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
         await expect(tree(page)).toBeVisible();
         await page.keyboard.press("Enter");
-        const show = button(page, "Show plan");
+        const show = button(page, /^Show plan, \d+ of \d+ fixed$/);
         await expect(show).toBeFocused();
         await expect(show).toHaveAttribute("aria-expanded", "false");
         await expect(tree(page)).toBeHidden();
@@ -432,14 +435,14 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
       const notice = page.getByRole("dialog", { name: "Your content is sent to the AI provider" });
       await notice.getByRole("checkbox", { name: "I understand and want to continue" }).check();
       await button(notice, "Continue").click();
-      await expect(page.getByRole("log")).toContainText(DEMO_LINE, { timeout: 10_000 });
+      await expect(page.getByRole("log")).toContainText(DEMO_LINE);
       await message(page).fill("Und welche Größen?");
       await button(page, "Send").click();
       // The field is emptied on the `202`: until then "Send" would do nothing (one request at a time).
       await expect(message(page)).toHaveValue("");
       // The line of run 3 is the second one; it is written while run 3 runs, so "Send" is disabled until run 3 ends.
       const systemLines = page.getByRole("log").getByText(MSG_008, { exact: true });
-      await expect(systemLines).toHaveCount(2, { timeout: 10_000 });
+      await expect(systemLines).toHaveCount(2);
       await expect(systemLines.locator("[data-icon]")).toHaveCount(0);
 
       await page.route(/\/chat\/messages$/, (route) =>
@@ -453,7 +456,7 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
       );
       await message(page).fill("Noch eine Frage");
       // A running answer is shown only while its request runs, so after the second line this is the end of run 3.
-      await expect(button(page, "Send")).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+      await expect(button(page, "Send")).not.toHaveAttribute("aria-disabled", "true");
       await button(page, "Send").click();
       const msg003 = page.getByRole("alert").filter({ hasText: "AI request running in 2.2 Embedding-Modell. Your message was not sent." });
       await expect(msg003.locator("[data-icon]")).toHaveAttribute("data-icon", "warning");

@@ -292,6 +292,29 @@ test.describe("UI-002 actions (DER-20-05)", () => {
     });
   }
 
+  test("UI-002.default, DER-360-03: Enter in Title confirms like Create project; Enter in Objective is a line break", async ({ page, project }) => {
+    await openDialog(page);
+    await titleField(page).fill("Monitoring-Konzept");
+    await objectiveField(page).fill("Metriken");
+    await objectiveField(page).press("Enter");
+    await objectiveField(page).pressSequentially("Alarme");
+    await expect(objectiveField(page)).toHaveValue("Metriken\nAlarme");
+    await expect(dialog(page)).toBeVisible();
+    // Shift+Enter in Title confirms nothing.
+    await titleField(page).press("Shift+Enter");
+    await expect(dialog(page)).toBeVisible();
+    await expectNoAxeViolations(page);
+    await titleField(page).press("Enter");
+    await expect(tree(page).getByRole("row", { name: "Monitoring-Konzept, No result yet", exact: true })).toBeVisible();
+    expect(await planFolders(project.dir)).toHaveLength(1);
+  });
+
+  test("Enter in an empty Title shows the validation like Create project", async ({ page }) => {
+    await openDialog(page);
+    await titleField(page).press("Enter");
+    await expect(dialog(page).getByRole("alert")).toHaveText("A title is required.");
+  });
+
   test("Ctrl+Enter with an empty title shows the validation like Create project", async ({ page }) => {
     await openDialog(page);
     await page.keyboard.press("Control+Enter");

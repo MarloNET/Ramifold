@@ -86,7 +86,7 @@ async function openSuggestions(page: Page) {
   await consent;
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
   await page.getByRole("button", { name: "Suggest sub-items" }).click();
-  await expect(cards(page)).toHaveCount(3, { timeout: 10_000 });
+  await expect(cards(page)).toHaveCount(3);
 }
 
 /** Every POST of the page that changes suggestions (request, accept, discard). */

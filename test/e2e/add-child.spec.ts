@@ -164,6 +164,26 @@ test("UI-006.success: under a leaf the parent is expanded and the new node 2.1.1
   await expect(treeRow(page, "2.1 Chunking, No result yet")).toHaveAttribute("aria-expanded", "true");
 });
 
+test("UI-006.default, DER-360-03, F-KEY-01: Enter in Title adds the node; in Objective Enter is a line break and Ctrl/Cmd+Enter adds", async ({ page }) => {
+  await openNode(page, "2.1 Chunking, No result yet", "2.1 Chunking");
+  await addChild(page).click();
+  await titleField(page).fill("Chunk-Größe");
+  await titleField(page).press("Enter");
+  await expect(treeRow(page, "2.1.1 Chunk-Größe, No result yet")).toHaveAttribute("aria-selected", "true");
+
+  await openNode(page, "2.1 Chunking, No result yet", "2.1 Chunking");
+  await addChild(page).click();
+  await titleField(page).fill("Overlap");
+  await objectiveField(page).fill("Zeile 1");
+  await objectiveField(page).press("Enter");
+  await objectiveField(page).pressSequentially("Zeile 2");
+  await expect(objectiveField(page)).toHaveValue("Zeile 1\nZeile 2");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expectNoAxeViolations(page);
+  await objectiveField(page).press("ControlOrMeta+Enter");
+  await expect(treeRow(page, "2.1.2 Overlap, No result yet")).toHaveAttribute("aria-selected", "true");
+});
+
 test("AC-REQ-011-02, UI-006.validation (DER-24-02): empty or too long title creates nothing, error under the field", async ({ page, project }) => {
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
   const requests = countAddRequests(page);

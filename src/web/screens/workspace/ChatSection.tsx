@@ -4,7 +4,8 @@ import type { AiRequestInfo } from "../../../shared/sse-events";
 import type { ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { usePlanViewState } from "../../state/plan-view-store";
-import { aiRequestIn, useWindowState, windowStore, type UnsavedAnswer } from "../../state/window-store";
+import { isAdoptableAnswer } from "../../state/result-adoption";
+import { aiRequestIn, useWindowState, windowStore, type EndedAnswer, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { agentUnavailableCauseOf, isConsentRequired } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
@@ -18,7 +19,8 @@ import { ChatMessageView } from "./ChatMessageView";
 // node (`aiRequest` from `ai_request_started`/`ai_request_finished`), its answer shows "AI request running in <Nr>
 // <Titel>". The requesting window has the running answer from its reload after `202`; a window that loaded the chat
 // before the start shows it at the end instead of the answer. After the end the indicator goes, and the chat keeps the
-// state it has; the answer shows when the node is opened again (the requesting window reloads it).
+// state it has; the answer shows when the node is opened again (the requesting window reloads it). The requesting window
+// keeps its answer with the text shown so far until its reload delivers the saved one (TechSpec 2.7 N-33, bug #388).
 // "Send again" (TechSpec 2.7, 2.11; task #116) at the latest entry, if resendable: POST …/chat/resend with the id of the
 // question; if the data notice is not confirmed (also after `409 consent_required`), UI-009 opens first and the resend
 // follows after "Continue"; "Cancel"/ESC sends nothing. After `202` the node is loaded anew like after "Send";
@@ -26,17 +28,26 @@ import { ChatMessageView } from "./ChatMessageView";
 // Change from outside (TechSpec 2.7, 2.12, MSG-012; task #142): an own answer that ended with `external_change` is in no
 // file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
 // it was saved) with the mark "not saved".
+// "Use in result" (TechSpec 2.17) at every answer that can be used; at the latest of them it is always visible.
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;
 
 /**
  * The entries the chat shows: with a chat request running in the node, its running answer stays at its place or, if the
- * loaded chat has none, comes at the end without text; without one, running answers are left out.
+ * loaded chat has none, comes at the end without text; without one, running answers are left out, unless the own answer
+ * of this node has ended (`ended`): then they keep its text shown so far until the reload replaces them.
  */
-export function shownChatEntries(entries: readonly ChatEntryDto[], running: AiRequestInfo | null): readonly ChatEntryDto[] {
+export function shownChatEntries(
+  entries: readonly ChatEntryDto[],
+  running: AiRequestInfo | null,
+  ended: EndedAnswer | null = null,
+): readonly ChatEntryDto[] {
   const isRunning = (entry: ChatEntryDto) => entry.kind === "ai" && entry.status === "running";
-  if (running === null || running.kind !== "chat") return entries.filter((entry) => !isRunning(entry));
+  if (running === null || running.kind !== "chat") {
+    if (ended === null) return entries.filter((entry) => !isRunning(entry));
+    return entries.map((entry) => (isRunning(entry) ? { ...entry, text: ended.text } : entry));
+  }
   if (entries.some(isRunning)) return entries;
   const answer: ChatEntryDto = {
     kind: "ai",
@@ -99,7 +110,13 @@ export function ChatSection(props: {
   const aiRequest = useWindowState((s) => s.aiRequest);
   const running = aiRequestIn(aiRequest, planId, nodeId);
   const unsaved = useWindowState((s) => s.unsavedAnswers.find((answer) => answer.planId === planId && answer.nodeId === nodeId) ?? null);
-  const entries = useMemo(() => withUnsavedAnswer(shownChatEntries(props.entries, running), unsaved), [props.entries, running, unsaved]);
+  const ended = useWindowState((s) => (s.endedAnswer?.planId === planId && s.endedAnswer.nodeId === nodeId ? s.endedAnswer : null));
+  const entries = useMemo(
+    () => withUnsavedAnswer(shownChatEntries(props.entries, running, ended), unsaved),
+    [props.entries, running, ended, unsaved],
+  );
+  const notSaved = (entry: ChatEntryDto) => unsaved !== null && entry.id === unsaved.messageId;
+  const latestAdoptable = entries.findLast((entry) => isAdoptableAnswer(entry, notSaved(entry))) ?? null;
   /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
   const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));
   const sectionRef = useRef<HTMLElement>(null);
@@ -164,10 +181,11 @@ export function ChatSection(props: {
             <ChatMessageView
               key={entry.id ?? `derived-${index}`}
               entry={entry}
-              notSaved={unsaved !== null && entry.id === unsaved.messageId}
+              notSaved={notSaved(entry)}
               running={running}
               onStop={onStop}
               onSendAgain={(messageId) => void sendAgain(messageId)}
+              adoption={planId === null ? undefined : { api, planId, nodeId, latest: entry === latestAdoptable }}
             />
           ))}
         </div>

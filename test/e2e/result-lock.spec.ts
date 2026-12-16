@@ -337,6 +337,7 @@ test.describe("with a 409 in the window without the lock", () => {
     await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
     await summarize(a.page).click();
     await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(draftNotice(page).getByRole("button", { name: "Review AI draft" })).toBeVisible({ timeout: 20_000 });
 
     // Window C reviews the draft and so takes the lock.
@@ -443,6 +444,7 @@ test.describe("with a summary that fails after 10 seconds", () => {
       for (const action of [editResult(window), summarize(window)]) await expect(action).toHaveAttribute("aria-disabled", "true");
     }
 
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(a.page.getByRole("alert").filter({ hasText: "The AI request failed." })).toBeVisible({ timeout: 20_000 });
     for (const window of [a.page, page]) {
       await expect(window.getByRole("status").filter({ hasText: "AI request running" })).toHaveCount(0);
@@ -482,6 +484,7 @@ test.describe("an unsaved AI draft in another window (task #138, TechSpec 2.5 Zu
     // Window A requests the summary and stays on node 2: the draft opens in UI-004 there, and A holds the lock.
     await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
     await summarize(a.page).click();
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(resultField(a.page)).toHaveValue(DRAFT, { timeout: 20_000 });
 
     await openNode(page, "2 Retrieval, Concept, Draft", "2 Retrieval");
@@ -511,6 +514,7 @@ test.describe("an unsaved AI draft in another window (task #138, TechSpec 2.5 Zu
     await openNode(a.page, "2 Retrieval, Concept", "2 Retrieval");
     await summarize(a.page).click();
     await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(tree(a.page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true })).toBeVisible({ timeout: 20_000 });
 
     await openNode(page, "2 Retrieval, Concept, Draft", "2 Retrieval");
@@ -611,6 +615,7 @@ test.describe("releasing the lock (task #137, TechSpec 2.5 Freigabe)", () => {
     const closing = Date.now();
     await a.page.context().close();
     // B opens 2.2 again until the node detail says free: 2 s after the end of A's SSE stream (RESULT_LOCK_RELEASE_DELAY_MS).
+    // Rule (b) of TechSpec 4.1: the programmed 2 s as lower bound, 15 s (AC-REQ-071-07) as upper bound below.
     await expect(async () => {
       const detail = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith(`/nodes/${RAG.n22}`));
       await reopenEmbedding(page);
@@ -638,7 +643,7 @@ test.describe("releasing the lock (task #137, TechSpec 2.5 Freigabe)", () => {
     await lockedInB(page, a.page);
 
     await discardDraft(a.page).click();
-    await a.page.getByRole("dialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard" }).click();
+    await a.page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
     await expect(resultField(a.page)).toHaveCount(0);
 
     await checkAgain(page).click();
@@ -656,7 +661,7 @@ test.describe("releasing the lock (task #137, TechSpec 2.5 Freigabe)", () => {
 test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-004.error)", () => {
   test.use({ expectedConsoleErrors: [/status of (404|500)/] });
 
-  const confirmDiscard = (page: Page) => page.getByRole("dialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard" });
+  const confirmDiscard = (page: Page) => page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" });
 
   test("UI-004.error: window B deletes the node while A edits it; Discard draft in A shows MSG-004, the editor stays open with the text", async ({
     page,
@@ -682,7 +687,7 @@ test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-00
     await expect(page.getByRole("alert")).toHaveText(
       "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
     );
-    await expect(page.getByRole("dialog", { name: "Discard the draft?" })).toHaveCount(0);
+    await expect(page.getByRole("alertdialog", { name: "Discard the draft?" })).toHaveCount(0);
     await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding-Modell");
     await expectNoAxeViolations(page);

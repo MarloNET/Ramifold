@@ -137,6 +137,23 @@ export function ExportedBanner({ relativePath, onDismiss }: { relativePath: stri
   );
 }
 
+/**
+ * MSG-017 (TechSpec v0.31 2.5, 2.16, 2.17; K-01): info banner with "Dismiss" after `409 ai_draft_gone`, in the banner
+ * strip of UI-003 and in UI-004.
+ */
+export function DraftGoneBanner({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <Banner variant="info">
+      <div className="banner__with-action">
+        <span>{messages["MSG-017"]}</span>
+        <button type="button" className="button" onClick={onDismiss}>
+          {messages["Banner.dismiss"]}
+        </button>
+      </div>
+    </Banner>
+  );
+}
+
 /** MSG-004 for an action on a node deleted in another window (REQ-071). */
 export function NodeDeletedBanner() {
   return <Banner variant="error">{messages["MSG-004"]}</Banner>;

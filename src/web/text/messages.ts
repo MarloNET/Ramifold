@@ -51,6 +51,8 @@ export const messages = {
   "MSG-010": (relativePath: string) => `Exported to ${relativePath}. Each export overwrites this file.`,
   "MSG-011":
     "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
+  // MSG-017 (TechSpec v0.31 2.5, 2.17): the AI draft was discarded in another window before this window used it.
+  "MSG-017": "This draft was discarded in another window. The node was reloaded. Your text stays here so you can copy it.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
   // "Try again." (H-01, AC-REQ-004-03). The short texts `MSG-015.<code>` are also the causes of MSG-007 and of the marks
@@ -129,6 +131,7 @@ export const messages = {
   "UI-003.hidePlan": "Hide plan",
   "UI-003.collapsePlan": "Collapse plan",
   "UI-003.expandPlan": "Expand plan",
+  "UI-003.progressCount": (fixed: number, total: number) => `${fixed} of ${total} fixed`,
   "UI-003.collapseResult": "Collapse result",
   "UI-003.expandResult": "Expand result",
   "UI-003.objectiveMore": "more",
@@ -153,7 +156,13 @@ export const messages = {
   "UI-003.senderAi": "AI",
   "UI-003.message": "Message",
   "UI-003.send": "Send",
+  "UI-003.sendHint": "Enter sends, Shift+Enter adds a line.",
   "UI-003.sendAgain": "Send again",
+  "UI-003.useInResult": "Use in result",
+  "UI-003.appendAsSection": "Append as section",
+  "UI-003.appendAsSectionDescription": "Opens the result editor with this answer added at the end",
+  "UI-003.replaceResult": "Replace result",
+  "UI-003.replaceResultDescription": "Opens the result editor with this answer; the saved result stays until you save",
   "UI-003.suggestSubItems": "Suggest sub-items",
   "UI-003.aiRequestRunning": (number: string | null, title: string) =>
     number === null ? `AI request running in ${title}` : `AI request running in ${number} ${title}`,
@@ -184,6 +193,7 @@ export const messages = {
   "UI-004.newResult": "New result, not saved yet",
   "UI-004.summaryRunning": (number: string | null, title: string) =>
     `AI request running in ${number === null ? title : `${number} ${title}`}. A summary is being created. The draft stays untouched until it arrives.`,
+  "UI-004.startedFromMessage": (time: string) => `Started from the message of ${time}`,
   "UI-004.resultLabel": "Result (Markdown)",
   "UI-004.preview": "Preview",
   "UI-004.nothingToPreview": "Nothing to preview.",
@@ -196,7 +206,6 @@ export const messages = {
   "UI-004.savedAsConcept": "Saved as concept",
   "UI-004.savedAsFixedPlan": "Saved as fixed plan",
   "UI-004.discardTitle": "Discard the draft?",
-  "UI-004.discard": "Discard",
   "UI-004.keepEditing": "Keep editing",
 
   "UI-005.heading": "Suggested sub-items",

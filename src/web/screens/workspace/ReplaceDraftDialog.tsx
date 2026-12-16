@@ -30,6 +30,7 @@ export function ReplaceDraftDialog(props: {
   return (
     <ModalDialog
       title={messages["UI-010.title"]}
+      size="s"
       headIcon={{ icon: "warning", tone: "status-concept" }}
       describedBy={descriptionId}
       onClose={onKeep}

@@ -286,7 +286,7 @@ test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 
   // Disabled actions do nothing: no dialog, no request.
   const writes = recordWrites(page);
   for (const name of disabled) await button(page, name).click({ force: true });
-  await message.press("ControlOrMeta+Enter");
+  await message.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(message).toHaveValue("Welche Modelle sind lokal nutzbar?");
@@ -385,7 +385,7 @@ test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; th
   const panel = page.getByRole("region", { name: "Suggested sub-items" });
   const card = panel.getByRole("group", { name: "Suggestion 1", exact: true });
   const title = card.getByRole("textbox", { name: "Title (required)" });
-  await expect(title).toHaveValue("Hybrid-Suche", { timeout: 20_000 });
+  await expect(title).toHaveValue("Hybrid-Suche");
   await title.fill("Hybrid-Suche (BM25)");
 
   await retitle(nodeFile(project.dir, RAG.n1), "Datenquellen (von Hand)");
@@ -427,7 +427,7 @@ test("DER-63-06 (UI-010): found while the replace dialog is open, it stays open 
   await button(page, "Summarize with AI").click();
   await openNode(page, "2.1 Chunking, No result yet", "2.1 Chunking");
   const drafted = row(page, "2 Retrieval, No result yet, Draft");
-  await expect(drafted).toBeVisible({ timeout: 20_000 });
+  await expect(drafted).toBeVisible();
   await openNode(page, "2 Retrieval, No result yet, Draft", "2 Retrieval");
   await expect(button(page, "Summarize with AI")).not.toHaveAttribute("aria-disabled", "true");
 

@@ -149,7 +149,7 @@ test("UI-004.empty (DER-59-09, F-SUM-01): with an empty field Summarize with AI 
   await expect(page.getByRole("heading", { level: 1, name: "3 Auswertung" })).toBeVisible();
   await expect(resultField(page)).toBeVisible();
 
-  await expect(resultField(page)).toHaveValue(FIRST_DRAFT, { timeout: 20_000 });
+  await expect(resultField(page)).toHaveValue(FIRST_DRAFT);
   await expect(editorNotice(page, "AI draft, not saved yet")).toBeVisible();
   await expect(resultField(page)).toBeFocused();
   expect(await runs(project.dir)).toBe(1);
@@ -166,11 +166,13 @@ test("UI-004.default (DER-59-09, F-SUM-02): the unchanged saved text and a field
   await expect(replaceDialog(page)).toHaveCount(0);
   await expect.poll(() => requests).toEqual([JSON.stringify({ replaceConfirmed: false })]);
   await expectEditorOfRetrieval(page, CONCEPT_2);
-  await expect(resultField(page)).toHaveValue(FIRST_DRAFT, { timeout: 20_000 });
+  await expect(resultField(page)).toHaveValue(FIRST_DRAFT);
   await expectNoAxeViolations(page);
 
-  // Discarding the unchanged AI draft ends the edit and removes the draft; then the saved text is deleted to blanks.
+  // Discarding the unchanged AI draft (after the question, its text differs from the saved one: TechSpec v0.31 2.5)
+  // ends the edit and removes the draft; then the saved text is deleted to blanks.
   await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
   await expect(editResult(page)).toBeVisible();
   await expect(draftNotice(page)).toHaveCount(0);
   await editResult(page).click();
@@ -178,7 +180,7 @@ test("UI-004.default (DER-59-09, F-SUM-02): the unchanged saved text and a field
   await summarize(page).click();
   await expect(replaceDialog(page)).toHaveCount(0);
   await expect.poll(() => requests).toEqual([JSON.stringify({ replaceConfirmed: false }), JSON.stringify({ replaceConfirmed: false })]);
-  await expect(resultField(page)).toHaveValue(SECOND_DRAFT, { timeout: 20_000 });
+  await expect(resultField(page)).toHaveValue(SECOND_DRAFT);
   expect(await runs(project.dir)).toBe(2);
 });
 
@@ -243,7 +245,7 @@ test("UI-010.default from UI-004 (AC-REQ-073-04, DER-59-05, F-SUM-04): Summarize
   await expect.poll(() => requests).toEqual([JSON.stringify({ replaceConfirmed: true })]);
   await expectEditorOfRetrieval(page, CHANGED_2);
 
-  await expect(resultField(page)).toHaveValue(FIRST_DRAFT, { timeout: 20_000 });
+  await expect(resultField(page)).toHaveValue(FIRST_DRAFT);
   await expect(editorNotice(page, "AI draft, not saved yet")).toBeVisible();
   expect(await runs(project.dir)).toBe(1);
   await expectNoAxeViolations(page);
@@ -258,7 +260,7 @@ test("UI-010.default from UI-004 (DER-59-10, AC-REQ-073-03, AC-REQ-073-04 for th
   await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
   await summarize(page).click();
   await row(page, "3 Auswertung, No result yet").click();
-  await expect(row(page, "2 Retrieval, Concept, Draft")).toBeVisible({ timeout: 20_000 });
+  await expect(row(page, "2 Retrieval, Concept, Draft")).toBeVisible();
   await row(page, "2 Retrieval, Concept, Draft").click();
   await expect(draftNotice(page)).toBeVisible();
   const requests = recordRequests(page);
@@ -284,7 +286,7 @@ test("UI-010.default from UI-004 (DER-59-10, AC-REQ-073-03, AC-REQ-073-04 for th
   await summarize(page).click();
   await summarizeAndReplace(page).click();
   await expect.poll(() => requests).toEqual([JSON.stringify({ replaceConfirmed: true })]);
-  await expect(resultField(page)).toHaveValue(SECOND_DRAFT, { timeout: 20_000 });
+  await expect(resultField(page)).toHaveValue(SECOND_DRAFT);
   await expect(editorNotice(page, "AI draft, not saved yet")).toBeVisible();
   expect(await runs(project.dir)).toBe(2);
 });
@@ -317,7 +319,7 @@ test("UI-009 before UI-010 in UI-004 (DER-59-05, F-SUM-12): Cancel in UI-009 sen
   await summarizeAndReplace(page).click();
   await expect(replaceDialog(page)).toHaveCount(0);
   await expect.poll(() => requests).toEqual([JSON.stringify({ replaceConfirmed: true })]);
-  await expect(resultField(page)).toHaveValue(FIRST_DRAFT, { timeout: 20_000 });
+  await expect(resultField(page)).toHaveValue(FIRST_DRAFT);
   expect(await runs(project.dir)).toBe(1);
 });
 
@@ -354,6 +356,7 @@ slowTest.describe("end of a summary started in UI-004 while the window does not 
   slowTest("UI-003.default (DER-59-11, F-SUM-08): the draft arrives while another node is shown; the edit is replaced and released", async ({ page, context, project }) => {
     await seed(project.dir);
     await startFromEditor(page);
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     const released = page.waitForRequest(isRelease, { timeout: 20_000 });
     await row(page, "3 Auswertung, No result yet").click();
     await expect(heading(page)).toHaveText("3 Auswertung");
@@ -370,6 +373,7 @@ slowTest.describe("end of a summary started in UI-004 while the window does not 
       const { pathname } = new URL(request.url());
       if (/\/nodes\/[^/]+(\/result-lock)?$/.test(pathname)) calls.push(`${request.method()} ${pathname}`);
     });
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     const released = page.waitForRequest(isRelease, { timeout: 20_000 });
     await page.getByRole("link", { name: "Projects" }).click();
     const projectLink = page.getByRole("link", { name: "Eigenes produktives RAG" });
@@ -385,6 +389,7 @@ slowTest.describe("end of a summary started in UI-004 while the window does not 
   slowTest("UI-003.default (DER-59-11, F-SUM-15): back in the plan before the draft arrives, node 2 does not count as shown", async ({ page, context, project }) => {
     await seed(project.dir);
     await startFromEditor(page);
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     const released = page.waitForRequest(isRelease, { timeout: 20_000 });
     await page.getByRole("link", { name: "Projects" }).click();
     await page.getByRole("link", { name: "Eigenes produktives RAG" }).click();

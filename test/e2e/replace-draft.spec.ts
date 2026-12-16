@@ -90,7 +90,7 @@ async function withFirstDraft(page: Page) {
   await summarize(page).click();
   await tree(page).getByRole("row", { name: "3 Auswertung, No result yet", exact: true }).click();
   const drafted = tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true });
-  await expect(drafted).toBeVisible({ timeout: 20_000 });
+  await expect(drafted).toBeVisible();
   await drafted.click();
   await expect(draftNotice(page)).toBeVisible();
   await expect(summarize(page)).not.toHaveAttribute("aria-disabled", "true");
@@ -138,6 +138,9 @@ test("UI-010.default (DER-59-01, DER-59-02, AC-REQ-073-03): with an AI draft Sum
   await expect(summarizeAndReplace(page).locator("[data-icon='summarize']")).toHaveCount(1);
   // Initial focus on the safe choice; the focus stays in the dialog (focus trap).
   await expect(keepDraft(page)).toBeFocused();
+  // Size s, 480 px at 1280 px (DER-362-01, DER-362-02; TechSpec 2.19 "Dialoge"); "Keep my draft" left of the primary.
+  expect((await page.locator(".modal").boundingBox())!.width).toBe(480);
+  await expect(dialog.locator(".modal-dialog__foot").getByRole("button")).toHaveText(["Keep my draft", "Summarize and replace"]);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-010.default");
   await page.keyboard.press("Tab");
@@ -180,7 +183,7 @@ test("UI-010.default (DER-59-02, AC-REQ-073-04): Summarize and replace closes th
   // Until the new draft arrives, the old one stays.
   await expect(draftNotice(page)).toBeVisible();
 
-  await expect(resultField(page)).toHaveValue(SECOND_DRAFT, { timeout: 20_000 });
+  await expect(resultField(page)).toHaveValue(SECOND_DRAFT);
   await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();
   expect(await runs(project.dir)).toBe(2);
   await expectNoAxeViolations(page);
@@ -223,7 +226,7 @@ test.describe("draft from another window", () => {
     await other.unroute(`**/api/plans/${RAG.planId}/nodes/${RAG.n2}`);
     await summarizeAndReplace(other).click();
     await expect(replaceDialog(other)).toHaveCount(0);
-    await expect(resultField(other)).toHaveValue(SECOND_DRAFT, { timeout: 20_000 });
+    await expect(resultField(other)).toHaveValue(SECOND_DRAFT);
     expect(requests).toEqual([JSON.stringify({ replaceConfirmed: false }), JSON.stringify({ replaceConfirmed: true })]);
     expect(await runs(project.dir)).toBe(2);
   });

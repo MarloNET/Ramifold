@@ -16,8 +16,19 @@ import { ServerDownBanner } from "./ServerDownBanner";
 // focus on the heading (UI-009 "Initialfokus auf Titel"); it runs before React Aria focuses the dialog itself.
 // `variant="panel"` shows the same modal dialog as a side panel at the right edge in full height (UI-008: 640 px, full
 // width below 1024 px); its content fills the space between head and foot.
+// `size` (TechSpec 2.19 "Dialoge", DESIGN.md): s 480 px (confirmations), m 640 px (forms, notices), l 1240 px; widths
+// per layout tier and the height limit (90 %, content scrolls) are in base.css. Initial focus per kind of dialog is set by
+// the caller: `focusTitle` for notices, `autoFocus` on the first field for forms, on the safe choice for confirmations;
+// the footer lists the safe choice first and the primary action last (rightmost).
 // In the state server-down every open dialog shows MSG-013 in its banner place, before its own banner (TechSpec 2.2,
 // UI-003 "Zustand server-down in Dialogen"); each dialog disables its confirmation.
+
+export type ModalDialogSize = "s" | "m" | "l";
+
+/** Class of the React Aria `Modal`: the panel has its own width, a dialog the width of its size. */
+export function modalClassName(variant: "dialog" | "panel", size: ModalDialogSize): string {
+  return variant === "panel" ? "modal modal--panel" : `modal modal--${size}`;
+}
 
 export type ModalDialogHeadIcon = { icon: IconName; tone: "error" | "status-concept" };
 
@@ -33,6 +44,8 @@ export function ModalDialog(props: {
   describedBy?: string;
   /** Initial focus on the heading instead of the dialog or an `autoFocus` element. */
   focusTitle?: boolean;
+  /** Width of a centered dialog: s 480 px, m 640 px, l 1240 px (TechSpec 2.19). */
+  size?: ModalDialogSize;
   /** "panel": side panel at the right edge (UI-008) instead of a centered dialog. */
   variant?: "dialog" | "panel";
   /** Buttons at the foot of the dialog, right-aligned. */
@@ -40,7 +53,7 @@ export function ModalDialog(props: {
   /** Content between head and foot; a confirmation like "Discard the draft?" has none. */
   children?: ReactNode;
 }) {
-  const { title, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, variant = "dialog", footer, children } = props;
+  const { title, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, variant = "dialog", size = "m", footer, children } = props;
   const panel = variant === "panel";
   const serverDown = useServerDown();
   const setAriaModal = useCallback((element: HTMLElement | null) => element?.setAttribute("aria-modal", "true"), []);
@@ -50,7 +63,7 @@ export function ModalDialog(props: {
   }, [focusTitle]);
   return (
     <ModalOverlay className={panel ? "modal-overlay modal-overlay--panel" : "modal-overlay"} isOpen onOpenChange={(open) => !open && onClose()}>
-      <Modal className={panel ? "modal modal--panel" : "modal"}>
+      <Modal className={modalClassName(variant, size)}>
         <Dialog
           className="modal-dialog"
           role={headIcon === undefined ? "dialog" : "alertdialog"}

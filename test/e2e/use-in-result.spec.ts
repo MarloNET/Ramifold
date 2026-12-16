@@ -1,0 +1,294 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
+
+// "Use in result" at complete AI answers (task #343, story #342; TechSpec 2.17, 6 F-ADO-01 to -03, -08): the menu at the
+// answer, the result edit of this window in UI-004 with "Unsaved changes" and "Started from the message of 10:31",
+// nothing saved, no AI request, no UI-010, no data notice. AC-REQ-075-07 (append to an own edit) is not reachable in the
+// browser while UI-004 replaces the chat column (UI-004 as a dialog follows with task #356); the component test
+// `use-in-result-action.test.tsx` checks it.
+
+/** fake-claude records every run in the project folder (outside `.ramifold/`): no file means no AI request. */
+const test = ramifoldTest.extend<{ agentScenario: string }>({
+  agentScenario: ["demo", { option: true }],
+  ramifoldEnv: async ({ project, agentScenario }, use) =>
+    use({ RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record"), RAMIFOLD_FAKE_SCENARIO: agentScenario }),
+});
+
+// The times of the chat are shown in Europe/Berlin: 09:31Z is 10:31.
+test.use({ timezoneId: "Europe/Berlin" });
+
+const RAG = {
+  planId: "01JDQ7Z8M3A6Y2W4X5V7T9RYP1",
+  root: "01JDQ7Z8M3A6Y2W4X5V7T9RYA0",
+  n1: "01JDQ7Z8M3A6Y2W4X5V7T9RYA1",
+  n2: "01JDQ7Z8M3A6Y2W4X5V7T9RYA2",
+  n21: "01JDQ7Z8M3A6Y2W4X5V7T9RYA3",
+  n22: "01JDQ7Z8M3A6Y2W4X5V7T9RYA4",
+  n23: "01JDQ7Z8M3A6Y2W4X5V7T9RYA5",
+  n3: "01JDQ7Z8M3A6Y2W4X5V7T9RYA6",
+  n31: "01JDQ7Z8M3A6Y2W4X5V7T9RYA7",
+};
+const SAVED = "## Auswahl\nbge-m3 als Kandidat";
+const ANSWER = "## Kosten\nSelbst gehostet ca. 40 € im Monat";
+/** Text of the answer of 10:31 as the chat renders it (Markdown). */
+const ANSWER_SHOWN = "Selbst gehostet ca. 40 € im Monat";
+const OLDER_ANSWER = "bge-m3 und e5-large kommen in Frage.";
+const RERANK_ANSWER = "Cross-Encoder verwenden";
+const id = (n: number) => `01JDQ7Z8M3A6Y2W4X5V7T9RY${n}`;
+
+/** Question and answer as chat lines; `status` and `text` of the answer as given (TechSpec 3.1). */
+function exchange(n: number, question: string, answer: { text: string; status: string; cause?: string }, at: string): Record<string, unknown>[] {
+  const [q, a] = [id(n), id(n + 1)];
+  return [
+    { t: "planner_message", id: q, text: question, at },
+    { t: "ai_start", id: a, replyTo: q, sessionRebuilt: false, at },
+    ...(answer.text === "" ? [] : [{ t: "ai_text", id: a, text: answer.text }]),
+    { t: "ai_end", id: a, status: answer.status, ...(answer.cause === undefined ? {} : { cause: answer.cause }), at },
+  ];
+}
+
+/** The starting situation of story #342; with `consent` the data notice is confirmed in this folder. */
+async function seed(projectFolder: string, consent: boolean) {
+  await writeSeedArea(projectFolder);
+  await writeSeedPlan(projectFolder, {
+    planId: RAG.planId,
+    createdAt: "2026-12-01T08:00:00.000Z",
+    nodes: [
+      { id: RAG.root, parentId: null, title: "Eigenes produktives RAG", position: "a0" },
+      { id: RAG.n1, parentId: RAG.root, title: "Datenquellen", position: "a0" },
+      { id: RAG.n2, parentId: RAG.root, title: "Retrieval", position: "a1" },
+      { id: RAG.n21, parentId: RAG.n2, title: "Chunking", position: "a0" },
+      { id: RAG.n22, parentId: RAG.n2, title: "Embedding-Modell", position: "a1" },
+      { id: RAG.n23, parentId: RAG.n2, title: "Reranking", position: "a2" },
+      { id: RAG.n3, parentId: RAG.root, title: "Evaluation", position: "a2" },
+      { id: RAG.n31, parentId: RAG.n3, title: "Metriken", position: "a0" },
+    ],
+    results: [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9RYV1", nodeId: RAG.n22, status: "concept", content: SAVED, createdAt: "2026-12-14T08:00:00.000Z" }],
+    chats: [
+      {
+        id: "01JDQ7Z8M3A6Y2W4X5V7T9RYC1",
+        nodeId: RAG.n22,
+        createdAt: "2026-12-14T08:00:00.000Z",
+        events: [
+          ...exchange(10, "Welche Modelle gibt es?", { text: OLDER_ANSWER, status: "complete" }, "2026-12-14T08:10:00.000Z"),
+          ...exchange(12, "Was kostet der Betrieb?", { text: ANSWER, status: "complete" }, "2026-12-14T09:31:00.000Z"),
+          // AC-REQ-075-06 and F-ADO-03: incomplete, aborted and empty answers after the answer of 10:31.
+          ...exchange(14, "Und die Latenz?", { text: "Die Latenz liegt", status: "incomplete", cause: "timeout" }, "2026-12-14T09:40:00.000Z"),
+          ...exchange(16, "Und mit GPU?", { text: "Mit GPU sinkt", status: "aborted", cause: "aborted_by_planner" }, "2026-12-14T09:45:00.000Z"),
+          ...exchange(18, "Noch etwas?", { text: "", status: "complete" }, "2026-12-14T09:50:00.000Z"),
+        ],
+      },
+      {
+        id: "01JDQ7Z8M3A6Y2W4X5V7T9RYC2",
+        nodeId: RAG.n23,
+        createdAt: "2026-12-14T08:00:00.000Z",
+        events: exchange(20, "Wie ranken wir?", { text: RERANK_ANSWER, status: "complete" }, "2026-12-14T09:20:00.000Z"),
+      },
+    ],
+  });
+  if (!consent) return;
+  await fsp.mkdir(path.join(projectFolder, ".ramifold", "local"), { recursive: true });
+  await fsp.writeFile(
+    path.join(projectFolder, ".ramifold", "local", "consent.json"),
+    JSON.stringify({ confirmedAt: "2026-12-01T09:00:00.000Z", noticeVersion: 1 }),
+  );
+}
+
+const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
+const heading = (page: Page) => page.getByRole("heading", { level: 1 });
+const chatMessage = (page: Page, text: string) => page.getByRole("log").locator(".chat-message").filter({ hasText: text });
+const useInResult = (message: Locator) => message.getByRole("button", { name: "Use in result" });
+const menu = (page: Page) => page.getByRole("menu", { name: "Use in result" });
+const field = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
+
+async function openPlan(page: Page) {
+  const consent = page.waitForResponse((response) => response.url().endsWith("/api/consent"));
+  await page.goto(`/plans/${RAG.planId}`);
+  await consent;
+}
+
+async function selectNode(page: Page, row: string, title: string) {
+  await tree(page).getByRole("row", { name: row, exact: true }).click();
+  await expect(heading(page)).toHaveText(title);
+}
+
+const records = async (projectFolder: string) =>
+  (await fsp.readdir(path.join(projectFolder, "record")).catch(() => [] as string[])).filter((name) => /^\d+\.json$/.test(name));
+const resultFiles = (projectFolder: string, nodeId: string) =>
+  fsp.readdir(path.join(projectFolder, ".ramifold", "plans", RAG.planId, "results", nodeId)).catch(() => [] as string[]);
+
+/** Opens the menu at `message` and chooses `entry`; resolves with the body of the lock request. */
+async function adopt(page: Page, message: Locator, entry: "Append as section" | "Replace result") {
+  const lock = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/result-lock"));
+  await useInResult(message).click();
+  await menu(page).getByRole("menuitem", { name: entry }).click();
+  return (await lock).postDataJSON();
+}
+
+/** UI-004 in edit mode after an adoption: the text, "Unsaved changes", the line with the time, the focus in the field. */
+async function expectAdopted(page: Page, text: string, time: string) {
+  await expect(field(page)).toHaveValue(text);
+  await expect(field(page)).toBeFocused();
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await expect(page.getByText(`Started from the message of ${time}`, { exact: true })).toBeVisible();
+  // No UI-010, no UI-009.
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+test.describe("data notice confirmed", () => {
+  test.beforeEach(async ({ project }) => seed(project.dir, true));
+
+  test("DER-342-01: Use in result at the answers of 2.2: latest always visible, older on hover or focus, tab order, Esc returns the focus", async ({ page }) => {
+    await openPlan(page);
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    const latest = chatMessage(page, ANSWER_SHOWN);
+    const older = chatMessage(page, OLDER_ANSWER);
+    await expect(useInResult(latest)).toBeVisible();
+    await expect(latest.locator(".use-in-result")).toHaveCSS("opacity", "1");
+    // The older answer: in the DOM, transparent until hovered or focused.
+    await expect(older.locator(".use-in-result")).toHaveCSS("opacity", "0");
+    await older.hover();
+    await expect(older.locator(".use-in-result")).toHaveCSS("opacity", "1");
+    await page.mouse.move(0, 0);
+    await expect(older.locator(".use-in-result")).toHaveCSS("opacity", "0");
+
+    // In reading order after the focusable chat history: older answer, then the answer of 10:31.
+    await page.getByRole("log").focus();
+    await page.keyboard.press("Tab");
+    await expect(useInResult(older)).toBeFocused();
+    await expect(older.locator(".use-in-result")).toHaveCSS("opacity", "1");
+    await page.keyboard.press("Tab");
+    await expect(useInResult(latest)).toBeFocused();
+
+    // The menu with both entries and their texts; Esc closes it and the focus returns to the button.
+    await page.keyboard.press("Enter");
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).getByRole("menuitem")).toHaveText([
+      "Append as section Opens the result editor with this answer added at the end",
+      "Replace result Opens the result editor with this answer; the saved result stays until you save",
+    ]);
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toHaveCount(0);
+    await expect(useInResult(latest)).toBeFocused();
+    await expectNoAxeViolations(page);
+  });
+
+  test("F-ADO-01, AC-REQ-075-01: Append as section opens UI-004 with the saved result, one empty line and the answer of 10:31; nothing saved, no AI request", async ({
+    page,
+    project,
+  }) => {
+    await openPlan(page);
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    const body = await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    expect(body).toEqual({ purpose: "adopt", discardAiDraftId: null });
+    await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
+    await expectNoAxeViolations(page);
+    expect(await resultFiles(project.dir, RAG.n22)).toHaveLength(1);
+    expect(await records(project.dir)).toEqual([]);
+  });
+
+  test("a second choice before the answer to the first sends no second lock request and adds the answer once (double click)", async ({ page }) => {
+    await openPlan(page);
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    let requests = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/result-lock", async (route) => {
+      requests++;
+      await held;
+      await route.continue();
+    });
+    const message = chatMessage(page, ANSWER_SHOWN);
+    await adopt(page, message, "Append as section");
+    await useInResult(message).click();
+    await menu(page).getByRole("menuitem", { name: "Append as section" }).click();
+    await expect(menu(page)).toHaveCount(0);
+    release();
+    await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
+    expect(requests).toBe(1);
+  });
+
+  test("F-ADO-02, AC-REQ-075-03: Replace result opens UI-004 with exactly the answer; the saved concept stays", async ({ page, project }) => {
+    await openPlan(page);
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Replace result");
+    await expectAdopted(page, ANSWER, "10:31");
+    await expectNoAxeViolations(page);
+    const files = await resultFiles(project.dir, RAG.n22);
+    expect(files).toHaveLength(1);
+    const version = JSON.parse(await fsp.readFile(path.join(project.dir, ".ramifold", "plans", RAG.planId, "results", RAG.n22, files[0]!), "utf8"));
+    expect(version).toMatchObject({ status: "concept", content: SAVED });
+    expect(await records(project.dir)).toEqual([]);
+  });
+
+  test("F-ADO-02, AC-REQ-075-04: Append as section at 2.3 without result gives exactly the answer without a leading empty line", async ({ page, project }) => {
+    await openPlan(page);
+    await selectNode(page, "2.3 Reranking, No result yet", "2.3 Reranking");
+    await adopt(page, chatMessage(page, RERANK_ANSWER), "Append as section");
+    await expectAdopted(page, RERANK_ANSWER, "10:20");
+    await expectNoAxeViolations(page);
+    expect(await resultFiles(project.dir, RAG.n23)).toEqual([]);
+  });
+
+  test("F-ADO-03, AC-REQ-075-06: no Use in result at the question, the incomplete, the aborted and the empty answer; no result edit", async ({ page }) => {
+    await openPlan(page);
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    await expect(useInResult(chatMessage(page, ANSWER_SHOWN))).toHaveCount(1);
+    for (const text of ["Was kostet der Betrieb?", "Die Latenz liegt", "Mit GPU sinkt"]) {
+      await expect(chatMessage(page, text)).toHaveCount(1);
+      await expect(useInResult(chatMessage(page, text))).toHaveCount(0);
+    }
+    const messages = page.getByRole("log").locator(".chat-message");
+    await expect(messages).toHaveCount(10);
+    // Answers: older, 10:31, incomplete, aborted, empty; only the first two can be used.
+    await expect(page.getByRole("log").getByRole("button", { name: "Use in result" })).toHaveCount(2);
+    await expect(useInResult(messages.last())).toHaveCount(0);
+    await expect(field(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe("F-ADO-08, AC-REQ-075-14: a chat request in 3.1 runs (fake-claude slow_10s)", () => {
+  test.use({ agentScenario: "slow_10s" });
+  test.beforeEach(async ({ project }) => seed(project.dir, true));
+
+  test("Append as section in 2.2 works meanwhile, and the answer of 3.1 appears in the chat of 3.1", async ({ page, project }) => {
+    await openPlan(page);
+    await selectNode(page, "3.1 Metriken, No result yet", "3.1 Metriken");
+    const accepted = page.waitForResponse((response) => response.url().endsWith("/chat/messages"));
+    await page.getByRole("textbox", { name: "Message" }).fill("Welche Metriken?");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    expect((await accepted).status()).toBe(202);
+
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    await expect(useInResult(chatMessage(page, ANSWER_SHOWN))).not.toHaveAttribute("aria-disabled", "true");
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
+    await expectNoAxeViolations(page);
+
+    await selectNode(page, "3.1 Metriken, No result yet", "3.1 Metriken");
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): the answer of fake-claude `slow_10s` takes 10 s.
+    await expect(page.getByRole("log").locator('.chat-message[data-sender="ai"]')).toContainText("simulated Claude Code", { timeout: 30_000 });
+    expect(await records(project.dir)).toHaveLength(1);
+    expect(await resultFiles(project.dir, RAG.n22)).toHaveLength(1);
+  });
+});
+
+test.describe("F-ADO-08, AC-REQ-075-15: cloned folder with included chats, data notice not confirmed", () => {
+  test.beforeEach(async ({ project }) => seed(project.dir, false));
+
+  test("Append as section works without the data notice", async ({ page, project }) => {
+    await openPlan(page);
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
+    await expectNoAxeViolations(page);
+    expect(await fsp.readdir(path.join(project.dir, ".ramifold", "local")).catch(() => [] as string[])).not.toContain("consent.json");
+    expect(await records(project.dir)).toEqual([]);
+  });
+});

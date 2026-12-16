@@ -285,6 +285,46 @@ describe("windowStore unsaved answers (DER-64-02)", () => {
   });
 });
 
+// The own chat answer after the end of its run, until the node is reloaded (TechSpec 2.7 N-33, bug #388).
+describe("windowStore endedAnswer", () => {
+  const end = { requestId: request.requestId, planId: request.planId, nodeId: request.nodeId, kind: "chat" as const, saved: true, reason: null };
+  const chunk = { requestId: request.requestId, messageId: "01JDQ7Z8M3A6Y2W4X5V7T9RWM1", seq: 1, text: "Erster Teil", saved: true };
+
+  it.each([["complete", null], ["aborted", "aborted_by_planner"], ["incomplete", "network"]] as const)(
+    "keeps the text shown so far after an own %s end",
+    (outcome, cause) => {
+      const store = createWindowStore();
+      store.ownRequestStarted(request.requestId, request);
+      store.aiRequestStarted(request);
+      store.aiChunk(chunk);
+      store.aiRequestFinished({ ...end, outcome, cause });
+      expect(store.getState().endedAnswer).toEqual({ planId: request.planId, nodeId: request.nodeId, text: "Erster Teil" });
+      expect(store.getState().liveAnswer).toBeNull();
+    },
+  );
+
+  it("keeps an own answer without text yet; the next request start clears it", () => {
+    const store = createWindowStore();
+    store.ownRequestStarted(request.requestId, request);
+    store.aiRequestFinished({ ...end, outcome: "complete", cause: null });
+    expect(store.getState().endedAnswer).toEqual({ planId: request.planId, nodeId: request.nodeId, text: "" });
+    store.aiRequestStarted({ ...request, requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ09" });
+    expect(store.getState().endedAnswer).toBeNull();
+  });
+
+  it("keeps nothing for the end of another window, a failed end or a suggestion", () => {
+    const store = createWindowStore();
+    store.aiRequestFinished({ ...end, outcome: "complete", cause: null });
+    expect(store.getState().endedAnswer).toBeNull();
+    store.aiChunk(chunk);
+    store.aiRequestFinished({ ...end, outcome: "failed", cause: "external_change", saved: false });
+    expect(store.getState().endedAnswer).toBeNull();
+    store.ownRequestStarted("01JDQ7Z8M3A6Y2W4X5V7T9RQ09", { ...request, kind: "suggest" });
+    store.aiRequestFinished({ ...end, requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ09", kind: "suggest", outcome: "complete", cause: null });
+    expect(store.getState().endedAnswer).toBeNull();
+  });
+});
+
 // MSG-001 on request (TechSpec 2.7; DER-35-05, DER-35-07): own `not_sent` and `409 agent_unavailable` set the finding of
 // this window; an own end that reached Claude Code clears it; ends of other windows and failed suggestions keep it.
 describe("windowStore agentProblem", () => {

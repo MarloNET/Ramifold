@@ -107,12 +107,13 @@ describe("plan view store deleted node state (DER-61-02, DER-61-03)", () => {
     store.setExpanded(new Set([ROOT, CHILD, GRANDCHILD]));
     store.nodeGone(PLAN, CHILD);
     const shown = store.getState().node;
+    const before = store.getState().view!.nodes;
     const reloaded = { ...store.getState().view!, nodes: [treeNode(ROOT, null, 0, 0)] };
 
     store.treeReloaded("other-plan", reloaded);
-    expect(store.getState().view?.nodes).toEqual(nodes);
+    expect(store.getState().view?.nodes).toBe(before);
     store.treeReloaded("other-plan", { ...reloaded, planId: "other-plan" });
-    expect(store.getState().view?.nodes).toEqual(nodes);
+    expect(store.getState().view?.nodes).toBe(before);
     store.treeReloaded(PLAN, reloaded);
 
     expect(store.getState().view).toEqual(reloaded);
@@ -153,6 +154,17 @@ describe("plan view store AI draft state (DER-58-01)", () => {
     expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.hasAiDraft).toBe(true);
     expect(store.getState().expandedIds).toBe(expanded);
     expect(store.getState().selectedNodeId).toBe(CHILD);
+  });
+
+  it("takes the result status of the loaded node into its tree row (AL-19, DER-365-02)", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    const fixed = detail(CHILD, CHILD);
+    store.setNode(PLAN, { ...fixed, result: { ...fixed.result!, status: "fixed" } });
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.resultStatus).toBe("fixed");
+    store.setNode(PLAN, { ...fixed, result: null });
+    expect(store.getState().view?.nodes.find((item) => item.id === CHILD)?.resultStatus).toBe("open");
+    expect(store.getState().view?.nodes.find((item) => item.id === ROOT)?.resultStatus).toBe("open");
   });
 
   it("marks a nonselected node after its own summary without replacing the selected detail", () => {
@@ -492,5 +504,91 @@ describe("plan view store aiRequestRejected (MSG-003, REQ-069)", () => {
     store.aiRequestRejected(PLAN, ROOT, "composer", rejection);
     store.select(CHILD);
     expect(store.getState().aiRequestRejection).toBeNull();
+  });
+});
+
+describe("plan view store draftGone (MSG-017, TechSpec v0.31 2.5, 2.17; DER-350-02)", () => {
+  const nodes = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(GRANDCHILD, CHILD, 2, 0)];
+
+  it("marks only the selected node of the open plan; Dismiss clears the mark", () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.draftGone(PLAN, GRANDCHILD);
+    store.draftGone("other-plan", CHILD);
+    expect(store.getState().draftGoneNodeId).toBeNull();
+    store.draftGone(PLAN, CHILD);
+    expect(store.getState().draftGoneNodeId).toBe(CHILD);
+    store.dismissDraftGone();
+    expect(store.getState().draftGoneNodeId).toBeNull();
+  });
+
+  it("ends with every change of the selection, startLoading and close; a reload of the node keeps it", () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.draftGone(PLAN, CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    expect(store.getState().draftGoneNodeId).toBe(CHILD);
+    store.select(GRANDCHILD);
+    expect(store.getState().draftGoneNodeId).toBeNull();
+    store.draftGone(PLAN, GRANDCHILD);
+    store.startLoading(PLAN);
+    expect(store.getState().draftGoneNodeId).toBeNull();
+    store.setLoaded({ planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes });
+    store.draftGone(PLAN, ROOT);
+    store.close();
+    expect(store.getState().draftGoneNodeId).toBeNull();
+  });
+});
+
+describe("plan view store resultDialog (UI-004 open, TechSpec 2.5, 2.17 step 5)", () => {
+  const nodes = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)];
+  const withDialog = () => {
+    const store = loadedStore(nodes);
+    store.select(CHILD);
+    store.openResultDialog(PLAN, CHILD, "edit");
+    return store;
+  };
+
+  it("names the selected node and the mode; closeResultDialog ends it", () => {
+    const store = loadedStore(nodes);
+    expect(store.getState().resultDialog).toBeNull();
+    store.openResultDialog(PLAN, ROOT, "read");
+    expect(store.getState().resultDialog).toEqual({ nodeId: ROOT, mode: "read" });
+    store.openResultDialog(PLAN, ROOT, "edit");
+    expect(store.getState().resultDialog).toEqual({ nodeId: ROOT, mode: "edit" });
+    store.closeResultDialog();
+    expect(store.getState().resultDialog).toBeNull();
+  });
+
+  it("ignores a node that is no longer selected and another plan", () => {
+    const store = loadedStore(nodes);
+    store.openResultDialog(PLAN, CHILD, "edit");
+    store.openResultDialog("01JOTHER000000000000000000", ROOT, "edit");
+    expect(store.getState().resultDialog).toBeNull();
+  });
+
+  it("ends with every change of the selection, startLoading, setLoaded and close", () => {
+    const view: PlanViewDto = { planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes };
+    const ends: Array<(store: ReturnType<typeof withDialog>) => void> = [
+      (store) => store.select(ROOT),
+      (store) => store.nodeAdded(PLAN, [...nodes, treeNode(NEW, CHILD, 2, 0)], NEW),
+      (store) => store.nodeDeleted(PLAN, [treeNode(ROOT, null, 0, 0)], ROOT),
+      (store) => store.startLoading(PLAN),
+      (store) => store.setLoaded(view),
+      (store) => store.close(),
+    ];
+    for (const end of ends) {
+      const store = withDialog();
+      expect(store.getState().resultDialog).toEqual({ nodeId: CHILD, mode: "edit" });
+      end(store);
+      expect(store.getState().resultDialog).toBeNull();
+    }
+  });
+
+  it("stays when the same node is selected again or its detail loads anew", () => {
+    const store = withDialog();
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, CHILD));
+    expect(store.getState().resultDialog).toEqual({ nodeId: CHILD, mode: "edit" });
   });
 });

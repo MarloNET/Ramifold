@@ -12,6 +12,7 @@ import {
   CircleDot,
   CircleSlash,
   CircleX,
+  CornerDownRight,
   Download,
   Ellipsis,
   Eye,
@@ -72,12 +73,13 @@ export const ICON_MAP = {
   "show-context": Eye,
   export: Download,
   delete: Trash,
-  "discard-draft": FileX,
+  discard: FileX,
   expand: ChevronRight,
   collapse: ChevronDown,
   "more-actions": Ellipsis,
   "column-left": ChevronsLeft,
   "column-right": ChevronsRight,
+  "use-in-result": CornerDownRight,
   // Decorative, the only shared symbol (DESIGN.md v0.4.4, AL-04).
   "breadcrumb-separator": ChevronRight,
 } as const;

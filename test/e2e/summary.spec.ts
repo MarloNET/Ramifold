@@ -157,7 +157,7 @@ test("AC-REQ-041-01, AC-REQ-041-02, DER-57-01: the agent gets the fixed plan of 
   expect(requests).toEqual([JSON.stringify({ replaceConfirmed: false })]);
 
   // UI-004 with the draft: info banner, the draft editable in "Result (Markdown)", focus in the field.
-  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();
   await expect(resultField(page)).toHaveValue(new RegExp(`^${DRAFT_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   await expect(resultField(page)).toBeEditable();
   await expect(resultField(page)).toBeFocused();
@@ -176,6 +176,7 @@ test("AC-REQ-041-01, AC-REQ-041-02, DER-57-01: the agent gets the fixed plan of 
   await tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true }).click();
   await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
   await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
   await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
   await expect(page.locator(".chat-message")).toHaveCount(2);
 });
@@ -189,7 +190,7 @@ test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft 
 
   // Save as fixed plan: basis ai_draft with the id, the editor closes as in UI-004.
   await summarize(page).click();
-  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
   await resultField(page).press("Control+End");
   await resultField(page).pressSequentially("\n\nGeprüft.");
   const saved = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/results"));
@@ -207,17 +208,17 @@ test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft 
   const requested = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
   await summarize(page).click();
   expect((await requested).status()).toBe(202);
-  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
 
   // Discard draft after a change: the question "Discard the draft?", then the draft is removed in the instance.
   await resultField(page).fill("Geändert");
   await page.getByRole("button", { name: "Discard draft" }).click();
-  const question = page.getByRole("dialog", { name: "Discard the draft?" });
+  const question = page.getByRole("alertdialog", { name: "Discard the draft?" });
   await expect(question).toBeVisible();
   await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
   await expectNoAxeViolations(page);
   const discarded = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
-  await question.getByRole("button", { name: "Discard" }).click();
+  await question.getByRole("button", { name: "Discard draft" }).click();
   expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
   await expect(resultField(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
@@ -227,20 +228,22 @@ test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft 
   expect((await again).status()).toBe(202);
 });
 
-test("DER-57-02: Discard draft without a change removes the draft without the question; Save as concept from the AI draft saves with basis ai_draft and its id", async ({
+test("DER-57-02, DER-350-01: Discard draft of an unedited AI draft asks and removes the draft; Save as concept from the AI draft saves with basis ai_draft and its id", async ({
   page,
   project,
 }) => {
   await seed(project.dir);
   await openRetrieval(page);
 
-  // Discard draft unchanged: no question, the draft is removed in the instance and the editor closes.
+  // Discard draft unchanged: its text differs from the saved result, so the question comes (TechSpec v0.31 2.5
+  // "Verwerfen"; until v0.30 without a question); the draft is removed in the instance and the editor closes.
   await summarize(page).click();
-  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
   const discarded = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
   await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
   expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
-  await expect(page.getByRole("dialog", { name: "Discard the draft?" })).toHaveCount(0);
+  await expect(page.getByRole("alertdialog", { name: "Discard the draft?" })).toHaveCount(0);
   await expect(resultField(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
   await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
@@ -249,7 +252,7 @@ test("DER-57-02: Discard draft without a change removes the draft without the qu
   const requested = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
   await summarize(page).click();
   expect((await requested).status()).toBe(202);
-  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
 
   // Save as concept: basis ai_draft with the id, the editor closes as in UI-004.
   const saved = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/results"));
@@ -292,7 +295,7 @@ test("DER-57-04: without confirmed data notice Summarize with AI opens UI-009; C
   await dataNotice(page).getByRole("checkbox", { name: "I understand and want to continue" }).check();
   await dataNotice(page).getByRole("button", { name: "Continue" }).click();
   await expect(dataNotice(page)).toBeHidden();
-  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();
   expect(requests).toEqual([JSON.stringify({ replaceConfirmed: false })]);
 });
 
@@ -354,6 +357,7 @@ test.describe("own summary completion in the project list", () => {
       const projectLink = page.getByRole("link", { name: "Eigenes produktives RAG" });
       await expect(projectLink).toBeVisible();
 
+      // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
       await expect(page.locator("html")).toHaveAttribute("data-summary-completed", RAG.n22, { timeout: 20_000 });
       await expect(row(other, true)).toBeVisible();
       await expect(projectLink).toBeVisible();
@@ -407,12 +411,12 @@ test("UI-004.default (DER-59-08): an own end before the 202 answer takes the loc
   // Hold the `202` answer until the end of the request has reached the window.
   await page.route(`**${nodePath}/summary/request`, async (route) => {
     const response = await route.fetch();
-    await expect(page.locator("html")).toHaveAttribute("data-summary-finished", "true", { timeout: 10_000 });
+    await expect(page.locator("html")).toHaveAttribute("data-summary-finished", "true");
     await route.fulfill({ response });
   });
 
   await summarize(page).click();
-  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();
   await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
   expect(calls).toEqual([`POST ${nodePath}/result-lock`, `GET ${nodePath}`]);
 });
@@ -426,6 +430,7 @@ test.describe("draft preservation while a summary finishes", () => {
     await summarize(page).click();
     await expect(runningIndicator(page)).toBeVisible();
     await tree(page).getByRole("row", { name: "3 Auswertung, No result yet", exact: true }).click();
+    // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
     await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true })).toBeVisible({ timeout: 20_000 });
     await tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true }).click();
     const notice = page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
@@ -468,6 +473,7 @@ test.describe("draft mark in every window", () => {
     // Without reloading: the other windows mark the row, with "Draft" after the status word in the accessible name.
     for (const window of [elsewhere, showing]) {
       const row = tree(window).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true });
+      // Hang limit above the central 15 s (TechSpec 4.1 (a)): waits for the end of an AI run of 5 s to 10 s.
       await expect(row).toBeVisible({ timeout: 20_000 });
       await expect(row.locator('[data-icon="draft"]')).toHaveCount(1);
       await expectNoAxeViolations(window);
@@ -486,7 +492,7 @@ test("UI-003.default (DER-58-02): after saving the AI draft no info banner shows
   await seed(project.dir);
   await openRetrieval(page);
   await summarize(page).click();
-  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
 
   // Hold every later GET of node 2 until the checks below are done.
   let release!: () => void;
@@ -546,7 +552,7 @@ test("UI-003.default (AC-REQ-073-05): restarting drops the AI draft and preserve
   await seed(project.dir);
   await openRetrieval(page);
   await summarize(page).click();
-  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./, { timeout: 10_000 });
+  await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
   page.on("dialog", (dialog) => void dialog.accept());
   await page.goto("about:blank");
   await ramifold.stop();

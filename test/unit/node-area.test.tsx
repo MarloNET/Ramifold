@@ -90,7 +90,7 @@ const noEdit = () => undefined;
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
 const NODE = { id: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", number: "2", title: "Retrieval" };
 /** Props for "Summarize with AI"; rendering never sends a request. */
-const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, aiDraft: null, resultLock: "free" as const, onReviewAiDraft: noEdit, onSummaryRequested: noEdit };
+const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, aiDraft: null, resultLock: "free" as const, onReviewAiDraft: noEdit, onDraftGone: noEdit, onSummaryRequested: noEdit };
 
 describe("ResultSection", () => {
   it("has the action Edit result with the symbol pencil in the head of the section, with and without a result", () => {
@@ -412,6 +412,18 @@ describe("shownChatEntries", () => {
 
   it("a suggestion or summary request shows no running answer in the chat", () => {
     expect(shownChatEntries([question], { ...running, kind: "suggest" })).toEqual([question]);
+  });
+
+  it("bug #388: after the own end the answer keeps the text shown so far until the reload, without running indicator", () => {
+    const ended = { planId: running.planId, nodeId: running.nodeId, text: "Erster Teil" };
+    const shown = shownChatEntries([question, runningAnswer()], null, ended);
+    expect(shown).toEqual([question, { ...runningAnswer(), text: "Erster Teil" }]);
+    const html = renderToStaticMarkup(<ChatMessageView entry={shown[1]!} />);
+    expect(html).toContain("Erster Teil");
+    expect(html).not.toContain("chat-message__running");
+    // The reloaded chat has the saved answer: nothing to keep, no second entry.
+    const saved: ChatEntryDto = { ...(runningAnswer("Erster Teil") as Extract<ChatEntryDto, { kind: "ai" }>), status: "complete" };
+    expect(shownChatEntries([question, saved], null, ended)).toEqual([question, saved]);
   });
 });
 

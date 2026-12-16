@@ -18,6 +18,7 @@ import { navigate } from "../../app/router";
 import {
   AgentFindingBanner,
   ChatIncompleteBanner,
+  DraftGoneBanner,
   ExportedBanner,
   NodeDeletedBanner,
   ReadOnlyBanner,
@@ -39,6 +40,7 @@ import { PlanTree } from "./PlanTree";
 import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
 import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
+import { countFixedNodes } from "./progress-count";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 
 // UI-003 workspace (TechSpec 2.3, 2.16, 2.19, 4.3): the banner strip and below it WorkspaceLayout with the tree area,
@@ -48,7 +50,7 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // Selecting a node opens it (TechSpec 2.4): "Loading node…" in the chat column until
 // GET /api/plans/:planId/nodes/:nodeId, then node header, chat and result.
 // Banner strip (TechSpec 2.19 "Aufbau", K-01) over all three columns: the messages about the whole node or plan
-// (MSG-001, MSG-004, MSG-005, MSG-011 from ResultSection through `bannerStrip`) and those of actions without an area of
+// (MSG-001, MSG-004, MSG-005, MSG-011 from ResultSection through `bannerStrip`, MSG-017) and those of actions without an area of
 // their own (export: MSG-010, MSG-002; MSG-002 of "Move up"/"Move down"). Messages of single actions stand at their
 // place: in the chat column above the row of actions of the input (MSG-002 of "Send" and "Suggest sub-items", MSG-003,
 // MSG-009, MSG-015, banner of MSG-007; K-02) and in the result column (ResultSection). MSG-001 shows a negative finding
@@ -102,6 +104,9 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // strip (`windowStore.exported` of this plan), also while another node is selected, until "Dismiss" or the
 // next export. A failed export shows MSG-002 with its cause there instead (`windowStore.saveFailure` without a node,
 // UI-003.error), until the next attempt of a writing action or another node.
+// UI-003 `draft no longer available` (TechSpec v0.31 2.5, 2.17, K-01): after `409 ai_draft_gone` from "Review AI draft"
+// the node is loaded anew and MSG-017 ("Dismiss") stands in the banner strip (`planViewStore.draftGoneNodeId`) until
+// "Dismiss" or another node; inputs of the window stay.
 // server-down (TechSpec 2.2, UI-003 `server-down`): MSG-013 stands above the header (App); the loaded state stays as it
 // is, and every action that needs Ramifold is `aria-disabled` in its section, without a message of its own.
 
@@ -144,6 +149,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const goneNodeId = usePlanViewState((s) => s.goneNodeId);
+  const draftGoneNodeId = usePlanViewState((s) => s.draftGoneNodeId);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
   const node = usePlanViewState((s) => s.node);
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
@@ -162,6 +168,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       ? null
       : { planTitle: view.title, affected: view.nodes.find((item) => item.id === readOnlyPlan.affectedNodeId) ?? null };
   const loaded = view !== null;
+  // Counted at every render from the tree, so it changes with the tree and its status symbols (TechSpec 2.18, REQ-053).
+  const progress = view === null ? null : countFixedNodes(view.nodes);
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
   const suggestRunning =
     node !== null && aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null;
@@ -327,6 +335,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     // A saved or discarded AI draft is removed in the instance; the node is loaded again without it.
     if (editing?.basis === "ai_draft" && node !== null) reloadNode(node.node.id);
     if (editKey !== null) inputStore.set(editKey, "");
+    // A late save answer must not close UI-004 of the node shown meanwhile.
+    if (node !== null && planViewStore.showsNode(planId, node.node.id)) planViewStore.closeResultDialog();
   };
 
   const openResultEditor = (basis: ResultEdit["basis"]) => {
@@ -484,6 +494,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
         {moveFailure !== null && moveFailure.nodeId === selectedNodeId && <SaveFailedBanner cause={moveFailure.cause} />}
         {exported !== null && <ExportedBanner relativePath={exported.relativePath} onDismiss={() => windowStore.dismissExported()} />}
         {showNodeDeleted && <NodeDeletedBanner />}
+        {draftGoneNodeId !== null && <DraftGoneBanner onDismiss={() => planViewStore.dismissDraftGone()} />}
         <AgentFindingBanner status={agentStatus} problem={agentProblem} />
         {/* MSG-011 of ResultSection (portal). */}
         <div ref={setBannerStrip} className="banner-strip__slot" />
@@ -505,6 +516,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           )
         }
         chat={chatColumn}
+        progress={progress === null ? null : messages["UI-003.progressCount"](progress.fixed, progress.total)}
         resultStatus={node === null || editingResult ? null : (node.result?.status ?? "open")}
         result={
           node === null || editingResult
@@ -521,6 +533,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                   editResultRef={editResultRef}
                   onEditResult={() => openResultEditor(node.result === null ? "empty" : "saved")}
                   onReviewAiDraft={() => openResultEditor("ai_draft")}
+                  onDraftGone={() => {
+                    planViewStore.draftGone(planId, node.node.id);
+                    reloadNode(node.node.id);
+                  }}
                   summaryFailure={summaryNodeDeleted ? null : shownSummaryFailure?.cause ?? null}
                   onSummaryRequested={() => windowStore.setSummaryFailure(null)}
                   readOnly={readOnly}
