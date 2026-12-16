@@ -643,7 +643,7 @@ test.describe("releasing the lock (task #137, TechSpec 2.5 Freigabe)", () => {
     await lockedInB(page, a.page);
 
     await discardDraft(a.page).click();
-    await a.page.getByRole("dialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard" }).click();
+    await a.page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
     await expect(resultField(a.page)).toHaveCount(0);
 
     await checkAgain(page).click();
@@ -661,7 +661,7 @@ test.describe("releasing the lock (task #137, TechSpec 2.5 Freigabe)", () => {
 test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-004.error)", () => {
   test.use({ expectedConsoleErrors: [/status of (404|500)/] });
 
-  const confirmDiscard = (page: Page) => page.getByRole("dialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard" });
+  const confirmDiscard = (page: Page) => page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" });
 
   test("UI-004.error: window B deletes the node while A edits it; Discard draft in A shows MSG-004, the editor stays open with the text", async ({
     page,
@@ -687,7 +687,7 @@ test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-00
     await expect(page.getByRole("alert")).toHaveText(
       "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it.",
     );
-    await expect(page.getByRole("dialog", { name: "Discard the draft?" })).toHaveCount(0);
+    await expect(page.getByRole("alertdialog", { name: "Discard the draft?" })).toHaveCount(0);
     await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding-Modell");
     await expectNoAxeViolations(page);

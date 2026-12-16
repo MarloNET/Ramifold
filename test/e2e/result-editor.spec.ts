@@ -210,8 +210,10 @@ test("AC-REQ-042-02, UI-004.validation (DER-30-03): an empty or blank result is 
   // Nothing was sent or written; the node is still without a result.
   expect(requests).toEqual([]);
   expect(await checksums(project.dir)).toEqual(before);
+  // Without a saved result, a text that is empty after trimming is discarded without the question (TechSpec v0.31 2.5).
   await discardDraft(page).click();
-  await page.getByRole("dialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(resultField(page)).toHaveCount(0);
   await expect(treeRow(page, "1.2 Reranking, No result yet")).toBeVisible();
 });
 
@@ -344,19 +346,19 @@ test("UI-004 discard (DER-30-06): unchanged closes at once; changed asks Discard
   // Unchanged: no question.
   await editResult(page).click();
   await discardDraft(page).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(resultField(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
   await expect(page.getByText(CHAT_MESSAGE)).toBeVisible();
 
-  // Changed: the question with "Discard" and "Keep editing".
+  // Changed: the question with "Discard draft" and "Keep editing".
   await editResult(page).click();
   await resultField(page).fill("Verworfen");
   await discardDraft(page).click();
-  const dialog = page.getByRole("dialog", { name: "Discard the draft?" });
+  const dialog = page.getByRole("alertdialog", { name: "Discard the draft?" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await expect(dialog.getByRole("button", { name: "Discard" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Discard draft" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeVisible();
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.discard");
@@ -372,9 +374,9 @@ test("UI-004 discard (DER-30-06): unchanged closes at once; changed asks Discard
   await expect(dialog).toHaveCount(0);
   await expect(resultField(page)).toHaveValue("Verworfen");
 
-  // "Discard" closes the editor without saving; the focus returns to "Edit result".
+  // "Discard draft" closes the editor without saving; the focus returns to "Edit result".
   await discardDraft(page).click();
-  await dialog.getByRole("button", { name: "Discard" }).click();
+  await dialog.getByRole("button", { name: "Discard draft" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(resultField(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
@@ -388,6 +390,6 @@ test("UI-004 discard (DER-30-06): unchanged closes at once; changed asks Discard
   await resultField(page).fill("x");
   await resultField(page).fill(RESULT);
   await discardDraft(page).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
 });

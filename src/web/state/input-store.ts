@@ -87,8 +87,10 @@ export function needsReplaceConfirmation(aiDraft: NodeDetailDto["aiDraft"], edit
 }
 
 /**
- * Whether the result edit differs from the saved result (TechSpec 2.5 "Verwerfen"; REQ-075 rule 4 b): without a saved
- * result its text is not blank, otherwise it is not the saved content.
+ * Whether "Discard draft" asks "Discard the draft?" first (TechSpec 2.5 "Verwerfen", REQ-073 rule 4), also the
+ * condition of REQ-075 rule 4 b (TechSpec 2.17 step 2): text would be lost, that is without a saved result the text is
+ * not empty after trimming, else it differs from the saved content.
+ * An unedited AI draft counts, because its text differs from the saved result.
  */
 export function needsDiscardConfirmation(edit: ResultEdit, saved: NodeDetailDto["result"]): boolean {
   return saved === null ? edit.text.trim() !== "" : edit.text !== saved.content;
