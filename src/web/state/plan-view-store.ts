@@ -198,7 +198,7 @@ export function createPlanViewStore() {
     /**
      * Suggestions were accepted as children of `nodeId` (UI-005, TechSpec 2.9): the tree of the answer replaces the
      * loaded one, the node is expanded so that the new children are visible, and the shown node keeps its detail with
-     * the open rest of the suggestions (null when none is left, which closes the panel). The selection stays.
+     * the open rest of the suggestions (null when none is left, which closes UI-005). The selection stays.
      */
     suggestionsAccepted(planId: string, nodeId: string, tree: TreeNodeDto[], remaining: SuggestionDto[]) {
       if (planId !== state.planId || state.view === null) return;
@@ -208,7 +208,7 @@ export function createPlanViewStore() {
     },
     /**
      * Suggestions of `nodeId` were discarded (UI-005, TechSpec 2.9): the tree stays as it is; the shown node keeps its
-     * detail with the open rest of the suggestions (null when none is left, which closes the panel).
+     * detail with the open rest of the suggestions (null when none is left, which closes UI-005).
      */
     suggestionsDiscarded(planId: string, nodeId: string, remaining: SuggestionDto[]) {
       if (planId !== state.planId || state.node?.node.id !== nodeId) return;

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover, Separator } from "react-aria-components";
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon, type IconName } from "../../components/Icon";
@@ -14,12 +13,11 @@ import { STATUS_WORD } from "./tree-row-text";
 // opens UI-006) and "More actions" (icon button `more-actions`, React Aria `MenuTrigger`/`Menu`) with Rename, Edit
 // objective, Move up, Move down, a separator and "Delete node …" (red, `delete`; not at the root, AC-REQ-015-04).
 // "Move up" at the first and "Move down" at the last child are `disabledKeys`; at the root, the only node of its
-// level, both are. After an entry the menu closes and the focus goes back to "More actions" (React Aria). `titleAction`
-// stands right next to the title ("Back to node" / "Show suggestions (n)" of UI-005). While the plan is read-only
-// (TechSpec 2.12) or Ramifold has stopped, "Add child" is `aria-disabled` and stays focusable, and every entry of the
-// menu is disabled; the menu itself still opens. Below 1024 px "Result" (status symbol and text, the status word in the
-// name) stands before "Add child" and opens the drawer of the result, only when WorkspaceLayout passes `onOpenResult`
-// (TechSpec 2.19); it needs no server and stays active while read-only or stopped.
+// level, both are. After an entry the menu closes and the focus goes back to "More actions" (React Aria). While the
+// plan is read-only (TechSpec 2.12) or Ramifold has stopped, "Add child" is `aria-disabled` and stays focusable, and
+// every entry of the menu is disabled; the menu itself still opens. Below 1024 px "Result" (status symbol and text, the
+// status word in the name) stands before "Add child" and opens the drawer of the result, only when WorkspaceLayout
+// passes `onOpenResult` (TechSpec 2.19); it needs no server and stays active while read-only or stopped.
 
 /** Place of the node among its siblings; null for the root. */
 export type NodeHeaderMove = { canMoveUp: boolean; canMoveDown: boolean; onMove: (direction: "up" | "down") => void };
@@ -52,8 +50,6 @@ export function NodeHeader(props: {
   move: NodeHeaderMove | null;
   /** Opens UI-007; null for the root, which cannot be deleted. */
   onDelete: (() => void) | null;
-  /** A text button next to the title, or nothing. */
-  titleAction?: ReactNode;
   /** The plan is read-only (or Ramifold has stopped): every action is disabled. */
   readOnly?: boolean;
   /** Opens the drawer of the result (below 1024 px); without it there is no "Result". */
@@ -61,7 +57,7 @@ export function NodeHeader(props: {
   /** Status of the saved result for the symbol of "Result". */
   resultStatus?: TreeNodeDto["resultStatus"];
 }) {
-  const { number, title, objective, onRename, onEditObjective, onAddChild, move, onDelete, titleAction, readOnly = false } = props;
+  const { number, title, objective, onRename, onEditObjective, onAddChild, move, onDelete, readOnly = false } = props;
   const { onOpenResult, resultStatus = "open" } = props;
   const fullTitle = number === null ? title : `${number} ${title}`;
   const onAction = (key: NodeMenuKey) => {
@@ -74,13 +70,10 @@ export function NodeHeader(props: {
   return (
     <header className="node-header">
       <div className="node-header__main">
-        <div className="node-header__title-row">
-          <h1 className="node-header__title" title={fullTitle}>
-            {number !== null && <span className="node-header__number">{number} </span>}
-            {title}
-          </h1>
-          {titleAction}
-        </div>
+        <h1 className="node-header__title" title={fullTitle}>
+          {number !== null && <span className="node-header__number">{number} </span>}
+          {title}
+        </h1>
         <ObjectiveSection objective={objective} />
       </div>
       <div className="node-header__actions">

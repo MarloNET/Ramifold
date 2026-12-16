@@ -80,4 +80,17 @@ export async function nodeAction(page: Page, name: string) {
   return nodeMenuItem(page, name);
 }
 
+/** The dialog UI-005 "Suggested sub-items for <Nr> <Titel>" (TechSpec 2.9). */
+export const suggestionsDialog = (page: Page) => page.getByRole("dialog", { name: /^Suggested sub-items for / });
+
+/** "Add selected (n)" of UI-005, also while it reads "Adding…". */
+export const addSelectedButton = (page: Page) => suggestionsDialog(page).getByRole("button", { name: /^(Add selected \(\d+\)|Adding…)$/ });
+
+/** Selects only suggestion `n` in UI-005 and adds it. */
+export async function addOnlySuggestion(page: Page, n: number) {
+  const checkboxes = suggestionsDialog(page).getByRole("checkbox", { name: /^Select suggestion \d+$/ });
+  for (const [i, checkbox] of (await checkboxes.all()).entries()) await checkbox.setChecked(i + 1 === n);
+  await addSelectedButton(page).click();
+}
+
 export { expect };
