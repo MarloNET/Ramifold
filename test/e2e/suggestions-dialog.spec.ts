@@ -50,6 +50,8 @@ async function openDialog(page: Page, projectDir: string) {
   const consent = page.waitForResponse((response) => response.url().endsWith("/api/consent"));
   await page.goto(`/plans/${PLAN}`);
   await consent;
+  // Below 1024 px the tree starts closed (TechSpec 2.19).
+  if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: "Show plan" }).click();
   await page.getByRole("row", { name: "2 Retrieval, No result yet", exact: true, includeHidden: true }).click();
   await page.getByRole("button", { name: "Suggest sub-items" }).click();
   await expect(cards(page)).toHaveCount(4);
