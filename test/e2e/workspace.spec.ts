@@ -1,9 +1,8 @@
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // Opening a plan and reading its tree: UI-001 (open, error) and UI-003 (loading, tree rows, tooltip, keyboard,
 // header, page title, plan column below 1024 px). docs/ux/screens/UI-001-project-list/screen.md,
@@ -49,13 +48,6 @@ async function seedPlans(projectFolder: string) {
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
-
-async function expectNoAxeViolations(page: Page, screen: "UI-001" | "UI-003" | "UI-003.loading") {
-  // The h1 of UI-003 is the node header "<number> <title>" (NodeHeader); only while the plan loads there is none yet.
-  const builder = new AxeBuilder({ page });
-  const axe = await (screen === "UI-003.loading" ? builder.disableRules(["page-has-heading-one"]) : builder).analyze();
-  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
-}
 
 async function openRag(page: Page) {
   await page.goto("/");
@@ -111,7 +103,7 @@ test.describe("AC-REQ-006-02", () => {
     await page.goto("/");
     await expect(page.getByText("No project in this folder yet.")).toBeVisible();
     await expect(page.getByRole("button", { name: "New project" })).toBeVisible();
-    await expectNoAxeViolations(page, "UI-001");
+    await expectNoAxeViolations(page);
   });
 });
 
@@ -139,7 +131,7 @@ async function expectListError(page: Page) {
   await expect(banner.locator('[data-icon="error"]')).toHaveCount(1);
   await expect(page.getByText("Loading projects…")).toHaveCount(0);
   await expect(page.getByRole("table")).toHaveCount(0);
-  await expectNoAxeViolations(page, "UI-001");
+  await expectNoAxeViolations(page);
 }
 
 test("UI-001.loading (DER-19-08): Loading projects… without axe violations", async ({ page }) => {
@@ -152,7 +144,7 @@ test("UI-001.loading (DER-19-08): Loading projects… without axe violations", a
   await page.goto("/");
   await expect(page.getByText("Loading projects…")).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
-  await expectNoAxeViolations(page, "UI-001");
+  await expectNoAxeViolations(page);
   release();
   await expect(page.getByRole("table")).toBeVisible();
 });
@@ -175,7 +167,14 @@ test("UI-003.loading (DER-19-02): Loading plan… in the tree, node area empty; 
   await expect(page.locator("[data-icon]").filter({ visible: true })).toHaveCount(3);
   await expect(page.getByRole("main")).toBeEmpty();
   await expect(tree(page)).toHaveCount(0);
-  await expectNoAxeViolations(page, "UI-003.loading");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expectNoAxeViolations(page);
+  // Below 1024 px the tree area with "Loading plan…" is closed; the h1 stays (#434).
+  await page.setViewportSize({ width: 800, height: 700 });
+  await expect(plan.getByText("Loading plan…")).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expectNoAxeViolations(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   release();
   await expect(plan.getByText("Loading plan…")).toHaveCount(0);
@@ -266,7 +265,7 @@ test("UI-003.default tree rows (AC-REQ-007-01, DER-19-03): number, title, status
 
   // Symbols are no focus points of their own.
   await expect(tree(page).locator("svg[focusable='false'][aria-hidden='true']")).toHaveCount(7);
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page);
 });
 
 test.describe("UI-003 tree with a German browser language (REQ-068)", () => {
@@ -299,7 +298,7 @@ test("UI-003 status mark tooltip (DER-19-04): one tooltip, status word or full t
   await expect(tooltip).toHaveCount(1);
   await expect(tooltip).toHaveText("Concept");
   await expect(tooltip).toHaveAttribute("aria-hidden", "true");
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page);
 
   // It stays while the row has the focus.
   await page.waitForTimeout(1000);
@@ -440,7 +439,7 @@ test("UI-003 keyboard (DER-19-05): one tab stop, arrows, Home/End, Enter opens t
   // Mouse click opens a node too.
   await chunking.click();
   await expect(chunking).toHaveAttribute("aria-selected", "true");
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page);
 });
 
 test("UI-003 header and page title (DER-19-06): breadcrumbs with one separator, Data notice, Simulated AI", async ({
@@ -468,7 +467,7 @@ test("UI-003 header and page title (DER-19-06): breadcrumbs with one separator, 
   await expect(header.getByRole("link", { name: "Data notice" })).toBeVisible();
   await expect(header.getByText("Simulated AI")).toBeVisible();
   await expect(header.locator('[data-icon="simulated-ai"]')).toHaveCount(1);
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page);
 
   // "Projects" leads to UI-001.
   await breadcrumb.getByRole("link", { name: "Projects" }).click();
@@ -517,7 +516,7 @@ test.describe("UI-003 below 1024 px (DER-19-07)", () => {
     await expect(tree(page).locator(":focus")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await expectNoAxeViolations(page, "UI-003");
+    await expectNoAxeViolations(page);
 
     await show.click();
     const toggle = page.getByRole("button", { name: /^Hide plan/ });
@@ -529,7 +528,7 @@ test.describe("UI-003 below 1024 px (DER-19-07)", () => {
     const treeBox = (await tree(page).boundingBox())!;
     const mainBox = (await page.getByRole("main").boundingBox())!;
     expect(treeBox.y + treeBox.height).toBeLessThanOrEqual(mainBox.y + 0.5);
-    await expectNoAxeViolations(page, "UI-003");
+    await expectNoAxeViolations(page);
 
     // Changing the node keeps the state.
     await treeRow(page, "2 Retrieval, Concept").click();
