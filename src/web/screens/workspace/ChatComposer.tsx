@@ -53,6 +53,8 @@ export function ChatComposer(props: {
   /** Number and title of the node for the title of UI-008. */
   nodeNumber: string | null;
   nodeTitle: string;
+  /** After the checks and the data notice, immediately before the `POST` (TechSpec 2.6): the end banners of the node go. */
+  onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** After `202`: the request runs, the question is saved. */
   onSent: () => void;
   /** After `202` of "Suggest sub-items": the request runs, the earlier suggestions of the node are gone. */
@@ -67,7 +69,7 @@ export function ChatComposer(props: {
   /** Banners of the chat column above the row of actions (K-02). */
   banners?: ReactNode;
 }) {
-  const { api, planId, nodeId, nodeNumber, nodeTitle, onSent, onSuggested, suggestionCount, suggestionsOpen, onShowSuggestions } = props;
+  const { api, planId, nodeId, nodeNumber, nodeTitle, onOwnRequestSubmitting, onSent, onSuggested, suggestionCount, suggestionsOpen, onShowSuggestions } = props;
   const serverDown = useServerDown();
   const readOnly = (props.readOnly ?? false) || serverDown;
   const key = chatInputKey(planId, nodeId);
@@ -78,7 +80,6 @@ export function ChatComposer(props: {
   const rejection = usePlanViewState((s) =>
     s.aiRequestRejection?.nodeId === nodeId && s.aiRequestRejection.place === "composer" ? s.aiRequestRejection.rejection : null,
   );
-  const setRejection = (next: AiRequestRejection | null) => planViewStore.aiRequestRejected(planId, nodeId, "composer", next);
   const aiRunning = useWindowState((s) => s.aiRequest !== null);
   // Guards against a second request before the answer to the first (double click, Enter twice).
   const sendingRef = useRef(false);
@@ -100,13 +101,14 @@ export function ChatComposer(props: {
 
   const send = async (confirmed = consentConfirmed !== false) => {
     const message = inputStore.get(key);
-    if (message.trim() === "" || sendingRef.current || readOnly || rejectedByRunningRequest("message")) return;
+    if (message.trim() === "" || sendingRef.current || readOnly || rejectedByRunningRequest(planId, nodeId, "message")) return;
     if (!confirmed) {
       setDataNotice("send");
       return;
     }
     sendingRef.current = true;
     windowStore.setSaveFailure(null);
+    onOwnRequestSubmitting(planId, nodeId);
     try {
       const { requestId } = await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/messages`, sendChatMessageResponseSchema, { text: message });
       // Only what was sent is removed; text typed meanwhile stays.
@@ -114,61 +116,39 @@ export function ChatComposer(props: {
       onSent();
       windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId });
     } catch (error) {
-      setRejection(aiRequestRejectionOf(error, "message"));
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
         setDataNotice("send");
       }
-      saveFailed(error);
+      chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;
     }
   };
 
   const suggest = async (confirmed = consentConfirmed !== false) => {
-    if (sendingRef.current || readOnly || rejectedByRunningRequest("request")) return;
+    if (sendingRef.current || readOnly || rejectedByRunningRequest(planId, nodeId, "request")) return;
     if (!confirmed) {
       setDataNotice("suggest");
       return;
     }
     sendingRef.current = true;
     windowStore.setSaveFailure(null);
+    onOwnRequestSubmitting(planId, nodeId);
     try {
       const { requestId } = await api.post(`/api/plans/${planId}/nodes/${nodeId}/suggestions/request`, requestSuggestionsResponseSchema, {});
       inputStore.deletePrefix(suggestionCardsPrefix(planId, nodeId));
       onSuggested();
       windowStore.ownRequestStarted(requestId, { kind: "suggest", planId, nodeId });
     } catch (error) {
-      setRejection(aiRequestRejectionOf(error, "request"));
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
         setDataNotice("suggest");
       }
-      saveFailed(error);
+      chatRequestFailed(planId, nodeId, error, "request");
     } finally {
       sendingRef.current = false;
     }
-  };
-
-  /** MSG-003 while an AI request runs (true: nothing is sent); else the banner of an earlier attempt goes. */
-  const rejectedByRunningRequest = (variant: AiRequestRejection["variant"]) => {
-    const running = windowStore.getState().aiRequest;
-    setRejection(running === null ? null : { variant, nodeNumber: running.nodeNumber, nodeTitle: running.nodeTitle });
-    return running !== null;
-  };
-
-  const saveFailed = (error: unknown) => {
-    const agentCause = agentUnavailableCauseOf(error);
-    if (agentCause !== null) {
-      windowStore.setAgentProblem(agentCause);
-      return;
-    }
-    if (isNodeNotFound(error)) {
-      planViewStore.nodeGone(planId, nodeId);
-      return;
-    }
-    const cause = saveFailureCauseOf(error);
-    if (cause !== null) windowStore.setSaveFailure({ planId, nodeId, cause });
   };
 
   return (
@@ -248,7 +228,7 @@ export function isConsentRequired(error: unknown): boolean {
 
 const agentUnavailableDetailsSchema = z.object({ cause: z.enum(AGENT_UNAVAILABLE_CAUSES) });
 
-/** The cause of `409 agent_unavailable` (TechSpec 2.0, 2.6); null for every other answer. Also used by ChatSection. */
+/** The cause of `409 agent_unavailable` (TechSpec 2.0, 2.6); null for every other answer. Also used by SummarizeAction. */
 export function agentUnavailableCauseOf(error: unknown): AgentUnavailableCause | null {
   if (!(error instanceof ApiError) || error.body?.error.code !== "agent_unavailable") return null;
   return agentUnavailableDetailsSchema.safeParse(error.body.error.details).data?.cause ?? null;
@@ -259,4 +239,31 @@ export function aiRequestRejectionOf(error: unknown, variant: AiRequestRejection
   if (!(error instanceof ApiError) || error.body?.error.code !== "ai_request_running") return null;
   const running = aiRequestInfoSchema.pick({ nodeNumber: true, nodeTitle: true }).safeParse(error.body.error.details);
   return running.success ? { variant, ...running.data } : null;
+}
+
+/**
+ * MSG-003 while an AI request runs (true: nothing is sent); else the banner of an earlier attempt goes. Also used by
+ * "Send again" in ChatSection.
+ */
+export function rejectedByRunningRequest(planId: string, nodeId: string, variant: AiRequestRejection["variant"]): boolean {
+  const running = windowStore.getState().aiRequest;
+  const rejection = running === null ? null : { variant, nodeNumber: running.nodeNumber, nodeTitle: running.nodeTitle };
+  planViewStore.aiRequestRejected(planId, nodeId, "composer", rejection);
+  return running !== null;
+}
+
+/** The banner of a failed `POST` of the chat column (MSG-001 to MSG-004). Also used by "Send again" in ChatSection. */
+export function chatRequestFailed(planId: string, nodeId: string, error: unknown, variant: AiRequestRejection["variant"]) {
+  planViewStore.aiRequestRejected(planId, nodeId, "composer", aiRequestRejectionOf(error, variant));
+  const agentCause = agentUnavailableCauseOf(error);
+  if (agentCause !== null) {
+    windowStore.setAgentProblem(agentCause);
+    return;
+  }
+  if (isNodeNotFound(error)) {
+    planViewStore.nodeGone(planId, nodeId);
+    return;
+  }
+  const cause = saveFailureCauseOf(error);
+  if (cause !== null) windowStore.setSaveFailure({ planId, nodeId, cause });
 }

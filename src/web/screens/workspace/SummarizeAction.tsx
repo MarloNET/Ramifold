@@ -22,7 +22,8 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // 3. `needsReplaceConfirmation(aiDraft, edit)`, with `edit` read here from the `inputStore` in every view (v0.31,
 //    FIND-047, AL-23; null without an entry): UI-010 with the focus on "Keep my draft"; "Summarize and replace" sends
 //    `replaceConfirmed: true`, "Keep my draft"/ESC send nothing. Otherwise the request starts at once with `false`.
-// 4. `POST …/summary/request`; on `202` the view is told and `windowStore.ownRequestStarted` records the request.
+// 4. `onOwnRequestSubmitting` (end banners, 2.6), then `POST …/summary/request`; on `202` `windowStore.ownRequestStarted`
+//    records the request.
 // 5. `409 consent_required` → UI-009, `409 replace_confirmation_required` → UI-010, as in steps 2 and 3.
 // 6. `409 ai_request_running` → MSG-003; `409 agent_unavailable` → MSG-001 (`windowStore.agentProblem`, like "Send");
 //    `404 node_not_found` from UI-003 → `planViewStore.nodeGone` (MSG-004, N-28); every other error goes
@@ -88,14 +89,12 @@ export function SummarizeAction(props: {
   disabled?: boolean;
   /** Id of the element that explains why the button is disabled. */
   describedBy?: string;
-  /** Immediately before the `POST`, after the checks and dialogs (TechSpec 2.6): the view drops its banners of an earlier attempt. */
-  onOwnRequestSubmitting?: () => void;
-  /** After `202` of the request. */
-  onRequested: () => void;
+  /** Immediately before the `POST`, after the checks and dialogs (TechSpec 2.6): end banners and those of an earlier attempt go. */
+  onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** Any other failure of the request, for the banner of the view (TechSpec 2.10 "Auslösen" step 6). */
   onFailed: (error: unknown) => void;
 }) {
-  const { api, planId, node, aiDraft, view, readOnly, disabled = false, describedBy, onOwnRequestSubmitting, onRequested, onFailed } = props;
+  const { api, planId, node, aiDraft, view, readOnly, disabled = false, describedBy, onOwnRequestSubmitting, onFailed } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const serverDown = useServerDown();
@@ -152,13 +151,12 @@ export function SummarizeAction(props: {
     }
     requestingRef.current = true;
     windowStore.setSaveFailure(null);
-    onOwnRequestSubmitting?.();
+    onOwnRequestSubmitting(planId, node.id);
     const answered = windowStore.ownRequestSending();
     try {
       const { requestId } = await api.post(
         `/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed },
       );
-      onRequested();
       windowStore.ownRequestStarted(requestId, { kind: "summarize", planId, nodeId: node.id });
     } catch (error) {
       const rejection = aiRequestRejectionOf(error, "request");

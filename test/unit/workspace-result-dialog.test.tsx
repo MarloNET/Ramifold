@@ -7,6 +7,7 @@ import type { WorkspaceLayout } from "../../src/web/screens/workspace/WorkspaceL
 import { WorkspaceScreen } from "../../src/web/screens/workspace/WorkspaceScreen";
 import { inputStore, resultEditKey, type ResultEdit } from "../../src/web/state/input-store";
 import { planViewStore } from "../../src/web/state/plan-view-store";
+import { windowStore } from "../../src/web/state/window-store";
 
 // WorkspaceScreen ends `planViewStore.resultDialog` when UI-004 closes (TechSpec 2.5, 2.17 step 5): no stale state stays
 // after "Discard draft" or a save. ResultEditor is replaced only to reach the callbacks that WorkspaceScreen gives it.
@@ -76,5 +77,18 @@ describe("WorkspaceScreen: closing UI-004 ends resultDialog", () => {
     planViewStore.openResultDialog(PLAN, ROOT, "edit");
     editor.onSaved(saved);
     expect(planViewStore.getState().resultDialog).toEqual({ nodeId: ROOT, mode: "edit" });
+  });
+});
+
+describe("WorkspaceScreen.onOwnRequestSubmitting (TechSpec 2.6, F-BAN-01, DER-372-01)", () => {
+  it("drops MSG-016 of the node the request is for and keeps that of another node or plan", () => {
+    const { onOwnRequestSubmitting } = openEditor();
+    const failure = { planId: PLAN, nodeId: CHILD, cause: "usage_limit" as const, reason: null };
+    windowStore.setSummaryFailure(failure);
+    onOwnRequestSubmitting(PLAN, ROOT);
+    onOwnRequestSubmitting("01JPLAN0000000000000000001", CHILD);
+    expect(windowStore.getState().summaryFailure).toEqual(failure);
+    onOwnRequestSubmitting(PLAN, CHILD);
+    expect(windowStore.getState().summaryFailure).toBeNull();
   });
 });

@@ -85,8 +85,8 @@ export function ResultSection(props: {
   onReviewAiDraft: () => void;
   /** `409 ai_draft_gone` from "Review AI draft": the AI draft was discarded in another window. */
   onDraftGone: () => void;
-  /** After `202` of the summary request. */
-  onSummaryRequested: () => void;
+  /** Immediately before the `POST` of "Summarize with AI" (TechSpec 2.6): the end banners of the node go. */
+  onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** "Edit result", so that the focus can return to it when the editor closes (UI-004 "Discard draft"). */
   editResultRef?: Ref<HTMLButtonElement>;
   /** The cause of this window's last failed summary of the node (MSG-016), null without one. */
@@ -109,7 +109,7 @@ export function ResultSection(props: {
     onEditResult,
     onReviewAiDraft,
     onDraftGone,
-    onSummaryRequested,
+    onOwnRequestSubmitting,
     editResultRef,
     summaryFailure = null,
     readOnly = null,
@@ -283,8 +283,10 @@ export function ResultSection(props: {
           readOnly={readOnly}
           disabled={editDisabled}
           describedBy={otherWindow ? lockNoteId : undefined}
-          onOwnRequestSubmitting={() => setSaveFailure(null)}
-          onRequested={onSummaryRequested}
+          onOwnRequestSubmitting={(planId, nodeId) => {
+            setSaveFailure(null);
+            onOwnRequestSubmitting(planId, nodeId);
+          }}
           onFailed={summarizeFailed}
         />
       </div>
