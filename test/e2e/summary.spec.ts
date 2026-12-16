@@ -178,6 +178,7 @@ test("AC-REQ-041-01, AC-REQ-041-02, DER-57-01: the agent gets the fixed plan of 
   await tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true }).click();
   await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
   await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
   await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
   await expect(page.locator(".chat-message")).toHaveCount(2);
 });
@@ -214,12 +215,12 @@ test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft 
   // Discard draft after a change: the question "Discard the draft?", then the draft is removed in the instance.
   await resultField(page).fill("Geändert");
   await page.getByRole("button", { name: "Discard draft" }).click();
-  const question = page.getByRole("dialog", { name: "Discard the draft?" });
+  const question = page.getByRole("alertdialog", { name: "Discard the draft?" });
   await expect(question).toBeVisible();
   await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
   await expectNoAxeViolations(page);
   const discarded = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
-  await question.getByRole("button", { name: "Discard" }).click();
+  await question.getByRole("button", { name: "Discard draft" }).click();
   expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
   await expect(resultField(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
@@ -229,20 +230,22 @@ test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft 
   expect((await again).status()).toBe(202);
 });
 
-test("DER-57-02: Discard draft without a change removes the draft without the question; Save as concept from the AI draft saves with basis ai_draft and its id", async ({
+test("DER-57-02, DER-350-01: Discard draft of an unedited AI draft asks and removes the draft; Save as concept from the AI draft saves with basis ai_draft and its id", async ({
   page,
   project,
 }) => {
   await seed(project.dir);
   await openRetrieval(page);
 
-  // Discard draft unchanged: no question, the draft is removed in the instance and the editor closes.
+  // Discard draft unchanged: its text differs from the saved result, so the question comes (TechSpec v0.31 2.5
+  // "Verwerfen"; until v0.30 without a question); the draft is removed in the instance and the editor closes.
   await summarize(page).click();
   await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
   const discarded = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
   await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
   expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
-  await expect(page.getByRole("dialog", { name: "Discard the draft?" })).toHaveCount(0);
+  await expect(page.getByRole("alertdialog", { name: "Discard the draft?" })).toHaveCount(0);
   await expect(resultField(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
   await expect(page.locator(".result-content")).toContainText(CONCEPT_2);

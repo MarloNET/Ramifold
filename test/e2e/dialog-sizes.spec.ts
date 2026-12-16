@@ -110,10 +110,10 @@ for (const viewport of [
       await page.getByRole("button", { name: "Edit result", exact: true }).click();
       await page.getByRole("textbox", { name: "Result (Markdown)" }).fill("Verworfen");
       await page.getByRole("button", { name: "Discard draft" }).click();
-      const discard = page.getByRole("dialog", { name: "Discard the draft?" });
+      const discard = page.getByRole("alertdialog", { name: "Discard the draft?" });
       await expect(discard.getByRole("button", { name: "Keep editing" })).toBeFocused();
       await expectSize(page, "s");
-      await expectButtonOrder(discard, ["Keep editing", "Discard"]);
+      await expectButtonOrder(discard, ["Keep editing", "Discard draft"]);
       await expectNoAxeViolations(page);
       await page.keyboard.press("Escape");
       await expect(discard).toHaveCount(0);

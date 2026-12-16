@@ -137,19 +137,34 @@ describe("needsReplaceConfirmation (TechSpec 2.5 \"Begriffe\", D-1, AL-09; DER-5
   });
 });
 
-describe("needsDiscardConfirmation (TechSpec 2.5 \"Verwerfen\", 2.17 step 2, REQ-075 rule 4 b)", () => {
-  const saved = { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "Hybrid-Suche", savedAt: "2026-11-24T09:00:00.000Z" };
-  const edit = (text: string): ResultEdit => ({ text, basis: "saved", aiDraftId: null, originalText: saved.content });
-
-  it("with a saved result: true only while the text differs from it", () => {
-    expect(needsDiscardConfirmation(edit("Hybrid-Suche"), saved)).toBe(false);
-    expect(needsDiscardConfirmation(edit("Hybrid-Suche, überarbeitet"), saved)).toBe(true);
-    expect(needsDiscardConfirmation(edit(""), saved)).toBe(true);
+describe("needsDiscardConfirmation (TechSpec 2.5 \"Verwerfen\", 2.17 step 2; DER-350-01, AC-REQ-073-08, REQ-075 rule 4 b)", () => {
+  const saved = { versionId: "V1", status: "concept" as const, content: "A", savedAt: "2026-11-24T09:00:00.000Z" };
+  const edit = (basis: ResultEdit["basis"], text: string, originalText = text): ResultEdit => ({
+    text,
+    basis,
+    aiDraftId: basis === "ai_draft" ? "D1" : null,
+    originalText,
   });
 
-  it("without a saved result: true only for text that is not blank", () => {
-    expect(needsDiscardConfirmation(edit(""), null)).toBe(false);
-    expect(needsDiscardConfirmation(edit("  \n"), null)).toBe(false);
-    expect(needsDiscardConfirmation(edit("Erste Idee"), null)).toBe(true);
+  it("with a saved result: asks exactly when the text differs from the saved content", () => {
+    expect(needsDiscardConfirmation(edit("saved", "Hybrid-Suche, überarbeitet", "A"), saved)).toBe(true);
+    expect(needsDiscardConfirmation(edit("saved", "A"), saved)).toBe(false);
+    // Changed and changed back to the saved text: no question.
+    expect(needsDiscardConfirmation(edit("saved", "A", "A"), saved)).toBe(false);
+    // All text deleted differs from the saved result.
+    expect(needsDiscardConfirmation(edit("saved", "", "A"), saved)).toBe(true);
+    expect(needsDiscardConfirmation(edit("saved", "A ", "A"), saved)).toBe(true);
+  });
+
+  it("an unedited AI draft differs from the saved result and asks; one equal to it does not", () => {
+    expect(needsDiscardConfirmation(edit("ai_draft", "Hybrid-Suche mit BM25"), saved)).toBe(true);
+    expect(needsDiscardConfirmation(edit("ai_draft", "A"), saved)).toBe(false);
+  });
+
+  it("without a saved result: asks exactly when the text is not empty after trimming", () => {
+    expect(needsDiscardConfirmation(edit("empty", ""), null)).toBe(false);
+    expect(needsDiscardConfirmation(edit("empty", "  \n "), null)).toBe(false);
+    expect(needsDiscardConfirmation(edit("empty", "Erste Idee", ""), null)).toBe(true);
+    expect(needsDiscardConfirmation(edit("ai_draft", "Hybrid-Suche mit BM25"), null)).toBe(true);
   });
 });
