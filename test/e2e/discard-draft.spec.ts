@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
 
 // "Discard draft" with the question and the AI draft discarded in all windows (task #351, story #350): TechSpec v0.31
 // 2.5 "Verwerfen", "Verwerfen auf dem Server", "Sperre holen nach Zweck" (`review_ai_draft`), 6 (F-DIS-01, F-DIS-03,
@@ -79,6 +79,24 @@ const draftNotice = (page: Page) => page.locator(".banner").filter({ hasText: "T
 const reviewAiDraft = (page: Page) => draftNotice(page).getByRole("button", { name: "Review AI draft" });
 const draftGoneBanner = (page: Page) => page.locator(".banner-strip").getByRole("status").filter({ hasText: MSG_017 });
 const versionFiles = (projectFolder: string) => fsp.readdir(path.join(projectFolder, ".ramifold", "plans", RAG.planId, "results", RAG.n2));
+
+/** The locked "Discard draft" of the open question does nothing: no request, the question stays; "Keep editing" closes it. */
+async function expectLockedQuestion(page: Page, message: RegExp) {
+  await expect(question(page).getByRole("alert").filter({ hasText: message })).toBeVisible();
+  const confirm = question(page).getByRole("button", { name: "Discard draft" });
+  await expect(confirm).toHaveAttribute("aria-disabled", "true");
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(`${request.method()} ${request.url()}`));
+  await confirm.click({ force: true });
+  await expectNoAxeViolations(page);
+  await expect(question(page)).toBeVisible();
+  await confirm.press("Enter");
+  await expect(question(page)).toBeVisible();
+  expect(requests).toEqual([]);
+  await question(page).getByRole("button", { name: "Keep editing" }).click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(resultField(page)).toHaveValue(EDITED);
+}
 
 async function attachScreenshot(page: Page, state: string) {
   const { width } = page.viewportSize()!;
@@ -284,5 +302,42 @@ test.describe("with a failed Discard draft", () => {
     await expect(treeRow(page, "2 Retrieval, Concept, Draft")).toBeVisible();
     await expect(discardDraft(page)).toHaveAttribute("aria-disabled", "true");
     await expectNoAxeViolations(page);
+  });
+});
+
+test.describe("with the question open when the window gets locked (CR-418-01)", () => {
+  test.use({ expectedConsoleErrors: [/status of 409|ERR_INCOMPLETE_CHUNKED_ENCODING/] });
+
+  test("UI-004.server-down (DER-350-01): the locked Discard draft keeps the question open with MSG-013 and discards nothing", async ({ page, ramifold }) => {
+    await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
+    await editResult(page).click();
+    await resultField(page).fill(EDITED);
+    await discardDraft(page).click();
+    await expect(question(page)).toBeVisible();
+
+    await ramifold.stop();
+    await expectLockedQuestion(page, /^Ramifold is no longer running\./);
+  });
+
+  test("UI-004.read-only (DER-350-01): the locked Discard draft keeps the question open with MSG-005 and discards nothing", async ({ page, project }) => {
+    await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
+    // "Move up" reaches the server only after the question is open; the server then finds the change from outside.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/move", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await (await nodeAction(page, "Move up")).click();
+    await editResult(page).click();
+    await resultField(page).fill(EDITED);
+    await discardDraft(page).click();
+    await expect(question(page)).toBeVisible();
+
+    const file = path.join(project.dir, ".ramifold", "plans", RAG.planId, "nodes", `${RAG.n1}.json`);
+    const node = JSON.parse(await fsp.readFile(file, "utf8")) as Record<string, unknown>;
+    await fsp.writeFile(file, `${JSON.stringify({ ...node, title: "Von Hand" }, null, 2)}\n`);
+    release();
+    await expectLockedQuestion(page, /was changed outside Ramifold/);
   });
 });

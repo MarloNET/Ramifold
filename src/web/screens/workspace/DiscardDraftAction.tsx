@@ -57,9 +57,11 @@ export function DiscardDraftAction(props: {
   const locked = summaryRunning || readOnly !== null || serverDown || disabled;
 
   const discard = async () => {
+    // `aria-disabled` does not stop `onPress`: while locked, the open question stays (UI-003 "Dialoge im Zustand read-only").
+    if (locked) return;
     setConfirm(false);
     const edit = resultEditOf(planId, nodeId);
-    if (edit === null || requestingRef.current || locked) return;
+    if (edit === null || requestingRef.current) return;
     requestingRef.current = true;
     onFailed(null);
     try {
