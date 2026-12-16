@@ -330,6 +330,46 @@ test("UI-003 status mark tooltip (DER-19-04): one tooltip, status word or full t
   await expect(tooltip).toHaveCount(0);
 });
 
+test("UI-003 status mark tooltip (#438, DER-19-04): a click through the tooltip of a row opens the row it covers", async ({ page }) => {
+  await openRag(page);
+  const tooltip = page.getByRole("tooltip", { includeHidden: true });
+  const heading = page.getByRole("heading", { level: 1 });
+  const chunking = treeRow(page, "2.1 Chunking, Fixed plan");
+
+  // Like a person: rest on row 2 until its tooltip shows, then move on to the part of row 2.1 that it covers.
+  await treeRow(page, "2 Retrieval, Concept").hover();
+  await expect(tooltip).toHaveText("Concept");
+  const box = (await tooltip.boundingBox())!;
+  const covered = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const row = (await chunking.boundingBox())!;
+  expect(covered.y).toBeGreaterThan(row.y);
+  expect(covered.y).toBeLessThan(row.y + row.height);
+  await page.mouse.move(covered.x, covered.y, { steps: 10 });
+
+  // Hoverable (WCAG 1.4.13): it stays while the pointer is on it, longer than the delay of the tooltip of row 2.1.
+  await page.waitForTimeout(1000);
+  await expect(tooltip).toHaveText("Concept");
+
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(heading).toHaveText("2.1 Chunking");
+  await expect(chunking).toHaveAttribute("aria-selected", "true");
+
+  // It goes when the pointer left row and tooltip.
+  await expect(tooltip).toHaveText("Concept");
+  await page.mouse.move(900, 600);
+  await expect(tooltip).toHaveCount(0);
+
+  // Esc hides it also with the pointer on it. The opened row now has the keyboard focus and shows its own tooltip.
+  await treeRow(page, "2 Retrieval, Concept").hover();
+  await expect(tooltip).toHaveText("Concept");
+  await page.mouse.move(covered.x, covered.y, { steps: 10 });
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveText("Fixed plan");
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveCount(0);
+});
+
 test("UI-003 keyboard (DER-19-05): one tab stop, arrows, Home/End, Enter opens the node, selection with a bar", async ({
   page,
 }) => {

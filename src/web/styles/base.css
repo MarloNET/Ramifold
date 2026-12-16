@@ -1646,9 +1646,10 @@ code {
   color: var(--status-fixed);
 }
 
-/* Tooltip of a tree row (TreeRowTooltip): directly below the row, without a gap */
+/* Tooltip of a tree row (TreeRowTooltip): directly below the row, without a gap; clicks reach the row it covers */
 .tree-tooltip {
   position: fixed;
+  pointer-events: none;
   z-index: 20;
   max-width: 320px;
   padding: 4px 8px;
