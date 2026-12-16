@@ -3,10 +3,10 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { addOnlySuggestion, addSelectedButton, expect, ramifoldTest, suggestionsDialog as panel } from "./fixtures";
 
-// Accepting all suggestions at once and several in order (task #127, story #55): UI-005 "Accept all" with its check of
-// all titles, its validation and empty state; accepting one card leaves the others open.
+// Adding all suggestions at once (task #127, story #55; dialog since #359): UI-005 "Add selected" with all cards
+// selected, its check of the titles, its validation and empty state; adding one card leaves the others open.
 // docs/ux/screens/UI-005-suggestions/screen.md; TechSpec 2.9. AC-REQ-039-01, AC-REQ-039-02, DER-55-01, DER-55-02.
 
 /** fake-claude answers every suggestion request with `suggestions` (scenario file of the instance). */
@@ -58,16 +58,16 @@ async function seed(projectFolder: string) {
 }
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
-const panel = (page: Page) => page.getByRole("region", { name: "Suggested sub-items" });
 const cards = (page: Page) => panel(page).getByRole("group");
 const card = (page: Page, n: number) => panel(page).getByRole("group", { name: `Suggestion ${n}`, exact: true });
 const titleField = (page: Page, n: number) => card(page, n).getByRole("textbox", { name: "Title (required)" });
-const acceptButton = (page: Page, n: number) => card(page, n).getByRole("button", { name: /^(Accept|Accepting…)$/ });
-const acceptAllButton = (page: Page) => panel(page).getByRole("button", { name: /^(Accept all|Accepting…)$/ });
+/** `includeHidden`: behind the open dialog UI-005 the tree is inert. */
+const treeRow = (page: Page, name: string | RegExp) => page.getByRole("row", { name, exact: true, includeHidden: true });
 const discardAllButton = (page: Page) => panel(page).getByRole("button", { name: "Discard all" });
 const status = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
-const treeRows = (page: Page) => tree(page).getByRole("row").allTextContents();
-const fixTitles = "Fix the titles marked above to accept all.";
+/** `includeHidden`: behind the open dialog UI-005 the tree is inert. */
+const treeRows = (page: Page) => page.getByRole("row", { includeHidden: true }).allTextContents();
+const fixTitles = "Fix the titles marked above to add the selection.";
 
 async function expectNoAxeViolations(page: Page) {
   const axe = await new AxeBuilder({ page }).analyze();
@@ -110,7 +110,7 @@ test("AC-REQ-039-01: with child 2.1, accepting all of A, B, C creates 2.2 A, 2.3
   await openSuggestions(page);
   const accepts = recordAccepts(page);
 
-  await acceptAllButton(page).click();
+  await addSelectedButton(page).click();
 
   await expect(panel(page)).toHaveCount(0);
   const rows = await treeRows(page);
@@ -133,18 +133,17 @@ test("AC-REQ-039-02: accepting only B creates only 2.2 B; A and C stay open sugg
   await seed(project.dir);
   await openSuggestions(page);
 
-  await acceptButton(page, 2).click();
+  await addOnlySuggestion(page, 2);
 
-  await expect(status(page, "Added 2.2 B Hybrid-Suche")).toBeVisible();
-  await expect(tree(page).getByRole("row", { name: "2.2 B Hybrid-Suche, No result yet", exact: true })).toBeVisible();
-  await expect(tree(page).getByRole("row", { name: /A Chunking|C Caching/ })).toHaveCount(0);
+  await expect(treeRow(page, "2.2 B Hybrid-Suche, No result yet")).toBeVisible();
+  await expect(treeRow(page, /A Chunking|C Caching/)).toHaveCount(0);
   await expect(cards(page)).toHaveCount(2);
   await expect(titleField(page, 1)).toHaveValue("A Chunking");
   await expect(titleField(page, 2)).toHaveValue("C Caching");
   await expect(panel(page)).toContainText("2 suggestions from the AI.");
 });
 
-test("DER-55-01 (UI-005 Aktionen, validation): with an invalid title Accept all accepts nothing, focuses the first invalid field and shows the message", async ({
+test("DER-55-01 (UI-005 Aktionen, validation): with an invalid title Add selected accepts nothing, focuses the first invalid field and shows the message", async ({
   page,
   project,
 }) => {
@@ -155,7 +154,7 @@ test("DER-55-01 (UI-005 Aktionen, validation): with an invalid title Accept all 
 
   await titleField(page, 2).fill("   ");
   await titleField(page, 3).fill("x".repeat(201));
-  await acceptAllButton(page).click();
+  await addSelectedButton(page).click();
 
   await expect(panel(page).getByRole("alert").filter({ hasText: fixTitles })).toBeVisible();
   await expect(titleField(page, 2)).toBeFocused();
@@ -169,10 +168,10 @@ test("DER-55-01 (UI-005 Aktionen, validation): with an invalid title Accept all 
   expect(await treeRows(page)).toEqual(rowsBefore);
   await expectNoAxeViolations(page);
 
-  // Fixed titles: all are accepted, the message and the errors are gone with the panel.
+  // Fixed titles: all are accepted, the message and the errors are gone with the dialog.
   await titleField(page, 2).fill("B Hybrid-Suche");
   await titleField(page, 3).fill("x".repeat(200));
-  await acceptAllButton(page).click();
+  await addSelectedButton(page).click();
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByText(fixTitles)).toHaveCount(0);
   await expect(tree(page).getByRole("row", { name: `2.4 ${"x".repeat(200)}, No result yet`, exact: true })).toBeVisible();
@@ -204,7 +203,7 @@ test.describe("DER-55-01 (UI-005 Aktionen, validation): a 422 of the server", ()
       }),
     );
 
-    await acceptAllButton(page).click();
+    await addSelectedButton(page).click();
 
     await expect(panel(page).getByRole("alert").filter({ hasText: fixTitles })).toBeVisible();
     await expect(titleField(page, 2)).toBeFocused();
@@ -216,13 +215,13 @@ test.describe("DER-55-01 (UI-005 Aktionen, validation): a 422 of the server", ()
   });
 });
 
-test("DER-55-02 (UI-005 Aktionen, disabled, empty): Accept all is the primary button; it creates all nodes in order as last children, the panel closes with the toast No suggestions left", async ({
+test("DER-55-02 (UI-005 Aktionen, disabled, empty): Add selected is the primary button; with all cards it creates all nodes in order as last children, the dialog closes with the toast No suggestions left", async ({
   page,
   project,
 }) => {
   await seed(project.dir);
   await openSuggestions(page);
-  await expect(acceptAllButton(page)).toHaveClass(/button--primary/);
+  await expect(addSelectedButton(page)).toHaveClass(/button--primary/);
   await expectNoAxeViolations(page);
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -233,13 +232,12 @@ test("DER-55-02 (UI-005 Aktionen, disabled, empty): Accept all is the primary bu
   const accepts = recordAccepts(page);
   await titleField(page, 1).fill("A Chunking-Strategie");
 
-  await acceptAllButton(page).click();
-  // While the server answers: "Accepting…" and the buttons of the panel are disabled.
-  await expect(acceptAllButton(page)).toHaveText("Accepting…");
-  await expect(acceptAllButton(page)).toHaveAttribute("aria-busy", "true");
+  await addSelectedButton(page).click();
+  // While the server answers: "Adding…" and the buttons of the dialog are disabled.
+  await expect(addSelectedButton(page)).toHaveText("Adding…");
+  await expect(addSelectedButton(page)).toHaveAttribute("aria-busy", "true");
   await expect(discardAllButton(page)).toHaveAttribute("aria-disabled", "true");
-  for (const n of [1, 2, 3]) await expect(acceptButton(page, n)).toHaveAttribute("aria-disabled", "true");
-  await acceptAllButton(page).click({ force: true });
+  await addSelectedButton(page).click({ force: true });
   expect(accepts).toHaveLength(1);
   release();
 

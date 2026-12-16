@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { z } from "zod";
 import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema } from "../../../shared/api-schemas";
 import { AGENT_UNAVAILABLE_CAUSES, type AgentUnavailableCause } from "../../../shared/codes";
@@ -22,8 +22,9 @@ import { ContextPanel } from "./ContextPanel";
 // UI-009 opens and the message is sent after "Continue" (also after `409 consent_required`); on `202` the field is
 // emptied. On every error the text stays in the field. "Suggest sub-items" (TechSpec 2.9, 2.11) needs no text: the
 // same data notice first, then POST …/suggestions/request; on `202` the card inputs of the node are deleted without a
-// question (KL-05). "Show context" opens the side panel UI-008 (ContextPanel); it loads the context anew on every
-// opening. A failed write of "Send" or "Suggest sub-items" (`500 save_failed`, an unexpected error) shows MSG-002 above
+// question (KL-05). While the node has open suggestions, "Show suggestions (n)" between "Suggest sub-items" and "Show
+// context" opens UI-005; when UI-005 closes, the focus goes there, or to "Suggest sub-items" if none is left.
+// "Show context" opens the side panel UI-008 (ContextPanel); it loads the context anew on every opening. A failed write of "Send" or "Suggest sub-items" (`500 save_failed`, an unexpected error) shows MSG-002 above
 // the node head (`windowStore.saveFailure`, TechSpec 2.0); the text stays, and sending again is the retry. While the
 // plan is read-only (TechSpec 2.12) "Send" and "Suggest sub-items" are `aria-disabled` and do nothing; the text stays in
 // the field to copy, and "Show context" stays usable. server-down (TechSpec 2.2): "Send", "Suggest sub-items" and "Show
@@ -39,8 +40,8 @@ import { ContextPanel } from "./ContextPanel";
 // action of the node or another node.
 // Banner slot of the chat column (TechSpec 2.19 "Aufbau", K-02): MSG-003 and the banners of the chat actions that
 // WorkspaceScreen passes as `banners` (MSG-002, MSG-009, MSG-015, banner of MSG-007) stand directly above the row
-// "Suggest sub-items" / "Show context", which stands above the field (CSS grid); the tab order stays Message, Suggest
-// sub-items, Show context, Send.
+// "Suggest sub-items" / "Show suggestions (n)" / "Show context", which stands above the field (CSS grid); the tab order
+// stays Message, Suggest sub-items, Show suggestions (n), Show context, Send.
 
 /** The AI action that waits for the data notice (TechSpec 2.11: the window remembers it). */
 type PendingAction = "send" | "suggest";
@@ -58,12 +59,17 @@ export function ChatComposer(props: {
   onSent: () => void;
   /** After `202` of "Suggest sub-items": the request runs, the earlier suggestions of the node are gone. */
   onSuggested: () => void;
+  /** Number of open suggestions of the node; "Show suggestions (n)" shows only with at least one. */
+  suggestionCount: number;
+  /** The dialog UI-005 is open. */
+  suggestionsOpen: boolean;
+  onShowSuggestions: () => void;
   /** The plan is read-only: "Send" and "Suggest sub-items" are disabled. */
   readOnly?: boolean;
   /** Banners of the chat column above the row of actions (K-02). */
   banners?: ReactNode;
 }) {
-  const { api, planId, nodeId, nodeNumber, nodeTitle, onOwnRequestSubmitting, onSent, onSuggested } = props;
+  const { api, planId, nodeId, nodeNumber, nodeTitle, onOwnRequestSubmitting, onSent, onSuggested, suggestionCount, suggestionsOpen, onShowSuggestions } = props;
   const serverDown = useServerDown();
   const readOnly = (props.readOnly ?? false) || serverDown;
   const key = chatInputKey(planId, nodeId);
@@ -81,6 +87,15 @@ export function ChatComposer(props: {
   const fieldId = useId();
   const hintId = useId();
   const empty = text.trim() === "";
+
+  // React Aria returns the focus to the element focused before the dialog; that can be another one or be gone (UI-005).
+  const suggestRef = useRef<HTMLButtonElement>(null);
+  const showSuggestionsRef = useRef<HTMLButtonElement>(null);
+  const suggestionsWereOpen = useRef(false);
+  useEffect(() => {
+    if (suggestionsWereOpen.current && !suggestionsOpen) (showSuggestionsRef.current ?? suggestRef.current)?.focus();
+    suggestionsWereOpen.current = suggestionsOpen;
+  }, [suggestionsOpen]);
 
   const update = (value: string) => inputStore.set(key, value);
 
@@ -156,10 +171,15 @@ export function ChatComposer(props: {
         }}
       />
       <div className="chat-composer__tools">
-        <button type="button" className="button" aria-disabled={readOnly || aiRunning || undefined} onClick={() => void suggest()}>
+        <button ref={suggestRef} type="button" className="button" aria-disabled={readOnly || aiRunning || undefined} onClick={() => void suggest()}>
           <Icon name="suggest" />
           {messages["UI-003.suggestSubItems"]}
         </button>
+        {suggestionCount > 0 && (
+          <button ref={showSuggestionsRef} type="button" className="button" onClick={onShowSuggestions}>
+            {messages["UI-005.showSuggestions"](suggestionCount)}
+          </button>
+        )}
         <button type="button" className="button" aria-disabled={serverDown || undefined} onClick={() => !serverDown && setContextOpen(true)}>
           <Icon name="show-context" />
           {messages["UI-003.showContext"]}

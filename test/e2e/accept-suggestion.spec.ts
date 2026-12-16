@@ -3,10 +3,10 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page, Route } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { addOnlySuggestion, addSelectedButton, expect, ramifoldTest, suggestionsDialog as panel } from "./fixtures";
 
-// Changing a suggestion and accepting it as a node (task #126, story #54): UI-005 success, validation, disabled, empty
-// and the banners MSG-002 and MSG-005 of "Accept". docs/ux/screens/UI-005-suggestions/screen.md; TechSpec 2.9.
+// Changing a suggestion and adding only it as a node (task #126, story #54; dialog since #359): UI-005 success,
+// validation, disabled, empty and the banners MSG-002 and MSG-005 of "Add selected". docs/ux/screens/UI-005-suggestions/screen.md; TechSpec 2.9.
 // AC-REQ-038-01, AC-REQ-038-02, DER-54-01 to DER-54-05.
 
 /** fake-claude answers every suggestion request with `suggestions` (scenario file of the instance). */
@@ -60,14 +60,17 @@ async function seed(projectFolder: string) {
 
 const nodesDir = (projectDir: string) => path.join(projectDir, ".ramifold", "plans", RAG.planId, "nodes");
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
-const panel = (page: Page) => page.getByRole("region", { name: "Suggested sub-items" });
 const cards = (page: Page) => panel(page).getByRole("group");
 const card = (page: Page, n: number) => panel(page).getByRole("group", { name: `Suggestion ${n}`, exact: true });
 const titleField = (page: Page, n: number) => card(page, n).getByRole("textbox", { name: "Title (required)" });
 const objectiveField = (page: Page, n: number) => card(page, n).getByRole("textbox", { name: "Objective" });
-const acceptButton = (page: Page, n: number) => card(page, n).getByRole("button", { name: /^(Accept|Accepting…)$/ });
-const status = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
-const treeRows = (page: Page) => tree(page).getByRole("row").allTextContents();
+const closeButton = (page: Page) => panel(page).locator(".modal-dialog__foot").getByRole("button", { name: "Close" });
+/** `includeHidden`: behind the open dialog UI-005 the tree is inert. */
+const treeRow = (page: Page, name: string | RegExp) => page.getByRole("row", { name, exact: true, includeHidden: true });
+/** The toast; behind the open dialog it is visible but inert. */
+const toast = (page: Page, text: string) => page.locator(".toast").filter({ hasText: text });
+/** `includeHidden`: behind the open dialog UI-005 the tree is inert. */
+const treeRows = (page: Page) => page.getByRole("row", { includeHidden: true }).allTextContents();
 
 async function expectNoAxeViolations(page: Page) {
   const axe = await new AxeBuilder({ page }).analyze();
@@ -111,18 +114,21 @@ test("AC-REQ-038-01, DER-54-01 (UI-005.success): the changed suggestion becomes 
 
   await titleField(page, 1).fill("Chunking-Strategie");
   await objectiveField(page, 1).fill("Chunk-Größe und Überlappung festlegen.");
-  await acceptButton(page, 1).click();
+  await addOnlySuggestion(page, 1);
 
-  await expect(status(page, "Added 2.3 Chunking-Strategie")).toBeVisible();
-  await expect(tree(page).getByRole("row", { name: "2.3 Chunking-Strategie, No result yet", exact: true })).toBeVisible();
+  await expect(toast(page, "Added 1 sub-items")).toBeVisible();
+  // The dialog stays open and announces the message itself.
+  await expect(panel(page).getByRole("status")).toHaveText("Added 1 sub-items");
+  await expect(treeRow(page, "2.3 Chunking-Strategie, No result yet")).toBeVisible();
   // The card is gone; the next card is now the first and has the focus.
   await expect(cards(page)).toHaveCount(2);
   await expect(titleField(page, 1)).toHaveValue("Hybrid-Suche");
   await expect(titleField(page, 1)).toBeFocused();
   await expect(panel(page)).toContainText("2 suggestions from the AI.");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
   expect(accepts).toHaveLength(1);
   await expectNoAxeViolations(page);
+  await closeButton(page).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
 
   // The new node: changed objective, no result, empty chat.
   await tree(page).getByRole("row", { name: "2.3 Chunking-Strategie, No result yet", exact: true }).click();
@@ -142,7 +148,7 @@ test("AC-REQ-038-02, DER-54-02 (UI-005.validation): an empty or too long title s
   const rowsBefore = await treeRows(page);
 
   await titleField(page, 1).fill("   ");
-  await acceptButton(page, 1).click();
+  await addOnlySuggestion(page, 1);
   const error = card(page, 1).getByRole("alert");
   await expect(error).toHaveText("A title is required.");
   await expect(error.locator("[data-icon]")).toHaveAttribute("data-icon", "error");
@@ -152,7 +158,7 @@ test("AC-REQ-038-02, DER-54-02 (UI-005.validation): an empty or too long title s
 
   await titleField(page, 1).fill("x".repeat(201));
   await objectiveField(page, 1).fill("o".repeat(5000));
-  await acceptButton(page, 1).click();
+  await addOnlySuggestion(page, 1);
   await expect(error).toHaveText("The title can be at most 200 characters.");
 
   expect(accepts).toEqual([]);
@@ -161,12 +167,12 @@ test("AC-REQ-038-02, DER-54-02 (UI-005.validation): an empty or too long title s
 
   // Exactly 200 characters and a long objective are accepted.
   await titleField(page, 1).fill("x".repeat(200));
-  await acceptButton(page, 1).click();
+  await addOnlySuggestion(page, 1);
   await expect(cards(page)).toHaveCount(2);
   await expect(card(page, 1).getByRole("alert")).toHaveCount(0);
 });
 
-test("DER-54-03 (UI-005.disabled): while the server answers, the button shows Accepting… and the buttons of the panel are disabled", async ({
+test("DER-54-03 (UI-005.disabled): while the server answers, the button shows Adding…, the buttons of the dialog are disabled and it does not close", async ({
   page,
   project,
 }) => {
@@ -180,20 +186,29 @@ test("DER-54-03 (UI-005.disabled): while the server answers, the button shows Ac
   });
   const accepts = recordAccepts(page);
 
-  await acceptButton(page, 1).click();
-  await expect(acceptButton(page, 1)).toHaveText("Accepting…");
-  await expect(acceptButton(page, 1)).toHaveAttribute("aria-busy", "true");
-  for (const n of [1, 2, 3]) await expect(acceptButton(page, n)).toHaveAttribute("aria-disabled", "true");
+  await addOnlySuggestion(page, 1);
+  await expect(addSelectedButton(page)).toHaveText("Adding…");
+  await expect(addSelectedButton(page)).toHaveAttribute("aria-busy", "true");
+  for (const button of [addSelectedButton(page), closeButton(page), panel(page).getByRole("button", { name: "Discard all" })]) {
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+  }
+  for (const button of await panel(page).getByRole("button", { name: "Discard", exact: true }).all()) await expect(button).toHaveAttribute("aria-disabled", "true");
   await expectNoAxeViolations(page);
   // A second click while it runs sends nothing (forced: Playwright waits for aria-disabled buttons).
-  await acceptButton(page, 2).click({ force: true });
+  await addSelectedButton(page).click({ force: true });
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeVisible();
   expect(accepts).toHaveLength(1);
 
   release();
-  await expect(status(page, "Added 2.3 Chunking")).toBeVisible();
+  await expect(toast(page, "Added 1 sub-items")).toBeVisible();
   await expect(cards(page)).toHaveCount(2);
-  await expect(acceptButton(page, 1)).toHaveText("Accept");
-  await expect(acceptButton(page, 1)).not.toHaveAttribute("aria-disabled");
+  // The cards left open are not selected: nothing to add until one is.
+  await expect(addSelectedButton(page)).toHaveText("Add selected (0)");
+  await expect(addSelectedButton(page)).toHaveAttribute("aria-disabled", "true");
+  await panel(page).getByRole("checkbox", { name: "Select all" }).check();
+  await expect(addSelectedButton(page)).toHaveText("Add selected (2)");
+  await expect(addSelectedButton(page)).not.toHaveAttribute("aria-disabled");
 });
 
 test.describe("DER-54-04 (UI-005 Aktionen): failed save and change from outside", () => {
@@ -212,7 +227,7 @@ test.describe("DER-54-04 (UI-005 Aktionen): failed save and change from outside"
 
     await fsp.chmod(nodesDir(project.dir), 0o555);
     try {
-      await acceptButton(page, 1).click();
+      await addOnlySuggestion(page, 1);
       const banner = panel(page).getByRole("alert");
       await expect(banner).toHaveText(
         "Your change was not saved. Cause: Ramifold has no permission to write to the project folder. Your input is still here; you can try again.",
@@ -227,8 +242,9 @@ test.describe("DER-54-04 (UI-005 Aktionen): failed save and change from outside"
       await fsp.chmod(nodesDir(project.dir), 0o755);
     }
 
-    await acceptButton(page, 1).click();
-    await expect(status(page, "Added 2.3 Chunking-Strategie")).toBeVisible();
+    await addOnlySuggestion(page, 1);
+    await expect(toast(page, "Added 1 sub-items")).toBeVisible();
+    await expect(treeRow(page, "2.3 Chunking-Strategie, No result yet")).toBeVisible();
     await expect(panel(page).getByRole("alert")).toHaveCount(0);
   });
 
@@ -249,12 +265,12 @@ test.describe("DER-54-04 (UI-005 Aktionen): failed save and change from outside"
     });
     await titleField(page, 1).fill("Chunking-Strategie");
 
-    await acceptButton(page, 1).click();
+    await addOnlySuggestion(page, 1);
 
     await expect(panel(page).getByRole("alert")).toHaveText(
       "Your change was not saved. Cause: The disk is full. Your input is still here; you can try again.",
     );
-    await expect(tree(page).getByRole("row", { name: "2.3 Chunking-Strategie, No result yet", exact: true })).toBeVisible();
+    await expect(treeRow(page, "2.3 Chunking-Strategie, No result yet")).toBeVisible();
     await expect(cards(page)).toHaveCount(2);
     await expect(titleField(page, 1)).toHaveValue("Hybrid-Suche");
     await expect(titleField(page, 2)).toHaveValue("Caching");
@@ -267,7 +283,7 @@ test.describe("DER-54-04 (UI-005 Aktionen): failed save and change from outside"
     await failAccept(page, 409, { code: "plan_read_only", details: { planId: RAG.planId, planTitle: "Eigenes produktives RAG" } });
     await titleField(page, 1).fill("Chunking-Strategie");
 
-    await acceptButton(page, 1).click();
+    await addOnlySuggestion(page, 1);
 
     const banner = panel(page).getByRole("alert");
     await expect(banner).toHaveText(
@@ -281,7 +297,7 @@ test.describe("DER-54-04 (UI-005 Aktionen): failed save and change from outside"
   });
 });
 
-test("DER-54-05 (UI-005.empty): after the last card the panel closes, the node shows UI-003 and the toast No suggestions left appears", async ({
+test("DER-54-05 (UI-005.empty): after the last card the dialog closes, the node shows UI-003 and the toast No suggestions left appears", async ({
   page,
   project,
 }) => {
@@ -289,14 +305,14 @@ test("DER-54-05 (UI-005.empty): after the last card the panel closes, the node s
   await useSuggestions(project.dir, [SUGGESTIONS[0]!]);
   await openSuggestions(page, 1);
 
-  await acceptButton(page, 1).click();
+  await addOnlySuggestion(page, 1);
 
-  await expect(status(page, "No suggestions left")).toBeVisible();
-  await expect(status(page, "Added 2.3 Chunking")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "No suggestions left" })).toBeVisible();
+  await expect(toast(page, "Added 1 sub-items")).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
   await expect(page.getByText("Retrieval planen")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Suggest sub-items" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Suggest sub-items" })).toBeFocused();
   await expectNoAxeViolations(page);
 });
 
@@ -304,7 +320,7 @@ test.describe("CR-225-04 (DER-54-05, UI-005.empty): failed save after the last c
   // The forced 500 answer is logged by the browser as a console error.
   test.use({ expectedConsoleErrors: [/status of 500/] });
 
-  test("the last card is created although saving failed (createdCount 1): MSG-002, the panel closes and the toast No suggestions left appears", async ({
+  test("the last card is created although saving failed (createdCount 1): MSG-002 in the chat column, the dialog closes and the toast No suggestions left appears", async ({
     page,
     project,
   }) => {
@@ -321,10 +337,10 @@ test.describe("CR-225-04 (DER-54-05, UI-005.empty): failed save after the last c
       });
     });
 
-    await acceptButton(page, 1).click();
+    await addOnlySuggestion(page, 1);
 
-    await expect(status(page, "No suggestions left")).toBeVisible();
-    await expect(page.getByRole("alert").filter({ hasText: "Your change was not saved. Cause: The disk is full." })).toBeVisible();
+    await expect(toast(page, "No suggestions left")).toBeVisible();
+    await expect(page.locator(".chat-composer__banners").getByRole("alert")).toContainText("Your change was not saved. Cause: The disk is full.");
     await expect(panel(page)).toHaveCount(0);
     await expect(tree(page).getByRole("row", { name: "2.3 Chunking, No result yet", exact: true })).toBeVisible();
     await expectNoAxeViolations(page);

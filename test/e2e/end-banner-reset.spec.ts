@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // F-BAN-01 (task #373, story #372): the end banners of this window's previous AI request of a node (MSG-007, MSG-009,
 // MSG-015, MSG-016) go when a new one is sent, immediately before the POST and not only with its `202`; open suggestions
@@ -48,7 +48,6 @@ const send = async (page: Page) => {
   await page.getByRole("textbox", { name: "Message" }).fill("Welche Modelle kommen in Frage?");
   await button(page, "Send").click();
 };
-const suggestionCards = (page: Page) => page.getByRole("region", { name: "Suggested sub-items" }).getByRole("group");
 
 const MSG_003 = "AI request running in 1 Datenquellen. Your message was not sent.";
 const MSG_007 = "The AI answer is incomplete. Cause: The usage limit of the AI provider was reached.";
@@ -122,9 +121,9 @@ test("F-BAN-01 DER-372-02 (UI-005.default): open suggestions and card inputs sta
 }) => {
   await openNode(page, "2 Retrieval");
   await suggest(page);
-  await expect(suggestionCards(page)).toHaveCount(3);
-  const firstTitle = suggestionCards(page).first().getByRole("textbox", { name: "Title (required)" });
+  const firstTitle = suggestionsDialog(page).getByRole("group").first().getByRole("textbox", { name: "Title (required)" });
   await firstTitle.fill("Changed title");
+  await page.keyboard.press("Escape");
   await useScenario(project.dir, "usage_limit");
   await send(page);
   await expectOnlyAlert(page, MSG_007);
@@ -133,11 +132,12 @@ test("F-BAN-01 DER-372-02 (UI-005.default): open suggestions and card inputs sta
   await suggest(page);
   await post.arrived;
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(suggestionCards(page)).toHaveCount(3);
+  await button(page, "Show suggestions (3)").click();
   await expect(firstTitle).toHaveValue("Changed title");
+  await page.keyboard.press("Escape");
 
   post.release();
-  await expect(suggestionCards(page)).toHaveCount(0);
+  await expect(button(page, "Show suggestions (3)")).toHaveCount(0);
   await expectOnlyAlert(page, MSG_015);
 });
 

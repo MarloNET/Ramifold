@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, nodeAction, ramifoldTest } from "./fixtures";
+import { expect, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // One AI request at a time in the web-ui (task #106, story #41): AC-REQ-069-01 to -05, DER-41-01 to DER-41-03.
 // TechSpec 2.7 "Zustandsabbildung" UI-003.disabled (`windowStore.aiRequest`), 2.10 "Auslösen" step 1, 2.16 MSG-003 as
@@ -210,7 +210,7 @@ test("AC-REQ-069-03, DER-41-02 (MSG-003 Vorschläge/Zusammenfassung): for node 3
   expect(await tree(other).getByRole("row").allTextContents()).toEqual(rowsBefore);
   await expect(treeRow(other, ROW_3)).toBeVisible();
   await expect(other.getByRole("region", { name: "Result" })).toContainText("No result yet.");
-  await expect(other.getByRole("region", { name: "Suggested sub-items" })).toHaveCount(0);
+  await expect(suggestionsDialog(other)).toHaveCount(0);
   await other.close();
 });
 
