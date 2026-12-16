@@ -195,6 +195,8 @@ test("UI-008.server-down: the open context panel shows MSG-013 in its banner and
   await button(page, "Show context").click();
   const panel = page.getByRole("dialog", { name: `Context for ${PLAN.title}` });
   await expect(panel).toContainText("<ramifold-context");
+  // The context text is the first monospace text: its font loads now and must be complete before Ramifold ends.
+  await page.evaluate(() => document.fonts.ready);
 
   await ramifold.stop();
   await expect(panel.getByRole("alert")).toHaveText(MSG_013);
