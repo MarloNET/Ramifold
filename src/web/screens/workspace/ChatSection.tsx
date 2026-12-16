@@ -7,7 +7,7 @@ import { usePlanViewState } from "../../state/plan-view-store";
 import { isAdoptableAnswer } from "../../state/result-adoption";
 import { aiRequestIn, useWindowState, windowStore, type EndedAnswer, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
-import { agentUnavailableCauseOf, isConsentRequired } from "./ChatComposer";
+import { chatRequestFailed, isConsentRequired, rejectedByRunningRequest } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
 
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
@@ -97,10 +97,12 @@ export function ChatSection(props: {
   nodeId: string;
   entries: readonly ChatEntryDto[];
   onStop: (() => void) | null;
+  /** Immediately before the `POST` of "Send again" (TechSpec 2.6): the end banners of the node go. */
+  onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** After `202` of "Send again": the request runs. */
   onSentAgain: (sent: SendChatMessageResponseDto) => void;
 }) {
-  const { api, nodeId, onStop, onSentAgain } = props;
+  const { api, nodeId, onStop, onOwnRequestSubmitting, onSentAgain } = props;
   const planId = usePlanViewState((s) => s.planId);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   /** The question whose "Send again" waits for the data notice (TechSpec 2.11: the window remembers the action). */
@@ -147,12 +149,15 @@ export function ChatSection(props: {
   }, [nodeId, entries, liveLength]);
 
   const sendAgain = async (messageId: string, confirmed = consentConfirmed !== false) => {
-    if (sendingRef.current) return;
+    if (planId === null || sendingRef.current || windowStore.getState().readOnlyPlans.has(planId)) return;
+    if (rejectedByRunningRequest(planId, nodeId, "message")) return;
     if (!confirmed) {
       setPendingResend(messageId);
       return;
     }
     sendingRef.current = true;
+    windowStore.setSaveFailure(null);
+    onOwnRequestSubmitting(planId, nodeId);
     try {
       onSentAgain(await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/resend`, sendChatMessageResponseSchema, { messageId }));
     } catch (error) {
@@ -160,8 +165,7 @@ export function ChatSection(props: {
         windowStore.setConsentConfirmed(false);
         setPendingResend(messageId);
       }
-      const agentCause = agentUnavailableCauseOf(error);
-      if (agentCause !== null) windowStore.setAgentProblem(agentCause);
+      chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;
     }

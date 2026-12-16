@@ -169,7 +169,7 @@ describe("ResultEditor after Use in result (DER-342-02)", () => {
         saved={saved}
         aiDraft={null}
         edit={edit}
-        onSummaryRequested={() => undefined}
+        onOwnRequestSubmitting={() => undefined}
         onSaved={() => undefined}
         onClose={() => undefined}
         onStop={null}

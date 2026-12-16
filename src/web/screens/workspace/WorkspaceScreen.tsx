@@ -77,14 +77,14 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
 // arrive before the `202` (two connections), so ends of requests are remembered until their `202`. An answer of this
 // window that ends `incomplete` shows the warning banner MSG-007 with its cause in the chat column until another node is
-// selected or a chat message is sent (again); "Send again" works like "Send" (task #116). An end with
+// selected or a new AI request of the node is sent (`onOwnRequestSubmitting`); "Send again" works like "Send" (task #116). An end with
 // `reason: "node_deleted"` shows MSG-004 if the window still shows the node (task #268).
 // "Summarize with AI" (TechSpec 2.10): once `ai_request_finished` of this window's summary arrives with `complete`, the
 // node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). Every
 // window marks the tree row of a completed summary with "Draft". Saving the AI draft drops it from the shown node at
 // once; after saving or discarding it the node is loaded again, so the removed draft is gone from it. A failed end
 // shows MSG-016 in the section "Result" of the node, or at the top of UI-004 while the editor is open (UI-004.error),
-// until the next summary request or another node; Stop shows nothing. While this window's summary of the node runs,
+// until the next AI request of the node or another node; Stop shows nothing. While this window's summary of the node runs,
 // UI-004 gets `onStop` (`windowStore.ownSummaryIn`, TechSpec 2.10 "Stop").
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
@@ -324,8 +324,18 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     [],
   );
 
+  /**
+   * Immediately before the `POST` of a new own AI request of the node (TechSpec 2.6, MAR-2119): the end banners of its
+   * previous own request go (MSG-007, MSG-009, MSG-015, MSG-016). Open suggestions stay until the `202` (2.9).
+   */
+  const onOwnRequestSubmitting = (requestPlanId: string, nodeId: string) => {
+    setChatIncomplete((shown) => (shown?.nodeId === nodeId ? null : shown));
+    setSuggestFailure((shown) => (shown?.nodeId === nodeId ? null : shown));
+    const failure = windowStore.getState().summaryFailure;
+    if (failure?.planId === requestPlanId && failure.nodeId === nodeId) windowStore.setSummaryFailure(null);
+  };
+
   const suggestionsRequested = (nodeId: string) => {
-    setSuggestFailure(null);
     // The new suggestions open the panel (TechSpec 2.9 UI-005.default).
     setSuggestionsHiddenFor(null);
     reloadNode(nodeId);
@@ -336,11 +346,6 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       () => undefined,
       () => undefined,
     );
-  };
-
-  const chatMessageSent = (nodeId: string) => {
-    setChatIncomplete(null);
-    reloadNode(nodeId);
   };
 
   const closeResultEditor = () => {
@@ -405,7 +410,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
         saved={node.result}
         aiDraft={node.aiDraft}
         edit={editing!}
-        onSummaryRequested={() => windowStore.setSummaryFailure(null)}
+        onOwnRequestSubmitting={onOwnRequestSubmitting}
         onStop={ownSummary === null ? null : () => stopAiRequest(ownSummary)}
         summaryFailure={summaryNodeDeleted ? null : shownSummaryFailure?.cause ?? null}
         readOnly={readOnly}
@@ -473,8 +478,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             nodeId={node.node.id}
             entries={node.chat.entries}
             onStop={ownsRunningRequest && aiRequest?.kind === "chat" ? () => stopAiRequest(aiRequest.requestId) : null}
+            onOwnRequestSubmitting={onOwnRequestSubmitting}
             onSentAgain={({ requestId }) => {
-              chatMessageSent(node.node.id);
+              reloadNode(node.node.id);
               windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId: node.node.id });
             }}
           />
@@ -486,7 +492,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           nodeId={node.node.id}
           nodeNumber={node.node.number}
           nodeTitle={node.node.title}
-          onSent={() => chatMessageSent(node.node.id)}
+          onOwnRequestSubmitting={onOwnRequestSubmitting}
+          onSent={() => reloadNode(node.node.id)}
           onSuggested={() => suggestionsRequested(node.node.id)}
           readOnly={readOnly !== null}
           banners={
@@ -553,7 +560,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                     reloadNode(node.node.id);
                   }}
                   summaryFailure={summaryNodeDeleted ? null : shownSummaryFailure?.cause ?? null}
-                  onSummaryRequested={() => windowStore.setSummaryFailure(null)}
+                  onOwnRequestSubmitting={onOwnRequestSubmitting}
                   readOnly={readOnly}
                   onCollapse={onCollapse}
                   bannerStrip={bannerStrip}

@@ -17,7 +17,7 @@ const noop = () => undefined;
 
 const render = () =>
   renderToStaticMarkup(
-    <SummarizeAction api={api} planId={PLAN_ID} node={NODE} aiDraft={null} view="UI-003" readOnly={null} onRequested={noop} onFailed={noop} />,
+    <SummarizeAction api={api} planId={PLAN_ID} node={NODE} aiDraft={null} view="UI-003" readOnly={null} onOwnRequestSubmitting={noop} onFailed={noop} />,
   );
 
 // TechSpec 2.10 "Wer was tut" (v0.27, v0.29 AL-13): after `failed` or `aborted` of the own summary UI-004 always takes the

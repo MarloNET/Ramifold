@@ -83,8 +83,8 @@ export function ResultEditor(props: {
   /** The AI draft of the node in the instance, as loaded (UI-010 before "Summarize with AI", D-1). */
   aiDraft: NodeDetailDto["aiDraft"];
   edit: ResultEdit;
-  /** After `202` of the summary request. */
-  onSummaryRequested: () => void;
+  /** Immediately before the `POST` of "Summarize with AI" (TechSpec 2.6): the end banners of the node go. */
+  onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   onSaved: (saved: SaveResultResponseDto) => void;
   /** Discarding ends the editor without saving. */
   onClose: () => void;
@@ -95,7 +95,7 @@ export function ResultEditor(props: {
   /** MSG-005 while the plan is read-only, null otherwise. */
   readOnly?: ReadOnlyNotice | null;
 }) {
-  const { api, planId, node, saved, aiDraft, edit, onSaved, onSummaryRequested, onClose, onStop, summaryFailure, readOnly = null } = props;
+  const { api, planId, node, saved, aiDraft, edit, onSaved, onOwnRequestSubmitting, onClose, onStop, summaryFailure, readOnly = null } = props;
   const serverDown = useServerDown();
   const agentProblem = useWindowState((s) => s.agentProblem);
   const summarizeRejection = useSummarizeRejection(node.id);
@@ -261,10 +261,10 @@ export function ResultEditor(props: {
           view="UI-004"
           readOnly={readOnly}
           disabled={saving || summaryRunning}
-          onRequested={() => {
+          onOwnRequestSubmitting={(planId, nodeId) => {
             setSaveFailure(null);
             setNodeNotFound(false);
-            onSummaryRequested();
+            onOwnRequestSubmitting(planId, nodeId);
           }}
           onFailed={summarizeFailed}
         />
