@@ -406,7 +406,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
 
   let chatColumn: (onOpenResult: (() => void) | undefined) => ReactNode = () => null;
   if (selectedNodeId !== null && node === null) {
-    chatColumn = () => goneNodeId === selectedNodeId ? <h1 className="visually-hidden">{view?.title}</h1> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>;
+    chatColumn = () => goneNodeId === selectedNodeId ? <h1 className="visually-hidden">{view?.title}</h1> : <h1 className="loading-text">{messages["UI-003.loadingNode"]}</h1>;
   } else if (node !== null && editingResult) {
     chatColumn = () => (
       <ResultEditor

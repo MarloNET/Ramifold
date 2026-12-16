@@ -258,6 +258,12 @@ textarea {
   color: var(--text-muted);
 }
 
+/* "Loading node…" is the h1 of the page with the look of plain text. */
+h1.loading-text {
+  margin: 1em 0;
+  font: inherit;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
