@@ -56,6 +56,7 @@ const editResult = (page: Page) => page.getByRole("button", { name: "Edit result
 const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
 const preview = (page: Page) => page.getByRole("region", { name: "Preview" });
 const discardDraft = (page: Page) => page.getByRole("button", { name: "Discard draft" });
+const closeButton = (page: Page) => page.locator(".modal--l .modal-dialog__foot").getByRole("button", { name: "Close" });
 const saveAsConcept = (page: Page) => page.getByRole("button", { name: "Save as concept" });
 const primaryButton = (page: Page) => page.getByRole("button", { name: /^(Save as fixed plan|Saving…)$/ });
 const resultSection = (page: Page) => page.locator(".result-section");
@@ -230,7 +231,7 @@ test("AC-REQ-042-01, UI-004.loading and .success (DER-30-04): Saving… with all
   await saveAsConcept(page).click();
   await expect(primaryButton(page)).toHaveText("Saving…");
   await expect(primaryButton(page)).toHaveAttribute("aria-busy", "true");
-  for (const button of [discardDraft(page), saveAsConcept(page), primaryButton(page)]) {
+  for (const button of [discardDraft(page), closeButton(page), saveAsConcept(page), primaryButton(page)]) {
     await expect(button).toHaveAttribute("aria-disabled", "true");
   }
   await expect(resultField(page)).toHaveAttribute("readonly", "");

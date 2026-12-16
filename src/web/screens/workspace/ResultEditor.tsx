@@ -58,8 +58,8 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // initial focus is in the field. The edit lives in the `inputStore`: closing keeps it (`keepsResultEditOnClose`).
 // States empty ("New result, not saved yet", "Nothing to preview."), validation (`nonEmptyTextRule` on save, like the
 // server's `422`: error below the field, focus in the field, nothing saved), loading (all buttons disabled, primary button
-// "Saving…") and success (the caller closes the dialog and shows the toast). The preview renders with MarkdownView 250 ms
-// after the last input and is not announced (`aria-live="off"`). Ctrl/Cmd+S saves as concept instead of the save dialog
+// "Saving…"; "Close", "x" and Esc do nothing) and success (the caller closes the dialog and shows the toast). The preview
+// renders with MarkdownView 250 ms after the last input and is not announced (`aria-live="off"`). Ctrl/Cmd+S saves as concept instead of the save dialog
 // of the browser, wherever the focus is (listener on `document`). "Save as fixed plan" saves the same way with status
 // `fixed`, without a confirmation dialog (A-UX-02).
 // An edit from an AI draft (REQ-073) saves with `basis: "ai_draft"` and the `aiDraftId` (the server removes the draft).
@@ -296,7 +296,7 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
   }, [text]);
 
   const showRequired = () => {
-    // The field is not in the document while the tab "Preview" is shown.
+    // The field cannot take the focus while the tab "Preview" is shown.
     flushSync(() => {
       setRequired(true);
       setTab("edit");
@@ -351,7 +351,8 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const close = () => onClose(draftGone !== null);
+  // Not while saving: a failure must show in the dialog, and a late success must not end an edit opened again.
+  const close = () => !savingRef.current && onClose(draftGone !== null);
   const mark =
     basis === "ai_draft" ? messages["UI-004.aiDraft"] : basis === "empty" && adoptedFrom === null ? messages["UI-004.newResult"] : messages["UI-004.unsavedChanges"];
 
@@ -425,7 +426,7 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
             onFailed={discardFailed}
           />
           <span className="result-editor__spacer" />
-          <button type="button" className="button" onClick={close}>
+          <button type="button" className="button" aria-disabled={saving || undefined} onClick={close}>
             {messages["UI-004.close"]}
           </button>
           <button
@@ -461,10 +462,11 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
               {messages["UI-004.preview"]}
             </Tab>
           </TabList>
-          <TabPanel id="edit" className="result-editor__tab-panel">
+          {/* Both stay mounted: `autoFocus` acts only on opening, and the field keeps its cursor and its undo history. */}
+          <TabPanel id="edit" className="result-editor__tab-panel" shouldForceMount>
             {source}
           </TabPanel>
-          <TabPanel id="preview" className="result-editor__tab-panel">
+          <TabPanel id="preview" className="result-editor__tab-panel" shouldForceMount>
             {previewColumn}
           </TabPanel>
         </Tabs>

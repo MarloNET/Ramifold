@@ -343,7 +343,7 @@ test.describe("with a 409 in the window without the lock", () => {
     await expect(resultField(a.page)).toBeVisible();
 
     const resultButton = page.getByRole("button", { name: /^Result, / });
-    const drawer = page.getByRole("dialog", { name: "Result" });
+    const drawer = page.getByRole("dialog", { name: "Result", exact: true });
     const stripBanner = page.locator(".banner-strip").getByRole("status").filter({ hasText: MSG_011 });
     await resultButton.click();
     const refused = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/result-lock"));

@@ -1447,6 +1447,10 @@ code {
   min-height: 0;
 }
 
+.result-editor__tab-panel[data-inert] {
+  display: none;
+}
+
 .result-editor__tab-panel > * {
   flex: 1;
   border-left: 0;

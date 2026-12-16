@@ -107,7 +107,7 @@ async function openNodeMenuItem(page: Page, name: string) {
 /** Below 1024 px (tier `narrow`, TechSpec 2.19) the tree starts closed and the result is a drawer. */
 const narrow = (page: Page) => page.viewportSize()!.width < 1024;
 const showPlan = (page: Page) => button(page, /^Show plan, \d+ of \d+ fixed$/);
-const resultDrawer = (page: Page) => page.getByRole("dialog", { name: "Result" });
+const resultDrawer = (page: Page) => page.getByRole("dialog", { name: "Result", exact: true });
 
 /** Below 1024 px: opens the drawer of the result with "Result" in the node header. */
 async function openResultDrawer(page: Page) {

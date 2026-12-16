@@ -75,11 +75,12 @@ async function openNode(page: Page, name: string, title: string) {
 }
 const openRetrieval = (page: Page, draft = "") => openNode(page, `1 Retrieval, Concept${draft}`, "1 Retrieval");
 
-/** Below 1024 px the tree is behind "Show plan": selects the node at 1440 px, then sets the width of the test. */
+/** Selects the node at 1440 px, then sets the width of the test; below 1024 px opens the drawer of the result (TechSpec 2.19). */
 async function openRetrievalAt(page: Page, width: number, height: number) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openRetrieval(page);
   await page.setViewportSize({ width, height });
+  if (width < 1024) await page.getByRole("button", { name: /^Result, / }).click();
 }
 
 async function secondWindow(browser: Browser, baseURL: string): Promise<Page> {
@@ -280,6 +281,44 @@ for (const [width, height, flow] of [
   });
 }
 
+test("UI-004 tabs with the keyboard (DER-355-04, REQ-062, CR-441-02): the arrow keys change the tab in both directions and the focus stays in the tab list; the field keeps text and cursor", async ({ page }) => {
+  await openRetrievalAt(page, 853, 533);
+  await editResult(page).click();
+  await expect(field(page)).toBeFocused();
+  await field(page).fill("Geändert");
+  await page.keyboard.press("ArrowLeft");
+  const tab = (name: string) => editing(page).getByRole("tab", { name });
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(tab("Edit")).toBeFocused();
+  for (const [key, name] of [["ArrowRight", "Preview"], ["ArrowLeft", "Edit"], ["ArrowRight", "Preview"], ["ArrowLeft", "Edit"]] as const) {
+    await page.keyboard.press(key);
+    await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+    await expect(name === "Edit" ? field(page) : preview(page)).toBeVisible();
+    await expect(tab(name)).toBeFocused();
+  }
+  await page.keyboard.press("Tab");
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press("x");
+  await expect(field(page)).toHaveValue("Geänderxt");
+});
+
+test("UI-004 over the drawer of the result (DER-355-01, DER-370-02): Esc closes only the dialog, the focus returns to its opener in the drawer", async ({ page }) => {
+  await openRetrievalAt(page, 853, 533);
+  const drawer = page.locator(".workspace__drawer");
+  for (const [opener, dialog] of [[largeView(page), reading(page).filter({ has: page.locator(".result-editor__read") })], [editResult(page), editing(page)]] as const) {
+    await opener.click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".modal--l")).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await expect(opener).toBeFocused();
+  }
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Result, / })).toBeFocused();
+});
+
 test("UI-004 at 1100 px (DER-355-04, F-LAY-11): 92 % of the width with two columns", async ({ page }) => {
   await openRetrievalAt(page, 1100, 800);
   await editResult(page).click();
@@ -345,6 +384,42 @@ test.describe("with a 409", () => {
     await expect(field(page)).toHaveCount(0);
     await other.context().close();
   });
+});
+
+test.describe("UI-004.loading with a 500", () => {
+  test.use({ expectedConsoleErrors: [/status of 500/] });
+
+  for (const text of [CHANGED, SAVED]) {
+    test(`UI-004.loading (DER-30-04, AC-REQ-003-03, CR-441-01): while ${text === SAVED ? "an unchanged" : "a changed"} text is saved, Close, x and Esc do nothing; the failure shows MSG-002 in the dialog`, async ({ page }) => {
+      await openRetrieval(page);
+      await editResult(page).click();
+      await field(page).fill(text);
+      let answer: () => void = () => undefined;
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      await page.route("**/results", async (route) => {
+        await answered;
+        await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "save_failed", details: { cause: "disk_full" } } }) });
+      });
+      const close = foot(page).getByRole("button", { name: "Close" });
+
+      await foot(page).getByRole("button", { name: "Save as fixed plan" }).click();
+      await expect(foot(page).getByRole("button", { name: "Saving…" })).toBeVisible();
+      await expect(close).toHaveAttribute("aria-disabled", "true");
+      await close.click({ force: true });
+      await expect(editing(page)).toBeVisible();
+      await closeX(page).click();
+      await expect(editing(page)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(editing(page)).toBeVisible();
+
+      answer();
+      await expect(editing(page).getByRole("alert")).toContainText("Your change was not saved. Cause: The disk is full.");
+      await expect(field(page)).toHaveValue(text);
+      await expect(close).not.toHaveAttribute("aria-disabled", "true");
+      await close.click();
+      await expect(anyDialog(page)).toHaveCount(0);
+    });
+  }
 });
 
 test.describe("UI-004 with fake-claude slow_10s", () => {
