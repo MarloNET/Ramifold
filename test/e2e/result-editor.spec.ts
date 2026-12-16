@@ -121,7 +121,7 @@ test("UI-004.default (DER-30-01): Edit result opens the editor with the saved te
 
   // Foot: "Discard draft" (file-x), "Unsaved draft" without symbol, "Save as concept" (secondary), "Save as fixed plan"
   // (primary with circle-check).
-  await expect(discardDraft(page).locator('[data-icon="discard-draft"]')).toHaveCount(1);
+  await expect(discardDraft(page).locator('[data-icon="discard"]')).toHaveCount(1);
   await expect(page.locator(".result-editor__status")).toHaveText("Unsaved draft");
   await expect(page.locator(".result-editor__status [data-icon]")).toHaveCount(0);
   await expect(saveAsConcept(page)).not.toHaveClass(/button--primary/);

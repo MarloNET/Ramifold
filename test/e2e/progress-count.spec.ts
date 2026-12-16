@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
+import { addSelectedButton, expect, expectNoAxeViolations, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Progress counter "x of n fixed" in the head of the tree area (UI-003, docs/ux/screens/UI-003-workspace/screen.md
 // "Aufbau" and "Annahmen"; mockups docs/ux/redesign/UI-003-default.png, -collapsed.png, -narrow.800.png): TechSpec 2.18,
@@ -199,7 +199,9 @@ test.describe("at 1440 × 900", () => {
     // Three open suggestions for 2.
     await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
     await button(page, "Suggest sub-items").click();
-    await expect(page.getByRole("region", { name: "Suggested sub-items" }).getByRole("group")).toHaveCount(3);
+    await expect(suggestionsDialog(page).getByRole("group")).toHaveCount(3);
+    await page.keyboard.press("Escape");
+    await expect(button(page, "Show suggestions (3)")).toBeVisible();
     // Node 2 collapsed in the tree.
     await row(page, "2 Retrieval, Concept").getByRole("button", { name: "Collapse" }).click();
     await expect(row(page, "2.1 Chunking, Fixed plan")).toHaveCount(0);
@@ -213,13 +215,15 @@ test.describe("at 1440 × 900", () => {
     await openRag(page);
     await openNode(page, "2.3 Reranking, No result yet", "2.3 Reranking");
     await button(page, "Suggest sub-items").click();
-    const panel = page.getByRole("region", { name: "Suggested sub-items" });
+    const panel = suggestionsDialog(page);
     await expect(panel.getByRole("group")).toHaveCount(3);
+    await panel.getByRole("checkbox", { name: "Select suggestion 3" }).uncheck();
+    await addSelectedButton(page).click();
+    await expect(panel.getByRole("group")).toHaveCount(1);
+    await page.keyboard.press("Escape");
     for (const [n, title] of [[1, "Cross-Encoder"], [2, "Score-Schwelle"]] as const) {
-      await panel.getByRole("group", { name: "Suggestion 1", exact: true }).getByRole("button", { name: "Accept", exact: true }).click();
       await expect(row(page, `2.3.${n} ${title}, No result yet`)).toBeVisible();
     }
-    await expect(panel.getByRole("group")).toHaveCount(1);
     await expect(headCounter(page)).toHaveText("3 of 8 fixed");
   });
 

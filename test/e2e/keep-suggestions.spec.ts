@@ -3,13 +3,12 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, ramifoldTest, suggestionsDialog as panel } from "./fixtures";
 
 // Keeping open suggestions (task #125, story #53): the open suggestions of a node stay when another node is opened and
 // in every window (`NodeDetailDto.suggestions` from the SuggestionStore); changed cards come back from the inputStore of
-// the window. "Back to node" next to the node title hides the panel, "Show suggestions (n)" shows it again, without
-// discarding a suggestion. docs/ux/screens/UI-005-suggestions/screen.md (Aktionen), UI-003-workspace/screen.md
-// (Knotenkopf); TechSpec 2.9. AC-REQ-037-03, DER-53-04.
+// the window. "Close", the close button and ESC close the dialog, "Show suggestions (n)" opens it again, without
+// discarding a suggestion. docs/ux/screens/UI-005-suggestions/screen.md and UI-003-workspace/screen.md (Aktionen); TechSpec 2.9. AC-REQ-037-03, DER-53-04.
 
 /** fake-claude answers every suggestion request with `suggestions` (scenario file of the instance). */
 async function useSuggestions(projectDir: string, suggestions: { title: string; objective: string }[]) {
@@ -60,13 +59,11 @@ async function seed(projectFolder: string) {
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const nodeHeading = (page: Page) => page.getByRole("heading", { level: 1 });
-const nodeHeader = (page: Page) => page.locator("header.node-header");
-const panel = (page: Page) => page.getByRole("region", { name: "Suggested sub-items" });
 const cards = (page: Page) => panel(page).getByRole("group");
 const card = (page: Page, n: number) => panel(page).getByRole("group", { name: `Suggestion ${n}`, exact: true });
 const titleField = (page: Page, n: number) => card(page, n).getByRole("textbox", { name: "Title (required)" });
 const objectiveField = (page: Page, n: number) => card(page, n).getByRole("textbox", { name: "Objective" });
-const backToNode = (page: Page) => page.getByRole("button", { name: "Back to node", exact: true });
+const closeButton = (page: Page) => panel(page).locator(".modal-dialog__foot").getByRole("button", { name: "Close" });
 const showSuggestions = (page: Page, n: number) => page.getByRole("button", { name: `Show suggestions (${n})`, exact: true });
 
 async function expectNoAxeViolations(page: Page) {
@@ -113,12 +110,15 @@ test("AC-REQ-037-03: three open suggestions of node 2 are still there after open
   await objectiveField(page, 3).fill("Antworten cachen.");
   const changes = recordSuggestionChanges(page);
 
+  await closeButton(page).click();
   await openNode(page, "3 Betrieb, No result yet", "3 Betrieb");
-  // Node 3 has no suggestions of its own: no panel and no "Show suggestions".
+  // Node 3 has no suggestions of its own: no dialog and no "Show suggestions".
   await expect(panel(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^(Back to node|Show suggestions)/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Show suggestions/ })).toHaveCount(0);
 
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
+  await expect(panel(page)).toHaveCount(0);
+  await showSuggestions(page, 3).click();
   await expectSuggestionCards(page, ["Chunking", "Hybride Suche", "Caching"]);
   await expect(objectiveField(page, 1)).toHaveValue("Texte in Abschnitte teilen.");
   await expect(objectiveField(page, 3)).toHaveValue("Antworten cachen.");
@@ -130,47 +130,52 @@ test("AC-REQ-037-03: three open suggestions of node 2 are still there after open
   const other = await page.context().newPage();
   await other.goto(`/plans/${RAG.planId}`);
   await openNode(other, "2 Retrieval, No result yet", "2 Retrieval");
+  await showSuggestions(other, 3).click();
   await expectSuggestionCards(other, SUGGESTIONS.map((s) => s.title));
   await expect(objectiveField(other, 3)).toHaveValue("Häufige Anfragen zwischenspeichern.");
   await other.close();
 });
 
-test("DER-53-04 (UI-005 Aktionen): Back to node next to the node title hides the panel and the button reads Show suggestions (n); another click shows it again without discarding a suggestion", async ({
-  page,
-  project,
-}) => {
-  await seed(project.dir);
-  await openSuggestions(page);
-  await titleField(page, 1).fill("Chunking-Strategie");
-  const changes = recordSuggestionChanges(page);
-  await expect(nodeHeader(page).getByRole("button", { name: "Back to node", exact: true })).toBeVisible();
-  await expectNoAxeViolations(page);
+for (const [way, close] of [
+  ["Close", (page: Page) => closeButton(page).click()],
+  ["the close button", (page: Page) => panel(page).locator(".modal-dialog__close").click()],
+  ["ESC", (page: Page) => page.keyboard.press("Escape")],
+] as const) {
+  test(`DER-53-04, DER-358-02 (UI-005 Aktionen): ${way} closes the dialog and keeps all suggestions; Show suggestions (n) next to Suggest sub-items has the focus and opens it again`, async ({
+    page,
+    project,
+  }) => {
+    await seed(project.dir);
+    await openSuggestions(page);
+    await titleField(page, 1).fill("Chunking-Strategie");
+    await card(page, 2).getByRole("checkbox").uncheck();
+    const changes = recordSuggestionChanges(page);
 
-  await backToNode(page).click();
+    await close(page);
 
-  await expect(panel(page)).toHaveCount(0);
-  await expect(nodeHeader(page).getByRole("button", { name: "Show suggestions (3)", exact: true })).toBeVisible();
-  await expect(showSuggestions(page, 3)).toBeFocused();
-  // The node shows UI-003 as without suggestions.
-  await expect(nodeHeading(page)).toHaveText("2 Retrieval");
-  await expect(page.getByText("Retrieval planen")).toBeVisible();
-  await expectNoAxeViolations(page);
+    await expect(panel(page)).toHaveCount(0);
+    await expect(showSuggestions(page, 3)).toBeFocused();
+    // Between "Suggest sub-items" and "Show context" (UI-003 screen.md, tab order).
+    await expect(page.locator(".chat-composer__tools").getByRole("button")).toHaveText(["Suggest sub-items", "Show suggestions (3)", "Show context"]);
+    await expect(nodeHeading(page)).toHaveText("2 Retrieval");
+    await expectNoAxeViolations(page);
 
-  await showSuggestions(page, 3).click();
+    await page.keyboard.press("Enter");
 
-  await expectSuggestionCards(page, ["Chunking-Strategie", "Hybrid-Suche", "Caching"]);
-  await expect(backToNode(page)).toBeFocused();
-  expect(changes).toEqual([]);
-  await expectNoAxeViolations(page);
+    // The changed card is kept, the selection is not: every opening selects all (TechSpec 2.9).
+    await expectSuggestionCards(page, ["Chunking-Strategie", "Hybrid-Suche", "Caching"]);
+    await expect(panel(page)).toContainText("3 of 3 selected");
+    expect(changes).toEqual([]);
 
-  // Hidden, the suggestions stay open in the instance: a reload shows them all.
-  await backToNode(page).click();
-  await expect(panel(page)).toHaveCount(0);
-  await page.reload();
-  await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
-  await expectSuggestionCards(page, SUGGESTIONS.map((s) => s.title));
-  await expect(backToNode(page)).toBeVisible();
-});
+    // The suggestions stay open in the instance: after a reload they can be shown again.
+    await closeButton(page).click();
+    await page.reload();
+    await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
+    await expect(panel(page)).toHaveCount(0);
+    await showSuggestions(page, 3).click();
+    await expectSuggestionCards(page, SUGGESTIONS.map((s) => s.title));
+  });
+}
 
 test("DER-53-04: the count of Show suggestions (n) follows the open suggestions; without suggestions there is no button", async ({ page, project }) => {
   await seed(project.dir);
@@ -178,11 +183,10 @@ test("DER-53-04: the count of Show suggestions (n) follows the open suggestions;
   await card(page, 2).getByRole("button", { name: "Discard", exact: true }).click();
   await expect(cards(page)).toHaveCount(2);
 
-  await backToNode(page).click();
-  await expect(showSuggestions(page, 2)).toBeVisible();
+  await closeButton(page).click();
   await showSuggestions(page, 2).click();
 
   await panel(page).getByRole("button", { name: "Discard all", exact: true }).click();
   await expect(panel(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^(Back to node|Show suggestions)/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Show suggestions/ })).toHaveCount(0);
 });

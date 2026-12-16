@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, ramifoldTest, suggestionsDialog as panel } from "./fixtures";
 
 // Discarding suggestions (task #128, story #56): "Discard" per card, "Discard all" with the question "Discard all
 // suggestions?" only for changed cards, and the empty state with the toast "No suggestions left". The tree stays
@@ -60,7 +60,6 @@ async function seed(projectFolder: string) {
 }
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
-const panel = (page: Page) => page.getByRole("region", { name: "Suggested sub-items" });
 const cards = (page: Page) => panel(page).getByRole("group");
 const card = (page: Page, n: number) => panel(page).getByRole("group", { name: `Suggestion ${n}`, exact: true });
 const titleField = (page: Page, n: number) => card(page, n).getByRole("textbox", { name: "Title (required)" });
@@ -69,7 +68,8 @@ const discardButton = (page: Page, n: number) => card(page, n).getByRole("button
 const discardAllButton = (page: Page) => panel(page).getByRole("button", { name: "Discard all", exact: true });
 const confirmDialog = (page: Page) => page.getByRole("dialog", { name: "Discard all suggestions?" });
 const status = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
-const treeRows = (page: Page) => tree(page).getByRole("row").allTextContents();
+/** `includeHidden`: behind the open dialog UI-005 the tree is inert. */
+const treeRows = (page: Page) => page.getByRole("row", { includeHidden: true }).allTextContents();
 
 /** The node files of the plan by file name, to prove that discarding wrote nothing. */
 async function nodeFiles(projectDir: string): Promise<Record<string, string>> {
@@ -103,13 +103,14 @@ function recordDiscards(page: Page): unknown[] {
   return bodies;
 }
 
-/** The panel closed (UI-005.empty): the node shows UI-003 again, with the toast "No suggestions left". */
+/** The dialog closed (UI-005.empty): the node shows UI-003 again, with the toast "No suggestions left". */
 async function expectEmptyState(page: Page) {
   await expect(status(page, "No suggestions left")).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
   await expect(page.getByText("Retrieval planen")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Suggest sub-items" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Suggest sub-items" })).toBeFocused();
+  await expect(page.getByRole("button", { name: /^Show suggestions/ })).toHaveCount(0);
 }
 
 test("AC-REQ-040-01, DER-56-01 (UI-005 Aktionen): Discard on B removes its card; A and C stay open, also after reloading; the tree is unchanged", async ({
@@ -139,12 +140,13 @@ test("AC-REQ-040-01, DER-56-01 (UI-005 Aktionen): Discard on B removes its card;
   // The open suggestions are those of the instance: after reloading A and C are still there.
   await page.reload();
   await tree(page).getByRole("row", { name: "2 Retrieval, No result yet", exact: true }).click();
+  await page.getByRole("button", { name: "Show suggestions (2)" }).click();
   await expect(cards(page)).toHaveCount(2);
   await expect(titleField(page, 1)).toHaveValue("Chunking");
   await expect(titleField(page, 2)).toHaveValue("Caching");
 });
 
-test("DER-56-01, DER-56-02 (UI-005.empty): discarding the last card closes the panel with the toast No suggestions left", async ({
+test("DER-56-01, DER-56-02 (UI-005.empty): discarding the last card closes the dialog with the toast No suggestions left", async ({
   page,
   project,
 }) => {
@@ -160,7 +162,7 @@ test("DER-56-01, DER-56-02 (UI-005.empty): discarding the last card closes the p
   await expectNoAxeViolations(page);
 });
 
-test("AC-REQ-040-02, DER-56-02 (UI-005.empty): Discard all without changed cards removes all cards without a question; the panel closes with the toast; the tree is unchanged", async ({
+test("AC-REQ-040-02, DER-56-02 (UI-005.empty): Discard all without changed cards removes all cards without a question; the dialog closes with the toast; the tree is unchanged", async ({
   page,
   project,
 }) => {
@@ -188,7 +190,7 @@ test("AC-REQ-040-02, DER-56-02 (UI-005.empty): Discard all without changed cards
   await expect(panel(page)).toHaveCount(0);
 });
 
-test("DER-56-02 (UI-005 Aktionen): with a changed card, Discard all asks Discard all suggestions? with Discard and Keep; Keep keeps all cards and the change, Discard removes them", async ({
+test("DER-56-02 (UI-005 Aktionen): with a changed card, Discard all asks Discard all suggestions? with Keep and Discard all; Keep keeps all cards and the change, Discard all removes them", async ({
   page,
   project,
 }) => {
@@ -201,7 +203,7 @@ test("DER-56-02 (UI-005 Aktionen): with a changed card, Discard all asks Discard
   await discardAllButton(page).click();
   const dialog = confirmDialog(page);
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button")).toHaveText(["Keep", "Discard"]);
+  await expect(dialog.getByRole("button")).toHaveText(["Keep", "Discard all"]);
   // The safe choice "Keep" has the initial focus.
   await expect(dialog.getByRole("button", { name: "Keep" })).toBeFocused();
   await expectNoAxeViolations(page);
@@ -222,7 +224,7 @@ test("DER-56-02 (UI-005 Aktionen): with a changed card, Discard all asks Discard
   expect(discards).toEqual([]);
 
   await discardAllButton(page).click();
-  await dialog.getByRole("button", { name: "Discard" }).click();
+  await dialog.getByRole("button", { name: "Discard all" }).click();
 
   await expectEmptyState(page);
   expect(discards).toHaveLength(1);
@@ -234,7 +236,7 @@ test.describe("UI-005 read-only: discarding in a project changed from outside", 
   // The browser logs the 409 answer as a console error.
   test.use({ expectedConsoleErrors: [/status of 409/] });
 
-  test("409 plan_read_only shows MSG-005 in the panel; the cards stay", async ({ page, project }) => {
+  test("409 plan_read_only shows MSG-005 in the dialog; the cards stay", async ({ page, project }) => {
     await seed(project.dir);
     await openSuggestions(page);
     await page.route("**/suggestions/discard", (route) =>

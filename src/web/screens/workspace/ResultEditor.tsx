@@ -261,7 +261,7 @@ export function ResultEditor(props: {
           data-pending={saving || undefined}
           onClick={discard}
         >
-          <Icon name="discard-draft" />
+          <Icon name="discard" />
           {messages["UI-004.discardDraft"]}
         </button>
         <span className="result-editor__status">{messages["UI-004.unsavedDraft"]}</span>
