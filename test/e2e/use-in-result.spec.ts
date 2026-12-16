@@ -54,7 +54,7 @@ function exchange(n: number, question: string, answer: { text: string; status: s
 }
 
 /** The starting situation of story #342; with `consent` the data notice is confirmed in this folder. */
-async function seed(projectFolder: string, consent: boolean, { saved = SAVED, later = [] as Record<string, unknown>[] } = {}) {
+async function seed(projectFolder: string, consent: boolean, saved = SAVED) {
   await writeSeedArea(projectFolder);
   await writeSeedPlan(projectFolder, {
     planId: RAG.planId,
@@ -82,7 +82,6 @@ async function seed(projectFolder: string, consent: boolean, { saved = SAVED, la
           ...exchange(14, "Und die Latenz?", { text: "Die Latenz liegt", status: "incomplete", cause: "timeout" }, "2026-12-14T09:40:00.000Z"),
           ...exchange(16, "Und mit GPU?", { text: "Mit GPU sinkt", status: "aborted", cause: "aborted_by_planner" }, "2026-12-14T09:45:00.000Z"),
           ...exchange(18, "Noch etwas?", { text: "", status: "complete" }, "2026-12-14T09:50:00.000Z"),
-          ...later,
         ],
       },
       {
@@ -537,10 +536,10 @@ test.describe("F-ADO-07, F-ADO-09: Use in result not available (story #347)", ()
 });
 
 // Saving the adopted text and the marker "New" (task #344, story #342; TechSpec 2.17 "Herkunft und New", 6 F-ADO-01 second
-// part, F-ADO-10; DER-342-04).
+// part, F-ADO-10; DER-342-04). Appending twice before saving (F-ADO-10, 10:31 and 10:35) is not reachable in the browser
+// while UI-004 replaces the chat column (UI-004 as a dialog follows with task #356); the unit tests
+// `use-in-result-action.test.tsx` and `new-section-marker.test.ts` check it.
 test.describe("save the adopted text, marker New", () => {
-  const ANSWER_2 = "## Betrieb\nEine CPU-Instanz genügt";
-  const ANSWER_2_SHOWN = "Eine CPU-Instanz genügt";
   const result = (page: Page) => page.locator(".result-content");
   const marker = (page: Page) => page.locator(".new-section-mark");
   const seen = (page: Page) => marker(page).getByRole("button", { name: "Seen" });
@@ -666,27 +665,13 @@ test.describe("save the adopted text, marker New", () => {
 
   test("F-ADO-10: no New when the saved result ends in an open code block", async ({ page, project }) => {
     const saved = "Beispiel:\n\n```\nnpm run bench";
-    await seed(project.dir, true, { saved });
+    await seed(project.dir, true, saved);
     await openEmbedding(page);
     await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
     await expectAdopted(page, `${saved}\n\n${ANSWER}`, "10:31");
     await save(page);
     await expect(result(page).locator("pre")).toContainText("## Kosten");
     await expect(marker(page)).toHaveCount(0);
-    await expectNoAxeViolations(page);
-  });
-
-  test("F-ADO-10: appended twice before saving (10:31, 10:35): New stands before the answer of 10:35", async ({ page, project }) => {
-    await seed(project.dir, true, { later: exchange(22, "Und der Betrieb?", { text: ANSWER_2, status: "complete" }, "2026-12-14T09:35:00.000Z") });
-    await openEmbedding(page);
-    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
-    await page.keyboard.press("Escape");
-    await expect(field(page)).toHaveCount(0);
-    await adopt(page, chatMessage(page, ANSWER_2_SHOWN), "Append as section");
-    await expectAdopted(page, `${SAVED}\n\n${ANSWER}\n\n${ANSWER_2}`, "10:35");
-    await save(page);
-    await expect(marker(page)).toHaveCount(1);
-    expect(await blockAfterMarker(page)).toBe("H2 Betrieb");
     await expectNoAxeViolations(page);
   });
 });

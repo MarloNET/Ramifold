@@ -1252,6 +1252,35 @@ code {
   font-size: inherit;
 }
 
+/* Marker "New, <time>" with "Seen" before the appended section (TechSpec 2.17, mockup UI-003-default) */
+.new-section-mark {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 0 8px;
+  padding: 0 12px;
+  border: 1px solid var(--info-border);
+  border-radius: 999px;
+  background: var(--info-bg);
+  color: var(--info-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.new-section-mark button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.markdown .new-section-mark + * {
+  margin-top: 0;
+}
+
 .node-section {
   margin: 0 0 24px;
 }
@@ -1308,35 +1337,6 @@ code {
   padding: 16px 20px;
   border: 1px solid var(--divider);
   border-radius: var(--r-l);
-}
-
-/* Marker "New, <time>" with "Seen" before the appended section (TechSpec 2.17, mockup UI-003-default) */
-.new-section-mark {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 16px 0 8px;
-  padding: 0 12px;
-  border: 1px solid var(--info-border);
-  border-radius: 999px;
-  background: var(--info-bg);
-  color: var(--info-text);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.new-section-mark button {
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.markdown .new-section-mark + * {
-  margin-top: 0;
 }
 
 /* "Started from the message of <time>" below the mark (TechSpec 2.17 "Herkunft") */

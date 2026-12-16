@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { adoptedResultText } from "../../src/web/state/result-adoption";
 import { findNewSectionLine, firstContentLine } from "../../src/web/state/new-section-marker";
 
 // newSectionMarker (TechSpec 2.17 "Herkunft und New"): the first line of an appended answer that is not empty, as kept in
@@ -38,5 +39,11 @@ describe("findNewSectionLine", () => {
     ["two places", "## Kosten\nalt\n\n## Kosten\nneu", null],
   ])("%s", (_name, saved, expected) => {
     expect(findNewSectionLine(saved, "## Kosten")).toBe(expected);
+  });
+
+  it("finds the section appended last when two answers were appended before saving (F-ADO-10)", () => {
+    const first = adoptedResultText("## Auswahl\nbge-m3", "## Kosten\nca. 40 €", "append");
+    const answer = "## Betrieb\nEine CPU-Instanz genügt";
+    expect(findNewSectionLine(adoptedResultText(first, answer, "append"), firstContentLine(answer)!)).toBe(7);
   });
 });
