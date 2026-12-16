@@ -215,6 +215,14 @@ test("DER-56-02 (UI-005 Aktionen): with a changed card, Discard all asks Discard
   await expect(discardAllButton(page)).toBeFocused();
   expect(discards).toEqual([]);
 
+  // Ctrl/Cmd+Enter presses the focused "Keep"; it adds nothing from the dialog behind.
+  await discardAllButton(page).click();
+  await expect(dialog.getByRole("button", { name: "Keep" })).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(cards(page)).toHaveCount(3);
+  expect(discards).toEqual([]);
+
   // ESC is "Keep" as well.
   await discardAllButton(page).click();
   await expect(dialog).toBeVisible();

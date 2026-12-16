@@ -2,11 +2,12 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { addSelectedButton, expect, expectNoAxeViolations, ramifoldTest, suggestionsDialog as dialog } from "./fixtures";
+import { addSelectedButton, expect, expectNoAxeViolations, nodeAction, ramifoldTest, suggestionsDialog as dialog } from "./fixtures";
 
-// UI-005 as a dialog with selection (task #359, story #358; TechSpec 2.9, 6 F-UI5-01): AC-REQ-039-03, DER-358-01,
-// DER-358-02. docs/ux/screens/UI-005-suggestions/screen.md, docs/ux/redesign/UI-005-suggestions-dialog.png. Closing and
-// keeping: keep-suggestions.spec.ts; discarding: discard-suggestions.spec.ts; MSG-002: accept-suggestion.spec.ts.
+// UI-005 as a dialog with selection (task #359, story #358; TechSpec 2.9, 6 F-UI5-01, F-LAY-11 part UI-005):
+// AC-REQ-039-03, DER-358-01, DER-358-02. docs/ux/screens/UI-005-suggestions/screen.md,
+// docs/ux/redesign/UI-005-suggestions-dialog.png. Closing and keeping: keep-suggestions.spec.ts; discarding:
+// discard-suggestions.spec.ts; MSG-002: accept-suggestion.spec.ts.
 
 const SUGGESTIONS = ["A", "B", "C", "D"].map((title) => ({ title, objective: `Auftrag ${title}` }));
 
@@ -137,7 +138,7 @@ test("DER-358-01 (UI-005.default): all cards are selected on opening; Select all
   expect(accepts).toEqual([]);
 });
 
-for (const from of ["title of the dialog", "Title", "Objective"] as const) {
+for (const from of ["title of the dialog", "Title", "Objective", "Discard", "close button", "Close"] as const) {
   test(`DER-358-01 (F-UI5-01): Ctrl/Cmd+Enter adds the selection with the focus on: ${from}; Enter in Title does nothing`, async ({ page, project }) => {
     await openDialog(page, project.dir);
     const accepts = recordAccepts(page);
@@ -148,12 +149,37 @@ for (const from of ["title of the dialog", "Title", "Objective"] as const) {
 
     if (from === "title of the dialog") await dialog(page).getByRole("heading").focus();
     else if (from === "Title") await titleField(page, 2).focus();
-    else await card(page, 2).getByRole("textbox", { name: "Objective" }).focus();
+    else if (from === "Objective") await card(page, 2).getByRole("textbox", { name: "Objective" }).focus();
+    else if (from === "Discard") await card(page, 2).getByRole("button", { name: "Discard", exact: true }).focus();
+    else if (from === "close button") await dialog(page).locator(".modal-dialog__close").focus();
+    else await dialog(page).locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).focus();
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(dialog(page)).toHaveCount(0);
     expect(accepts).toEqual([["A", "B", "C", "D"]]);
   });
 }
+
+test("UI-005.default: opening over another dialog puts the focus on the title; Space changes no selection", async ({ page, project }) => {
+  await openDialog(page, project.dir);
+  await page.keyboard.press("Escape");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // Holds the node with the new suggestions back until the other dialog is open.
+  await page.route(`**/nodes/${ID.n2}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Suggest sub-items" }).click();
+  await (await nodeAction(page, "Rename")).click();
+  await expect(page.getByRole("textbox", { name: "Title (required)" })).toBeFocused();
+  release();
+  await expect(cards(page)).toHaveCount(4);
+  await expect(dialog(page).getByRole("heading")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(checkbox(page, 1)).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(checkbox(page, 1)).toBeFocused();
+});
 
 test("DER-358-02 (UI-005.validation): an invalid title counts only on a selected card; with one selected nothing is added", async ({ page, project }) => {
   await openDialog(page, project.dir);
@@ -237,16 +263,28 @@ for (const [viewport, width] of [
   test.describe(`at ${viewport.width} px`, () => {
     test.use({ viewport });
 
-    test("UI-005.default: size m; nothing is cut off at the side", async ({ page, project }) => {
+    test("F-LAY-11 UI-005.default: size m, focus on the title, Close left of Add selected at the right end; nothing is cut off at the side", async ({ page, project }) => {
       await openDialog(page, project.dir);
       const box = await page.locator(".modal").boundingBox();
       expect(box!.width).toBeCloseTo(width, 0);
+      expect(box!.height).toBeLessThanOrEqual(viewport.height * 0.9 + 1);
+      await expect(dialog(page).getByRole("heading")).toBeFocused();
       expect(await page.locator(".modal-dialog").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       // The foot is in view and never covers the focused field.
       await expect(addSelectedButton(page)).toBeInViewport({ ratio: 1 });
       await expectNoAxeViolations(page);
       await attach(page, "UI-005.default");
       const foot = dialog(page).locator(".modal-dialog__foot");
+      if (viewport.width >= 800) {
+        const [footBox, closeBox, addBox] = [
+          (await foot.boundingBox())!,
+          (await foot.getByRole("button", { name: "Close" }).boundingBox())!,
+          (await addSelectedButton(page).boundingBox())!,
+        ];
+        expect(closeBox.x + closeBox.width).toBeLessThan(addBox.x);
+        expect(Math.abs(closeBox.y - addBox.y)).toBeLessThanOrEqual(1);
+        expect(addBox.x + addBox.width).toBeCloseTo(footBox.x + footBox.width, 0);
+      }
       for (const n of [1, 2, 3, 4]) {
         const field = card(page, n).getByRole("textbox", { name: "Objective" });
         await field.focus();

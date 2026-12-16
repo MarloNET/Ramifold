@@ -256,17 +256,19 @@ export function SuggestionsPanel(props: {
     if (!pendingRef.current) onClose();
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    // Keys of the question "Discard all suggestions?" bubble through the React tree as well.
+  const onKeyDownCapture = (event: KeyboardEvent) => {
+    // Keys of the question "Discard all suggestions?" pass through here in the React tree as well.
     if (confirmDiscardAll || !isSubmitKey(event.nativeEvent, "mod_enter")) return;
     event.preventDefault();
+    event.stopPropagation();
     void addSelected();
   };
 
   const readOnlyBanner = readOnly === null ? undefined : <ReadOnlyBanner {...readOnly} />;
   return (
-    // React events of the dialog bubble here through its portal, so Ctrl/Cmd+Enter works with the focus on any element.
-    <div onKeyDown={onKeyDown}>
+    // React events of the dialog pass through here in spite of its portal. In the capture phase, because a focused React
+    // Aria button ("Discard", close button) would take Ctrl/Cmd+Enter as a press.
+    <div onKeyDownCapture={onKeyDownCapture}>
       <ModalDialog
         title={messages["UI-005.title"](node.number, node.title)}
         size="m"
