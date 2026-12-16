@@ -8,20 +8,20 @@ import { expect, ramifoldTest as test } from "./fixtures";
 // UI-009 data notice (docs/ux/screens/UI-009-data-notice/screen.md), opened via "Data notice" in the header; TechSpec
 // 2.11; story #40 (AC-REQ-030-05, DER-40-01 to -04), task #103. Opening it from the chat with a remembered request
 // follows with task #109, the lock of an AI request without confirmation with #105; here "Data notice" opens the
-// mode "confirm" without a remembered request, so "Continue" sends nothing but the confirmation.
+// mode "confirm" without a remembered request, so "Continue" sends nothing but the confirmation. Shortened text with
+// the details as disclosure: story #362 (AC-REQ-030-05 again, DER-362-03), task #364.
 
 const PLAN = { planId: "01JDQ7Z8M3A6Y2W4X5V7T9R9P1", title: "Eigenes produktives RAG" };
 const TITLE = "Your content is sent to the AI provider";
-const TEXTS = [
-  "To answer, Ramifold passes your content to Claude Code, which sends it to its AI provider (Anthropic). This includes:",
+/** Always visible, also with closed details (AC-REQ-030-05, DER-362-03). */
+const SENTENCE =
+  "Ramifold passes your objectives, results, chat messages, plan context and the project files the AI reads to Claude Code, which sends them to its AI provider (Anthropic). Ramifold itself sends nothing anywhere else and has no cloud.";
+const DETAIL_LINES = [
   "Claude Code keeps session logs of your conversations in your home folder (~/.claude/) on this computer.",
   "The AI can search the web and open web pages while it answers.",
-  "Ramifold itself sends nothing anywhere else and has no cloud.",
 ];
 const LIST = [
-  "Objectives",
-  "Results",
-  "Chat messages",
+  "Objectives, results and chat messages",
   "Context built from your plan",
   "Files from your project folder that the AI reads",
 ];
@@ -44,6 +44,7 @@ const dataNoticeLink = (page: Page) => page.getByRole("banner").getByRole("link"
 const dialog = (page: Page) => page.getByRole("dialog", { name: TITLE });
 const checkbox = (page: Page) => dialog(page).getByRole("checkbox", { name: "I understand and want to continue" });
 const continueButton = (page: Page) => dialog(page).getByRole("button", { name: /^(Continue|Saving…)$/ });
+const detailsButton = (page: Page) => dialog(page).getByRole("button", { name: "What exactly is sent", exact: true });
 const cancelButton = (page: Page) => dialog(page).getByRole("button", { name: "Cancel", exact: true });
 
 /** Runs a navigation and waits until the window has loaded GET /api/consent after `connected`. */
@@ -84,11 +85,27 @@ async function expectNoAxeViolations(page: Page) {
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
 }
 
-/** The notice text of both modes in this order (AC-REQ-030-05). */
+/** The notice text of both modes with the details closed as at the opening (AC-REQ-030-05, DER-362-03). */
 async function expectNoticeText(notice: Locator) {
   await expect(notice.getByRole("heading", { level: 2, name: TITLE })).toBeVisible();
-  await expect(notice.locator("p, li")).toContainText([TEXTS[0]!, ...LIST, TEXTS[1]!, TEXTS[2]!, TEXTS[3]!]);
+  await expect(notice.getByText(SENTENCE, { exact: true })).toBeVisible();
+  await expect(notice.getByRole("button", { name: "What exactly is sent" })).toHaveAttribute("aria-expanded", "false");
+  await expect(notice.getByRole("listitem")).toHaveCount(0);
+  for (const text of [...LIST, ...DETAIL_LINES]) await expect(notice.getByText(text, { exact: true })).toBeHidden();
+}
+
+/** Opens the details by keyboard, checks list and lines, and closes them again; the sentence stays visible. */
+async function expectDetails(page: Page) {
+  const notice = dialog(page);
+  await detailsButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(detailsButton(page)).toHaveAttribute("aria-expanded", "true");
   await expect(notice.getByRole("listitem")).toHaveText(LIST);
+  for (const text of [...LIST, ...DETAIL_LINES]) await expect(notice.getByText(text, { exact: true })).toBeVisible();
+  await expect(notice.getByText(SENTENCE, { exact: true })).toBeVisible();
+  await expectNoAxeViolations(page);
+  await page.keyboard.press("Space");
+  await expectNoticeText(notice);
 }
 
 const exists = (file: string) =>
@@ -127,7 +144,9 @@ test("UI-009.default (AC-REQ-030-05, DER-40-01): the unconfirmed notice names th
   await expect(cancelButton(page)).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Focus trap: Tab runs through checkbox, Cancel, Continue (focusable although disabled) and stays in the dialog.
+  // Focus trap: Tab runs through the details, checkbox, Cancel, Continue (focusable although disabled) and stays in the dialog.
+  await page.keyboard.press("Tab");
+  await expect(detailsButton(page)).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(checkbox(page)).toBeFocused();
   await page.keyboard.press("Tab");
@@ -135,7 +154,7 @@ test("UI-009.default (AC-REQ-030-05, DER-40-01): the unconfirmed notice names th
   await page.keyboard.press("Tab");
   await expect(continueButton(page)).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(checkbox(page)).toBeFocused();
+  await expect(detailsButton(page)).toBeFocused();
 
   // Continue without the checkbox does nothing.
   await continueButton(page).focus();
@@ -143,6 +162,26 @@ test("UI-009.default (AC-REQ-030-05, DER-40-01): the unconfirmed notice names th
   // Playwright treats `aria-disabled` as not clickable; the click still reaches the button.
   await continueButton(page).click({ force: true });
   await expect(notice).toBeVisible();
+  expect(changing).toEqual([]);
+  expect(await exists(consentFile(project.dir))).toBe(false);
+});
+
+test("UI-009.default details (AC-REQ-030-05, DER-362-03): What exactly is sent opens and closes the details, opening neither confirms nor sends", async ({
+  page,
+  project,
+}) => {
+  const changing = recordChangingRequests(page);
+  await openPlan(page);
+  await openDataNotice(page);
+  await expectDetails(page);
+  await detailsButton(page).click();
+  await expect(dialog(page).getByRole("listitem")).toHaveText(LIST);
+  await expect(continueButton(page)).toHaveAttribute("aria-disabled", "true");
+
+  // Every opening starts with closed details.
+  await cancelButton(page).click();
+  await openDataNotice(page);
+  await expectNoticeText(dialog(page));
   expect(changing).toEqual([]);
   expect(await exists(consentFile(project.dir))).toBe(false);
 });
@@ -269,8 +308,9 @@ test("UI-009 view mode (DER-40-04): after the confirmation Data notice shows the
   await expectNoticeText(notice);
   await expect(notice.getByText(CONFIRMED_TEXT)).toBeVisible();
   await expect(notice.getByRole("checkbox")).toHaveCount(0);
-  await expect(notice.getByRole("button")).toHaveText(["Close"]);
+  await expect(notice.getByRole("button")).toHaveText(["What exactly is sent", "Close"]);
   await expectNoAxeViolations(page);
+  await expectDetails(page);
 
   await notice.getByRole("button", { name: "Close" }).click();
   await expect(notice).toHaveCount(0);

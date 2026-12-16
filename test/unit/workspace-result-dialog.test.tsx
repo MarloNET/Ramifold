@@ -106,3 +106,16 @@ describe("WorkspaceScreen: closing UI-004 ends resultDialog", () => {
     }
   });
 });
+
+describe("WorkspaceScreen.onOwnRequestSubmitting (TechSpec 2.6, F-BAN-01, DER-372-01)", () => {
+  it("drops MSG-016 of the node the request is for and keeps that of another node or plan", () => {
+    const { onOwnRequestSubmitting } = openEditor();
+    const failure = { planId: PLAN, nodeId: CHILD, cause: "usage_limit" as const, reason: null };
+    windowStore.setSummaryFailure(failure);
+    onOwnRequestSubmitting(PLAN, ROOT);
+    onOwnRequestSubmitting("01JPLAN0000000000000000001", CHILD);
+    expect(windowStore.getState().summaryFailure).toEqual(failure);
+    onOwnRequestSubmitting(PLAN, CHILD);
+    expect(windowStore.getState().summaryFailure).toBeNull();
+  });
+});

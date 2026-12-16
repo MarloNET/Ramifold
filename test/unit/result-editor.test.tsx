@@ -49,7 +49,7 @@ const render = (props: Partial<Props>) =>
       readOnly={null}
       onEdit={() => Promise.resolve()}
       onCheckLock={() => Promise.resolve("free")}
-      onSummaryRequested={() => undefined}
+      onOwnRequestSubmitting={() => undefined}
       onSaved={() => undefined}
       onDiscarded={() => undefined}
       onClose={() => undefined}

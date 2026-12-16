@@ -5,7 +5,8 @@ import { expect, expectNoAxeViolations, nodeAction, ramifoldTest as test } from 
 // Dialog sizes and the common focus and button rules (TechSpec 2.19 "Dialoge", 6 F-LAY-06; DESIGN.md; mockup
 // docs/ux/redesign/dialog-standard.png); story #362 (DER-362-01, DER-362-02), task #363. Per viewport 1440 (wide),
 // 1100 (medium) and 800 px (narrow): width of the dialog, initial focus, buttons at the right with the primary action
-// rightmost and the safe choice left of it, axe. UI-010 (size s) is checked in replace-draft.spec.ts.
+// rightmost and the safe choice left of it, axe. UI-010 (size s) is checked in replace-draft.spec.ts, UI-008 (side panel)
+// in show-context.spec.ts; UI-009 (F-LAY-11) came with task #364.
 
 const PLAN = { planId: "01JDQ7Z8M3A6Y2W4X5V7T9RDP1", title: "Eigenes produktives RAG" };
 const ID = { root: "01JDQ7Z8M3A6Y2W4X5V7T9RDA0", n1: "01JDQ7Z8M3A6Y2W4X5V7T9RDA1", n2: "01JDQ7Z8M3A6Y2W4X5V7T9RDA2" };
@@ -73,6 +74,22 @@ for (const viewport of [
       await expect(dialog.getByRole("textbox", { name: "Title (required)" })).toBeFocused();
       await expectSize(page, "m");
       await expectButtonOrder(dialog, ["Cancel", "Create project"]);
+      await expectNoAxeViolations(page);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    });
+
+    test("F-LAY-11 UI-009 (DER-362-01, DER-362-02): size m, focus on the title, Cancel left of Continue, details closed and open", async ({ page }) => {
+      await page.goto("/");
+      await page.getByRole("banner").getByRole("link", { name: "Data notice" }).click();
+      const dialog = page.getByRole("dialog", { name: "Your content is sent to the AI provider" });
+      await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+      await expectSize(page, "m");
+      await expectButtonOrder(dialog, ["Cancel", "Continue"]);
+      await expectNoAxeViolations(page);
+      await dialog.getByRole("button", { name: "What exactly is sent" }).click();
+      await expect(dialog.getByRole("listitem")).toHaveCount(3);
+      await expectSize(page, "m");
       await expectNoAxeViolations(page);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);

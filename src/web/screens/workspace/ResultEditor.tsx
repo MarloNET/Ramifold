@@ -103,8 +103,8 @@ type ResultEditorProps = {
   onEdit: () => Promise<void>;
   /** "Check again" in MSG-011. */
   onCheckLock: () => Promise<ResultLockDto>;
-  /** After `202` of the summary request. */
-  onSummaryRequested: () => void;
+  /** Immediately before the `POST` of "Summarize with AI" (TechSpec 2.6): the end banners of the node go. */
+  onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   onSaved: (saved: SaveResultResponseDto) => void;
   onDiscarded: () => void;
   /** "Close", "x" and Esc; `draftGone`: the AI draft was discarded in another window (MSG-017). */
@@ -116,7 +116,7 @@ export function ResultEditor(props: ResultEditorProps) {
 }
 
 /** What both modes share: the failures at the top of the dialog, the details of the head and "Summarize with AI". */
-function useResultDialog({ api, planId, node, saved, aiDraft, summaryFailure, readOnly, onSummaryRequested }: ResultEditorProps) {
+function useResultDialog({ api, planId, node, saved, aiDraft, summaryFailure, readOnly, onOwnRequestSubmitting }: ResultEditorProps) {
   const agentProblem = useWindowState((s) => s.agentProblem);
   const summarizeRejection = useSummarizeRejection(node.id);
   const [saveFailure, setSaveFailure] = useState<SaveFailureCause | null>(null);
@@ -164,9 +164,9 @@ function useResultDialog({ api, planId, node, saved, aiDraft, summaryFailure, re
         readOnly={readOnly}
         disabled={disabled}
         describedBy={describedBy}
-        onRequested={() => {
+        onOwnRequestSubmitting={(planId, nodeId) => {
           clearFailures();
-          onSummaryRequested();
+          onOwnRequestSubmitting(planId, nodeId);
         }}
         onFailed={failed}
       />

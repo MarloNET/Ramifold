@@ -35,8 +35,8 @@ export type ResultDialog = { nodeId: string; mode: "read" | "edit" };
 export type AiRequestRejection = { variant: "message" | "request"; nodeNumber: string | null; nodeTitle: string };
 
 /**
- * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send" and
- * "Suggest sub-items", `result` for "Summarize with AI". One at a time: a later attempt replaces it.
+ * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send",
+ * "Suggest sub-items" and "Use in result", `result` for "Summarize with AI". One at a time: a later attempt replaces it.
  */
 export type AiRequestRejectionNotice = { nodeId: string; place: "composer" | "result"; rejection: AiRequestRejection };
 

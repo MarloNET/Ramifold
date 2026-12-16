@@ -1,14 +1,15 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import type { Locator, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
 
 // "Use in result" at complete AI answers (task #343, story #342; TechSpec 2.17, 6 F-ADO-01 to -03, -08): the menu at the
 // answer, the result edit of this window in UI-004 with "Unsaved changes" and "Started from the message of 10:31",
-// nothing saved, no AI request, no UI-010, no data notice. AC-REQ-075-07 (append to an own edit) is not reachable in the
-// browser while UI-004 replaces the chat column (UI-004 as a dialog follows with task #356); the component test
-// `use-in-result-action.test.tsx` checks it.
+// nothing saved, no AI request, no UI-010, no data notice. AC-REQ-075-07 (append to an own edit) is checked by the
+// component test `use-in-result-action.test.tsx`.
+// Not available (task #348, story #347; F-ADO-07, F-ADO-09; UI-003 permission, summarizing, read-only, server-down, deleted
+// node): `aria-disabled` with the reason, nothing sent; a stale window learns it from the answer of the server.
 
 /** fake-claude records every run in the project folder (outside `.ramifold/`): no file means no AI request. */
 const test = ramifoldTest.extend<{ agentScenario: string }>({
@@ -360,5 +361,200 @@ test.describe("F-ADO-08, AC-REQ-075-15: cloned folder with included chats, data 
     await expectNoAxeViolations(page);
     expect(await fsp.readdir(path.join(project.dir, ".ramifold", "local")).catch(() => [] as string[])).not.toContain("consent.json");
     expect(await records(project.dir)).toEqual([]);
+  });
+});
+
+/** A second window of the same instance in its own browser context, with the network rule of the fixture. */
+async function secondWindow(browser: Browser, baseURL: string): Promise<Page> {
+  const context = await browser.newContext({ baseURL, timezoneId: "Europe/Berlin" });
+  await context.route("**/*", (route) => (new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort()));
+  return context.newPage();
+}
+
+async function openEmbedding(page: Page) {
+  await openPlan(page);
+  await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+}
+
+async function attachScreenshot(page: Page, state: string) {
+  const name = `${state}@${page.viewportSize()!.width}.png`;
+  await test.info().attach(name, { body: await page.screenshot({ path: test.info().outputPath(name) }), contentType: "image/png" });
+}
+
+/** Counts the lock requests the page sends from now on. */
+function countLockRequests(page: Page): () => number {
+  let count = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/result-lock")) count++;
+  });
+  return () => count;
+}
+
+/**
+ * DER-347-01: every "Use in result" is `aria-disabled` and focusable with short text and tooltip (null: none); activating
+ * it by keyboard and mouse opens no menu, no UI-004 and sends nothing.
+ */
+async function expectNotAvailable(page: Page, reason: { short: string | null; tooltip: string | null }) {
+  const requests = countLockRequests(page);
+  const message = chatMessage(page, ANSWER_SHOWN);
+  const button = useInResult(message);
+  for (const each of await page.getByRole("log").getByRole("button", { name: "Use in result" }).all()) await expect(each).toHaveAttribute("aria-disabled", "true");
+  await expect(message.locator(".use-in-result__reason")).toHaveText(reason.short === null ? [] : [reason.short]);
+  if (reason.short !== null) await expect(button).toHaveAccessibleDescription(reason.short);
+  // Keyboard focus from the older answer before it shows the tooltip at once.
+  await useInResult(chatMessage(page, OLDER_ANSWER)).focus();
+  await page.keyboard.press("Tab");
+  await expect(button).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveText(reason.tooltip === null ? [] : [reason.tooltip]);
+  // Esc closes the tooltip (it stands outside the landmarks, which axe reports); the focus stays.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expectNoAxeViolations(page);
+  await page.keyboard.press("Enter");
+  await button.click({ force: true });
+  await expect(button).toBeFocused();
+  await expect(menu(page)).toHaveCount(0);
+  await expect(field(page)).toHaveCount(0);
+  expect(requests()).toBe(0);
+}
+
+const OTHER_WINDOW = { short: "Edited in another window", tooltip: "Not available: this result is being edited in another window" };
+const msg011 = (page: Page) => page.locator(".banner-strip").getByRole("status").filter({ hasText: "This result is being edited in another window." });
+const msg004 = (page: Page) => page.locator(".banner-strip").getByRole("alert").filter({ hasText: "This node no longer exists. It was deleted in another window." });
+const msg005 = (page: Page) => page.locator(".banner-strip").getByRole("alert").filter({ hasText: "was changed outside Ramifold." });
+const anyMsg003 = (page: Page) => page.getByRole("alert").filter({ hasText: "AI request running in" });
+
+test.describe("F-ADO-07, F-ADO-09: Use in result not available (story #347)", () => {
+  // The browser logs every 404 and 409 answer, and the end of the event stream when Ramifold ends.
+  test.use({ expectedConsoleErrors: [/status of 4(04|09)|ERR_INCOMPLETE_CHUNKED_ENCODING/] });
+  // All messages in view: React Aria closes a tooltip when the focus scrolls the chat.
+  test.use({ viewport: { width: 1440, height: 1400 } });
+  // Hang limit above the central 60 s (TechSpec 4.1 (a)): two windows and several axe scans.
+  test.describe.configure({ timeout: 90_000 });
+  test.beforeEach(async ({ project }) => seed(project.dir, true));
+
+  test("UI-003.permission, AC-REQ-075-12: edited in another window, also with a view from before the edit; available again after Check again", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const a = await secondWindow(browser, baseURL!);
+    await openEmbedding(a);
+    await openEmbedding(page);
+    await a.getByRole("button", { name: "Edit result" }).click();
+    await field(a).fill(`${SAVED}\nin A`);
+
+    // The view of this window is from before the edit: the server rejects, the node is loaded anew.
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await expect(msg011(page)).toBeVisible();
+    await expect(useInResult(chatMessage(page, ANSWER_SHOWN))).toBeFocused();
+    await expectNotAvailable(page, OTHER_WINDOW);
+    await expect(msg011(page)).toHaveCount(1);
+    await expect(anyMsg003(page)).toHaveCount(0);
+    await attachScreenshot(page, "UI-003.permission");
+    await expect(field(a)).toHaveValue(`${SAVED}\nin A`);
+
+    // Opened again, the node detail has the lock from the start.
+    await selectNode(page, "2.1 Chunking, No result yet", "2.1 Chunking");
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    await expectNotAvailable(page, OTHER_WINDOW);
+
+    await a.getByRole("button", { name: "Save as concept" }).click();
+    await expect(field(a)).toHaveCount(0);
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(msg011(page)).toHaveCount(0);
+    await expect(useInResult(chatMessage(page, ANSWER_SHOWN))).not.toHaveAttribute("aria-disabled", "true");
+    await a.context().close();
+  });
+
+  test.describe("with fake-claude slow_60s", () => {
+    // Longer than `slow_10s` of F-ADO-07, so that the summary still runs after the axe scan under CPU load.
+    test.use({ agentScenario: "slow_60s" });
+
+    test("UI-003.summarizing, AC-REQ-075-13: a summary of 2.2 runs: Summary running and MSG-003 on activation; result unchanged", async ({ page, project }) => {
+      await openEmbedding(page);
+      await page.getByRole("button", { name: "Summarize with AI" }).click();
+      await expect(page.getByRole("status").filter({ hasText: "AI request running in 2.2 Embedding-Modell" })).toBeVisible();
+      await expect(anyMsg003(page)).toHaveCount(0);
+      await expectNotAvailable(page, { short: "Summary running", tooltip: "Not available: a summary is running for this node" });
+      await expect(page.locator(".chat-composer__banners").getByRole("alert")).toHaveText("AI request running in 2.2 Embedding-Modell. Your request was not sent.");
+      await attachScreenshot(page, "UI-003.summarizing");
+      expect(await resultFiles(project.dir, RAG.n22)).toHaveLength(1);
+      await expect(page.locator(".result-content")).toContainText("bge-m3 als Kandidat");
+    });
+  });
+
+  test("F-ADO-09, AC-REQ-075-16: 2.2 deleted in another window: one lock request, MSG-004, no result edit, tree not loaded anew", async ({ page, browser, baseURL }) => {
+    const a = await secondWindow(browser, baseURL!);
+    await openEmbedding(a);
+    await openEmbedding(page);
+    await (await nodeAction(a, "Delete node …")).click();
+    await a.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+    await expect(a.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
+
+    const requests: string[] = [];
+    page.on("request", (request) => requests.push(`${request.method()} ${new URL(request.url()).pathname}`));
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await expect(msg004(page)).toBeVisible();
+    await expectNotAvailable(page, { short: null, tooltip: null });
+    await expect(msg004(page)).toHaveCount(1);
+    expect(requests).toEqual([`POST /api/plans/${RAG.planId}/nodes/${RAG.n22}/result-lock`]);
+    await expect(tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Concept", exact: true })).toBeVisible();
+    await attachScreenshot(page, "UI-003.node-deleted");
+    await a.context().close();
+  });
+
+  test("F-ADO-09, DER-347-02: with an own edit of 2.2, kept by Close, 2.2 is deleted in another window: one lock request, MSG-004, the edit unchanged", async ({ page, browser, baseURL }) => {
+    const b = await secondWindow(browser, baseURL!);
+    await openEmbedding(b);
+    await openEmbedding(page);
+    await page.getByRole("button", { name: "Edit result" }).click();
+    await field(page).fill(`${SAVED}\nown edit`);
+    await page.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(field(page)).toHaveCount(0);
+    await (await nodeAction(b, "Delete node …")).click();
+    await b.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+    await expect(b.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
+
+    const requests: string[] = [];
+    page.on("request", (request) => requests.push(`${request.method()} ${new URL(request.url()).pathname}`));
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await expect(msg004(page)).toBeVisible();
+    await expectNotAvailable(page, { short: null, tooltip: null });
+    await expect(msg004(page)).toHaveCount(1);
+    expect(requests).toEqual([`POST /api/plans/${RAG.planId}/nodes/${RAG.n22}/result-lock`]);
+    await attachScreenshot(page, "UI-003.node-deleted-own-edit");
+    await page.getByRole("button", { name: "Continue editing" }).click();
+    await expect(field(page)).toHaveValue(`${SAVED}\nown edit`);
+    await b.context().close();
+  });
+
+  test("UI-003.read-only: the plan was changed from outside: tooltip with the reason, nothing sent, MSG-005 stays", async ({ page, project, browser, baseURL }) => {
+    const a = await secondWindow(browser, baseURL!);
+    await openEmbedding(page);
+    await openPlan(a);
+    const file = path.join(project.dir, ".ramifold", "plans", RAG.planId, "nodes", `${RAG.n21}.json`);
+    const node = JSON.parse(await fsp.readFile(file, "utf8")) as Record<string, unknown>;
+    await fsp.writeFile(file, `${JSON.stringify({ ...node, title: "Modell X" }, null, 2)}\n`);
+    // Window A detects the change by opening a node; this window learns it from `409 plan_read_only`.
+    await selectNode(a, "2.3 Reranking, No result yet", "2.3 Reranking");
+    await expect(msg005(a)).toBeVisible();
+
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await expect(msg005(page)).toBeVisible();
+    await expectNotAvailable(page, { short: null, tooltip: "Not available: this project is read-only until you restart Ramifold" });
+    await expect(msg005(page)).toHaveCount(1);
+    await attachScreenshot(page, "UI-003.read-only");
+    await a.context().close();
+  });
+
+  test("UI-003.server-down: aria-disabled without a message of its own", async ({ page, ramifold }) => {
+    await openEmbedding(page);
+    await ramifold.stop();
+    await expect(page.locator(".server-down-banner").getByRole("alert")).toBeVisible();
+    await expectNotAvailable(page, { short: null, tooltip: null });
+    await expect(page.getByRole("alert")).toHaveCount(1);
+    await attachScreenshot(page, "UI-003.server-down");
   });
 });
