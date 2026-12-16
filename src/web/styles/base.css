@@ -1852,11 +1852,12 @@ code {
 }
 /* The foot stays in view while a long list scrolls; a focused field never ends up behind it (`scroll-padding`). */
 .modal-dialog:has(.suggestions__select-all) {
-  scroll-padding-block: 16px 84px;
+  scroll-padding-block: 16px 120px;
 }
 .modal-dialog__foot:has(.suggestions__select-all) {
   position: sticky;
-  bottom: 0;
+  /* Over the bottom padding of the dialog (18 px), so no text shows below the foot. */
+  bottom: -18px;
   flex-wrap: wrap;
   margin-bottom: -18px;
   padding: 12px 0 18px;

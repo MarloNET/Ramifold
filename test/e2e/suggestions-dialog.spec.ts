@@ -242,17 +242,20 @@ for (const [viewport, width] of [
       const box = await page.locator(".modal").boundingBox();
       expect(box!.width).toBeCloseTo(width, 0);
       expect(await page.locator(".modal-dialog").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-      // The foot is in view before and after scrolling to the last field.
+      // The foot is in view and never covers the focused field.
       await expect(addSelectedButton(page)).toBeInViewport({ ratio: 1 });
       await expectNoAxeViolations(page);
       await attach(page, "UI-005.default");
-      await card(page, 4).getByRole("textbox", { name: "Objective" }).focus();
+      const foot = dialog(page).locator(".modal-dialog__foot");
+      for (const n of [1, 2, 3, 4]) {
+        const field = card(page, n).getByRole("textbox", { name: "Objective" });
+        await field.focus();
+        const [fieldBox, footBox] = [(await field.boundingBox())!, (await foot.boundingBox())!];
+        expect(fieldBox.y + fieldBox.height).toBeLessThanOrEqual(footBox.y);
+        // No text of the list below the foot.
+        expect(footBox.y + footBox.height).toBeGreaterThanOrEqual(box!.y + box!.height - 2);
+      }
       await expect(addSelectedButton(page)).toBeInViewport({ ratio: 1 });
-      const [field, foot] = await Promise.all([
-        card(page, 4).getByRole("textbox", { name: "Objective" }).boundingBox(),
-        dialog(page).locator(".modal-dialog__foot").boundingBox(),
-      ]);
-      expect(field!.y + field!.height).toBeLessThanOrEqual(foot!.y);
     });
   });
 }
