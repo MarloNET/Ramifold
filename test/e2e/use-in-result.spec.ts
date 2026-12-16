@@ -560,29 +560,34 @@ test.describe("save the adopted text, marker New", () => {
     await expect(marker(page)).toHaveText(/^New, \d\d:\d\dSeen$/);
   }
 
-  test("F-ADO-01, AC-REQ-075-02: after a restart without saving 2.2 shows the concept, no draft, one version, no AI request", async ({ page, project, ramifold }) => {
-    await seed(project.dir, true);
-    await openEmbedding(page);
-    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
-    await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
-    await page.goto("about:blank");
-    await ramifold.stop();
+  test.describe("restart", () => {
+    // Stopping the instance cuts the event connection of the window.
+    test.use({ expectedConsoleErrors: [/ERR_INCOMPLETE_CHUNKED_ENCODING/] });
 
-    const again = await startRamifold({ folder: project.dir, env: { RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") } });
-    try {
-      await page.goto(`${again.url}/plans/${RAG.planId}`);
-      await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
-      await expect(result(page).getByRole("heading")).toHaveText(["Auswahl"]);
-      await expect(result(page)).toContainText("bge-m3 als Kandidat");
-      await expect(page.locator(".result-section .status-badge")).toHaveText("Concept");
-      await expect(page.getByRole("button", { name: /Review AI draft|Continue editing/ })).toHaveCount(0);
-      await expect(field(page)).toHaveCount(0);
-      await expectNoAxeViolations(page);
-      expect(await resultFiles(project.dir, RAG.n22)).toHaveLength(1);
-      expect(await records(project.dir)).toEqual([]);
-    } finally {
-      await again.stop();
-    }
+    test("F-ADO-01, AC-REQ-075-02: after a restart without saving 2.2 shows the concept, no draft, one version, no AI request", async ({ page, project, ramifold }) => {
+      await seed(project.dir, true);
+      await openEmbedding(page);
+      await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+      await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
+      await page.goto("about:blank");
+      await ramifold.stop();
+
+      const again = await startRamifold({ folder: project.dir, env: { RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") } });
+      try {
+        await page.goto(`${again.url}/plans/${RAG.planId}`);
+        await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+        await expect(result(page).getByRole("heading")).toHaveText(["Auswahl"]);
+        await expect(result(page)).toContainText("bge-m3 als Kandidat");
+        await expect(page.locator(".result-section .status-badge")).toHaveText("Concept");
+        await expect(page.getByRole("button", { name: /Review AI draft|Continue editing/ })).toHaveCount(0);
+        await expect(field(page)).toHaveCount(0);
+        await expectNoAxeViolations(page);
+        expect(await resultFiles(project.dir, RAG.n22)).toHaveLength(1);
+        expect(await records(project.dir)).toEqual([]);
+      } finally {
+        await again.stop();
+      }
+    });
   });
 
   test("UI-003.success, F-ADO-01, F-ADO-10, AC-REQ-075-05: Save as concept gives a second version with the text; New stands before the section, only in this window, until Seen", async ({
