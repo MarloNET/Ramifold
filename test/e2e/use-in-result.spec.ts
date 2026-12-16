@@ -192,6 +192,27 @@ test.describe("data notice confirmed", () => {
     expect(await records(project.dir)).toEqual([]);
   });
 
+  test("a second choice before the answer to the first sends no second lock request and adds the answer once (double click)", async ({ page }) => {
+    await openPlan(page);
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    let requests = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/result-lock", async (route) => {
+      requests++;
+      await held;
+      await route.continue();
+    });
+    const message = chatMessage(page, ANSWER_SHOWN);
+    await adopt(page, message, "Append as section");
+    await useInResult(message).click();
+    await menu(page).getByRole("menuitem", { name: "Append as section" }).click();
+    await expect(menu(page)).toHaveCount(0);
+    release();
+    await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
+    expect(requests).toBe(1);
+  });
+
   test("F-ADO-02, AC-REQ-075-03: Replace result opens UI-004 with exactly the answer; the saved concept stays", async ({ page, project }) => {
     await openPlan(page);
     await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");

@@ -76,7 +76,9 @@ describe("adoptAnswer (TechSpec 2.17 Ablauf steps 1, 2 and 5)", () => {
     const inputStore = createInputStore(null);
     if (existing !== null) inputStore.set(key, JSON.stringify(existing));
     const post = vi.fn(answerOf);
-    return { inputStore, post, api: { post } as unknown as Pick<ApiClient, "post">, edit: () => JSON.parse(inputStore.get(key)) as ResultEdit };
+    // Step 5: the edit is in the inputStore before UI-004 opens.
+    const openResultDialog = vi.fn(() => expect(inputStore.get(key)).not.toBe(""));
+    return { inputStore, post, planViewStore: { openResultDialog }, api: { post } as unknown as Pick<ApiClient, "post">, edit: () => JSON.parse(inputStore.get(key)) as ResultEdit };
   };
   const origin = { messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", at: AT_1031 };
 
@@ -99,12 +101,14 @@ describe("adoptAnswer (TechSpec 2.17 Ablauf steps 1, 2 and 5)", () => {
       adoptedFrom: origin,
       appendedFirstLine: "## Kosten",
     });
+    expect(deps.planViewStore.openResultDialog).toHaveBeenCalledExactlyOnceWith(PLAN_ID, NODE_ID, "edit");
   });
 
   it("AC-REQ-075-03: Replace result: exactly the answer, no first line kept", async () => {
     const deps = setup();
     await adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), "replace");
     expect(deps.edit()).toMatchObject({ text: ANSWER_TEXT, basis: "saved", originalText: SAVED!.content, adoptedFrom: origin, appendedFirstLine: null });
+    expect(deps.planViewStore.openResultDialog).toHaveBeenCalledExactlyOnceWith(PLAN_ID, NODE_ID, "edit");
   });
 
   it("AC-REQ-075-04: node without result: exactly the answer without a leading empty line, basis empty", async () => {
@@ -143,13 +147,15 @@ describe("adoptAnswer (TechSpec 2.17 Ablauf steps 1, 2 and 5)", () => {
     const deps = setup(own);
     expect(await adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), "replace")).toBe(false);
     expect(deps.edit()).toEqual(own);
+    expect(deps.planViewStore.openResultDialog).not.toHaveBeenCalled();
   });
 
-  it("a rejection of the server changes nothing in the inputStore", async () => {
+  it("a rejection of the server changes nothing in the inputStore and opens nothing", async () => {
     const rejected = () => Promise.reject(new ApiError(409, { error: { code: "replace_confirmation_required", details: { aiDraftId: "D1" } } }));
     const deps = setup(null, rejected);
     expect(await adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), "append")).toBe(false);
     expect(deps.inputStore.get(key)).toBe("");
+    expect(deps.planViewStore.openResultDialog).not.toHaveBeenCalled();
   });
 });
 

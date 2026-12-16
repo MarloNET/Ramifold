@@ -5,7 +5,7 @@ import type { ApiClient } from "../../api/api-client";
 import { Icon } from "../../components/Icon";
 import { inputStore as windowInputs, needsDiscardConfirmation, resultEditKey, type InputStore, type ResultEdit } from "../../state/input-store";
 import { firstContentLine } from "../../state/new-section-marker";
-import { planViewStore } from "../../state/plan-view-store";
+import { planViewStore, type PlanViewStore } from "../../state/plan-view-store";
 import { adoptedResultText, adoptionStartText, type AdoptableAnswer } from "../../state/result-adoption";
 import { messages } from "../../text/messages";
 
@@ -15,9 +15,9 @@ import { messages } from "../../text/messages";
 // while the message is hovered or holds the focus (CSS). Esc closes the menu and the focus returns to the button.
 // An entry asks the server first, also if this window holds the lock (step 1: `POST …/result-lock` with
 // `purpose: "adopt"`); after `200` the window adds the answer to its result edit (step 5): nothing is saved, no AI request
-// is sent, and the data notice (UI-009) plays no part. The entry in the window's inputStore opens UI-004 in edit mode in
-// its current form (in the chat column; as a dialog with task #356), with "Unsaved changes", the line "Started from the
-// message of <time>" and the focus in "Result (Markdown)". One request at a time (double click).
+// is sent, and the data notice (UI-009) plays no part. Then `planViewStore.openResultDialog` opens UI-004 in edit mode, with
+// "Unsaved changes", the line "Started from the message of <time>" and the focus in "Result (Markdown)"; until UI-004 is a
+// dialog (task #356) its entry in the inputStore shows it in the chat column. One request at a time (double click).
 // The additional text of an entry is part of its name (no `description` slot), so that name and visible text agree (axe
 // `label-content-name-mismatch`).
 // Not yet here: UI-010 before "Replace result" over a changed own edit and after `409 replace_confirmation_required`
@@ -27,10 +27,14 @@ export type AdoptionMode = "append" | "replace";
 
 /**
  * Steps 1, 2 (case without question) and 5 of TechSpec 2.17 "Ablauf": takes the lock with purpose `adopt`, then sets the
- * result edit of the node to the start text with the answer. Resolves true if the edit was set.
+ * result edit of the node to the start text with the answer and opens UI-004. Resolves true if the edit was set.
  */
 export async function adoptAnswer(
-  deps: { api: Pick<ApiClient, "post">; inputStore: Pick<InputStore, "get" | "set"> },
+  deps: {
+    api: Pick<ApiClient, "post">;
+    inputStore: Pick<InputStore, "get" | "set">;
+    planViewStore: Pick<PlanViewStore, "openResultDialog">;
+  },
   target: { planId: string; nodeId: string; saved: NodeDetailDto["result"] },
   answer: AdoptableAnswer,
   mode: AdoptionMode,
@@ -57,6 +61,7 @@ export async function adoptAnswer(
       ? { ...edit, text, ...origin }
       : { text, basis: saved === null ? "empty" : "saved", aiDraftId: null, originalText: saved?.content ?? "", ...origin };
   deps.inputStore.set(key, JSON.stringify(next));
+  deps.planViewStore.openResultDialog(planId, nodeId, "edit");
   return true;
 }
 
@@ -78,7 +83,7 @@ export function UseInResultAction(props: {
     const shown = planViewStore.getState().node;
     const saved = shown?.node.id === nodeId ? shown.result : null;
     try {
-      await adoptAnswer({ api, inputStore: windowInputs }, { planId, nodeId, saved }, answer, mode);
+      await adoptAnswer({ api, inputStore: windowInputs, planViewStore }, { planId, nodeId, saved }, answer, mode);
     } finally {
       requestingRef.current = false;
     }
