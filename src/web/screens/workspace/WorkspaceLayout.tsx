@@ -102,6 +102,8 @@ export function WorkspaceLayout(props: {
       data-result-collapsed={resultCollapsed}
     >
       <aside className="workspace__plan" aria-label={messages["UI-003.plan"]}>
+        {/* The h1 while the tree loads; outside `plan-column`, which is hidden below 1024 px while the plan is closed. */}
+        {progress === null && <h1 className="visually-hidden">{messages["UI-003.plan"]}</h1>}
         <div className="workspace__plan-bar">
           <Button
             className="button workspace__plan-toggle"
