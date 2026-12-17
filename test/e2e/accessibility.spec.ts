@@ -23,9 +23,12 @@ const test = ramifoldTest.extend({
   },
 });
 
-/** 1280 × 800 is the smallest supported window (REQ-067); 640 × 400 is the same window at 200 % zoom (REQ-062, 1.4.4). */
+/** 1280 × 800 at 100 % zoom is the smallest supported window (REQ-067); 1024 × 640, 853 × 533 and 640 × 400 are the
+ * same window at 125 %, 150 % and 200 % zoom (REQ-062, 1.4.4; TechSpec 2.19 "Layout-Stufen", 5). */
 const VIEWPORTS = [
   { width: 1280, height: 800 },
+  { width: 1024, height: 640 },
+  { width: 853, height: 533 },
   { width: 640, height: 400 },
 ];
 
@@ -106,6 +109,8 @@ async function openNodeMenuItem(page: Page, name: string) {
 
 /** Below 1024 px (tier `narrow`, TechSpec 2.19) the tree starts closed and the result is a drawer. */
 const narrow = (page: Page) => page.viewportSize()!.width < 1024;
+/** From 1024 to below 1280 px (tier `medium`) the tree area starts collapsed to 52 px and there is no splitter. */
+const medium = (page: Page) => !narrow(page) && page.viewportSize()!.width < 1280;
 const showPlan = (page: Page) => button(page, /^Show plan, \d+ of \d+ fixed$/);
 const resultDrawer = (page: Page) => page.getByRole("dialog", { name: "Result", exact: true });
 
@@ -148,7 +153,8 @@ async function checkView(page: Page, view: string) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${view}: horizontal overflow of the page`).toBeLessThanOrEqual(0);
   const { width } = page.viewportSize()!;
-  await test.info().attach(`${view}@${width}.png`, { body: await page.screenshot(), contentType: "image/png" });
+  const name = `${view}@${width}.png`;
+  await test.info().attach(name, { body: await page.screenshot({ path: test.info().outputPath(name) }), contentType: "image/png" });
 }
 
 for (const viewport of VIEWPORTS) {
@@ -400,7 +406,7 @@ for (const viewport of VIEWPORTS) {
           page.getByRole("link", { name: "Projects" }),
           page.getByRole("banner").getByRole("link", { name: "Data notice" }),
           exportButton(page),
-          button(page, narrow(page) ? /^Hide plan, \d+ of \d+ fixed$/ : "Collapse plan"),
+          button(page, narrow(page) ? /^Hide plan, \d+ of \d+ fixed$/ : medium(page) ? /^Expand plan, \d+ of \d+ fixed$/ : "Collapse plan"),
           treeRow(page, "2 Retrieval, Concept"),
           button(page, "more"),
           ...(narrow(page) ? [button(page, /^Result, /)] : []),
@@ -424,7 +430,7 @@ for (const viewport of VIEWPORTS) {
         }
       });
 
-      test("1.4.4: at 200 % zoom the plan column is a collapsible area operable with the keyboard, initially closed (DER-19-07, DER-370-02)", async ({ page }) => {
+      test("1.4.4: at 150 % and 200 % zoom the plan column is a collapsible area operable with the keyboard, initially closed (DER-19-07, DER-370-02)", async ({ page }) => {
         test.skip(viewport.width >= 1024, "only below 1024 px");
         await openPlan(page);
         const show = showPlan(page);
@@ -443,6 +449,86 @@ for (const viewport of VIEWPORTS) {
         await checkView(page, "UI-003.default (plan shown)");
         await page.keyboard.press("Space");
         await expect(tree(page)).toBeHidden();
+      });
+
+      test("REQ-062 (task #375): menus, UI-004, UI-010, splitter, drawer and tree area with the keyboard and without axe finding", async ({ page }) => {
+        test.setTimeout(120_000);
+        const pointerEvents = await recordPointerEvents(page);
+        if (viewport.width === 1280) {
+          // REQ-067: the smallest supported window is measured at 100 % zoom.
+          expect(await page.evaluate(() => ({ width: window.innerWidth, ratio: window.devicePixelRatio }))).toEqual({ width: 1280, ratio: 1 });
+        }
+        await openPlan(page);
+        await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
+
+        // ⋯ menu of the node header: opened with Enter, axe, Esc returns the focus.
+        await tabTo(page, button(page, "More actions"));
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
+        await checkView(page, "UI-003.more-menu");
+        await page.keyboard.press("Escape");
+        await expect(button(page, "More actions")).toBeFocused();
+
+        // "Use in result" at the latest answer (TechSpec 2.17): menu, "Append as section" opens UI-004 with the answer.
+        const log = page.getByRole("log");
+        const useInResult = log.getByRole("button", { name: "Use in result" }).last();
+        const chooseInMenu = async (name: string) => {
+          await tabTo(page, useInResult);
+          await page.keyboard.press("Enter");
+          const item = page.getByRole("menu", { name: "Use in result" }).getByRole("menuitem", { name: new RegExp(`^${name} `) });
+          for (let presses = 0; presses < 4 && !(await isFocused(item)); presses++) await page.keyboard.press("ArrowDown");
+          await expect(item).toBeFocused();
+          if (name === "Append as section") await checkView(page, "UI-003.use-in-result-menu");
+          await page.keyboard.press("Enter");
+        };
+        await chooseInMenu("Append as section");
+        const editor = page.getByRole("dialog", { name: "Edit result", exact: true });
+        await expect(editor.getByRole("textbox", { name: "Result (Markdown)" })).toBeVisible();
+        await checkView(page, "UI-004.edit (from the chat)");
+        // "Close" keeps the edit in this window ("Draft in this window").
+        await tabTo(page, button(editor, "Close").last());
+        await page.keyboard.press("Enter");
+        await expect(editor).toHaveCount(0);
+
+        // "Replace result" over the own edit asks with UI-010; the focus is on the safe choice, Esc returns it.
+        await chooseInMenu("Replace result");
+        const question = page.getByRole("alertdialog", { name: "Replace the unsaved changes?" });
+        await expect(button(question, "Keep my changes")).toBeFocused();
+        await checkView(page, "UI-010.adopt");
+        await page.keyboard.press("Escape");
+        await expect(question).toHaveCount(0);
+        await expect(useInResult).toBeFocused();
+
+        if (viewport.width >= 1280) {
+          // Splitter (REQ-077 with the keyboard): 320, 640 and 480 px.
+          const splitter = page.getByRole("separator", { name: "Resize result" });
+          await tabTo(page, splitter);
+          await page.keyboard.press("Home");
+          await expect(splitter).toHaveAttribute("aria-valuenow", "320");
+          await page.keyboard.press("End");
+          await expect(splitter).toHaveAttribute("aria-valuenow", "640");
+          for (const key of ["Shift+ArrowRight", "Shift+ArrowRight", "ArrowRight", "ArrowRight"]) await page.keyboard.press(key);
+          await expect(splitter).toHaveAttribute("aria-valuenow", "480");
+          await checkView(page, "UI-003.default (splitter 480)");
+        } else if (medium(page)) {
+          // Tier medium: no splitter; "Expand plan" shows the tree area in this window, "Collapse plan" closes it.
+          await expect(page.getByRole("separator")).toHaveCount(0);
+          await tabTo(page, button(page, /^Expand plan, \d+ of \d+ fixed$/), "Shift+Tab");
+          await page.keyboard.press("Enter");
+          await expect(button(page, "Collapse plan")).toBeFocused();
+          await checkView(page, "UI-003.default (plan expanded at 1024)");
+          await page.keyboard.press("Enter");
+          await expect(button(page, /^Expand plan, \d+ of \d+ fixed$/)).toBeFocused();
+        } else {
+          // Tier narrow: the result drawer opens with "Result", Esc closes it and returns the focus.
+          await openResultDrawer(page);
+          await expect(button(resultDrawer(page), "Continue editing")).toBeVisible();
+          await checkView(page, "UI-003.default (result drawer)");
+          await page.keyboard.press("Escape");
+          await expect(resultDrawer(page)).toHaveCount(0);
+          await expect(button(page, /^Result, /)).toBeFocused();
+        }
+        expect(await pointerEvents()).toEqual([]);
       });
     });
   });
