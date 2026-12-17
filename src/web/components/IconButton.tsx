@@ -8,7 +8,9 @@ import { Icon, type IconName } from "./Icon";
 // tooltip, pressing does nothing. With `autoFocus` (close button of UI-004 in read mode) the tooltip waits until the button
 // has lost the focus once: an open tooltip takes the first `Esc`, which must close the dialog. With `quietFocusReturn`
 // ("Edit result") the same holds for a focus that a script returns after Esc or Enter (UI-004 closed, "Check again",
-// "Discard draft"): only Tab brings the tooltip with the focus.
+// "Discard draft"): only Tab brings the tooltip with the focus. The tooltip repeats the accessible name and serves only
+// the eye, so like the tree row tooltip it is portalled into an `aria-hidden` layer under `document.body`: outside the
+// landmarks without an axe `region` finding (#439). `aria-describedby` still reaches it, as a direct reference.
 
 /** Delay of tooltips on hover, for icon buttons and the tree row tooltip (TechSpec 2.16). */
 export const TOOLTIP_DELAY_MS = 600;
@@ -18,6 +20,20 @@ let lastKey: string | null = null;
 if (typeof document !== "undefined") {
   document.addEventListener("keydown", (event) => (lastKey = event.key), true);
   for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, () => (lastKey = null), true);
+}
+
+let tooltipLayer: HTMLElement | null = null;
+
+/** The `aria-hidden` element under `document.body` that holds the tooltips of icon buttons; none without a DOM (static
+ * rendering in unit tests, where no tooltip opens). */
+function getTooltipLayer() {
+  if (typeof document === "undefined") return undefined;
+  if (tooltipLayer === null || !tooltipLayer.isConnected) {
+    tooltipLayer = document.createElement("div");
+    tooltipLayer.setAttribute("aria-hidden", "true");
+    document.body.append(tooltipLayer);
+  }
+  return tooltipLayer;
 }
 
 export function IconButton(props: {
@@ -72,7 +88,7 @@ export function IconButton(props: {
       >
         <Icon name={icon} />
       </Button>
-      <Tooltip className="tooltip" placement={tooltipPlacement}>
+      <Tooltip className="tooltip" placement={tooltipPlacement} UNSTABLE_portalContainer={getTooltipLayer()}>
         {label}
       </Tooltip>
     </TooltipTrigger>
