@@ -22,7 +22,7 @@ import { messages } from "../../text/messages";
 import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 
 // Section "Result" of UI-003 (TechSpec 2.5 "Zustandsabbildung", 2.10): status pill with symbol and word, the actions
-// "Edit result" (`pencil`, opens UI-004) and "Summarize with AI" (`sparkles`), and the content of the current version;
+// "Edit result" (icon button `pencil`, opens UI-004) and "Summarize with AI" (`sparkles`), and the content of the current version;
 // without a version "No result yet." with the pill "No result yet" (UI-003.empty). The content as Markdown
 // (MarkdownView, REQ-048). Above the head the backflow note (REQ-046) as info banner with the children from `backflow`
 // (singular or plural text); the server computes it on every load, so it disappears once the node's result is saved
@@ -238,20 +238,23 @@ export function ResultSection(props: {
           </span>
         )}
         <div className="node-section__actions">
+          {/* Only the pencil (screen.md "Edit result", UIP-12-01); a native button without a React Aria tooltip, so the
+              focus returned from UI-004 and the next Esc behave as before. */}
           <button
             type="button"
-            className="button"
+            className="button button--icon"
             ref={(element) => {
               editResultButton.current = element;
               if (typeof editResultRef === "function") editResultRef(element);
               else if (editResultRef) editResultRef.current = element;
             }}
+            aria-label={messages["UI-003.editResult"]}
+            title={messages["UI-003.editResult"]}
             aria-disabled={editDisabled || undefined}
             aria-describedby={otherWindow ? lockNoteId : undefined}
             onClick={() => !editDisabled && void openEditor(onEditResult)}
           >
             <Icon name="edit-result" />
-            {messages["UI-003.editResult"]}
           </button>
           <IconButton icon="open-large" label={messages["UI-003.openResultInLargeView"]} onPress={onOpenLargeView} />
           {onCollapse !== undefined && (

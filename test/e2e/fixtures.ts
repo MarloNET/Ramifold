@@ -93,4 +93,25 @@ export async function addOnlySuggestion(page: Page, n: number) {
   await addSelectedButton(page).click();
 }
 
+/**
+ * The disabled actions of UI-003 look greyed out like in the mockups permission, read-only and server-down (task #449,
+ * UIP-12-01 to UIP-12-03): muted (`text-muted`, #4A5561) and faded, without a background of their own ("Send" keeps
+ * the grey fill of the primary button); "Edit result" is only the pencil, faded more strongly. `aria-disabled` stays.
+ */
+export async function expectGreyedOutActions(page: Page, names: string[]) {
+  for (const name of names) {
+    const action = page.getByRole("button", { name, exact: true });
+    await expect(action, name).toHaveAttribute("aria-disabled", "true");
+    await expect(action, name).toHaveCSS("color", "rgb(74, 85, 97)");
+    if (name === "Edit result") {
+      await expect(action).toHaveText("");
+      await expect(action.locator('[data-icon="edit-result"]')).toHaveCount(1);
+      await expect(action).toHaveCSS("opacity", "0.4");
+    } else {
+      await expect(action, name).toHaveCSS("opacity", "0.85");
+      if (name !== "Send") await expect(action, name).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+  }
+}
+
 export { expect };

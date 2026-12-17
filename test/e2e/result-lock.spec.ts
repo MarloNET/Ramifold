@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, nodeAction, nodeMenuItem, openNodeMenu, ramifoldTest } from "./fixtures";
+import { expect, expectGreyedOutActions, nodeAction, nodeMenuItem, openNodeMenu, ramifoldTest } from "./fixtures";
 
 // The result lock between windows (tasks #136 and #137, story #62): UI-003.permission with the info banner MSG-011,
 // "Check again", "being edited in another window" and disabled "Edit result"/"Summarize with AI"; UI-004 does not open
@@ -126,7 +126,7 @@ async function expectPermission(page: Page) {
   }
 }
 
-test("AC-REQ-071-05, UI-003.permission (DER-62-01): window B shows the saved concept read-only while window A edits it; A keeps its unsaved line", async ({
+test("AC-REQ-071-05, UI-003.permission (DER-62-01, UIP-12-01, UIP-12-02): window B shows the saved concept read-only while window A edits it; A keeps its unsaved line", async ({
   page,
   project,
   browser,
@@ -148,6 +148,19 @@ test("AC-REQ-071-05, UI-003.permission (DER-62-01): window B shows the saved con
   await expect(resultContent(page)).toContainText("Embedding");
   await expect(resultContent(page)).toContainText("Open-Source-Modell");
   await expect(resultContent(page)).not.toContainText(ADDED_LINE);
+  // UI polish at 1280 px (task #449, UIP-12-01, UIP-12-02; mockup docs/ux/redesign/UI-003-permission.png): MSG-011 on
+  // one line, "Edit result" a greyed-out pencil, the result as running text.
+  const bannerLines = await lockBanner(page)
+    .getByText(MSG_011)
+    .evaluate((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+  expect(bannerLines).toBe(1);
+  await expectGreyedOutActions(page, ["Edit result", "Summarize with AI"]);
+  await expect(resultContent(page)).toHaveCSS("border-top-style", "none");
+  await expect(resultContent(page)).toHaveCSS("padding-left", "0px");
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-003.permission");
 
