@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
+import { buttonTooltip, expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // Opening a plan and reading its tree: UI-001 (open, error) and UI-003 (loading, tree rows, tooltip, keyboard,
 // header, page title, plan column below 1024 px). docs/ux/screens/UI-001-project-list/screen.md,
@@ -515,7 +515,7 @@ test.describe("UI-003 below 1024 px (DER-19-07)", () => {
     await page.keyboard.press("Tab");
     await expect(tree(page).locator(":focus")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(buttonTooltip(page)).toHaveCount(0);
     await expectNoAxeViolations(page);
 
     await show.click();

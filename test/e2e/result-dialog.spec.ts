@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
+import { buttonTooltip, expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // UI-004 as a dialog over UI-003 with the modes read and edit (task #356, story #355, DER-355-01 to DER-355-05):
 // docs/ux/screens/UI-004-result-editor/screen.md; TechSpec 2.5 "Öffnen eines Knotens", "Schließen von UI-004", 2.10, 2.19
@@ -227,7 +227,7 @@ test("UI-003 Edit result as icon button (TechSpec 2.16, REQ-062, task #449): its
   await largeView(page).focus();
   await page.keyboard.press("Shift+Tab");
   await expect(editResult(page)).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveText("Edit result");
+  await expect(buttonTooltip(page)).toHaveText("Edit result");
   await expect(editResult(page)).toHaveText("");
 
   await page.keyboard.press("Enter");
@@ -235,16 +235,16 @@ test("UI-003 Edit result as icon button (TechSpec 2.16, REQ-062, task #449): its
   await page.keyboard.press("Escape");
   await expect(anyDialog(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(buttonTooltip(page)).toHaveCount(0);
 
   // Tab away and back: the tooltip is there again.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(editResult(page)).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveText("Edit result");
-  // Esc closes the tooltip (it stands outside the landmarks, which axe reports); the focus stays.
+  await expect(buttonTooltip(page)).toHaveText("Edit result");
+  // Esc closes the tooltip (TechSpec 2.16); the focus stays.
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(buttonTooltip(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
   await expectNoAxeViolations(page);
 });
