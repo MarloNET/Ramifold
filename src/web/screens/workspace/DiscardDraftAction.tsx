@@ -46,8 +46,10 @@ export function DiscardDraftAction(props: {
   onDiscarded: () => void;
   /** Before the attempt with null, after a failed one with its message. */
   onFailed: (failure: DiscardFailure | null) => void;
+  /** True while `DELETE …/result-lock` runs (UI-004: field read-only, Close, x and Esc do nothing; bug #437). */
+  onPending?: (pending: boolean) => void;
 }) {
-  const { api, planId, node, saved, readOnly, disabled = false, onDiscarded, onFailed } = props;
+  const { api, planId, node, saved, readOnly, disabled = false, onDiscarded, onFailed, onPending } = props;
   const nodeId = node.id;
   const descriptionId = useId();
   const serverDown = useServerDown();
@@ -67,6 +69,7 @@ export function DiscardDraftAction(props: {
     if (edit === null || requestingRef.current) return;
     requestingRef.current = true;
     onFailed(null);
+    onPending?.(true);
     try {
       await api.delete(`/api/plans/${planId}/nodes/${nodeId}/result-lock`, releaseResultLockResponseSchema, {
         discardAiDraftId: edit.basis === "ai_draft" ? edit.aiDraftId : null,
@@ -76,6 +79,7 @@ export function DiscardDraftAction(props: {
       return;
     } finally {
       requestingRef.current = false;
+      onPending?.(false);
     }
     onDiscarded();
     inputStore.set(resultEditKey(planId, nodeId), "");
