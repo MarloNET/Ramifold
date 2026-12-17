@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
+import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
 
@@ -19,6 +20,7 @@ const FIRST_STEPS = {
   network_after_2: [{ type: "init" }, { type: "reply", parts: 5, partMs: 300, stopAfter: 2 }, { type: "error", message: "Connection error: fetch failed" }],
   usage_limit: [{ type: "init" }, { type: "error", message: "Claude usage limit reached. Your limit will reset at 5pm." }],
   provider_error: [{ type: "init" }, { type: "error", message: "API Error: 529 Overloaded" }],
+  complete: [{ type: "init" }, { type: "reply", parts: 5, partMs: 100 }],
 } as const;
 
 const test = ramifoldTest.extend<{ first: keyof typeof FIRST_STEPS }>({
@@ -56,6 +58,13 @@ const STOPPED_CHAT = [
   { t: "ai_text", id: RAG.answer, text: "Zweiter Teil." },
 ];
 
+/** Changes the title of 2.1 in its file, as an editor would: the next write of the plan makes it read-only. */
+async function changeByHand(projectFolder: string) {
+  const file = path.join(areaPaths(projectFolder).planDir(RAG.planId), "nodes", `${RAG.n21}.json`);
+  const node = JSON.parse(await fsp.readFile(file, "utf8")) as Record<string, unknown>;
+  await fsp.writeFile(file, `${JSON.stringify({ ...node, title: "Chunking (von Hand)" }, null, 2)}\n`);
+}
+
 async function seed(projectFolder: string, options: { consent?: boolean; chat?: Record<string, unknown>[] } = {}) {
   await writeSeedArea(projectFolder);
   await writeSeedPlan(projectFolder, {
@@ -89,6 +98,11 @@ const dataNotice = (page: Page) => page.getByRole("dialog", { name: "Your conten
 async function expectNoAxeViolations(page: Page) {
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
+}
+
+async function attachScreenshot(page: Page, state: string) {
+  const { width } = page.viewportSize()!;
+  await test.info().attach(`${state}@${width}.png`, { body: await page.screenshot(), contentType: "image/png" });
 }
 
 /** Opens 2.2 and waits until its consent is loaded. */
@@ -245,5 +259,58 @@ test.describe(() => {
       "incomplete – The usage limit of the AI provider was reached.",
     );
     expect((await records(project.dir)).map((run) => run.stdin)).toEqual([QUESTION]);
+  });
+});
+
+test.describe(() => {
+  // The browser logs the 409 answer of "Send" as a console error.
+  test.use({ expectedConsoleErrors: [/status of 409/] });
+  test("UI-003.read-only (bug #492): Send again is aria-disabled like Send and sends nothing", async ({ page, project }) => {
+    await seed(project.dir, { chat: STOPPED_CHAT });
+    const resends = recordResends(page);
+    await openEmbedding(page);
+    await expect(sendAgain(page)).not.toHaveAttribute("aria-disabled");
+    await changeByHand(project.dir);
+
+    // The 409 of "Send" makes the window read-only (MSG-005).
+    await send(page);
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toHaveAttribute("aria-disabled", "true");
+    await expect(sendAgain(page)).toHaveAttribute("aria-disabled", "true");
+    await sendAgain(page).click({ force: true });
+    await expect(chatMessages(page)).toHaveCount(2);
+    expect(resends).toEqual([]);
+    expect(await records(project.dir)).toEqual([]);
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.read-only-send-again");
+  });
+});
+
+test.describe(() => {
+  test.use({ first: "complete", expectedConsoleErrors: [/status of 409/] });
+  test("UI-003 Send again (bug #492): after 409 not_resendable — the question was sent again in another window — the node loads anew and Send again goes", async ({
+    page,
+    project,
+  }) => {
+    await seed(project.dir, { chat: STOPPED_CHAT });
+    await openEmbedding(page);
+    const other = await page.context().newPage();
+    await openEmbedding(other);
+
+    await sendAgain(other).click();
+    await expect(chatMessages(other)).toHaveCount(3);
+    await expect(chatMessages(other).nth(2)).toContainText(DEMO_LAST);
+    // This window keeps the chat it loaded: Send again still stands, the run in the other window has ended.
+    await expect(page.getByRole("log").getByRole("status")).toHaveCount(0);
+    await expect(sendAgain(page)).toBeVisible();
+
+    const answer = page.waitForResponse((response) => response.url().endsWith("/chat/resend"));
+    await sendAgain(page).click();
+    expect((await answer).status()).toBe(409);
+    await expect(sendAgain(page)).toHaveCount(0);
+    await expect(chatMessages(page)).toHaveCount(3);
+    await expect(chatMessages(page).nth(2)).toContainText(DEMO_LAST);
+    expect((await records(project.dir)).map((run) => run.stdin)).toEqual([QUESTION]);
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.not-resendable");
   });
 });

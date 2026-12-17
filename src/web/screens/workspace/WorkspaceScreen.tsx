@@ -543,6 +543,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               reloadNode(node.node.id);
               windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId: node.node.id });
             }}
+            onNotResendable={() => reloadNode(node.node.id)}
           />
         </div>
         <ChatComposer
