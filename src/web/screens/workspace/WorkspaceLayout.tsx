@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components";
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { STATUS_BADGE_ICON } from "../../components/StatusBadge";
+import { layoutSettingsStore } from "../../state/layout-settings-store";
 import { useLayoutTier } from "../../state/layout-tier";
 import { messages } from "../../text/messages";
 import { STATUS_WORD } from "./tree-row-text";
@@ -12,7 +13,9 @@ import { STATUS_WORD } from "./tree-row-text";
 // Frame of UI-003 below the header and the banner strip (TechSpec 2.19 "Aufbau", "Layout-Stufen", "Eingeklappt",
 // "Höhe"), per layout tier (useLayoutTier):
 // - `wide` (from 1280 px): tree area 260 px (collapsed 52 px), chat column (the rest) and result area 400 px (collapsed
-//   44 px) side by side; remembering the collapsed state in the browser follows with task #369.
+//   44 px) side by side, after the layout settings read from the browser when the page loaded (layoutSettingsStore,
+//   TechSpec 2.19 "Layout-Einstellungen"; defaults 400 px, both expanded); changing and remembering them follows with
+//   task #369.
 // - `medium` (1024 to below 1280 px): tree area collapsed to 52 px, "Expand plan" shows it with 260 px; result area
 //   fixed 320 px (CSS) with "Collapse/Expand result"; no splitter.
 // - `narrow` (below 1024 px): one column; above the node header the bar "Show plan"/"Hide plan" with the counter next to
@@ -48,7 +51,7 @@ export function WorkspaceLayout(props: {
   const narrow = tier === "narrow";
   const withProgress = (label: string) => (progress === null ? label : `${label}, ${progress}`);
   const [folding, setFolding] = useState<Record<"wide" | "medium", Folding>>({
-    wide: { planCollapsed: false, resultCollapsed: false },
+    wide: { planCollapsed: layoutSettingsStore.get().planCollapsed, resultCollapsed: layoutSettingsStore.get().resultCollapsed },
     medium: { planCollapsed: true, resultCollapsed: false },
   });
   const [planOpen, setPlanOpen] = useState(false);
@@ -97,6 +100,7 @@ export function WorkspaceLayout(props: {
     <div
       ref={frameRef}
       className="workspace"
+      style={{ "--result-width-setting": `${layoutSettingsStore.get().resultWidth}px` } as CSSProperties}
       data-plan-open={planOpen}
       data-plan-collapsed={planCollapsed}
       data-result-collapsed={resultCollapsed}

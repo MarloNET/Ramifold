@@ -61,3 +61,25 @@ describe("ESLint import rules", () => {
     expect(await restrictedImportErrors(filePath, code)).toBe(0);
   });
 });
+
+// Browser storage only in layoutSettingsStore (TechSpec 2.19 "Layout-Einstellungen", 4.1; task #368).
+async function storageErrors(filePath: string, code: string): Promise<number> {
+  const [result] = await eslint.lintText(code, { filePath });
+  return result!.messages.filter((m) => m.ruleId === "no-restricted-globals" || m.ruleId === "no-restricted-properties").length;
+}
+
+describe("ESLint browser storage rules", () => {
+  it.each([
+    ["localStorage as a global", "src/web/screens/x/X.tsx", 'localStorage.getItem("a");'],
+    ["sessionStorage as a global", "src/web/state/x.ts", 'sessionStorage.setItem("a", "b");'],
+    ["window.localStorage", "src/web/x.ts", 'window.localStorage.getItem("a");'],
+    ["window.sessionStorage", "src/web/components/X.tsx", "const s = window.sessionStorage;"],
+    ["globalThis.localStorage", "src/web/x.ts", "const s = globalThis.localStorage;"],
+  ])("fails in src/web when it uses %s", async (_name, filePath, code) => {
+    expect(await storageErrors(filePath, code)).toBe(1);
+  });
+
+  it("allows layout-settings-store.ts to use window.localStorage", async () => {
+    expect(await storageErrors("src/web/state/layout-settings-store.ts", 'window.localStorage.getItem("a"); localStorage.setItem("a", "b");')).toBe(0);
+  });
+});

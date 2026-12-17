@@ -840,7 +840,8 @@ code {
 
 .workspace {
   --plan-w: 260px;
-  --result-w: 400px;
+  /* tier `wide`: the remembered width (layoutSettingsStore, set inline by WorkspaceLayout), default 400 px */
+  --result-w: var(--result-width-setting, 400px);
   flex: 1;
   min-height: 0;
   display: grid;
