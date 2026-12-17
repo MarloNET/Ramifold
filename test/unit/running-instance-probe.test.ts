@@ -1,13 +1,14 @@
 import { spawn } from "node:child_process";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunningInstanceProbe } from "../../src/server/startup/running-instance-probe";
 import { errnoError } from "../helpers/fault-fs";
 
 const probe = new RunningInstanceProbe();
 const servers: http.Server[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -70,11 +71,17 @@ describe("RunningInstanceProbe.queryInstanceId", () => {
   });
 
   it("returns no answer after 1 s when the server does not respond", async () => {
+    // Measured on the monotonic clock, not the wall clock (bug #489); the 1 s limit is checked on the timer itself.
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     const port = await serve(() => undefined);
-    const started = Date.now();
+    const started = performance.now();
     await expect(probe.queryInstanceId(port)).resolves.toEqual({ status: "no_answer" });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
-    expect(Date.now() - started).toBeLessThan(2500);
+    const elapsed = performance.now() - started;
+    expect(timeout.mock.calls).toEqual([[1000]]);
+    // The answer "no answer" comes from the 1 s timeout, not from another network error.
+    expect(timeout.mock.results[0]?.value).toHaveProperty("aborted", true);
+    expect(elapsed).toBeGreaterThanOrEqual(900);
+    expect(elapsed).toBeLessThan(2500);
   });
 });
 
