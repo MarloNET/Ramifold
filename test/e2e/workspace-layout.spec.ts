@@ -413,7 +413,7 @@ for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }
       await resultButton(page).click();
       await editResult.click();
       await expect(editor).toBeFocused();
-      await button(page, "Discard draft").click();
+      await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
       await expect(drawer(page)).toBeVisible();
       await expect(editResult).toBeFocused();
       await page.keyboard.press("Escape");
@@ -425,7 +425,7 @@ for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }
       await expect(editor).toBeFocused();
       await page.setViewportSize(viewport);
       await expect(showPlan(page).or(hidePlan(page))).toBeVisible();
-      await button(page, "Discard draft").click();
+      await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
       await expect(editor).toHaveCount(0);
       await expect(drawer(page)).toHaveCount(0);
       await expect(resultButton(page)).toBeFocused();

@@ -738,7 +738,8 @@ code {
 }
 
 .banner[data-variant="info"],
-.banner[data-variant="running"] {
+.banner[data-variant="running"],
+.banner[data-variant="draft"] {
   border-color: var(--info-border);
   background: var(--info-bg);
   color: var(--info-text);
