@@ -46,11 +46,14 @@ Kopf: Titel „Suggested sub-items for <Nr> <Titel>“, Schließen-Kreuz. Hinwei
 
 Änderungen an Titel und Objective bleiben Eingaben dieses Fensters, bis der Vorschlag übernommen oder verworfen wird. **„Suggest sub-items“ (UI-003) bei bereits offenen Vorschlägen ersetzt alle offenen Vorschläge sofort, auch geänderte, ohne Rückfrage (KL-05, REQ-037).**
 
+## Öffnen von UI-005 (seit MAR-2214)
+**Öffnungsregel (Owner-Entscheidung Option B, MAR-2214, Inbox #464):** Kommen die Vorschläge in dem Fenster an, das „Suggest sub-items“ ausgelöst hat, und das Fenster zeigt noch den Knoten der Anfrage, öffnet UI-005 **sofort**, wenn weder UI-004 noch ein Unterdialog von UI-004 (UI-010, UI-006, Rückfrage „Discard draft“) offen ist. Ist UI-004 offen, **wartet** UI-005: es öffnet erst, wenn UI-004 **und alle seine Unterdialoge** geschlossen sind (Save as concept, Save as fixed plan, Close, Discard draft mit Bestätigung, Esc; Esc in einem Unterdialog schließt nur diesen). Beim Öffnen enthält UI-005 die dann offenen Vorschläge. Fokus beim automatischen Öffnen: auf den Dialogtitel (wie beim Öffnen per „Show suggestions (n)“). „Show suggestions (n)“ in UI-003 steht schon mit dem Eintreffen (n ≥ 1) neben „Suggest sub-items“; sonst kein neuer Hinweis, keine neuen Texte, keine Ansage. **Sonderfälle:** (a) Beim Schließen von UI-004 sind keine Vorschläge mehr offen (in einem anderen Fenster verworfen oder übernommen): UI-005 öffnet nicht, „Show suggestions (n)“ ist weg. (b) Ersetzt eine neue Anfrage die Vorschläge (KL-05), während UI-005 wartet, gibt es weiter nur **ein** wartendes Öffnen; es zeigt die neueste Liste. (c) Knotenwechsel: das Öffnen gilt nur, solange das Fenster den Knoten der Vorschläge zeigt; sonst öffnet UI-005 nicht von selbst, „Show suggestions (n)“ steht beim Rückkehren zum Knoten da. Das gilt auch, wenn UI-004 für einen anderen Knoten offen war. (d) `server-down`, `read-only`: UI-005 öffnet nach dem Schließen wie sonst, Aktionen wie im Abschnitt „Ergänzung“ deaktiviert. (e) Neuladen des Fensters verwirft das wartende Öffnen; die Vorschläge bleiben, „Show suggestions (n)“ ist da. (f) Andere Fenster der Instanz öffnen UI-005 nicht von selbst; sie zeigen „Show suggestions (n)“ (REQ-071). (g) Nach „Close“ in UI-005 gilt wie bisher: Vorschläge bleiben, Fokus auf „Show suggestions (n)“.
+
 ## Zustände
 | Zustand | Darstellung | Artefakt | Text / Microcopy |
 |---|---|---|---|
 | default | Liste mit Karten | `../../redesign/UI-005-suggestions-dialog.png` | siehe oben |
-| loading | Nach „Suggest sub-items“: in der Chat-Spalte Status „AI request running in <Nr> <Titel>“ + „Stop“ (Should); der Dialog öffnet erst, wenn Vorschläge da sind | nur Text | – |
+| loading | Nach „Suggest sub-items“: in der Chat-Spalte Status „AI request running in <Nr> <Titel>“ + „Stop“ (Should); der Dialog öffnet erst, wenn Vorschläge da sind, und bei offenem UI-004 erst nach dessen Schließen (siehe „Öffnen von UI-005“) | nur Text | – |
 | empty | Alle Vorschläge übernommen/verworfen: Dialog schließt, UI-003 dahinter | – | Toast „No suggestions left“ |
 | error | Keine verwertbare Liste: Warnbanner MSG-009 (`triangle-alert`); Fehler: Fehlerbanner MSG-015 (in der Chat-Spalte, nicht im Dialog) (`circle-x`) („The AI request failed. Cause: <cause>. The plan is unchanged. Try again.“; bei Ursache `not_authenticated` statt „Try again.“ der Schritt zur Anmeldung, Wortlaut siehe MSG-015; kein „Send again“), nach „Stop“ kein Banner; Claude Code: MSG-001 (`circle-x`); läuft anderswo: MSG-003 (`triangle-alert`) | nur Text | siehe Meldungen |
 | validation | Fehlertext unter Titel mit Symbol `circle-x` | Muster UI-006 | siehe oben |
@@ -58,7 +61,7 @@ Kopf: Titel „Suggested sub-items for <Nr> <Titel>“, Schließen-Kreuz. Hinwei
 | success | Statusmeldung „Added …“ | nur Text | – |
 
 ## Responsive und Barrierefreiheit
-- Dialog: `role=dialog`, `aria-modal`, Fokusfalle, Esc = „Close“, Hintergrund `inert`, Titel per `aria-labelledby`. Fokus beim Öffnen: auf den Dialogtitel (Hinweisdialog-Schema), nicht auf „Add selected“; beim Schließen zurück auf „Show suggestions (n)“ bzw. „Suggest sub-items“.
+- Beim automatischen Öffnen nach UI-004 liegt UI-005 über UI-003 (UI-004 ist bereits zu); der Hintergrund wird erst mit UI-005 `inert`. Dialog: `role=dialog`, `aria-modal`, Fokusfalle, Esc = „Close“, Hintergrund `inert`, Titel per `aria-labelledby`. Fokus beim Öffnen: auf den Dialogtitel (Hinweisdialog-Schema), nicht auf „Add selected“; beim Schließen zurück auf „Show suggestions (n)“ bzw. „Suggest sub-items“.
 - Zeilen sind `role="group"` mit Beschriftung „Suggestion <n>“; Tab-Reihenfolge je Zeile: Häkchen → Title → Objective → Discard; dann Select all → Discard all → Close → Add selected (n). Unter 1024 px füllt der Dialog die Breite, Buttons der Fußleiste brechen um.
 
 ## Bekannte Abweichungen im Mockup
