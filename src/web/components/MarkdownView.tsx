@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from "react";
+import { Component, createContext, useContext, type ReactNode } from "react";
 import { Link, Tooltip, TooltipTrigger } from "react-aria-components";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -20,8 +20,8 @@ export function safeUrl(url: string): string {
   return SAFE_URL.test(trimmed) ? trimmed : "";
 }
 
-type Position = { start: { offset?: number }; end: { offset?: number } };
-type MdNode = { type: string; value?: string; children?: MdNode[]; position?: Position };
+type Position = { start: { line?: number; offset?: number }; end: { offset?: number } };
+type MdNode = { type: string; value?: string; children?: MdNode[]; position?: Position; data?: { hName: string } };
 type HastNode = { type: string; tagName?: string; properties?: Record<string, unknown>; children?: HastNode[] };
 
 /** Remark plugin: every HTML node becomes a text node with the same source, so it is shown and never parsed. */
@@ -57,6 +57,17 @@ function remarkOpenDestinationAsText() {
       });
     };
     visit(tree);
+  };
+}
+
+const MARK_ELEMENT = "block-mark";
+const MarkContext = createContext<ReactNode>(null);
+
+/** Remark plugin: puts the mark before the top-level block that starts in `line`; without such a block there is none. */
+function remarkMarkBeforeLine({ line }: { line: number | undefined }) {
+  return (tree: MdNode) => {
+    const at = tree.children?.findIndex((block) => block.position?.start.line === line) ?? -1;
+    if (line !== undefined && at !== -1) tree.children?.splice(at, 0, { type: "blockMark", data: { hName: MARK_ELEMENT }, children: [] });
   };
 }
 
@@ -99,7 +110,9 @@ function ImageLink({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-const components: Components = {
+const components = {
+  // Through a context, so that the element stays mounted and keeps the focus when the view renders again.
+  [MARK_ELEMENT]: () => <>{useContext(MarkContext)}</>,
   a: ({ href, children }) =>
     href ? (
       <a href={href} target="_blank" rel="noopener noreferrer">
@@ -120,7 +133,7 @@ const components: Components = {
       {children}
     </pre>
   ),
-};
+} as Components;
 
 /** Shows the raw text if rendering the Markdown fails (DER-34-02). */
 export class RawTextFallback extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
@@ -139,19 +152,28 @@ export class RawTextFallback extends Component<{ text: string; children: ReactNo
   }
 }
 
-export function MarkdownView({ text }: { text: string }) {
+export function MarkdownView({
+  text,
+  markBeforeLine = null,
+}: {
+  text: string;
+  /** The marker "New" (TechSpec 2.17) before the top-level block that starts in this line of `text` (1-based). */
+  markBeforeLine?: { line: number; mark: ReactNode } | null;
+}) {
   return (
     <RawTextFallback text={text}>
       <div className="markdown">
-        <Markdown
-          remarkPlugins={[remarkGfm, remarkHtmlAsText, remarkOpenDestinationAsText]}
-          rehypePlugins={[rehypeLabelTaskCheckboxes]}
-          remarkRehypeOptions={remarkRehypeOptions}
-          urlTransform={safeUrl}
-          components={components}
-        >
-          {text}
-        </Markdown>
+        <MarkContext value={markBeforeLine?.mark}>
+          <Markdown
+            remarkPlugins={[remarkGfm, remarkHtmlAsText, remarkOpenDestinationAsText, [remarkMarkBeforeLine, { line: markBeforeLine?.line }]]}
+            rehypePlugins={[rehypeLabelTaskCheckboxes]}
+            remarkRehypeOptions={remarkRehypeOptions}
+            urlTransform={safeUrl}
+            components={components}
+          >
+            {text}
+          </Markdown>
+        </MarkContext>
       </div>
     </RawTextFallback>
   );

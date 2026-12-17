@@ -6,7 +6,7 @@ import type { WindowStore } from "../state/window-store";
 
 type Dependencies = {
   windowStore: Pick<WindowStore, "onOwnRequestEnded" | "setSummaryFailure">;
-  planViewStore: Pick<PlanViewStore, "showsNode" | "setNode">;
+  planViewStore: Pick<PlanViewStore, "showsNode" | "setNode" | "openResultDialog">;
   inputStore: Pick<InputStore, "hasResultEdit" | "set">;
   api: Pick<ApiClient, "get" | "post" | "delete">;
 };
@@ -66,6 +66,10 @@ export function registerOwnSummaryEnd({ windowStore, planViewStore, inputStore, 
       if (draft !== null && (hadEdit || acquiredLock)) {
         const edit: ResultEdit = { text: draft.content, basis: "ai_draft", aiDraftId: draft.draftId, originalText: draft.content };
         inputStore.set(key, JSON.stringify(edit));
+        planViewStore.setNode(planId, detail);
+        // UI-004 shows the new AI draft in edit mode, also if it was closed or in read mode before.
+        planViewStore.openResultDialog(planId, nodeId, "edit");
+        return;
       }
       planViewStore.setNode(planId, detail);
     } catch (error) {

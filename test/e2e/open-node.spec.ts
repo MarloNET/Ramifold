@@ -1,7 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // Opening a node (task #78): UI-003 node area with node header, objective, result and chat as saved in the files;
 // states loading, empty and default. docs/ux/screens/UI-003-workspace/screen.md; TechSpec 2.4, 2.5, 2.7.
@@ -86,13 +85,6 @@ test.beforeEach(async ({ project }) => {
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
 const nodeArea = (page: Page) => page.getByRole("main");
-
-/** axe for UI-003; while a node loads there is no node header yet, so the page has no h1 (only then excepted). */
-async function expectNoAxeViolations(page: Page, options: { loading?: boolean } = {}) {
-  const builder = new AxeBuilder({ page });
-  const axe = await (options.loading ? builder.disableRules(["page-has-heading-one"]) : builder).analyze();
-  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
-}
 
 async function openRagNode(page: Page, row: string, heading: string) {
   await page.goto(`/plans/${RAG.planId}`);
@@ -203,14 +195,15 @@ test("AC-REQ-010-02, DER-23-02: a new node shows No result yet., No messages yet
   await expect(chat.getByText("No messages yet.", { exact: true })).toBeVisible();
   await expect(chat.getByRole("log")).toHaveCount(0);
   // Empty states without symbol (DESIGN.md "Bewusst ohne Symbol").
-  // Only the pill, the node actions "Add child" and "More actions" (Design 0.5, task #354), "Edit result" (task #90),
+  // Only the pill, the node actions "Add child" and "More actions" (Design 0.5, task #354), "Edit result" (task #90), "Open result in large view" (task #356),
   // "Summarize with AI" (task #129), "Collapse result" (task #354) and the chat input "Suggest sub-items", "Show
   // context" and "Send" (task #109).
-  await expect(main.locator("[data-icon]")).toHaveCount(9);
+  await expect(main.locator("[data-icon]")).toHaveCount(10);
   await expect(main.locator('[data-icon="add-child"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="more-actions"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="column-right"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="edit-result"]')).toHaveCount(1);
+  await expect(main.locator('[data-icon="open-large"]')).toHaveCount(1);
   await expect(main.locator('[data-icon="summarize"]')).toHaveCount(1);
   for (const name of ["suggest", "show-context", "send"]) await expect(main.locator(`[data-icon="${name}"]`)).toHaveCount(1);
   await expectNoAxeViolations(page);
@@ -240,7 +233,13 @@ test("DER-23-01: selecting a node shows Loading node… in the node area, then t
   await expect(nodeArea(page)).toHaveText("Loading node…");
   await expect(nodeArea(page).locator("[data-icon]")).toHaveCount(0);
   await expect(treeRow(page, "2.2 Embedding-Modell, Concept")).toHaveAttribute("aria-selected", "true");
-  await expectNoAxeViolations(page, { loading: true });
+  // Exactly one h1 while the node loads (#434), with the look of the plain loading text.
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toHaveCount(1);
+  await expect(heading).toHaveText("Loading node…");
+  await expect(heading).toHaveCSS("font-size", "14.4px");
+  await expect(heading).toHaveCSS("font-weight", "400");
+  await expectNoAxeViolations(page);
 
   release();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding-Modell");

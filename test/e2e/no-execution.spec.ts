@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
+import { addSelectedButton, expect, expectNoAxeViolations, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // No execution of content (task #146, REQ-060; TechSpec 2.2, 4.3, traceability REQ-060): a corpus with embedded HTML
 // (script, event attributes) and `javascript:` links in chat (question and AI answer, seeded and streamed), result,
@@ -218,12 +218,12 @@ test("REQ-060 K1, K2: a question, a streamed AI answer and AI suggestions with t
 
   // Suggestions (UI-005, scenario request 2): title and objective are field values.
   await page.getByRole("button", { name: "Suggest sub-items" }).click();
-  const card = page.getByRole("region", { name: "Suggested sub-items" }).getByRole("group", { name: "Suggestion 1", exact: true });
+  const card = suggestionsDialog(page).getByRole("group", { name: "Suggestion 1", exact: true });
   await expect(card.getByRole("textbox", { name: "Title (required)" })).toHaveValue(SUGGESTED_TITLE);
   await expect(card.getByRole("textbox", { name: "Objective" })).toHaveValue(CORPUS);
   await expectNothingExecuted(page, seen);
 
-  await card.getByRole("button", { name: "Accept" }).click();
-  await expect(tree(page).getByRole("row").filter({ hasText: SUGGESTED_TITLE })).toHaveCount(1);
+  await addSelectedButton(page).click();
+  await expect(page.getByRole("row", { includeHidden: true }).filter({ hasText: SUGGESTED_TITLE })).toHaveCount(1);
   await expectNothingExecuted(page, seen);
 });

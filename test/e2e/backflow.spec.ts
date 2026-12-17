@@ -95,9 +95,12 @@ test.describe("node 2 with a concept from Monday", () => {
     await expect(resultSection(page).getByRole("status")).toHaveText(SINGULAR);
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.default-backflow");
+    // Below 1024 px the result, with its banner, is a drawer opened with "Result" in the node header (TechSpec 2.19).
     await page.setViewportSize({ width: 1000, height: 800 });
-    await expect(banner).toBeVisible();
+    await page.getByRole("button", { name: /^Result, / }).click();
+    await expect(page.getByRole("dialog", { name: "Result" }).getByRole("status")).toHaveText(SINGULAR);
     await attachScreenshot(page, "UI-003.default-backflow");
+    await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 1280, height: 800 });
 
     // Still there after loading the window again (computed on every load).

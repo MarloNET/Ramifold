@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { SEED_SCENARIOS } from "../../tools/seed/seed-scenarios";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
@@ -78,6 +78,40 @@ export const nodeMenuItem = (page: Page, name: string) => page.getByRole("menuit
 export async function nodeAction(page: Page, name: string) {
   await openNodeMenu(page);
   return nodeMenuItem(page, name);
+}
+
+/** The dialog UI-005 "Suggested sub-items for <Nr> <Titel>" (TechSpec 2.9). */
+export const suggestionsDialog = (page: Page) => page.getByRole("dialog", { name: /^Suggested sub-items for / });
+
+/** "Add selected (n)" of UI-005, also while it reads "Adding…". */
+export const addSelectedButton = (page: Page) => suggestionsDialog(page).getByRole("button", { name: /^(Add selected \(\d+\)|Adding…)$/ });
+
+/** Selects only suggestion `n` in UI-005 and adds it. */
+export async function addOnlySuggestion(page: Page, n: number) {
+  const checkboxes = suggestionsDialog(page).getByRole("checkbox", { name: /^Select suggestion \d+$/ });
+  for (const [i, checkbox] of (await checkboxes.all()).entries()) await checkbox.setChecked(i + 1 === n);
+  await addSelectedButton(page).click();
+}
+
+/**
+ * The disabled actions of UI-003 look greyed out like in the mockups permission, read-only and server-down (task #449,
+ * UIP-12-01 to UIP-12-03): muted (`text-muted`, #4A5561) and faded, without a background of their own ("Send" keeps
+ * the grey fill of the primary button); "Edit result" is only the pencil, faded more strongly. `aria-disabled` stays.
+ */
+export async function expectGreyedOutActions(scope: Page | Locator, names: string[]) {
+  for (const name of names) {
+    const action = scope.getByRole("button", { name, exact: true });
+    await expect(action, name).toHaveAttribute("aria-disabled", "true");
+    await expect(action, name).toHaveCSS("color", "rgb(74, 85, 97)");
+    if (name === "Edit result") {
+      await expect(action).toHaveText("");
+      await expect(action.locator('[data-icon="edit-result"]')).toHaveCount(1);
+      await expect(action).toHaveCSS("opacity", "0.4");
+    } else {
+      await expect(action, name).toHaveCSS("opacity", "0.85");
+      if (name !== "Send") await expect(action, name).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+  }
 }
 
 export { expect };

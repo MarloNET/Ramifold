@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { requestSummaryResponseSchema, type NodeDetailDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { ApiError, isNodeNotFound, type ApiClient } from "../../api/api-client";
@@ -22,12 +22,17 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // 3. `needsReplaceConfirmation(aiDraft, edit)`, with `edit` read here from the `inputStore` in every view (v0.31,
 //    FIND-047, AL-23; null without an entry): UI-010 with the focus on "Keep my draft"; "Summarize and replace" sends
 //    `replaceConfirmed: true`, "Keep my draft"/ESC send nothing. Otherwise the request starts at once with `false`.
-// 4. `POST …/summary/request`; on `202` the view is told and `windowStore.ownRequestStarted` records the request.
+// 4. `onOwnRequestSubmitting` (end banners, 2.6), then `POST …/summary/request`; on `202` `windowStore.ownRequestStarted`
+//    records the request.
 // 5. `409 consent_required` → UI-009, `409 replace_confirmation_required` → UI-010, as in steps 2 and 3.
 // 6. `409 ai_request_running` → MSG-003; `409 agent_unavailable` → MSG-001 (`windowStore.agentProblem`, like "Send");
 //    `404 node_not_found` from UI-003 → `planViewStore.nodeGone` (MSG-004, N-28); every other error goes
 //    to the view (`onFailed`), which shows its banner. The result edit in the input store stays unchanged.
 // 7. When UI-009 or UI-010 closes, the focus returns to this button.
+// After `failed` or `aborted` of the own summary of its node, and when the window goes server-down during it (the
+// running indicator banner disappears), the button takes the focus by `takesFocusAfterSummary` (TechSpec 2.10 "Wer was
+// tut"), in UI-004 and in UI-003 (ResultSection). In UI-003 the decision is taken after the render without the banner, so
+// that a focus on "Stop" counts as lost.
 
 /**
  * What activating the button does before any dialog (TechSpec 2.10 "Auslösen" step 1): nothing while read-only or
@@ -44,6 +49,18 @@ export function summarizeActivation(state: {
   if (state.aiRequest !== null) return "ai-request-running";
   return state.disabled ? "disabled" : "go";
 }
+
+/**
+ * Whether the button takes the focus after the own summary of its node ended with `failed` or `aborted`, or when the
+ * window went server-down during it (TechSpec 2.10 "Wer was tut", v0.27; v0.29 AL-13): UI-004 always after an end;
+ * at server-down, and in UI-003, only if the focus was lost with the running indicator banner (`focusLost`:
+ * `document.activeElement` is null or body after the render without the banner).
+ */
+export function takesFocusAfterSummary(state: { view: "UI-003" | "UI-004"; serverDown: boolean; focusLost: boolean }): boolean {
+  return (state.view === "UI-004" && !state.serverDown) || state.focusLost;
+}
+
+const focusLost = () => document.activeElement === null || document.activeElement === document.body;
 
 /** MSG-003 of "Summarize with AI" for the node, shown by the view at its top; null without one. */
 export function useSummarizeRejection(nodeId: string): AiRequestRejection | null {
@@ -73,14 +90,12 @@ export function SummarizeAction(props: {
   disabled?: boolean;
   /** Id of the element that explains why the button is disabled. */
   describedBy?: string;
-  /** Immediately before the `POST`, after the checks and dialogs (TechSpec 2.6): the view drops its banners of an earlier attempt. */
-  onOwnRequestSubmitting?: () => void;
-  /** After `202` of the request. */
-  onRequested: () => void;
+  /** Immediately before the `POST`, after the checks and dialogs (TechSpec 2.6): end banners and those of an earlier attempt go. */
+  onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** Any other failure of the request, for the banner of the view (TechSpec 2.10 "Auslösen" step 6). */
   onFailed: (error: unknown) => void;
 }) {
-  const { api, planId, node, aiDraft, view, readOnly, disabled = false, describedBy, onOwnRequestSubmitting, onRequested, onFailed } = props;
+  const { api, planId, node, aiDraft, view, readOnly, disabled = false, describedBy, onOwnRequestSubmitting, onFailed } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   const serverDown = useServerDown();
@@ -89,6 +104,32 @@ export function SummarizeAction(props: {
   // Guards against a second request before the answer to the first (double click).
   const requestingRef = useRef(false);
   const returnFocus = useRef(false);
+  const ownSummary = useWindowState(() => windowStore.ownSummaryIn(planId, node.id));
+  useEffect(
+    () =>
+      windowStore.onOwnRequestEnded((request, end) => {
+        if (view !== "UI-004" || request.kind !== "summarize" || request.planId !== planId || request.nodeId !== node.id) return;
+        if (end.outcome !== "failed" && end.outcome !== "aborted") return;
+        if (takesFocusAfterSummary({ view, serverDown: false, focusLost: focusLost() })) button.current?.focus();
+      }),
+    [planId, node.id, view],
+  );
+  // UI-003: after the render in which the end of the own summary removed the banner (`ownSummaryIn` became null).
+  const shownSummary = useRef(ownSummary);
+  useLayoutEffect(() => {
+    const ended = shownSummary.current;
+    shownSummary.current = ownSummary;
+    if (view !== "UI-003" || ended === null || ownSummary !== null) return;
+    const end = windowStore.getState().lastFinished;
+    if (end?.requestId !== ended || (end.outcome !== "failed" && end.outcome !== "aborted")) return;
+    if (takesFocusAfterSummary({ view, serverDown: false, focusLost: focusLost() })) button.current?.focus();
+  }, [ownSummary]);
+  // After the render in which server-down removed the running indicator banner (and a focused "Stop" with it).
+  useLayoutEffect(() => {
+    if (!serverDown || ownSummary === null) return;
+    if (takesFocusAfterSummary({ view, serverDown, focusLost: focusLost() })) button.current?.focus();
+    // Only the switch to server-down counts; the own summary stays recorded after it (no end arrives any more).
+  }, [serverDown]);
   const setRejection = (next: AiRequestRejection | null) => planViewStore.aiRequestRejected(planId, node.id, "result", next);
 
   const closeDialog = (next: Dialog = null) => {
@@ -119,13 +160,12 @@ export function SummarizeAction(props: {
     }
     requestingRef.current = true;
     windowStore.setSaveFailure(null);
-    onOwnRequestSubmitting?.();
+    onOwnRequestSubmitting(planId, node.id);
     const answered = windowStore.ownRequestSending();
     try {
       const { requestId } = await api.post(
         `/api/plans/${planId}/nodes/${node.id}/summary/request`, requestSummaryResponseSchema, { replaceConfirmed },
       );
-      onRequested();
       windowStore.ownRequestStarted(requestId, { kind: "summarize", planId, nodeId: node.id });
     } catch (error) {
       const rejection = aiRequestRejectionOf(error, "request");

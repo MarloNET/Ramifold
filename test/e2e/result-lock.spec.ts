@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, nodeAction, nodeMenuItem, openNodeMenu, ramifoldTest } from "./fixtures";
+import { expect, expectGreyedOutActions, nodeAction, nodeMenuItem, openNodeMenu, ramifoldTest } from "./fixtures";
 
 // The result lock between windows (tasks #136 and #137, story #62): UI-003.permission with the info banner MSG-011,
 // "Check again", "being edited in another window" and disabled "Edit result"/"Summarize with AI"; UI-004 does not open
@@ -77,7 +77,7 @@ const checkAgain = (page: Page) => page.getByRole("button", { name: "Check again
 const lockBanner = (page: Page) => page.getByRole("status").filter({ hasText: MSG_011 });
 const lockNote = (page: Page) => page.locator(".result-lock-note");
 const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
-const discardDraft = (page: Page) => page.getByRole("button", { name: "Discard draft" });
+const discardDraft = (page: Page) => page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" });
 const saveAsConcept = (page: Page) => page.getByRole("button", { name: "Save as concept" });
 const resultContent = (page: Page) => page.locator(".result-content");
 const draftNotice = (page: Page) => page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
@@ -126,7 +126,7 @@ async function expectPermission(page: Page) {
   }
 }
 
-test("AC-REQ-071-05, UI-003.permission (DER-62-01): window B shows the saved concept read-only while window A edits it; A keeps its unsaved line", async ({
+test("AC-REQ-071-05, UI-003.permission (DER-62-01, UIP-12-01, UIP-12-02): window B shows the saved concept read-only while window A edits it; A keeps its unsaved line", async ({
   page,
   project,
   browser,
@@ -148,6 +148,19 @@ test("AC-REQ-071-05, UI-003.permission (DER-62-01): window B shows the saved con
   await expect(resultContent(page)).toContainText("Embedding");
   await expect(resultContent(page)).toContainText("Open-Source-Modell");
   await expect(resultContent(page)).not.toContainText(ADDED_LINE);
+  // UI polish at 1280 px (task #449, UIP-12-01, UIP-12-02; mockup docs/ux/redesign/UI-003-permission.png): MSG-011 on
+  // one line, "Edit result" a greyed-out pencil, the result as running text.
+  const bannerLines = await lockBanner(page)
+    .getByText(MSG_011)
+    .evaluate((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+  expect(bannerLines).toBe(1);
+  await expectGreyedOutActions(page, ["Edit result", "Summarize with AI"]);
+  await expect(resultContent(page)).toHaveCSS("border-top-style", "none");
+  await expect(resultContent(page)).toHaveCSS("padding-left", "0px");
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-003.permission");
 
@@ -162,8 +175,10 @@ test("AC-REQ-071-05, UI-003.permission (DER-62-01): window B shows the saved con
   expect(lockRequests).toEqual([]);
 
   // Window A opens 2.2 again (its tree row has the mark Draft for the edit): the edit with the line is still there.
+  await a.page.keyboard.press("Escape");
   await openNode(a.page, "2.1 Chunking, No result yet", "2.1 Chunking");
   await openNode(a.page, "2.2 Embedding-Modell, Concept, Draft", "2.2 Embedding-Modell");
+  await a.page.getByRole("button", { name: "Continue editing" }).click();
   await expect(resultField(a.page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
   expect(a.consoleErrors).toEqual([]);
   await a.page.context().close();
@@ -320,6 +335,58 @@ test.describe("with a 409 in the window without the lock", () => {
     await expect(resultContent(page)).toContainText("Open-Source-Modell");
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-004.permission");
+    await a.page.context().close();
+  });
+
+  test("UI-003 narrow drawer, UI-003.permission (DER-62-02, DER-62-03, K-01, CR-413-01): the lock checked in or next to the drawer stays when the drawer closes and opens", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 853, height: 533 });
+    await seed(project.dir);
+    const a = await secondWindow(browser, baseURL!);
+    // B shows 2.2 while it is free (the tree behind "Show plan"), then A takes the lock.
+    await page.goto(`/plans/${RAG.planId}`);
+    await page.getByRole("button", { name: /^Show plan/ }).click();
+    await openEmbedding(page);
+    await openEmbedding(a.page);
+    await editResult(a.page).click();
+    await expect(resultField(a.page)).toBeVisible();
+
+    const resultButton = page.getByRole("button", { name: /^Result, / });
+    const drawer = page.getByRole("dialog", { name: "Result", exact: true });
+    const stripBanner = page.locator(".banner-strip").getByRole("status").filter({ hasText: MSG_011 });
+    await resultButton.click();
+    const refused = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/result-lock"));
+    await drawer.getByRole("button", { name: "Edit result" }).click();
+    expect((await refused).status()).toBe(409);
+    await expect(drawer.locator(".result-lock-note")).toHaveText("being edited in another window");
+
+    // Esc closes the drawer; MSG-011 stays in the banner strip and the drawer opens again in UI-003.permission.
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(resultButton).toBeFocused();
+    await expect(stripBanner).toBeVisible();
+    await resultButton.click();
+    await expect(drawer.getByRole("button", { name: "Edit result" })).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await expect(stripBanner).toBeVisible();
+
+    // A frees the lock; "Check again" in the strip finds it free, and the drawer opened afterwards agrees.
+    await discardDraft(a.page).click();
+    await expect(resultField(a.page)).toHaveCount(0);
+    const free = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/result-lock"));
+    await checkAgain(page).click();
+    expect(await (await free).json()).toEqual({ resultLock: "free" });
+    await expect(lockBanner(page)).toHaveCount(0);
+    await resultButton.click();
+    await expect(drawer.getByRole("button", { name: "Edit result" })).not.toHaveAttribute("aria-disabled", "true");
+    await expect(drawer.locator(".result-lock-note")).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Escape");
+    await expect(lockBanner(page)).toHaveCount(0);
     await a.page.context().close();
   });
 
@@ -718,9 +785,11 @@ test.describe("with a failed Discard draft (FIND-269-01, TechSpec 2.0, 2.5 UI-00
     await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
     await expectNoAxeViolations(page);
 
-    // The inputStore entry is unchanged: the row keeps its draft mark, and opening 2.2 again shows UI-004 with the text.
+    // The inputStore entry is unchanged: the row keeps its draft mark, and opening 2.2 again continues with the text.
+    await page.keyboard.press("Escape");
     await openNode(page, "2.1 Chunking, No result yet", "2.1 Chunking");
     await openNode(page, "2.2 Embedding-Modell, Concept, Draft", "2.2 Embedding-Modell");
+    await page.getByRole("button", { name: "Continue editing" }).click();
     await expect(resultField(page)).toHaveValue(`${CONCEPT_22}\n${ADDED_LINE}`);
 
     await page.unroute("**/result-lock");

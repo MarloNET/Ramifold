@@ -507,6 +507,24 @@ describe("plan view store aiRequestRejected (MSG-003, REQ-069)", () => {
   });
 });
 
+describe("plan view store resultLockChecked (TechSpec 2.5 \"Check again\", 2.17 \"Gesperrt\")", () => {
+  it("changes only the lock of the shown node detail", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.resultLockChecked(PLAN, ROOT, "free");
+    expect(store.getState().node).toBeNull();
+    const detail = { node: { id: ROOT }, result: null, aiDraft: null, resultLock: "other_window" } as NodeDetailDto;
+    store.setNode(PLAN, detail);
+    store.aiDraftChanged(PLAN, ROOT, true);
+    store.resultLockChecked(PLAN, CHILD, "free");
+    store.resultLockChecked("other-plan", ROOT, "free");
+    expect(store.getState().node).toBe(detail);
+    store.resultLockChecked(PLAN, ROOT, "free");
+    expect(store.getState().node).toEqual({ ...detail, resultLock: "free" });
+    // The mark "Draft" of a summary that ended meanwhile stays until the node is loaded anew.
+    expect(store.getState().view!.nodes[0]!.hasAiDraft).toBe(true);
+  });
+});
+
 describe("plan view store draftGone (MSG-017, TechSpec v0.31 2.5, 2.17; DER-350-02)", () => {
   const nodes = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(GRANDCHILD, CHILD, 2, 0)];
 
@@ -590,5 +608,31 @@ describe("plan view store resultDialog (UI-004 open, TechSpec 2.5, 2.17 step 5)"
     store.select(CHILD);
     store.setNode(PLAN, detail(CHILD, CHILD));
     expect(store.getState().resultDialog).toEqual({ nodeId: CHILD, mode: "edit" });
+  });
+});
+
+describe("plan view store marker New (TechSpec 2.17)", () => {
+  const SECTION = { versionId: "01JVERS10N0000000000000000", firstLine: "## Kosten" };
+  const tree = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)];
+  const marked = () => {
+    const store = loadedStore(tree);
+    store.select(CHILD);
+    store.markNewSection(PLAN, CHILD, SECTION);
+    expect(store.getState().newSection).toEqual(SECTION);
+    return store;
+  };
+
+  it.each<[string, (store: ReturnType<typeof marked>) => void]>([
+    ["Seen or a save without an appended section", (store) => store.clearNewSection()],
+    ["another node selected", (store) => store.select(ROOT)],
+    ["a node added", (store) => store.nodeAdded(PLAN, [...tree, treeNode(NEW, ROOT, 1, 0)], NEW)],
+    ["the node deleted", (store) => store.nodeDeleted(PLAN, [treeNode(ROOT, null, 0, 0)], ROOT)],
+    ["the plan loading again", (store) => store.startLoading(PLAN)],
+    ["the plan closed", (store) => store.close()],
+    ["a section saved in a node that is no longer selected", (store) => store.markNewSection(PLAN, ROOT, SECTION)],
+  ])("goes with %s", (_name, act) => {
+    const store = marked();
+    act(store);
+    expect(store.getState().newSection).toBeNull();
   });
 });

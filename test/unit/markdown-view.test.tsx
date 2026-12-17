@@ -150,6 +150,29 @@ describe("MarkdownView", () => {
   });
 });
 
+describe("markBeforeLine (TechSpec 2.17)", () => {
+  const marked = (text: string, line: number) =>
+    renderToStaticMarkup(<MarkdownView text={text} markBeforeLine={{ line, mark: <i>New</i> }} />).replace(/\n/g, "");
+
+  it.each([
+    ["heading", "Alt\n\n## Kosten", 3, "<p>Alt</p><i>New</i><h2>Kosten</h2>"],
+    ["paragraph", "Alt\n\nNeu", 3, "<p>Alt</p><i>New</i><p>Neu</p>"],
+    ["list", "Alt\n\n- Neu", 3, "<p>Alt</p><i>New</i><ul><li>Neu</li></ul>"],
+    ["first block", "## Kosten", 1, "<i>New</i><h2>Kosten</h2>"],
+    ["line ends \\r\\n", "Alt\r\n\r\nNeu", 3, "<p>Alt</p><i>New</i><p>Neu</p>"],
+  ])("puts the mark before the top-level block that starts in the line: %s", (_name, text, line, html) => {
+    expect(marked(text, line)).toBe(`<div class="markdown">${html}</div>`);
+  });
+
+  it.each([
+    ["open code block", "```\nAlt\n\n## Kosten", 4],
+    ["item of an earlier list", "- Alt\n\n- Neu", 3],
+    ["second line of a paragraph", "Alt\nNeu", 2],
+  ])("shows no mark where no top-level block starts: %s", (_name, text, line) => {
+    expect(marked(text, line)).not.toContain("<i>");
+  });
+});
+
 describe("RawTextFallback", () => {
   const fallback = (text: string, failed: boolean) => {
     const view = new RawTextFallback({ text, children: <MarkdownView text={text} /> });

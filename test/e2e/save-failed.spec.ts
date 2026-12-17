@@ -164,7 +164,7 @@ test("AC-REQ-003-01, AC-REQ-003-02, UI-006.error (DER-67-01, DER-67-04): Evaluat
   }
 });
 
-test("AC-REQ-003-03, UI-004.error (DER-67-01, DER-67-04): a draft of 2 000 characters, Save as concept in the read-only area → MSG-002 at the top of the editor, the text stays editable; the retry saves it", async ({
+test("AC-REQ-003-03, UI-004.error (DER-67-01, DER-67-04): a draft of 2 000 characters, Save as concept in the read-only area → MSG-002 at the top of the dialog, the text stays editable; the retry saves it", async ({
   page,
   project,
 }) => {
@@ -179,10 +179,9 @@ test("AC-REQ-003-03, UI-004.error (DER-67-01, DER-67-04): a draft of 2 000 chara
   const unprotect = await protectArea(project.dir);
   try {
     await page.getByRole("button", { name: "Save as concept" }).click();
-    const editor = page.locator(".result-editor");
-    await expectMsg002(editor.locator(":scope > .banner").first(), NO_PERMISSION);
-    // At the top of the work area, above the node head of the editor.
-    await expect(editor.locator(":scope > :first-child")).toHaveAttribute("role", "alert");
+    const editor = page.getByRole("dialog", { name: "Edit result" });
+    // At the top of the dialog, right below its head.
+    await expectMsg002(editor.locator(".modal-dialog__head + .banner"), NO_PERMISSION);
     await expect(field).toHaveValue(draft);
     await expect(field).toBeEditable();
     await expect(page.getByRole("button", { name: "Save as concept" })).not.toHaveAttribute("aria-disabled");

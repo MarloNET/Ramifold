@@ -95,6 +95,8 @@ async function openRetrieval(page: Page) {
   const consent = page.waitForResponse((response) => response.url().endsWith("/api/consent"));
   await page.goto(`/plans/${RAG.planId}`);
   await consent;
+  // Below 1024 px the tree starts closed (TechSpec 2.19, B-1).
+  if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: /^Show plan/ }).click();
   await tree(page).getByRole("row", { name: "2 Retrieval, Concept", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
 }
@@ -156,7 +158,7 @@ test("AC-REQ-041-01, AC-REQ-041-02, DER-57-01: the agent gets the fixed plan of 
   await expect(runningIndicator(page)).toBeVisible();
   expect(requests).toEqual([JSON.stringify({ replaceConfirmed: false })]);
 
-  // UI-004 with the draft: info banner, the draft editable in "Result (Markdown)", focus in the field.
+  // UI-004 with the draft: the mark, the draft editable in "Result (Markdown)", focus in the field.
   await expect(page.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();
   await expect(resultField(page)).toHaveValue(new RegExp(`^${DRAFT_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   await expect(resultField(page)).toBeEditable();
@@ -172,10 +174,12 @@ test("AC-REQ-041-01, AC-REQ-041-02, DER-57-01: the agent gets the fixed plan of 
 
   // AC-REQ-041-02: the result status of 2 is unchanged and its chat has no new message.
   await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await tree(page).getByRole("row", { name: "2.1 Chunking, No result yet", exact: true }).click();
   await tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true }).click();
+  await page.getByRole("button", { name: "Review AI draft" }).click();
   await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
-  await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
   await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
   await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
   await expect(page.locator(".chat-message")).toHaveCount(2);
@@ -212,7 +216,7 @@ test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft 
 
   // Discard draft after a change: the question "Discard the draft?", then the draft is removed in the instance.
   await resultField(page).fill("Geändert");
-  await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
   const question = page.getByRole("alertdialog", { name: "Discard the draft?" });
   await expect(question).toBeVisible();
   await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
@@ -221,7 +225,8 @@ test("DER-57-02: Save as fixed plan from the AI draft saves with basis ai_draft 
   await question.getByRole("button", { name: "Discard draft" }).click();
   expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
   await expect(resultField(page)).toHaveCount(0);
-  await expect(editResult(page)).toBeFocused();
+  // Back to the button that brought the AI draft into UI-004 (DER-355-01).
+  await expect(summarize(page)).toBeFocused();
   await expect(page.locator(".result-content")).toContainText("Geprüft.");
   const again = page.waitForResponse((response) => response.url().endsWith("/summary/request"));
   await summarize(page).click();
@@ -240,12 +245,13 @@ test("DER-57-02, DER-350-01: Discard draft of an unedited AI draft asks and remo
   await summarize(page).click();
   await expect(resultField(page)).toHaveValue(/Simulated draft of the result\./);
   const discarded = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
-  await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
   await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
   expect(JSON.parse((await discarded).postData()!)).toEqual({ discardAiDraftId: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/) });
   await expect(page.getByRole("alertdialog", { name: "Discard the draft?" })).toHaveCount(0);
   await expect(resultField(page)).toHaveCount(0);
-  await expect(editResult(page)).toBeFocused();
+  // Back to the button that brought the AI draft into UI-004 (DER-355-01).
+  await expect(summarize(page)).toBeFocused();
   await expect(page.locator(".result-content")).toContainText(CONCEPT_2);
 
   // The draft is gone: a new summary needs no confirmation to replace (202, not 409 replace_confirmation_required).
@@ -350,8 +356,14 @@ test.describe("own summary completion in the project list", () => {
       };
       const accepted = page.waitForResponse((response) =>
         response.url().endsWith(nodePath + "/summary/request") && response.status() === 202);
+      // Below 1024 px the result is a drawer, opened with "Result" in the node header (TechSpec 2.19).
+      const openDrawer = async (window: Page) => {
+        if (viewport.width < 1024) await window.getByRole("button", { name: /^Result, / }).click();
+      };
+      await openDrawer(page);
       await summarize(page).click();
       await accepted;
+      if (viewport.width < 1024) await page.keyboard.press("Escape");
       page.on("request", record);
       await page.getByRole("link", { name: "Projects" }).click();
       const projectLink = page.getByRole("link", { name: "Eigenes produktives RAG" });
@@ -365,7 +377,9 @@ test.describe("own summary completion in the project list", () => {
       page.off("request", record);
 
       await projectLink.click();
+      if (viewport.width < 1024) await page.getByRole("button", { name: /^Show plan/ }).click();
       await row(page, true).click();
+      await openDrawer(page);
       const notice = page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
       await expect(notice.getByRole("button", { name: "Review AI draft" })).toBeVisible();
       await expect(resultField(page)).toHaveCount(0);
@@ -373,6 +387,7 @@ test.describe("own summary completion in the project list", () => {
       await notice.scrollIntoViewIfNeeded();
       await attachScreenshot(page, "UI-003.default-draft-after-projects");
 
+      await openDrawer(other);
       await other.getByRole("button", { name: "Review AI draft" }).click();
       await expect(resultField(other)).toHaveValue(/Simulated draft of the result\./);
       await expect(other.getByRole("status").filter({ hasText: "AI draft, not saved yet" })).toBeVisible();
@@ -528,14 +543,18 @@ test("UI-004.default (AC-REQ-073-02, DER-58-01, DER-58-03): a window keeps its e
   await editResult(page).click();
   const changed = `${FIXED_PLAN_22}\nBM25 als Fallback`;
   await resultField(page).fill(changed);
+  await page.keyboard.press("Escape");
   await tree(page).getByRole("row", { name: "3 Auswertung, No result yet", exact: true }).click();
   await expect(tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Fixed plan, Draft", exact: true })).toBeVisible();
   await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Fixed plan, Draft", exact: true }).click();
+  await page.getByRole("button", { name: "Continue editing" }).click();
   await expect(resultField(page)).toHaveValue(changed);
-  await expect(page.getByRole("status").filter({ hasText: "Unsaved changes" })).toBeVisible();
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByRole("link", { name: "Eigenes produktives RAG" }).click();
   await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Fixed plan, Draft", exact: true }).click();
+  await page.getByRole("button", { name: "Continue editing" }).click();
   await expect(resultField(page)).toHaveValue(changed);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.default-unsaved-changes");

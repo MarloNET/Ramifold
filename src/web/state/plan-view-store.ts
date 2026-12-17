@@ -24,10 +24,18 @@ export type PlanViewState = {
   draftGoneNodeId: string | null;
   /**
    * UI-004 open over the selected node (TechSpec 2.5 "Öffnen eines Knotens"); null while closed and after every change of
-   * the selection. Until UI-004 is a dialog (task #356) the window shows it by its entry in the `inputStore`.
+   * the selection.
    */
   resultDialog: ResultDialog | null;
+  /**
+   * The section this window appended and saved last in the selected node (marker "New", TechSpec 2.17, A-UX-33); null
+   * without one, after "Seen", after every change of the selection and after every other save of this window.
+   */
+  newSection: NewSection | null;
 };
+
+/** `versionId`: the version saved with the section; `firstLine`: its first line that is not empty. */
+export type NewSection = { versionId: string; firstLine: string };
 
 export type ResultDialog = { nodeId: string; mode: "read" | "edit" };
 
@@ -35,8 +43,8 @@ export type ResultDialog = { nodeId: string; mode: "read" | "edit" };
 export type AiRequestRejection = { variant: "message" | "request"; nodeNumber: string | null; nodeTitle: string };
 
 /**
- * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send" and
- * "Suggest sub-items", `result` for "Summarize with AI". One at a time: a later attempt replaces it.
+ * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send",
+ * "Suggest sub-items" and "Use in result", `result` for "Summarize with AI". One at a time: a later attempt replaces it.
  */
 export type AiRequestRejectionNotice = { nodeId: string; place: "composer" | "result"; rejection: AiRequestRejection };
 
@@ -50,6 +58,7 @@ const noPlan = (): PlanViewState => ({
   aiRequestRejection: null,
   draftGoneNodeId: null,
   resultDialog: null,
+  newSection: null,
 });
 
 type Listener = () => void;
@@ -76,19 +85,19 @@ export function createPlanViewStore() {
     },
     /** Opening starts: the tree shows "Loading plan…", the node area is empty. */
     startLoading(planId: string) {
-      set({ planId, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null });
+      set({ planId, view: null, selectedNodeId: null, goneNodeId: null, expandedIds: new Set(), node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
     },
     /** After opening the root node is selected and all nodes are expanded (UI-001 "Vorhaben öffnen", DER-19-02). */
     setLoaded(view: PlanViewDto) {
       if (view.planId !== state.planId) return;
       const root = view.nodes.find((node) => node.parentId === null) ?? null;
       const expandedIds = new Set(view.nodes.filter((node) => node.childCount > 0).map((node) => node.id));
-      set({ view, selectedNodeId: root?.id ?? null, goneNodeId: null, expandedIds, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null });
+      set({ view, selectedNodeId: root?.id ?? null, goneNodeId: null, expandedIds, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
     },
     /** Selecting a node opens it: the node area shows "Loading node…" until its detail is set. */
     select(nodeId: string) {
       if (nodeId === state.selectedNodeId) return;
-      set({ selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null });
+      set({ selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
     },
     /** A 404 for the selected node keeps its stale detail while MSG-004 is shown. */
     nodeGone(planId: string, nodeId: string) {
@@ -126,7 +135,7 @@ export function createPlanViewStore() {
      */
     nodeAdded(planId: string, tree: TreeNodeDto[], nodeId: string) {
       if (planId !== state.planId || state.view === null) return;
-      set({ view: { ...state.view, nodes: tree }, expandedIds: withAncestors(state.expandedIds, tree, nodeId), selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null });
+      set({ view: { ...state.view, nodes: tree }, expandedIds: withAncestors(state.expandedIds, tree, nodeId), selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
     },
     /**
      * A node was moved among its siblings (UI-003 "Move up"/"Move down", TechSpec 2.4): the tree of the answer replaces
@@ -173,7 +182,7 @@ export function createPlanViewStore() {
       if (planId !== state.planId || state.view === null) return;
       const remaining = new Set(tree.map((node) => node.id));
       const expandedIds = new Set([...state.expandedIds].filter((id) => remaining.has(id)));
-      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: parentId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null });
+      set({ view: { ...state.view, nodes: tree }, expandedIds, selectedNodeId: parentId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
     },
     /**
      * A result was saved (UI-004, TechSpec 2.5): the tree of the answer replaces the loaded one, so the tree row shows
@@ -198,7 +207,7 @@ export function createPlanViewStore() {
     /**
      * Suggestions were accepted as children of `nodeId` (UI-005, TechSpec 2.9): the tree of the answer replaces the
      * loaded one, the node is expanded so that the new children are visible, and the shown node keeps its detail with
-     * the open rest of the suggestions (null when none is left, which closes the panel). The selection stays.
+     * the open rest of the suggestions (null when none is left, which closes UI-005). The selection stays.
      */
     suggestionsAccepted(planId: string, nodeId: string, tree: TreeNodeDto[], remaining: SuggestionDto[]) {
       if (planId !== state.planId || state.view === null) return;
@@ -208,7 +217,7 @@ export function createPlanViewStore() {
     },
     /**
      * Suggestions of `nodeId` were discarded (UI-005, TechSpec 2.9): the tree stays as it is; the shown node keeps its
-     * detail with the open rest of the suggestions (null when none is left, which closes the panel).
+     * detail with the open rest of the suggestions (null when none is left, which closes UI-005).
      */
     suggestionsDiscarded(planId: string, nodeId: string, remaining: SuggestionDto[]) {
       if (planId !== state.planId || state.node?.node.id !== nodeId) return;
@@ -221,6 +230,11 @@ export function createPlanViewStore() {
     aiRequestRejected(planId: string, nodeId: string, place: AiRequestRejectionNotice["place"], rejection: AiRequestRejection | null) {
       if (!showsNode(planId, nodeId)) return;
       set({ aiRequestRejection: rejection === null ? null : { nodeId, place, rejection } });
+    },
+    /** The result lock of the shown node as this window last learned it ("Check again", `409 result_locked`). */
+    resultLockChecked(planId: string, nodeId: string, resultLock: NodeDetailDto["resultLock"]) {
+      if (planId !== state.planId || state.node?.node.id !== nodeId) return;
+      set({ node: { ...state.node, resultLock } });
     },
     /** `409 ai_draft_gone` for the selected node (MSG-017); ignored for a node that is no longer selected. */
     draftGone(planId: string, nodeId: string) {
@@ -236,6 +250,14 @@ export function createPlanViewStore() {
     },
     closeResultDialog() {
       set({ resultDialog: null });
+    },
+    /** A result with an appended section was saved; for a node that is no longer selected only the old marker goes. */
+    markNewSection(planId: string, nodeId: string, newSection: NewSection) {
+      set({ newSection: showsNode(planId, nodeId) ? newSection : null });
+    },
+    /** "Seen", or a save without an appended section. */
+    clearNewSection() {
+      set({ newSection: null });
     },
     setExpanded(expandedIds: ReadonlySet<string>) {
       set({ expandedIds });

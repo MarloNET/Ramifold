@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
+import { addSelectedButton, expect, expectNoAxeViolations, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Progress counter "x of n fixed" in the head of the tree area (UI-003, docs/ux/screens/UI-003-workspace/screen.md
 // "Aufbau" and "Annahmen"; mockups docs/ux/redesign/UI-003-default.png, -collapsed.png, -narrow.800.png): TechSpec 2.18,
@@ -196,10 +196,14 @@ test.describe("at 1440 × 900", () => {
     await openNode(page, "2.3 Reranking, No result yet", "2.3 Reranking");
     await button(page, "Summarize with AI").click();
     await expect(row(page, "2.3 Reranking, No result yet, Draft")).toBeVisible();
+    await expect(page.getByText("AI draft, not saved yet")).toBeVisible();
+    await page.keyboard.press("Escape");
     // Three open suggestions for 2.
     await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
     await button(page, "Suggest sub-items").click();
-    await expect(page.getByRole("region", { name: "Suggested sub-items" }).getByRole("group")).toHaveCount(3);
+    await expect(suggestionsDialog(page).getByRole("group")).toHaveCount(3);
+    await page.keyboard.press("Escape");
+    await expect(button(page, "Show suggestions (3)")).toBeVisible();
     // Node 2 collapsed in the tree.
     await row(page, "2 Retrieval, Concept").getByRole("button", { name: "Collapse" }).click();
     await expect(row(page, "2.1 Chunking, Fixed plan")).toHaveCount(0);
@@ -213,13 +217,15 @@ test.describe("at 1440 × 900", () => {
     await openRag(page);
     await openNode(page, "2.3 Reranking, No result yet", "2.3 Reranking");
     await button(page, "Suggest sub-items").click();
-    const panel = page.getByRole("region", { name: "Suggested sub-items" });
+    const panel = suggestionsDialog(page);
     await expect(panel.getByRole("group")).toHaveCount(3);
+    await panel.getByRole("checkbox", { name: "Select suggestion 3" }).uncheck();
+    await addSelectedButton(page).click();
+    await expect(panel.getByRole("group")).toHaveCount(1);
+    await page.keyboard.press("Escape");
     for (const [n, title] of [[1, "Cross-Encoder"], [2, "Score-Schwelle"]] as const) {
-      await panel.getByRole("group", { name: "Suggestion 1", exact: true }).getByRole("button", { name: "Accept", exact: true }).click();
       await expect(row(page, `2.3.${n} ${title}, No result yet`)).toBeVisible();
     }
-    await expect(panel.getByRole("group")).toHaveCount(1);
     await expect(headCounter(page)).toHaveText("3 of 8 fixed");
   });
 
@@ -250,8 +256,7 @@ test.describe("at 1440 × 900", () => {
     await expect(visibleCounters(page)).toHaveCount(0);
     await expect(headCounter(page)).toHaveCount(0);
     await expect(button(page, "Collapse plan")).toBeVisible();
-    // The loading state has no heading of level 1 yet (as before this task); every other rule applies.
-    const axe = await new AxeBuilder({ page }).disableRules(["page-has-heading-one"]).analyze();
+    const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations.map((v) => v.id)).toEqual([]);
     await attachScreenshot(page, "UI-003.loading");
     release();
@@ -278,18 +283,20 @@ test.describe("below 1024 px", () => {
     await seedRag(project.dir);
   });
 
-  test("DER-365-01, UI-003.default narrow: the counter stands in Hide plan / Show plan and in its name, no second counter", async ({ page }) => {
-    await openRag(page);
-    const hide = button(page, "Hide plan, 3 of 6 fixed");
-    await expect(hide).toHaveAttribute("aria-expanded", "true");
-    await expect(hide).toContainText("3 of 6 fixed");
+  // Since task #371 the bar starts closed (B-1) and the counter stands next to the button (mockup UI-003-narrow.800).
+  test("DER-365-01, UI-003.default narrow: the counter stands in the bar Show plan / Hide plan and in its name, no second counter", async ({ page }) => {
+    await page.goto(`/plans/${RAG.planId}`);
+    const bar = page.locator(".workspace__plan-bar");
+    const show = button(page, "Show plan, 3 of 6 fixed");
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    await expect(bar).toContainText("3 of 6 fixed");
     await expect(visibleCounters(page)).toHaveCount(1);
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.default");
-    await hide.click();
-    const show = button(page, "Show plan, 3 of 6 fixed");
-    await expect(show).toHaveAttribute("aria-expanded", "false");
-    await expect(show).toContainText("3 of 6 fixed");
+    await show.click();
+    const hide = button(page, "Hide plan, 3 of 6 fixed");
+    await expect(hide).toHaveAttribute("aria-expanded", "true");
+    await expect(bar).toContainText("3 of 6 fixed");
     await expect(visibleCounters(page)).toHaveCount(1);
   });
 });

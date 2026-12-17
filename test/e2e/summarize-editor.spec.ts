@@ -69,14 +69,15 @@ const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const row = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 const editResult = (page: Page) => page.getByRole("button", { name: "Edit result" });
-const summarize = (page: Page) => page.getByRole("button", { name: "Summarize with AI" });
+/** In UI-004 if it is open, otherwise in the section "Result" of UI-003. */
+const summarize = (page: Page) => page.getByRole("button", { name: "Summarize with AI" }).last();
 const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
 const replaceDialog = (page: Page) => page.getByRole("alertdialog", { name: "Replace the unsaved draft?" });
 const keepDraft = (page: Page) => replaceDialog(page).getByRole("button", { name: "Keep my draft" });
 const summarizeAndReplace = (page: Page) => replaceDialog(page).getByRole("button", { name: "Summarize and replace" });
 const dataNotice = (page: Page) => page.getByRole("dialog", { name: "Your content is sent to the AI provider" });
 const draftNotice = (page: Page) => page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
-const editorNotice = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
+const editorNotice = (page: Page, text: string) => page.getByRole("dialog", { name: "Edit result" }).getByRole("status").filter({ hasText: text });
 
 async function expectNoAxeViolations(page: Page) {
   const axe = await new AxeBuilder({ page }).analyze();
@@ -119,11 +120,10 @@ async function runs(projectFolder: string): Promise<number> {
   return names.filter((name) => /^\d+\.json$/.test(name)).length;
 }
 
-/** UI-004 of node 2 is still shown: its heading and the field. */
+/** UI-004 of node 2 is still shown in edit mode: its head and the field. */
 async function expectEditorOfRetrieval(page: Page, text: string) {
-  await expect(page.getByRole("heading", { level: 1, name: "2 Retrieval" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Edit result" }).locator(".modal-dialog__head")).toContainText("2 Retrieval");
   await expect(resultField(page)).toHaveValue(text);
-  await expect(editResult(page)).toHaveCount(0);
 }
 
 test("UI-004.empty (DER-59-09, F-SUM-01): with an empty field Summarize with AI starts at once with replaceConfirmed false; UI-004 stays and shows the arriving AI draft", async ({
@@ -135,9 +135,10 @@ test("UI-004.empty (DER-59-09, F-SUM-01): with an empty field Summarize with AI 
   await editResult(page).click();
   await expect(resultField(page)).toHaveValue("");
   await expect(editorNotice(page, "New result, not saved yet")).toBeVisible();
-  // Foot in the tab order of design 0.5 (TechSpec v0.31 2.10): Summarize with AI, Discard draft, Save as concept, Save as fixed plan.
-  const foot = page.locator(".result-editor__foot").getByRole("button");
-  await expect(foot).toHaveText(["Summarize with AI", "Discard draft", "Save as concept", "Save as fixed plan"]);
+  // Foot in the tab order of design 0.5 (TechSpec v0.31 2.10): Summarize with AI, Discard draft, Close, Save as concept,
+  // Save as fixed plan.
+  const foot = page.locator(".modal-dialog__foot").getByRole("button");
+  await expect(foot).toHaveText(["Summarize with AI", "Discard draft", "Close", "Save as concept", "Save as fixed plan"]);
   await expect(summarize(page).locator("[data-icon='summarize']")).toHaveCount(1);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.empty");
@@ -171,9 +172,9 @@ test("UI-004.default (DER-59-09, F-SUM-02): the unchanged saved text and a field
 
   // Discarding the unchanged AI draft (after the question, its text differs from the saved one: TechSpec v0.31 2.5)
   // ends the edit and removes the draft; then the saved text is deleted to blanks.
-  await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
   await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
-  await expect(editResult(page)).toBeVisible();
+  await expect(resultField(page)).toHaveCount(0);
   await expect(draftNotice(page)).toHaveCount(0);
   await editResult(page).click();
   await resultField(page).fill("   ");
@@ -278,7 +279,7 @@ test("UI-010.default from UI-004 (DER-59-10, AC-REQ-073-03, AC-REQ-073-04 for th
   expect(await runs(project.dir)).toBe(1);
 
   // The AI draft is unchanged: discarding the unchanged saved edit leaves it, and it opens with its text.
-  await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
   await draftNotice(page).getByRole("button", { name: "Review AI draft" }).click();
   await expect(resultField(page)).toHaveValue(FIRST_DRAFT);
 
@@ -335,6 +336,9 @@ slowTest.describe("end of a summary started in UI-004 while the window does not 
     const accepted = page.waitForResponse((response) => response.url().endsWith("/summary/request") && response.status() === 202);
     await summarizeAndReplace(page).click();
     await accepted;
+    // UI-004 closes without ending the edit, so that the tree and the header can be used.
+    await page.keyboard.press("Escape");
+    await expect(resultField(page)).toHaveCount(0);
   }
 
   /** Node 2 shows UI-003 with the notice of the AI draft; a second window can open the draft (#136). */
