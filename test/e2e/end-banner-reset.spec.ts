@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, expectNoAxeViolations, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 
@@ -47,10 +47,12 @@ const test = ramifoldTest.extend({
   },
 });
 
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const button = (view: Page | Locator, name: string) => view.getByRole("button", { name, exact: true });
 const sendAgain = (page: Page) => button(page, "Send again").click();
 const suggest = (page: Page) => button(page, "Suggest sub-items").click();
 const summarize = (page: Page) => button(page, "Summarize with AI").click();
+/** UI-003 stays inert behind the dialog, with the same action and banner. */
+const summarizeInDialog = (page: Page) => button(page.getByRole("dialog"), "Summarize with AI").click();
 const send = async (page: Page) => {
   await page.getByRole("textbox", { name: "Message" }).fill("Welche Modelle kommen in Frage?");
   await button(page, "Send").click();
@@ -71,9 +73,9 @@ async function openNode(page: Page, name: string) {
 }
 
 /** The only error or warning banner is the one with `text`. */
-async function expectOnlyAlert(page: Page, text: string) {
-  await expect(page.getByRole("alert")).toHaveCount(1);
-  await expect(page.getByRole("alert")).toContainText(text);
+async function expectOnlyAlert(view: Page | Locator, text: string) {
+  await expect(view.getByRole("alert")).toHaveCount(1);
+  await expect(view.getByRole("alert")).toContainText(text);
 }
 
 /** Holds every POST to `endpoint` before it reaches Ramifold; `arrived` resolves with the first one, `release` lets them through. */
@@ -98,7 +100,8 @@ for (const { title, first, before, scenario, again, endpoint, after, editor } of
   { title: "MSG-009, Suggest sub-items", first: suggest, before: MSG_009, scenario: "suggest_empty", again: suggest, endpoint: "/suggestions/request", after: MSG_009 },
   { title: "MSG-015, Summarize with AI", first: suggest, before: MSG_015, scenario: "usage_limit", again: summarize, endpoint: "/summary/request", after: MSG_016 },
   { title: "MSG-016, Summarize with AI", first: summarize, before: MSG_016, scenario: "usage_limit", again: summarize, endpoint: "/summary/request", after: MSG_016 },
-  { title: "MSG-016, Summarize with AI in UI-004", first: summarize, before: MSG_016, scenario: "usage_limit", again: summarize, endpoint: "/summary/request", after: MSG_016, editor: true },
+  { title: "MSG-016, Summarize with AI in UI-004 (edit mode)", first: summarizeInDialog, before: MSG_016, scenario: "usage_limit", again: summarizeInDialog, endpoint: "/summary/request", after: MSG_016, editor: "Edit result" },
+  { title: "MSG-016, Summarize with AI in UI-004 (read mode)", first: summarizeInDialog, before: MSG_016, scenario: "usage_limit", again: summarizeInDialog, endpoint: "/summary/request", after: MSG_016, editor: "Open result in large view" },
 ]) {
   test(`F-BAN-01 DER-372-01, DER-372-02 (${editor ? "UI-004" : "UI-003"}.error, loading): ${title} — the banner goes before the 202; the failed end of the new request shows its own`, async ({
     page,
@@ -106,9 +109,10 @@ for (const { title, first, before, scenario, again, endpoint, after, editor } of
   }) => {
     await useScenario(project.dir, scenario);
     await openNode(page, "2 Retrieval");
-    if (editor) await button(page, "Edit result").click();
+    if (editor) await button(page, editor).click();
+    const view = editor ? page.getByRole("dialog") : page;
     await first(page);
-    await expectOnlyAlert(page, before);
+    await expectOnlyAlert(view, before);
 
     const post = await holdPost(page, endpoint);
     await again(page);
@@ -118,7 +122,7 @@ for (const { title, first, before, scenario, again, endpoint, after, editor } of
     await attachScreenshot(page, `${editor ? "UI-004" : "UI-003"}.submitting-${title.replace(/\W+/g, "-")}`);
 
     post.release();
-    await expectOnlyAlert(page, after);
+    await expectOnlyAlert(view, after);
   });
 }
 
