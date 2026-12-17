@@ -23,6 +23,7 @@ import {
 import { Icon } from "../../components/Icon";
 import { MarkdownView } from "../../components/MarkdownView";
 import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
+import { planViewStore } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { DiscardDraftAction, type DiscardFailure } from "./DiscardDraftAction";
@@ -105,7 +106,7 @@ export function ResultEditor(props: {
   const summaryRunning = useWindowState(() => windowStore.summaryRunningIn(planId, node.id));
   const showRunning = summaryRunning && !serverDown;
   const locked = readOnly !== null || serverDown || draftGone !== null || summaryRunning;
-  const { basis, aiDraftId, adoptedFrom = null } = edit;
+  const { basis, aiDraftId, adoptedFrom = null, appendedFirstLine = null } = edit;
   const [text, setText] = useState(edit.text);
   const [preview, setPreview] = useState(edit.text);
   const [required, setRequired] = useState(false);
@@ -141,7 +142,11 @@ export function ResultEditor(props: {
     setSaving(true);
     try {
       const body = { status, content: text, basis, aiDraftId };
-      onSaved(await api.post(`/api/plans/${planId}/nodes/${node.id}/results`, saveResultResponseSchema, body));
+      const response = await api.post(`/api/plans/${planId}/nodes/${node.id}/results`, saveResultResponseSchema, body);
+      // The marker "New" of UI-003 (TechSpec 2.17); every other save removes an earlier one.
+      if (appendedFirstLine === null) planViewStore.clearNewSection();
+      else planViewStore.markNewSection(planId, node.id, { versionId: response.result.versionId, firstLine: appendedFirstLine });
+      onSaved(response);
     } catch (error) {
       savingRef.current = false;
       setSaving(false);
