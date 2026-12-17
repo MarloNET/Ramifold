@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, expectNoAxeViolations as expectNoAxeViolationsWithMenu, nodeMenuItem, openNodeMenu, ramifoldTest as test } from "./fixtures";
+import { buttonTooltip, expect, expectNoAxeViolations as expectNoAxeViolationsWithMenu, nodeMenuItem, openNodeMenu, ramifoldTest as test } from "./fixtures";
 
 // Node actions "Move up" / "Move down" of UI-003 (docs/ux/screens/UI-003-workspace/screen.md, states disabled and
 // success); TechSpec 2.4, 2.16; story #27 (AC-REQ-014-01 to -03, DER-27-01, DER-27-02), task #85. Since Design 0.5 they
@@ -90,7 +90,7 @@ function countMoveRequests(page: Page): () => number {
 /** Closes the tooltip of the focused button with Esc (TechSpec 2.16) and runs axe. */
 async function expectNoAxeViolations(page: Page) {
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveCount(0);
+  await expect(buttonTooltip(page)).toHaveCount(0);
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
 }

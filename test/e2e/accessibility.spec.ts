@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { DEFAULT_SEED, UNREADABLE_SEED } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { buttonTooltip, expect, expectNoAxeViolations, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Proof of the selected WCAG 2.2 AA criteria of REQ-062 (task #162, TechSpec 2.16 and 5): every flow of Requirements
 // 5.2 driven only with the keyboard (2.1.1), with visible focus at every stop (2.4.7) in reading order (2.4.3), an axe
@@ -230,7 +230,7 @@ for (const viewport of VIEWPORTS) {
         await expect(heading(page, "1 Datenquellen")).toBeVisible();
         await expect(button(page, "More actions")).toBeFocused();
         // axe runs while the focused icon button shows its tooltip (#439).
-        await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("More actions");
+        await expect(buttonTooltip(page)).toHaveText("More actions");
         await checkView(page, "UI-003.disabled (Move up at the first child)");
 
         // Collapse and expand 1 Datenquellen with ← and →.

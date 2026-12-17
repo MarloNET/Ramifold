@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { addSelectedButton, expect, expectNoAxeViolations, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { addSelectedButton, buttonTooltip, expect, expectNoAxeViolations, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Progress counter "x of n fixed" in the head of the tree area (UI-003, docs/ux/screens/UI-003-workspace/screen.md
 // "Aufbau" and "Annahmen"; mockups docs/ux/redesign/UI-003-default.png, -collapsed.png, -narrow.800.png): TechSpec 2.18,
@@ -238,7 +238,7 @@ test.describe("at 1440 × 900", () => {
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.collapsed");
     await expand.hover();
-    await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Expand plan, 3 of 6 fixed");
+    await expect(buttonTooltip(page)).toHaveText("Expand plan, 3 of 6 fixed");
     await expand.click();
     await expect(headCounter(page)).toHaveText("3 of 6 fixed");
     await expect(button(page, "Collapse plan")).toBeVisible();

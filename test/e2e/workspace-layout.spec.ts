@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeMenuItem, openNodeMenu, ramifoldTest as test } from "./fixtures";
+import { buttonTooltip, expect, expectNoAxeViolations, nodeMenuItem, openNodeMenu, ramifoldTest as test } from "./fixtures";
 
 // UI-003 in three columns (Design 0.5, docs/ux/screens/UI-003-workspace/screen.md "Aufbau", "Knotenkopf"; mockups
 // docs/ux/redesign/UI-003-default.png, -more-menu.png, -collapsed.png): TechSpec 2.19 ("Aufbau", "Layout-Stufen" row
@@ -485,7 +485,7 @@ for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }
       // landmarks, TechSpec 2.16) would open after TOOLTIP_DELAY_MS, during axe on a loaded host (#491). Move it to the
       // plain header background first.
       await page.mouse.move(0, 0);
-      await expect(page.getByRole("tooltip")).toHaveCount(0);
+      await expect(buttonTooltip(page)).toHaveCount(0);
       await expectNoAxeViolations(page, "UI-003 narrow, drawer closed");
     });
 
@@ -587,7 +587,7 @@ test.describe("tier narrow at 800 × 600", () => {
     await page.keyboard.press("Tab");
     await expect(button(page, "More actions")).toBeFocused();
     // The tooltip only repeats the name and lies in an aria-hidden layer, like the tree row tooltip (TechSpec 2.16).
-    const tooltip = page.getByRole("tooltip", { includeHidden: true });
+    const tooltip = buttonTooltip(page);
     await expect(tooltip).toBeVisible();
     await expect(tooltip).toHaveText("More actions");
     await expectNoAxeViolations(page, "UI-003 narrow, tooltip of More actions");

@@ -63,6 +63,10 @@ export async function expectNoAxeViolations(page: Page, message?: string) {
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) })), message).toEqual([]);
 }
 
+/** The tooltip of a button (TechSpec 2.16). `includeHidden`: icon button tooltips lie in an `aria-hidden` layer (#439).
+ * Without the tree row tooltip, which opens after TOOLTIP_DELAY_MS wherever the pointer happens to rest on a row. */
+export const buttonTooltip = (page: Page) => page.getByRole("tooltip", { includeHidden: true }).and(page.locator(":not(.tree-tooltip)"));
+
 /** Opens the ⋯ menu "More actions" of the node header (TechSpec 2.19 "Knotenkopf") and returns the menu. */
 export async function openNodeMenu(page: Page) {
   await page.getByRole("button", { name: "More actions", exact: true }).click();
