@@ -21,6 +21,10 @@ const noClaudeCode = {
   message: "Only src/server/agent/claude-code knows Claude Code; use AgentPort (REQ-065 no. 8, TechSpec 2.6).",
 };
 
+const STORAGES = ["localStorage", "sessionStorage"];
+const LAYOUT_SETTINGS_STORE = "src/web/state/layout-settings-store.ts";
+const storageMessage = `Only ${LAYOUT_SETTINGS_STORE} may use the browser storage (TechSpec 2.19, 4.1).`;
+
 const restrict = (paths, patterns = []) => ["error", { paths, patterns }];
 
 export default tseslint.config(
@@ -43,6 +47,18 @@ export default tseslint.config(
   {
     files: ["src/web/**"],
     rules: { "no-restricted-imports": restrict([...noFs(), noLucide], [noServer]) },
+  },
+  {
+    // Browser storage only in layoutSettingsStore (TechSpec 2.19 "Layout-Einstellungen", 4.1); no other exception.
+    files: ["src/web/**"],
+    ignores: [LAYOUT_SETTINGS_STORE],
+    rules: {
+      "no-restricted-globals": ["error", ...STORAGES.map((name) => ({ name, message: storageMessage }))],
+      "no-restricted-properties": [
+        "error",
+        ...["window", "globalThis", "self"].flatMap((object) => STORAGES.map((property) => ({ object, property, message: storageMessage }))),
+      ],
+    },
   },
   {
     files: ["src/web/components/Icon.tsx"],
