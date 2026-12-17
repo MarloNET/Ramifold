@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { buttonTooltip, expect, ramifoldTest as test } from "./fixtures";
 
 // UI-006 node form, mode "Add child" (docs/ux/screens/UI-006-node-form/screen.md), and the node action "Add child" and
 // the toast "Node added" of UI-003; TechSpec 2.4, 2.16; story #24 (AC-REQ-011-01/-02, DER-24-01 to -04), task #81.
@@ -79,7 +79,7 @@ test("UI-006.default (DER-24-01): Add child opens the dialog with title, empty f
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   await expect(addChild(page)).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(buttonTooltip(page)).toHaveCount(0);
   await expectNoAxeViolations(page);
 
   await page.keyboard.press("Enter");
@@ -264,9 +264,9 @@ test.describe("UI-006 actions (DER-24-04)", () => {
       expect(requests()).toBe(0);
       expect(await checksums(project.dir)).toEqual(before);
       await expect(tree(page).getByRole("row")).toHaveCount(5);
-      // A tooltip of the focused button lies outside the landmarks; Esc closes it before the axe check.
+      // Esc closes a tooltip of the focused button (TechSpec 2.16); the axe check then runs on the view without it.
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("tooltip")).toHaveCount(0);
+      await expect(buttonTooltip(page)).toHaveCount(0);
       await expectNoAxeViolations(page);
     });
   }
