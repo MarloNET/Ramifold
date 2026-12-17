@@ -298,7 +298,7 @@ describe("windowStore endedAnswer", () => {
       store.aiRequestStarted(request);
       store.aiChunk(chunk);
       store.aiRequestFinished({ ...end, outcome, cause });
-      expect(store.getState().endedAnswer).toEqual({ planId: request.planId, nodeId: request.nodeId, text: "Erster Teil" });
+      expect(store.getState().endedAnswer).toEqual({ planId: request.planId, nodeId: request.nodeId, messageId: chunk.messageId, text: "Erster Teil" });
       expect(store.getState().liveAnswer).toBeNull();
     },
   );
@@ -307,7 +307,7 @@ describe("windowStore endedAnswer", () => {
     const store = createWindowStore();
     store.ownRequestStarted(request.requestId, request);
     store.aiRequestFinished({ ...end, outcome: "complete", cause: null });
-    expect(store.getState().endedAnswer).toEqual({ planId: request.planId, nodeId: request.nodeId, text: "" });
+    expect(store.getState().endedAnswer).toEqual({ planId: request.planId, nodeId: request.nodeId, messageId: null, text: "" });
     store.aiRequestStarted({ ...request, requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ09" });
     expect(store.getState().endedAnswer).toBeNull();
   });

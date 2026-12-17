@@ -244,11 +244,23 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     };
   }, [api, connected, planId]);
 
+  /** Loads a node and shows it; an answer that arrives after the one to a later request is older and not shown (#435). */
+  const nodeLoads = useRef({ requested: 0, shown: 0 });
+  const loadNode = async (nodeId: string): Promise<NodeDetailDto> => {
+    const load = ++nodeLoads.current.requested;
+    const detail = await api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema);
+    if (load > nodeLoads.current.shown) {
+      nodeLoads.current.shown = load;
+      planViewStore.setNode(planId, detail);
+    }
+    return detail;
+  };
+
   useEffect(() => {
     if (!connected || !loaded || selectedNodeId === null) return;
     // planViewStore.setNode drops a late answer for a node that is no longer selected.
-    api.get(`/api/plans/${planId}/nodes/${selectedNodeId}`, nodeDetailSchema).then(
-      (detail) => planViewStore.setNode(planId, detail),
+    loadNode(selectedNodeId).then(
+      () => undefined,
       (error: unknown) => { handleNodeGone(selectedNodeId, error); },
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
@@ -291,13 +303,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
 
   const reloadNode = (nodeId: string, onLoaded?: (detail: NodeDetailDto) => void) => {
     if (!planViewStore.showsNode(planId, nodeId)) return;
-    api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
-      (detail) => {
-        planViewStore.setNode(planId, detail);
-        onLoaded?.(detail);
-      },
-      () => undefined,
-    );
+    loadNode(nodeId).then(onLoaded, () => undefined);
   };
   /**
    * After `save_failed` with created nodes or `suggestion_not_found` (TechSpec 2.9): tree and open suggestions of the

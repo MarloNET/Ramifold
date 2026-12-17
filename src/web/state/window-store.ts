@@ -34,8 +34,11 @@ export type LiveAnswer = { requestId: string; messageId: string; seq: number; te
 /** The live parts of an own chat answer that was not saved because of a change from outside (MSG-012). */
 export type UnsavedAnswer = { planId: string; nodeId: string; messageId: string; text: string };
 
-/** The own chat answer whose run ended with `complete`, `aborted` or `incomplete`, with the text shown so far. */
-export type EndedAnswer = { planId: string; nodeId: string; text: string };
+/**
+ * The own chat answer whose run ended with `complete`, `aborted` or `incomplete`, with the text shown so far;
+ * `messageId` null if no part arrived.
+ */
+export type EndedAnswer = { planId: string; nodeId: string; messageId: string | null; text: string };
 
 /** Finding about Claude Code from a request of this window: missing or too old (`409`) or not signed in / not started. */
 export type AgentProblem = AgentUnavailableCause | "not_authenticated";
@@ -207,7 +210,7 @@ export function createWindowStore() {
       const ownChat = live !== null || request?.kind === "chat";
       const kept = ownChat && (event.outcome === "complete" || event.outcome === "aborted" || event.outcome === "incomplete");
       set({
-        ...(kept ? { endedAnswer: { planId: event.planId, nodeId: event.nodeId, text: live?.text ?? "" } } : {}),
+        ...(kept ? { endedAnswer: { planId: event.planId, nodeId: event.nodeId, messageId: live?.messageId ?? null, text: live?.text ?? "" } } : {}),
         ...(state.aiRequest?.requestId === event.requestId ? { aiRequest: null } : {}),
         ...(state.liveAnswer?.requestId === event.requestId ? { liveAnswer: null } : {}),
         lastFinished: event,

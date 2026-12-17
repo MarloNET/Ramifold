@@ -285,7 +285,7 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
   // UI-004 `permission (Entwurf verworfen)`: MSG-017 shows until "Dismiss"; the state itself stays.
   const [draftGone, setDraftGone] = useState<"shown" | "dismissed" | null>(null);
   const locked = readOnly !== null || serverDown || summaryRunning || draftGone !== null;
-  const { basis, aiDraftId, adoptedFrom = null } = edit;
+  const { basis, aiDraftId, adoptedFrom = null, appendedFirstLine = null } = edit;
   const [text, setText] = useState(edit.text);
   const [preview, setPreview] = useState(edit.text);
   const [tab, setTab] = useState<"edit" | "preview">("edit");
@@ -323,7 +323,11 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
     setSaving(true);
     try {
       const body = { status, content: text, basis, aiDraftId };
-      onSaved(await api.post(`/api/plans/${planId}/nodes/${node.id}/results`, saveResultResponseSchema, body));
+      const response = await api.post(`/api/plans/${planId}/nodes/${node.id}/results`, saveResultResponseSchema, body);
+      // The marker "New" of UI-003 (TechSpec 2.17); every other save removes an earlier one.
+      if (appendedFirstLine === null) planViewStore.clearNewSection();
+      else planViewStore.markNewSection(planId, node.id, { versionId: response.result.versionId, firstLine: appendedFirstLine });
+      onSaved(response);
     } catch (error) {
       savingRef.current = false;
       setSaving(false);

@@ -229,7 +229,7 @@ describe("ResultSection with Markdown", () => {
     const html = renderToStaticMarkup(
       <ResultSection result={{ versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept", content: "## Wahl\n\n| A | B |\n|---|---|\n| 1 | 2 |", savedAt: "2026-11-24T10:00:00.000Z" }} backflow={[]} {...summary} />,
     );
-    expect(html).toContain('<div class="result-content"><div class="markdown"><h2>Wahl</h2>');
+    expect(html).toContain('<div class="result-content" tabindex="-1"><div class="markdown"><h2>Wahl</h2>');
     expect(html).toContain("<td>1</td>");
     expect(html).not.toContain("|---|");
   });
@@ -354,6 +354,7 @@ describe("ChatMessageView incomplete and Send again (task #116, DER-47-01, DER-4
 });
 
 const QUESTION_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1M1";
+const ANSWER_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1M3";
 const running: AiRequestInfo = {
   requestId: "01JDQ7Z8M3A6Y2W4X5V7T9RQ01",
   planId: "01JDQ7Z8M3A6Y2W4X5V7T9RWP1",
@@ -432,15 +433,18 @@ describe("shownChatEntries", () => {
   });
 
   it("bug #388: after the own end the answer keeps the text shown so far until the reload, without running indicator", () => {
-    const ended = { planId: running.planId, nodeId: running.nodeId, text: "Erster Teil" };
+    const ended = { planId: running.planId, nodeId: running.nodeId, messageId: ANSWER_ID, text: "Erster Teil" };
     const shown = shownChatEntries([question, runningAnswer()], null, ended);
     expect(shown).toEqual([question, { ...runningAnswer(), text: "Erster Teil" }]);
     const html = renderToStaticMarkup(<ChatMessageView entry={shown[1]!} />);
     expect(html).toContain("Erster Teil");
     expect(html).not.toContain("chat-message__running");
     // The reloaded chat has the saved answer: nothing to keep, no second entry.
-    const saved: ChatEntryDto = { ...(runningAnswer("Erster Teil") as Extract<ChatEntryDto, { kind: "ai" }>), status: "complete" };
+    const saved: ChatEntryDto = { ...(runningAnswer("Erster Teil") as Extract<ChatEntryDto, { kind: "ai" }>), id: ANSWER_ID, derived: false, status: "complete" };
     expect(shownChatEntries([question, saved], null, ended)).toEqual([question, saved]);
+    // Bug #435: ended before a reload delivered the running answer: it comes at the end; without any part nothing does.
+    expect(shownChatEntries([question], null, ended)).toEqual([question, { ...runningAnswer("Erster Teil"), replyTo: "" }]);
+    expect(shownChatEntries([question], null, { ...ended, messageId: null, text: "" })).toEqual([question]);
   });
 });
 

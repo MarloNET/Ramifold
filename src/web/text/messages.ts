@@ -152,6 +152,8 @@ export const messages = {
   "UI-003.loadingNode": "Loading node…",
   "UI-003.result": "Result",
   "UI-003.noResult": "No result yet.",
+  "UI-003.newSection": (time: string) => `New, ${time}`,
+  "UI-003.newSectionSeen": "Seen",
   "UI-003.chat": "Chat",
   "UI-003.noMessages": "No messages yet.",
   "UI-003.senderYou": "You",

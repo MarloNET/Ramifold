@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Browser, Locator, Page } from "@playwright/test";
+import { startRamifold } from "../helpers/ramifold-process";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
 
@@ -52,7 +53,7 @@ function exchange(n: number, question: string, answer: { text: string; status: s
 }
 
 /** The starting situation of story #342; with `consent` the data notice is confirmed in this folder. */
-async function seed(projectFolder: string, consent: boolean) {
+async function seed(projectFolder: string, consent: boolean, saved = SAVED) {
   await writeSeedArea(projectFolder);
   await writeSeedPlan(projectFolder, {
     planId: RAG.planId,
@@ -67,7 +68,7 @@ async function seed(projectFolder: string, consent: boolean) {
       { id: RAG.n3, parentId: RAG.root, title: "Evaluation", position: "a2" },
       { id: RAG.n31, parentId: RAG.n3, title: "Metriken", position: "a0" },
     ],
-    results: [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9RYV1", nodeId: RAG.n22, status: "concept", content: SAVED, createdAt: "2026-12-14T08:00:00.000Z" }],
+    results: [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9RYV1", nodeId: RAG.n22, status: "concept", content: saved, createdAt: "2026-12-14T08:00:00.000Z" }],
     chats: [
       {
         id: "01JDQ7Z8M3A6Y2W4X5V7T9RYC1",
@@ -556,5 +557,146 @@ test.describe("F-ADO-07, F-ADO-09: Use in result not available (story #347)", ()
     await expectNotAvailable(page, { short: null, tooltip: null });
     await expect(page.getByRole("alert")).toHaveCount(1);
     await attachScreenshot(page, "UI-003.server-down");
+  });
+});
+
+// Saving the adopted text and the marker "New" (task #344, story #342; TechSpec 2.17 "Herkunft und New", 6 F-ADO-01 second
+// part, F-ADO-10; DER-342-04). Appending twice before saving (F-ADO-10, 10:31 and 10:35) is not reachable in the browser
+// while UI-004 replaces the chat column (UI-004 as a dialog follows with task #356); the unit tests
+// `use-in-result-action.test.tsx` and `new-section-marker.test.ts` check it.
+test.describe("save the adopted text, marker New", () => {
+  const result = (page: Page) => page.locator(".result-content");
+  const marker = (page: Page) => page.locator(".new-section-mark");
+  const seen = (page: Page) => marker(page).getByRole("button", { name: "Seen" });
+  /** Tag and text of the block after the marker. */
+  const blockAfterMarker = (page: Page) => marker(page).evaluate((element) => `${element.nextElementSibling?.tagName} ${element.nextElementSibling?.textContent}`);
+
+  async function save(page: Page, as: "concept" | "fixed plan" = "concept") {
+    await page.getByRole("button", { name: `Save as ${as}` }).click();
+    await expect(field(page)).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: `Saved as ${as}` })).toBeVisible();
+  }
+
+  async function appendAndSave(page: Page) {
+    await openEmbedding(page);
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await save(page);
+    await expect(marker(page)).toHaveText(/^New, \d\d:\d\dSeen$/);
+  }
+
+  test.describe("restart", () => {
+    // Stopping the instance cuts the event connection of the window.
+    test.use({ expectedConsoleErrors: [/ERR_INCOMPLETE_CHUNKED_ENCODING/] });
+
+    test("F-ADO-01, AC-REQ-075-02: after a restart without saving 2.2 shows the concept, no draft, one version, no AI request", async ({ page, project, ramifold }) => {
+      await seed(project.dir, true);
+      await openEmbedding(page);
+      await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+      await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
+      await page.goto("about:blank");
+      await ramifold.stop();
+
+      const again = await startRamifold({ folder: project.dir, env: { RAMIFOLD_FAKE_RECORD_DIR: path.join(project.dir, "record") } });
+      try {
+        await page.goto(`${again.url}/plans/${RAG.planId}`);
+        await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+        await expect(result(page).getByRole("heading")).toHaveText(["Auswahl"]);
+        await expect(result(page)).toContainText("bge-m3 als Kandidat");
+        await expect(page.locator(".result-section .status-badge")).toHaveText("Concept");
+        await expect(page.getByRole("button", { name: /Review AI draft|Continue editing/ })).toHaveCount(0);
+        await expect(field(page)).toHaveCount(0);
+        await expectNoAxeViolations(page);
+        expect(await resultFiles(project.dir, RAG.n22)).toHaveLength(1);
+        expect(await records(project.dir)).toEqual([]);
+      } finally {
+        await again.stop();
+      }
+    });
+  });
+
+  test("UI-003.success, F-ADO-01, F-ADO-10, AC-REQ-075-05: Save as concept gives a second version with the text; New stands before the section, only in this window, until Seen", async ({
+    page,
+    project,
+    browser,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seed(project.dir, true);
+    await appendAndSave(page);
+
+    await expect(page.locator(".result-section .status-badge")).toHaveText("Concept");
+    const folder = path.join(project.dir, ".ramifold", "plans", RAG.planId, "results", RAG.n22);
+    const versions = await Promise.all((await resultFiles(project.dir, RAG.n22)).map(async (file) => JSON.parse(await fsp.readFile(path.join(folder, file), "utf8"))));
+    versions.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    expect(versions.map(({ status, content }) => ({ status, content }))).toEqual([
+      { status: "concept", content: SAVED },
+      { status: "concept", content: `${SAVED}\n\n${ANSWER}` },
+    ]);
+    const time = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Berlin" });
+    await expect(marker(page)).toContainText(`New, ${time.format(new Date(versions[1].createdAt))}`);
+    expect(await blockAfterMarker(page)).toBe("H2 Kosten");
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-003.success-new-section");
+
+    const b = await secondWindow(browser, baseURL!);
+    await openEmbedding(b);
+    await expect(result(b)).toContainText(ANSWER_SHOWN);
+    await expect(marker(b)).toHaveCount(0);
+    await b.context().close();
+
+    await seen(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(marker(page)).toHaveCount(0);
+    await expect(result(page)).toBeFocused();
+    await expect(result(page)).toContainText(ANSWER_SHOWN);
+    await expectNoAxeViolations(page);
+  });
+
+  test("F-ADO-10: New goes with another node and with the next save by Edit result", async ({ page, project }) => {
+    await seed(project.dir, true);
+    await appendAndSave(page);
+    await selectNode(page, "2.3 Reranking, No result yet", "2.3 Reranking");
+    await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
+    await expect(result(page)).toContainText(ANSWER_SHOWN);
+    await expect(marker(page)).toHaveCount(0);
+
+    await adopt(page, chatMessage(page, OLDER_ANSWER), "Append as section");
+    await save(page, "fixed plan");
+    expect(await blockAfterMarker(page)).toBe(`P ${OLDER_ANSWER}`);
+    await page.getByRole("button", { name: "Edit result" }).click();
+    await field(page).press("End");
+    await field(page).pressSequentially(" ");
+    await save(page);
+    await expect(result(page)).toContainText(OLDER_ANSWER);
+    await expect(marker(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
+  test("F-ADO-10: no New when the first line was changed before saving and after Replace result", async ({ page, project }) => {
+    await seed(project.dir, true);
+    await openEmbedding(page);
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await field(page).fill(`${SAVED}\n\n${ANSWER.replace("## Kosten", "## Kosten pro Monat")}`);
+    await save(page);
+    await expect(result(page)).toContainText("Kosten pro Monat");
+    await expect(marker(page)).toHaveCount(0);
+
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Replace result");
+    await save(page);
+    await expect(result(page).getByRole("heading")).toHaveText(["Kosten"]);
+    await expect(marker(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
+  test("F-ADO-10: no New when the saved result ends in an open code block", async ({ page, project }) => {
+    const saved = "Beispiel:\n\n```\nnpm run bench";
+    await seed(project.dir, true, saved);
+    await openEmbedding(page);
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await expectAdopted(page, `${saved}\n\n${ANSWER}`, "10:31");
+    await save(page);
+    await expect(result(page).locator("pre")).toContainText("## Kosten");
+    await expect(marker(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
   });
 });
