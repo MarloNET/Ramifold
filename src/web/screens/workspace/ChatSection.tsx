@@ -176,11 +176,12 @@ export function ChatSection(props: {
   let answers = 0;
   return (
     <section ref={sectionRef} className="node-section" aria-labelledby="chat-heading">
-      <div className="node-section__head">
-        <h2 id="chat-heading">{messages["UI-003.chat"]}</h2>
-      </div>
+      {/* Name of the section for assistive technology only; the mockup shows no heading (UIP-4-02, REQ-062). */}
+      <h2 id="chat-heading" className="visually-hidden">
+        {messages["UI-003.chat"]}
+      </h2>
       {entries.length === 0 ? (
-        <p className="empty-text">{messages["UI-003.noMessages"]}</p>
+        <p className="empty-text chat-empty">{messages["UI-003.noMessages"]}</p>
       ) : (
         // Focusable area in the tab order (screen.md UI-003, "Tab-Reihenfolge").
         <div className="chat-log" role="log" aria-live="polite" aria-labelledby="chat-heading" tabIndex={0}>

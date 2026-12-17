@@ -32,7 +32,7 @@ const setPointerOn = (owner: string | null) => {
 export function TreeRowTooltip(props: {
   isHovered: boolean;
   isFocusVisible: boolean;
-  /** Title element of the row, measured when the tooltip is about to appear (`scrollWidth > clientWidth`). */
+  /** Title element of the row, measured when the tooltip is about to appear (overflow in height or width). */
   titleRef: RefObject<HTMLElement | null>;
   title: string;
   statusWord: string;
@@ -68,7 +68,9 @@ export function TreeRowTooltip(props: {
     const row = titleRef.current?.closest<HTMLElement>('[role="row"]');
     const titleElement = titleRef.current;
     if (!row || !titleElement) return;
-    const isTruncated = alwaysFull || titleElement.scrollWidth > titleElement.clientWidth;
+    // The title is clamped to two lines (UIP-4-01): shortened means overflowing in height (or width).
+    const isTruncated =
+      alwaysFull || titleElement.scrollHeight > titleElement.clientHeight || titleElement.scrollWidth > titleElement.clientWidth;
     const rect = row.getBoundingClientRect();
     setContent({ text: treeRowTooltipText(title, statusWord, isTruncated), top: rect.bottom, left: rect.left });
     claims.push(owner);

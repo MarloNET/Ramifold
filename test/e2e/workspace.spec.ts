@@ -258,10 +258,10 @@ test("UI-003.default tree rows (AC-REQ-007-01, DER-19-03): number, title, status
   await expect(root.locator(".tree-row__number")).toHaveCount(0);
   await expect(root.getByText(RAG.title)).toHaveCSS("font-weight", "700");
 
-  // An overlong title is shortened with "…"; the name has the full title.
+  // An overlong title is shortened with "…" after two lines (UIP-4-01); the name has the full title.
   const longTitle = treeRow(page, `3 ${LONG_TITLE}, No result yet`).getByText(LONG_TITLE);
-  await expect(longTitle).toHaveCSS("text-overflow", "ellipsis");
-  expect(await longTitle.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  await expect(longTitle).toHaveCSS("-webkit-line-clamp", "2");
+  expect(await longTitle.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
 
   // Symbols are no focus points of their own.
   await expect(tree(page).locator("svg[focusable='false'][aria-hidden='true']")).toHaveCount(7);

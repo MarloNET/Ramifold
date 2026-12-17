@@ -15,7 +15,7 @@ import { messages } from "../../text/messages";
 import { ContextPanel } from "./ContextPanel";
 
 // Chat input of UI-003 (TechSpec 2.7, 2.11, screen.md "Eingaben (Message)", "Send"): multi-line field without
-// placeholder, below it "Suggest sub-items", "Show context" and "Send" (tab order). Enter sends, Shift+Enter is a line
+// placeholder, then "Suggest sub-items", "Show context" and "Send" (tab order; "Send" stands inside the field). Enter sends, Shift+Enter is a line
 // break, never during an IME composition (`isSubmitKey`, TechSpec 2.7 "Eingabe und Senden"); the hint line below the
 // field says so and describes the field. "Send" stays focusable with `aria-disabled` while the text is empty after trimming, without a
 // message. The text lives in the inputStore of the window per node. Sending: if the data notice is not confirmed,
