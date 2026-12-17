@@ -276,7 +276,7 @@ export function ResultEditor(props: {
         <DiscardDraftAction
           api={api}
           planId={planId}
-          nodeId={node.id}
+          node={node}
           saved={saved}
           readOnly={readOnly}
           disabled={saving || draftGone !== null || summaryRunning}

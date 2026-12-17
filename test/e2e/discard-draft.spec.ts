@@ -144,6 +144,10 @@ test("F-DIS-01 (AC-REQ-073-08, AC-REQ-073-09, DER-350-01): Keep editing keeps th
   await expect(question(page)).toHaveAttribute("aria-modal", "true");
   await expect(question(page).locator('[data-icon="warning"]')).toHaveCount(1);
   await expect(question(page).getByRole("button")).toHaveText(["Keep editing", "Discard draft"]);
+  // The text of the mockup UI-004-discard-draft-confirm.png with number and title of the node, describing the dialog (#436).
+  await expect(question(page)).toHaveAccessibleDescription(
+    "The unsaved changes to the result of 2 Retrieval are lost. The saved result stays as it is.",
+  );
   await expect(question(page).getByRole("button", { name: "Keep editing" })).toBeFocused();
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.discard-confirm");
