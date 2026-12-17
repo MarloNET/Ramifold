@@ -3,6 +3,7 @@ import type { NodeDetailDto } from "../../src/shared/api-schemas";
 import type { AiRequestFinishedEvent } from "../../src/shared/sse-events";
 import { ApiError } from "../../src/web/api/api-client";
 import { registerOwnSummaryEnd } from "../../src/web/app/own-summary-end";
+import { createPlanViewStore } from "../../src/web/state/plan-view-store";
 
 const planId = "plan";
 const nodeId = "node";
@@ -21,6 +22,8 @@ const detail: NodeDetailDto = {
   aiRequest: null,
   readOnly: null,
 };
+/** The number the fake plan view store gives the node request. */
+const LOAD = 7;
 const expectedEdit = JSON.stringify({ text: "New draft", basis: "ai_draft", aiDraftId: "draft", originalText: "New draft" });
 
 type EndListener = Parameters<Parameters<typeof registerOwnSummaryEnd>[0]["windowStore"]["onOwnRequestEnded"]>[0];
@@ -35,7 +38,7 @@ function setup(visible: boolean, existing: boolean) {
     }),
     setSummaryFailure: vi.fn(),
   };
-  const planViewStore = { showsNode: vi.fn().mockReturnValue(visible), setNode: vi.fn(), openResultDialog: vi.fn() };
+  const planViewStore = { showsNode: vi.fn().mockReturnValue(visible), nodeLoadStarted: vi.fn().mockReturnValue(LOAD), setNode: vi.fn(), openResultDialog: vi.fn() };
   const inputStore = { hasResultEdit: vi.fn().mockReturnValue(existing), set: vi.fn() };
   const api = {
     get: vi.fn().mockResolvedValue(detail),
@@ -86,7 +89,7 @@ describe("own summary end (TS-A-14, TS-A-15)", () => {
     }
     expect(inputStore.set).toHaveBeenCalledExactlyOnceWith("result/plan/node", expectedEdit);
     expect(inputStore.set).toHaveBeenCalledBefore(planViewStore.setNode);
-    expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, detail);
+    expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, detail, LOAD);
     expect(planViewStore.setNode).toHaveBeenCalledBefore(planViewStore.openResultDialog);
     expect(planViewStore.openResultDialog).toHaveBeenCalledExactlyOnceWith(planId, nodeId, "edit");
     expect(api.delete).not.toHaveBeenCalled();
@@ -99,7 +102,7 @@ describe("own summary end (TS-A-14, TS-A-15)", () => {
     api.get.mockResolvedValue(lockedDetail);
     await end();
     expect(api.post).toHaveBeenCalledBefore(api.get);
-    expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, lockedDetail);
+    expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, lockedDetail, LOAD);
     expect(planViewStore.openResultDialog).not.toHaveBeenCalled();
     expect(inputStore.set).not.toHaveBeenCalled();
     expect(api.delete).not.toHaveBeenCalled();
@@ -114,7 +117,7 @@ describe("own summary end (TS-A-14, TS-A-15)", () => {
     api.post.mockRejectedValue(error);
     await end();
     expect(api.post).toHaveBeenCalledBefore(api.get);
-    expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, detail);
+    expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, detail, LOAD);
     expect(inputStore.set).not.toHaveBeenCalled();
     expect(api.delete).not.toHaveBeenCalled();
   });
@@ -190,5 +193,31 @@ describe("own summary end (TS-A-14, TS-A-15)", () => {
     expect(planViewStore.showsNode).not.toHaveBeenCalled();
     unregister();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  // Bug #493 (REQ-071): the answer to the node request of the end arrives after the answer to a later request.
+  it("a late answer to its node request does not replace a newer state of the node", async () => {
+    let listener!: EndListener;
+    const windowStore = { onOwnRequestEnded: vi.fn((callback: EndListener) => ((listener = callback), () => undefined)), setSummaryFailure: vi.fn() };
+    const views = createPlanViewStore();
+    views.startLoading(planId);
+    views.setLoaded({ planId, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes: [] });
+    views.select(nodeId);
+    let answerOlder!: (value: NodeDetailDto) => void;
+    const api = {
+      get: vi.fn().mockReturnValue(new Promise<NodeDetailDto>((resolve) => (answerOlder = resolve))),
+      post: vi.fn().mockResolvedValue({ resultLock: "mine" }),
+      delete: vi.fn().mockResolvedValue({}),
+    };
+    const inputStore = { hasResultEdit: vi.fn().mockReturnValue(true), set: vi.fn() };
+    registerOwnSummaryEnd({ windowStore, planViewStore: views, inputStore, api });
+    const ended = listener(request, { ...request, outcome: "complete", cause: null, reason: null, saved: true });
+    await vi.waitFor(() => expect(api.get).toHaveBeenCalledOnce());
+
+    const newer: NodeDetailDto = { ...detail, aiDraft: null, result: { versionId: "version", status: "concept", content: "Saved", savedAt: "2026-11-30T10:05:00.000Z" } };
+    views.setNode(planId, newer, views.nodeLoadStarted());
+    answerOlder(detail);
+    await ended;
+    expect(views.getState().node).toBe(newer);
   });
 });

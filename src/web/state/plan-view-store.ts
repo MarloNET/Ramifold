@@ -73,8 +73,12 @@ export function createPlanViewStore() {
     for (const listener of listeners) listener();
   };
   const showsNode = (planId: string, nodeId: string) => state.planId === planId && state.selectedNodeId === nodeId;
+  /** Numbers of the node requests of this window: the last one started, and the one whose answer is shown (#435, #493). */
+  const nodeLoads = { started: 0, shown: 0 };
   return {
     showsNode,
+    /** Before `GET …/nodes/:nodeId`: the number of the request, for `setNode` with its answer. */
+    nodeLoadStarted: () => ++nodeLoads.started,
     close() {
       set(noPlan());
     },
@@ -110,9 +114,16 @@ export function createPlanViewStore() {
       const remaining = new Set(view.nodes.map((node) => node.id));
       set({ view, expandedIds: new Set([...state.expandedIds].filter((id) => remaining.has(id))) });
     },
-    /** The loaded detail; a late answer for a node that is no longer selected is dropped. */
-    setNode(planId: string, node: NodeDetailDto) {
+    /**
+     * The loaded detail; a late answer for a node that is no longer selected is dropped. With `load` (from
+     * `nodeLoadStarted`), an answer that arrives after the answer to a later request is older and dropped as well (REQ-071).
+     */
+    setNode(planId: string, node: NodeDetailDto, load?: number) {
       if (!showsNode(planId, node.node.id)) return;
+      if (load !== undefined) {
+        if (load <= nodeLoads.shown) return;
+        nodeLoads.shown = load;
+      }
       const view = state.view === null ? null : {
         ...state.view,
         // The status may have been saved in another window (AL-19, TechSpec 2.18 "Aktualität").
