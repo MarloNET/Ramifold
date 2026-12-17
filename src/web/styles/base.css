@@ -880,7 +880,7 @@ code {
   width: 6px;
   height: 40px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--r-m);
   background: var(--divider);
 }
 
