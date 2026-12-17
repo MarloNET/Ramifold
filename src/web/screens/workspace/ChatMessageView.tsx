@@ -21,7 +21,8 @@ import { UseInResultAction } from "./UseInResultAction";
 // the requesting window. The delivered text are the live parts from `ai_chunk` (REQ-020, CC-07);
 // other windows show the indicator alone.
 // server-down (TechSpec 2.2, 2.7): the running answer shows its text so far with the mark "incomplete – <instance_stopped>"
-// instead of the indicator and "Stop" (only shown, nothing is saved); "Send again" is `aria-disabled` and does nothing.
+// instead of the indicator and "Stop" (only shown, nothing is saved); "Send again" is `aria-disabled` and does nothing,
+// as it is when the plan is read-only (TechSpec 2.7 "UI-003.read-only (Chat)", bug #492).
 // An answer of a rebuilt session has the system line MSG-008 directly before it, a quiet text line without symbol
 // (TechSpec 2.7, AL-01).
 // MSG-012 (TechSpec 2.12 "Zustandsabbildung"): a running answer whose live parts come with `saved: false`, and an answer
@@ -48,17 +49,20 @@ export function ChatMessageView(props: {
   onStop?: (() => void) | null;
   /** "Send again" with the id of the question to send again. */
   onSendAgain?: (messageId: string) => void;
+  /** The plan is read-only: "Send again" is `aria-disabled` and does nothing. */
+  readOnly?: boolean;
   /** The answer ended with `external_change` and is shown from the live parts only (MSG-012). */
   notSaved?: boolean;
   /** "Use in result" of the chat of this node; `latest`: this is the latest answer that can be used. */
   adoption?: { api: ApiClient; planId: string; nodeId: string; latest: boolean };
 }) {
-  const { entry, running = null, onStop = null, onSendAgain, notSaved = false, adoption } = props;
+  const { entry, running = null, onStop = null, onSendAgain, readOnly = false, notSaved = false, adoption } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
   const serverDown = useServerDown();
   const isRunning = running !== null && entry.kind === "ai" && entry.status === "running";
   const stopped = isRunning && serverDown;
+  const sendAgainDisabled = serverDown || readOnly;
   const ownLive = isRunning && live?.requestId === running.requestId ? live : null;
   const text = !isRunning ? entry.text : (ownLive?.text ?? "");
   return (
@@ -117,8 +121,8 @@ export function ChatMessageView(props: {
             <button
               type="button"
               className="button button--text"
-              aria-disabled={serverDown || undefined}
-              onClick={() => !serverDown && onSendAgain(entry.kind === "planner" ? entry.id : entry.replyTo)}
+              aria-disabled={sendAgainDisabled || undefined}
+              onClick={() => !sendAgainDisabled && onSendAgain(entry.kind === "planner" ? entry.id : entry.replyTo)}
             >
               <Icon name="send-again" />
               {messages["UI-003.sendAgain"]}
