@@ -36,7 +36,8 @@ const AT_END_TOLERANCE_PX = 8;
 /**
  * The entries the chat shows: with a chat request running in the node, its running answer stays at its place or, if the
  * loaded chat has none, comes at the end without text; without one, running answers are left out, unless the own answer
- * of this node has ended (`ended`): then they keep its text shown so far until the reload replaces them.
+ * of this node has ended (`ended`): then they keep its text shown so far until the reload replaces them. If the run ended
+ * before a reload delivered the running answer, the ended one comes at the end until the chat has the saved one (#435).
  */
 export function shownChatEntries(
   entries: readonly ChatEntryDto[],
@@ -44,17 +45,18 @@ export function shownChatEntries(
   ended: EndedAnswer | null = null,
 ): readonly ChatEntryDto[] {
   const isRunning = (entry: ChatEntryDto) => entry.kind === "ai" && entry.status === "running";
+  const hasRunning = entries.some(isRunning);
   if (running === null || running.kind !== "chat") {
     if (ended === null) return entries.filter((entry) => !isRunning(entry));
-    return entries.map((entry) => (isRunning(entry) ? { ...entry, text: ended.text } : entry));
-  }
-  if (entries.some(isRunning)) return entries;
+    if (hasRunning) return entries.map((entry) => (isRunning(entry) ? { ...entry, text: ended.text } : entry));
+    if (ended.messageId === null || entries.some((entry) => entry.id === ended.messageId)) return entries;
+  } else if (hasRunning) return entries;
   const answer: ChatEntryDto = {
     kind: "ai",
     id: null,
     // Not shown; the question may not be in a chat loaded before the start.
     replyTo: "",
-    text: "",
+    text: ended?.text ?? "",
     at: null,
     status: "running",
     cause: null,
@@ -171,6 +173,7 @@ export function ChatSection(props: {
     }
   };
 
+  let answers = 0;
   return (
     <section ref={sectionRef} className="node-section" aria-labelledby="chat-heading">
       <div className="node-section__head">
@@ -181,9 +184,11 @@ export function ChatSection(props: {
       ) : (
         // Focusable area in the tab order (screen.md UI-003, "Tab-Reihenfolge").
         <div className="chat-log" role="log" aria-live="polite" aria-labelledby="chat-heading" tabIndex={0}>
-          {entries.map((entry, index) => (
+          {entries.map((entry) => (
             <ChatMessageView
-              key={entry.id ?? `derived-${index}`}
+              // The n-th answer stays the n-th: its id comes only with a reload, and a new key would insert the answer
+              // anew, so that `aria-live` announces it twice (bug #435).
+              key={entry.kind === "ai" ? `answer-${answers++}` : entry.id}
               entry={entry}
               notSaved={notSaved(entry)}
               running={running}
