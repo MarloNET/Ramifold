@@ -154,14 +154,16 @@ test("AC-REQ-017-02, DER-42-01, DER-360-01, DER-360-02, F-KEY-01, UI-003.empty: 
   const field = message(page);
   await expect(field).toHaveJSProperty("tagName", "TEXTAREA");
   await expect(field).not.toHaveAttribute("placeholder");
-  // Suggest sub-items and Show context above the field, Send below it (screen.md UI-003, Design 0.5); the tab order
-  // is Message, Suggest sub-items, Show context, Send.
+  // Suggest sub-items and Show context above the field, Send at the bottom right inside it (mockup UI-003-default.png,
+  // UIP-4-04); the tab order is Message, Suggest sub-items, Show context, Send.
   const fieldBox = (await field.boundingBox())!;
   for (const name of ["Suggest sub-items", "Show context"]) {
     const box = (await page.getByRole("button", { name, exact: true }).boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(fieldBox.y);
   }
-  expect((await sendButton(page).boundingBox())!.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
+  const sendBox = (await sendButton(page).boundingBox())!;
+  expect(sendBox.y + sendBox.height).toBeLessThanOrEqual(fieldBox.y + fieldBox.height);
+  expect(sendBox.x + sendBox.width).toBeLessThanOrEqual(fieldBox.x + fieldBox.width);
   await field.focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Suggest sub-items" })).toBeFocused();

@@ -257,6 +257,90 @@ test("UI-003 ⋯ menu with the keyboard (DER-353-01): Move down closes the menu,
   await expect(treeRow(page, "2.1 Embedding-Modell, Concept")).toBeVisible();
 });
 
+// UI polish of UI-003 default and empty (task #448; mockups docs/ux/redesign/UI-003-default.png, -empty.png):
+// UIP-4-01 to UIP-4-05 and UIP-5-01 at 1280, 1366 and 1440 px.
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 1366, height: 768 },
+  { width: 1440, height: 900 },
+]) {
+  test.describe(`at ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test(`UI-003.default@${viewport.width} (UIP-4-01, UIP-4-02, UIP-4-04, UIP-4-05, UIP-5-01): two-line tree title, hidden Chat heading, Send in the field, grey result column, framed More actions`, async ({
+      page,
+    }) => {
+      await openEmbedding(page);
+
+      // UIP-4-01: the long title breaks onto a second line and is shortened there; the tooltip names the full title.
+      const longRow = treeRow(page, "2.3 Reranking mit Cross-Encoder und einer sehr langen Beschreibung, No result yet");
+      const title = longRow.locator(".tree-row__title");
+      const lines = await title.evaluate((e) => ({
+        height: e.clientHeight,
+        scrollHeight: e.scrollHeight,
+        lineHeight: parseFloat(getComputedStyle(e).lineHeight),
+      }));
+      expect(lines.height).toBeGreaterThan(lines.lineHeight * 1.5);
+      expect(lines.height).toBeLessThanOrEqual(lines.lineHeight * 2 + 1);
+      expect(lines.scrollHeight).toBeGreaterThan(lines.height);
+      await longRow.hover();
+      await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText(
+        "Reranking mit Cross-Encoder und einer sehr langen Beschreibung · No result yet",
+      );
+      // A short title stays on one line with the row height of 30 px.
+      expect((await treeRow(page, "2.1 Chunking, Fixed plan").boundingBox())!.height).toBe(30);
+
+      // UIP-4-02: no visible heading "Chat"; the history keeps its name.
+      const chatHeading = page.getByRole("heading", { level: 2, name: "Chat" });
+      await expect(chatHeading).toHaveCount(1);
+      expect((await chatHeading.boundingBox())!.width).toBeLessThanOrEqual(1);
+      await expect(page.getByRole("log", { name: "Chat" })).toBeVisible();
+
+      // UIP-4-04: Send at the bottom right inside the field; the tab order stays.
+      const field = (await page.getByRole("textbox", { name: "Message" }).boundingBox())!;
+      const send = (await button(page, "Send").boundingBox())!;
+      expect(send.x).toBeGreaterThan(field.x);
+      expect(send.x + send.width).toBeLessThan(field.x + field.width);
+      expect(send.y).toBeGreaterThan(field.y);
+      expect(send.y + send.height).toBeLessThan(field.y + field.height);
+      expect(field.x + field.width - (send.x + send.width)).toBeLessThan(16);
+      expect(field.y + field.height - (send.y + send.height)).toBeLessThan(16);
+      await page.getByRole("textbox", { name: "Message" }).focus();
+      for (const next of ["Suggest sub-items", "Show context", "Send"]) {
+        await page.keyboard.press("Tab");
+        await expect(button(page, next)).toBeFocused();
+      }
+
+      // UIP-4-05: the result column on `surface` (#F3F5F7).
+      await expect(page.locator(".workspace__result")).toHaveCSS("background-color", "rgb(243, 245, 247)");
+
+      // UIP-5-01: More actions with the border of Add child (`border`, #66727F).
+      const addChildBorder = await button(page, "Add child").evaluate((e) => getComputedStyle(e).borderTopColor);
+      expect(addChildBorder).toBe("rgb(102, 114, 127)");
+      await expect(button(page, "More actions")).toHaveCSS("border-top-color", addChildBorder);
+      await expectNoAxeViolations(page);
+    });
+
+    test(`UI-003.empty@${viewport.width} (UIP-4-03): No messages yet. centred in the chat column`, async ({ page }) => {
+      await page.goto(`/plans/${PLAN.planId}`);
+      await treeRow(page, "2.1 Chunking, Fixed plan").click();
+      await expect(page.getByRole("heading", { level: 1, name: "2.1 Chunking" })).toBeVisible();
+
+      const empty = page.getByText("No messages yet.", { exact: true });
+      await expect(empty).toBeVisible();
+      const text = await empty.evaluate((e) => {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        const { left, width } = range.getBoundingClientRect();
+        return { center: left + width / 2 };
+      });
+      const column = (await page.locator(".workspace__chat-scroll").boundingBox())!;
+      expect(Math.abs(text.center - (column.x + column.width / 2))).toBeLessThanOrEqual(2);
+      await expectNoAxeViolations(page);
+    });
+  });
+}
+
 // Layout tiers `medium` and `narrow` (TechSpec 2.19 "Layout-Stufen", "Höhe", AL-20, B-1, B-2; F-LAY-05, F-LAY-06;
 // screen.md UI-003 "Responsive und Barrierefreiheit"; mockups UI-003-narrow.800.png, -narrow.800-drawer.png,
 // -narrow.640x400.png, -narrow.640x400-scrolled.png); story #370 (DER-370-01 to -03), task #371. Zoom levels by viewport:

@@ -962,6 +962,7 @@ code {
   min-width: 0;
   padding: 14px 16px;
   border-left: 1px solid var(--divider);
+  background: var(--surface);
 }
 
 .workspace[data-result-collapsed="true"] .workspace__result {
@@ -1046,6 +1047,11 @@ code {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* "More actions" with the frame of "Add child" (mockup UI-003-default.png, UIP-5-01) */
+.node-header__actions .button--icon {
+  border-color: var(--border);
 }
 
 /* ⋯ menu of the node header (React Aria Menu) */
@@ -1160,6 +1166,11 @@ code {
 .empty-text {
   margin: 0;
   color: var(--text-muted);
+}
+
+/* "No messages yet." in the middle of the chat column (mockup UI-003-empty.png, UIP-4-03) */
+.chat-empty {
+  text-align: center;
 }
 
 /* Markdown (MarkdownView, DESIGN.md "Markdown"): tables with divider border and code blocks on code-bg scroll
@@ -1659,18 +1670,25 @@ code {
   color: var(--text-muted);
 }
 
-/* Tree (PlanTree, TechSpec 2.16 "Baumzeile") */
+/* Tree (PlanTree, TechSpec 2.16 "Baumzeile"): a long title breaks onto a second line and is shortened there with "…"
+   (mockup UI-003-default.png, UIP-4-01); number and symbols stay at the first line. */
 .tree-row {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-height: var(--row-h);
+  padding-block: 5px;
   padding-inline-end: 8px;
   border-radius: var(--r-s);
   font-size: var(--fs-tree);
+  line-height: 1.35;
   white-space: nowrap;
   cursor: default;
+}
+
+.tree-row > :is(.tree-row__chevron, .tree-row__number, .tree-row__hidden, .tree-row__ai-running, .tree-row__status, .tree-row__draft) {
+  margin-top: 1px;
 }
 
 .tree-row[data-hovered] {
@@ -1708,6 +1726,7 @@ code {
 
 /* Compact tree (collapsed tree area, 52 px): only the status symbols; name and keyboard use stay (TechSpec 2.19) */
 .plan-tree[data-compact] .tree-row {
+  align-items: center;
   justify-content: center;
   padding-inline: 0;
 }
@@ -1734,9 +1753,14 @@ code {
 }
 
 .tree-row__title {
+  display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
   text-overflow: ellipsis;
 }
 
@@ -1918,7 +1942,8 @@ code {
 }
 
 /* Chat input (UI-003 "Message"): banner slot and the row "Suggest sub-items" / "Show context" above the field, "Send"
-   below it on the right (K-02); DOM and tab order: field, tools, Send. */
+   at the bottom right inside the field (K-02, mockup UI-003-default.png, UIP-4-04); DOM and tab order: field, tools,
+   Send. */
 .chat-composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1927,7 +1952,6 @@ code {
     "tools tools"
     "label label"
     "field field"
-    ". send"
     "hint hint";
   margin-top: 14px;
 }
@@ -1959,8 +1983,10 @@ code {
 }
 
 .chat-composer__send {
-  grid-area: send;
-  margin-top: 8px;
+  grid-area: field;
+  align-self: end;
+  justify-self: end;
+  margin: 0 8px 8px 0;
 }
 
 .chat-composer label {
@@ -1980,6 +2006,8 @@ code {
   max-height: calc(6lh + 22px);
   line-height: 1.5;
   padding: 10px 12px;
+  /* Room for "Send" at the bottom right, so the text never runs below it. */
+  padding-inline-end: 104px;
   border: 1px solid var(--border);
   border-radius: var(--r-m);
   background: var(--bg);
