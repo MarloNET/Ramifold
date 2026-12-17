@@ -7,7 +7,7 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
-import { addSelectedButton, expect, nodeAction, openNodeMenu, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { addSelectedButton, expect, expectGreyedOutActions, nodeAction, openNodeMenu, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // The state "read-only" in the window (task #140, story #63): MSG-005 in the banner strip with "Affected: <number>
 // <title>", the mark "Read-only" in the header, all changing actions `aria-disabled`, reading and navigating stay
@@ -258,7 +258,7 @@ test("AC-REQ-074-03, DER-63-06 (UI-006): after git checkout, Add child Hybrid Se
   expect(await errorLog(project)).toBe("");
 });
 
-test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 stands in the banner strip and stays on node change, the header says Read-only, every changing action is aria-disabled, reading and navigating stay usable", async ({
+test("UI-003.read-only (DER-63-01, DER-63-02, UIP-12-02): found on opening a node, MSG-005 stands in the banner strip and stays on node change, the header says Read-only, every changing action is aria-disabled, reading and navigating stay usable", async ({
   page,
   project,
 }) => {
@@ -291,6 +291,8 @@ test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 
   // The message field keeps its text to copy.
   const message = page.getByRole("textbox", { name: "Message" });
   await message.fill("Welche Modelle sind lokal nutzbar?");
+  // UI polish at 1280 px (task #449, UIP-12-02; mockup docs/ux/redesign/UI-003-read-only.png): visibly greyed out.
+  await expectGreyedOutActions(page, disabled);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-003.read-only");
 

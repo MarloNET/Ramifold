@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Browser, Locator, Page } from "@playwright/test";
 import { startRamifold } from "../helpers/ramifold-process";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
+import { expect, expectGreyedOutActions, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
 
 // "Use in result" at complete AI answers (task #343, story #342; TechSpec 2.17, 6 F-ADO-01 to -03, -08): the menu at the
 // answer, the result edit of this window in UI-004 with "Unsaved changes" and "Started from the message of 10:31",
@@ -545,6 +545,8 @@ test.describe("F-ADO-07, F-ADO-09: Use in result not available (story #347)", ()
     await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
     await expect(msg005(page)).toBeVisible();
     await expectNotAvailable(page, { short: null, tooltip: "Not available: this project is read-only until you restart Ramifold" });
+    // UI polish (task #449, UIP-12-02; mockup docs/ux/redesign/UI-003-read-only.png): visibly greyed out.
+    await expectGreyedOutActions(chatMessage(page, ANSWER_SHOWN), ["Use in result"]);
     await expect(msg005(page)).toHaveCount(1);
     await attachScreenshot(page, "UI-003.read-only");
     await a.context().close();
@@ -555,6 +557,8 @@ test.describe("F-ADO-07, F-ADO-09: Use in result not available (story #347)", ()
     await ramifold.stop();
     await expect(page.locator(".server-down-banner").getByRole("alert")).toBeVisible();
     await expectNotAvailable(page, { short: null, tooltip: null });
+    // UI polish (task #449, UIP-12-03; mockup docs/ux/redesign/UI-003-server-down.png): visibly greyed out.
+    await expectGreyedOutActions(chatMessage(page, ANSWER_SHOWN), ["Use in result"]);
     await expect(page.getByRole("alert")).toHaveCount(1);
     await attachScreenshot(page, "UI-003.server-down");
   });

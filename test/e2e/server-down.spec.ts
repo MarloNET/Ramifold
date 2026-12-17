@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
+import { expect, expectGreyedOutActions, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
 
 // The state "server-down" (task #143, story #65): Ramifold ends in the terminal; the window shows MSG-013 above the
 // header in every screen, the page title starts with "Stopped – ", every action that needs Ramifold is `aria-disabled`
@@ -92,7 +92,7 @@ async function expectWindowBanner(page: Page) {
   expect(bannerBox.y + bannerBox.height).toBeLessThanOrEqual(headerBox.y);
 }
 
-test("UI-003.server-down: MSG-013, title 'Stopped – ', actions disabled, inputs kept and copyable, running answer incomplete (DER-65-01 to DER-65-03)", async ({ page, context, project, ramifold }) => {
+test("UI-003.server-down (UIP-12-03): MSG-013, title 'Stopped – ', actions disabled, inputs kept and copyable, running answer incomplete (DER-65-01 to DER-65-03)", async ({ page, context, project, ramifold }) => {
   await seed(project.dir);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`/plans/${PLAN.planId}`);
@@ -149,6 +149,9 @@ test("UI-003.server-down: MSG-013, title 'Stopped – ', actions disabled, input
   // The loaded state stays readable, the typed text stays and can be copied.
   await expect(message).toHaveValue("Keep this text");
   expect(await copyField(page, message)).toBe("Keep this text");
+  // UI polish at 1280 px (task #449, UIP-12-03; mockup docs/ux/redesign/UI-003-server-down.png): the actions that need
+  // Ramifold are visibly greyed out.
+  await expectGreyedOutActions(page, ["Add child", "Edit result", "Suggest sub-items", "Send", "Summarize with AI"]);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-003.server-down");
 

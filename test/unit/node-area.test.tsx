@@ -97,7 +97,8 @@ describe("ResultSection", () => {
   it("has the action Edit result with the symbol pencil in the head of the section, with and without a result", () => {
     for (const result of [null, { versionId: "01JDQ7Z8M3A6Y2W4X5V7T9R1V1", status: "concept" as const, content: "x", savedAt: "2026-11-24T10:00:00.000Z" }]) {
       const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} />);
-      expect(html).toMatch(/class="node-section__head">[\s\S]*<button type="button" class="button"><svg[^>]*data-icon="edit-result"[\s\S]*Edit result<\/button>/);
+      // An icon button with the accessible name "Edit result" and no visible text (screen.md UI-003 "Edit result", UIP-12-01).
+      expect(html).toMatch(/class="node-section__head">[\s\S]*<button[^>]*aria-label="Edit result"[^>]*><svg[^>]*data-icon="edit-result"[^>]*>[\s\S]*?<\/svg><\/button>/);
       // DER-57-01: "Summarize with AI" with the symbol sparkles, in the footer of the result column (TechSpec 2.19).
       expect(html).toMatch(/class="result-section__footer"><button type="button" class="button"><svg[^>]*data-icon="summarize"[^>]*>[\s\S]*Summarize with AI<\/button>/);
     }
@@ -133,9 +134,10 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
     expect(html).toContain("Check again");
     const note = /<span class="result-lock-note" id="([^"]+)"><svg[^>]*data-icon="locked"[^>]*>[\s\S]*?being edited in another window<\/span>/.exec(html);
     expect(note).not.toBeNull();
-    for (const action of ["Edit result", "Summarize with AI"]) {
-      expect(html).toMatch(new RegExp(`<button type="button" class="button"[^>]*aria-disabled="true" aria-describedby="${note![1]}">[\\s\\S]*?${action}</button>`));
-    }
+    const editResult = /<button[^>]*aria-label="Edit result"[^>]*>/.exec(html)![0];
+    expect(editResult).toContain('aria-disabled="true"');
+    expect(editResult).toContain(`aria-describedby="${note![1]}"`);
+    expect(html).toMatch(new RegExp(`<button type="button" class="button"[^>]*aria-disabled="true" aria-describedby="${note![1]}">[\\s\\S]*?Summarize with AI</button>`));
     // The saved result stays readable; the MSG-011 banner comes before the head of the section.
     expect(html).toContain("Embedding");
     expect(html.indexOf(messages["MSG-011"])).toBeLessThan(html.indexOf('id="result-heading"'));
@@ -196,7 +198,7 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
       const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} resultLock="summary_running" />);
       expect(html).not.toContain(messages["MSG-011"]);
       expect(html.match(/aria-disabled="true"/g)).toHaveLength(2);
-      expect(html).toMatch(/aria-disabled="true">[\s\S]*?Edit result<\/button>/);
+      expect(/<button[^>]*aria-label="Edit result"[^>]*>/.exec(html)![0]).toContain('aria-disabled="true"');
       expect(html).toMatch(/aria-disabled="true">[\s\S]*?Summarize with AI<\/button>/);
     } finally {
       windowStore.aiRequestFinished({ requestId: running.requestId, planId: PLAN_ID, nodeId: NODE.id, kind: "summarize", outcome: "failed", cause: "network", saved: false, reason: null });
@@ -461,7 +463,8 @@ describe("shownChatEntries", () => {
 describe("ResultSection while an AI request runs (DER-57-01, TechSpec 2.10)", () => {
   const info = (nodeId: string, kind: "chat" | "summarize") => ({ requestId: "01JDQ7Z8M3A6Y2W4X5V7T9R1Q1", planId: PLAN_ID, nodeId, nodeNumber: "2", nodeTitle: "Retrieval", kind });
   const render = () => renderToStaticMarkup(<ResultSection result={null} backflow={[]} {...summary} />);
-  const button = (html: string, name: string) => new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*${name}</button>`).exec(html)?.[0] ?? "";
+  const button = (html: string, name: string) =>
+    (new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`).exec(html) ?? new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*${name}</button>`).exec(html))?.[0] ?? "";
 
   it("no request: both actions enabled, no running indicator", () => {
     const html = render();

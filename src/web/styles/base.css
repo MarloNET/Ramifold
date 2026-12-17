@@ -545,6 +545,16 @@ h1.loading-text {
   opacity: 0.85;
 }
 
+/* In the workspace, disabled buttons are visibly greyed out like in the mockups (permission, read-only, server-down;
+   mockup base.css `.btn[aria-disabled=true]`; UIP-12-02, UIP-12-03): no own background, muted. */
+:is(.workspace, .workspace__drawer) .button[aria-disabled="true"]:not([data-pending]) {
+  opacity: 0.85;
+}
+
+:is(.workspace, .workspace__drawer) .button[aria-disabled="true"]:not([data-pending], .button--primary, .button--danger) {
+  background: transparent;
+}
+
 /* Forms (DESIGN.md "Formulare"): label above the field, error text below with symbol, red border 2 px */
 .field {
   margin-bottom: 14px;
@@ -823,16 +833,18 @@ code {
   flex: none;
 }
 
+/* Banners of the strip span the window edge to edge, without a frame of their own (mockups UI-003-permission.png,
+   -read-only.png, -error.png: `.banner.full`), so MSG-011 stays on one line at 1280 px (UIP-12-01). */
 .banner-strip:has(.banner) {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px var(--work-pad-x);
-  border-bottom: 1px solid var(--divider);
 }
 
 .banner-strip .banner {
   margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  padding-inline: 28px 14px;
 }
 
 .banner-strip__slot {
@@ -1359,12 +1371,16 @@ code {
   margin: 0;
 }
 
-/* "Edit result" and "Summarize with AI" while they are not available (UI-003 "disabled", default.png): light border
-   and muted text on the normal background, still focusable. */
+/* "Edit result" while it is not available (UI-003 permission, read-only, server-down; mockups, UIP-12-01 to -03): the
+   pencil in a light frame, clearly greyed out, still focusable. */
 .node-section__actions .button[aria-disabled="true"] {
   border-color: var(--divider);
   color: var(--text-muted);
   cursor: not-allowed;
+}
+
+.node-section__actions .button--icon[aria-disabled="true"]:not([data-pending]) {
+  opacity: 0.4;
 }
 
 /* Running indicator of a summary (DESIGN.md "KI läuft": loader-circle in info with the text beside it). */
@@ -1376,12 +1392,13 @@ code {
   color: var(--info);
 }
 
-/* An AI draft that another window edits (UI-003.permission): below the saved result, read-only, framed like it. */
+/* An AI draft that another window edits (UI-003.permission): below the saved result, read-only. */
 .result-ai-draft {
   margin-top: 16px;
 }
 
-.result-content,
+/* The AI draft stays framed; the saved result (`.result-content`) has no frame and stands as running text in the column
+   (permission.png, read-only.png, UIP-12-02). */
 .result-ai-draft__content {
   max-width: 84ch;
   padding: 16px 20px;
