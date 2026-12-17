@@ -236,7 +236,7 @@ test("AC-REQ-030-04: confirmed in project folder A, a second instance for projec
     await confirmAndExpectSent(page, SECOND_QUESTION);
     await expect.poll(() => agentRequests(recordB)).toEqual([SECOND_QUESTION]);
     // A is unchanged: one request, its confirmation still there.
-    expect(await agentRequests(recordDir)).toEqual([QUESTION]);
+    await expect.poll(() => agentRequests(recordDir)).toEqual([QUESTION]);
     expect(await exists(consentFile(project.dir))).toBe(true);
   } finally {
     await page.goto("about:blank");
