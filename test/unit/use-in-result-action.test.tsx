@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEntryDto, NodeDetailDto } from "../../src/shared/api-schemas";
 import { ApiError, type ApiClient } from "../../src/web/api/api-client";
 import { ChatMessageView } from "../../src/web/screens/workspace/ChatMessageView";
-import { ResultEditor } from "../../src/web/screens/workspace/ResultEditor";
 import { adoptAnswer, adoptionLock, showSummaryRunning } from "../../src/web/screens/workspace/UseInResultAction";
 import { createInputStore, resultEditKey, type ResultEdit } from "../../src/web/state/input-store";
 import { createPlanViewStore, planViewStore } from "../../src/web/state/plan-view-store";
@@ -309,42 +308,5 @@ describe("Use in result not available (TechSpec 2.17 Gesperrt, DER-347-01)", () 
     views.select("01JDQ7Z8M3A6Y2W4X5V7T9R1N9");
     showSummaryRunning(views, PLAN_ID, NODE_ID);
     expect(views.getState().aiRequestRejection).toBeNull();
-  });
-});
-
-describe("ResultEditor after Use in result (DER-342-02)", () => {
-  const editor = (edit: ResultEdit, saved: NodeDetailDto["result"] = SAVED) =>
-    renderToStaticMarkup(
-      <ResultEditor
-        api={api}
-        planId={PLAN_ID}
-        node={{ id: NODE_ID, number: "2.2", title: "Embedding-Modell" }}
-        saved={saved}
-        aiDraft={null}
-        edit={edit}
-        onOwnRequestSubmitting={() => undefined}
-        onSaved={() => undefined}
-        onClose={() => undefined}
-        onStop={null}
-        summaryFailure={null}
-      />,
-    );
-
-  it("shows Unsaved changes and Started from the message of 10:31", () => {
-    const html = editor({ text: "x", basis: "saved", aiDraftId: null, originalText: SAVED!.content, adoptedFrom: { messageId: "M", at: AT_1031 }, appendedFirstLine: null });
-    expect(html).toContain("Unsaved changes");
-    expect(html).toContain("Started from the message of 10:31");
-  });
-
-  it("also for a node without result: Unsaved changes, not New result", () => {
-    const html = editor({ text: "Cross-Encoder verwenden", basis: "empty", aiDraftId: null, originalText: "", adoptedFrom: { messageId: "M", at: AT_1031 }, appendedFirstLine: null }, null);
-    expect(html).toContain("Unsaved changes");
-    expect(html).not.toContain("New result, not saved yet");
-  });
-
-  it("an edit not started from a chat answer has no such line", () => {
-    const html = editor({ text: "x", basis: "saved", aiDraftId: null, originalText: SAVED!.content });
-    expect(html).not.toContain("Started from the message");
-    expect(editor({ text: "", basis: "empty", aiDraftId: null, originalText: "" }, null)).toContain("New result, not saved yet");
   });
 });

@@ -266,7 +266,7 @@ const separators = (page: Page) => page.getByRole("separator");
 const showPlan = (page: Page) => button(page, /^Show plan, \d+ of \d+ fixed$/);
 const hidePlan = (page: Page) => button(page, /^Hide plan, \d+ of \d+ fixed$/);
 const resultButton = (page: Page) => button(page, /^Result, /);
-const drawer = (page: Page) => page.getByRole("dialog", { name: "Result" });
+const drawer = (page: Page) => page.getByRole("dialog", { name: "Result", exact: true });
 const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
 const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
 

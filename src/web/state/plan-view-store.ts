@@ -24,7 +24,7 @@ export type PlanViewState = {
   draftGoneNodeId: string | null;
   /**
    * UI-004 open over the selected node (TechSpec 2.5 "Öffnen eines Knotens"); null while closed and after every change of
-   * the selection. Until UI-004 is a dialog (task #356) the window shows it by its entry in the `inputStore`.
+   * the selection.
    */
   resultDialog: ResultDialog | null;
   /**
