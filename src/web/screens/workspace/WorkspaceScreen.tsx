@@ -204,13 +204,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   /** MSG-004 for a stale node; the tree refresh does not change the selection or the current input. */
   const handleNodeGone = (nodeId: string, error: unknown): boolean => {
     if (!isNodeNotFound(error)) return false;
+    nodeGone(nodeId);
+    return true;
+  };
+  const nodeGone = (nodeId: string) => {
     planViewStore.nodeGone(planId, nodeId);
     windowStore.setSaveFailure(null);
     void api.get(`/api/plans/${planId}`, planViewSchema).then(
       (fresh) => planViewStore.treeReloaded(planId, fresh),
       () => undefined,
     );
-    return true;
   };
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
@@ -611,6 +614,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                   onEditResult={() => openResultEditor("edit")}
                   onReviewAiDraft={() => openResultEditor("review_ai_draft")}
                   onContinueEditing={() => planViewStore.openResultDialog(planId, node.node.id, "edit")}
+                  onDiscarded={endResultEdit}
+                  onDiscardFailed={(failure) => {
+                    const nodeId = node.node.id;
+                    if (failure.kind === "node-gone") {
+                      nodeGone(nodeId);
+                      return;
+                    }
+                    planViewStore.draftGone(planId, nodeId);
+                    reloadNode(nodeId);
+                  }}
                   onOpenLargeView={() => planViewStore.openResultDialog(planId, node.node.id, "read")}
                   onCheckLock={() => checkResultLock(node.node.id)}
                   summaryFailure={summaryNodeDeleted ? null : shownSummaryFailure?.cause ?? null}
