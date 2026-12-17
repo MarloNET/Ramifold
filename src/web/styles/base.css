@@ -400,8 +400,9 @@ h1.loading-text {
   border-radius: 0;
 }
 
-/* The focus ring of the title ends before the close "x" (UIP-9-01). */
-.modal--panel .modal-dialog__head {
+/* In every dialog with the close "x" the title and its focus ring end before the "x" (UIP-9-01, #495). UI-004 (size l)
+   keeps its own padding (below). */
+.modal-dialog__head:has(~ .modal-dialog__close) {
   margin-right: 32px;
 }
 

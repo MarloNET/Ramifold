@@ -32,8 +32,8 @@ const toast = (page: Page, text: string) => page.locator(".toast").filter({ hasT
 /** Names of the rows below node 2; `includeHidden`, because the tree is inert behind the dialog. */
 const childrenOf2 = (page: Page) => page.getByRole("row", { name: /^2\.\d/, includeHidden: true });
 
-/** Node 2 "Retrieval" with child 2.1 and the open suggestions A, B, C, D; the dialog is open. */
-async function openDialog(page: Page, projectDir: string) {
+/** Node 2 "Retrieval" (or `title`) with child 2.1 and the open suggestions A, B, C, D; the dialog is open. */
+async function openDialog(page: Page, projectDir: string, title = "Retrieval") {
   await writeSeedArea(projectDir);
   await writeSeedPlan(projectDir, {
     planId: PLAN,
@@ -41,7 +41,7 @@ async function openDialog(page: Page, projectDir: string) {
     nodes: [
       { id: ID.root, parentId: null, title: "Eigenes produktives RAG", position: "a0" },
       { id: ID.n1, parentId: ID.root, title: "Datenquellen", position: "a0" },
-      { id: ID.n2, parentId: ID.root, title: "Retrieval", position: "a1" },
+      { id: ID.n2, parentId: ID.root, title, position: "a1" },
       { id: ID.n21, parentId: ID.n2, title: "Chunking", position: "a0" },
     ],
   });
@@ -52,7 +52,7 @@ async function openDialog(page: Page, projectDir: string) {
   await consent;
   // Below 1024 px the tree starts closed (TechSpec 2.19).
   if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: "Show plan" }).click();
-  await page.getByRole("row", { name: "2 Retrieval, No result yet", exact: true, includeHidden: true }).click();
+  await page.getByRole("row", { name: `2 ${title}, No result yet`, exact: true, includeHidden: true }).click();
   await page.getByRole("button", { name: "Suggest sub-items" }).click();
   await expect(cards(page)).toHaveCount(4);
 }
@@ -298,4 +298,23 @@ for (const [viewport, width] of [
       await expect(addSelectedButton(page)).toBeInViewport({ ratio: 1 });
     });
   });
+}
+
+// #495 (REQ-062, CR-453-01): the focused title with its focus ring (2 px, offset 2 px) and a long title that wraps end
+// before the close "x", as in UI-008 (UIP-9-01, show-context.spec.ts).
+const LONG_TITLE = "Retrieval mit hybrider Suche über alle Quellen, Reranking und Auswertung der Trefferqualität je Quelle";
+for (const width of [1280, 1000]) {
+  for (const title of ["Retrieval", LONG_TITLE]) {
+    test(`UI-005.default (#495) at ${width} px, ${title === LONG_TITLE ? "long" : "short"} title: the focus ring of the title does not overlap the x`, async ({ page, project }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openDialog(page, project.dir, title);
+      const heading = dialog(page).getByRole("heading", { level: 2 });
+      await expect(heading).toBeFocused();
+      await expect(heading).toHaveText(`Suggested sub-items for 2 ${title}`);
+      const [titleBox, closeBox] = await Promise.all([heading.boundingBox(), dialog(page).locator(".modal-dialog__close").boundingBox()]);
+      expect(titleBox!.x + titleBox!.width + 4).toBeLessThanOrEqual(closeBox!.x);
+      await expectNoAxeViolations(page);
+      await attach(page, title === LONG_TITLE ? "UI-005.default-long-title" : "UI-005.default");
+    });
+  }
 }
