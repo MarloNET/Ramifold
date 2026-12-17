@@ -353,3 +353,87 @@ test.describe("with the question open when the window gets locked (CR-418-01)", 
     await expectLockedQuestion(page, /was changed outside Ramifold/);
   });
 });
+
+// Bug #437 (Inbox #429, #459): while "Discard draft" waits for `DELETE …/result-lock`, the field is only readable and
+// "Close", "x" and Esc do nothing (the rule of saving, CR-441-01), so nothing typed after the confirmation is lost and a
+// failed discard always shows in the dialog. The answer of the server is held with `page.route`.
+const editDialog = (page: Page) => page.getByRole("dialog", { name: "Edit result", exact: true });
+const editFoot = (page: Page) => editDialog(page).locator(".modal-dialog__foot");
+
+/** Confirms "Discard draft" of the edit EDITED and holds the answer of the server until the returned function runs. */
+async function discardHeld(page: Page, answer: { status: number; body?: unknown }) {
+  await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
+  await editResult(page).click();
+  await resultField(page).fill(EDITED);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/result-lock", async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await held;
+    if (answer.body === undefined) await route.continue();
+    else await route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
+  });
+  const sent = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
+  await discardDraft(page).click();
+  await question(page).getByRole("button", { name: "Discard draft" }).click();
+  await sent;
+  return release;
+}
+
+/** While the discard runs: the field is only readable and keeps its text; Close, x and Esc leave the dialog open. */
+async function expectBusyWhileDiscarding(page: Page) {
+  await expect(resultField(page)).toHaveAttribute("aria-readonly", "true");
+  await resultField(page).focus();
+  await page.keyboard.type(" und mehr");
+  await expect(resultField(page)).toHaveValue(EDITED);
+  for (const name of ["Summarize with AI", "Discard draft", "Close", "Save as concept", "Save as fixed plan"]) {
+    await expect(editFoot(page).getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
+  }
+  await expectNoAxeViolations(page);
+  await editFoot(page).getByRole("button", { name: "Close" }).click({ force: true });
+  await expect(editDialog(page)).toBeVisible();
+  await editDialog(page).locator(".modal-dialog__close").click();
+  await expect(editDialog(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(editDialog(page)).toBeVisible();
+  await expect(resultField(page)).toHaveValue(EDITED);
+}
+
+test("Bug #437 and case C (AC-REQ-073-08, AC-REQ-073-09): while Discard draft waits for the server, the field is only readable and Close, x and Esc do nothing; on 200 the edit is discarded", async ({
+  page,
+  project,
+}) => {
+  const versionsBefore = await versionFiles(project.dir);
+  const release = await discardHeld(page, { status: 200 });
+  await expectBusyWhileDiscarding(page);
+  await attachScreenshot(page, "UI-004.discard-running");
+
+  release();
+  await expect(editDialog(page)).toHaveCount(0);
+  await expect(resultContent(page)).toHaveText(CONCEPT_A);
+  await expect(treeRow(page, "2 Retrieval, Concept")).toBeVisible();
+  expect(await versionFiles(project.dir)).toEqual(versionsBefore);
+});
+
+test.describe("with a failed Discard draft held by the server", () => {
+  test.use({ expectedConsoleErrors: [/status of 500/] });
+
+  test("Bug #437 case B (TechSpec 2.5 Verwerfen): Close, x and Esc during the request do nothing, so the 500 shows MSG-002 in the dialog; the text stays editable and the entry stays", async ({
+    page,
+  }) => {
+    const release = await discardHeld(page, { status: 500, body: { error: { code: "save_failed", details: { cause: "disk_full" } } } });
+    await expectBusyWhileDiscarding(page);
+
+    release();
+    await expect(editDialog(page).getByRole("alert")).toContainText("Your change was not saved. Cause: The disk is full.");
+    await expect(resultField(page)).toHaveValue(EDITED);
+    await expect(resultField(page)).not.toHaveAttribute("aria-readonly", "true");
+    await expect(treeRow(page, "2 Retrieval, Concept, Draft")).toBeVisible();
+    await expect(editFoot(page).getByRole("button", { name: "Close" })).not.toHaveAttribute("aria-disabled", "true");
+    await resultField(page).press("End");
+    await page.keyboard.type(" und mehr");
+    await expect(resultField(page)).toHaveValue(`${EDITED} und mehr`);
+    await expectNoAxeViolations(page);
+    await attachScreenshot(page, "UI-004.error-discard");
+  });
+});
