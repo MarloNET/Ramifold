@@ -5,9 +5,9 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
 
 // The result edit survives a failed or stopped summary (task #133, story #60): UI-004.disabled while the summary runs
-// (field only readable, the four actions aria-disabled, running indicator banner with "Stop" instead of the draft
-// notice, Ctrl/Cmd+S without effect), then UI-004.error with MSG-016 or, after "Stop", no banner; the text is unchanged
-// and editable again and the focus is on "Summarize with AI". server-down drops the banner and shows the draft notice;
+// (field only readable, the four actions aria-disabled, running indicator banner with "Stop" instead of the mark of the
+// edit, Ctrl/Cmd+S without effect), then UI-004.error with MSG-016 or, after "Stop", no banner; the text is unchanged
+// and editable again and the focus is on "Summarize with AI". server-down drops the banner and shows the mark;
 // read-only keeps "Stop" usable. docs/ux/screens/UI-004-result-editor/screen.md (disabled, error), UI-003 (read-only,
 // server-down); TechSpec 2.10 "UI-004 während der Anfrage", "Ende im auslösenden Fenster", 6 F-SUM-05, F-SUM-06,
 // F-SUM-11, F-SUM-19 (a), (c), (d). AC-REQ-073-06, AC-REQ-073-07, DER-60-01, DER-60-02, DER-60-05, DER-60-06.
@@ -57,11 +57,13 @@ async function seed(projectFolder: string) {
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const row = (page: Page, name: string | RegExp) => tree(page).getByRole("row", { name, exact: typeof name === "string" });
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+/** UI-004 in edit mode: a dialog over UI-003, which has its own "Summarize with AI" and its own banners behind it. */
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Edit result", exact: true });
+const button = (page: Page, name: string) => dialog(page).getByRole("button", { name, exact: true });
 const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
-const runningBanner = (page: Page) => page.getByRole("status").filter({ hasText: RUNNING });
-const draftNotice = (page: Page, text: string) => page.locator(".result-editor").getByRole("status").filter({ hasText: text });
-const serverDownBanner = (page: Page) => page.locator(".server-down-banner").getByRole("alert");
+const runningBanner = (page: Page) => dialog(page).getByRole("status").filter({ hasText: RUNNING });
+const draftNotice = (page: Page, text: string) => dialog(page).locator(".result-editor__mark[role=status]").filter({ hasText: text });
+const serverDownBanner = (page: Page) => dialog(page).getByRole("alert").filter({ hasText: "Ramifold is no longer running." });
 
 async function attachScreenshot(page: Page, state: string) {
   const { width } = page.viewportSize()!;
@@ -94,7 +96,7 @@ async function startSummaryOfEditedResult(page: Page, projectFolder: string) {
   await page.goto(`/plans/${RAG.planId}`);
   await consent;
   await row(page, "2 Retrieval, Concept").click();
-  await button(page, "Edit result").click();
+  await page.getByRole("button", { name: "Edit result", exact: true }).click();
   await resultField(page).fill(EDITED);
   await expect(draftNotice(page, "Unsaved changes")).toBeVisible();
   await button(page, "Summarize with AI").click();
@@ -152,12 +154,12 @@ test.describe("scenario usage_limit_after_30s", () => {
     await page.keyboard.press("Control+s");
     await page.keyboard.press("Meta+s");
     for (const name of ["Save as concept", "Save as fixed plan", "Discard draft"]) await button(page, name).click({ force: true });
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(dialog(page).getByRole("alert")).toHaveCount(0);
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expectDisabled(page);
 
     // The end after about 30 s: MSG-016 with its cause at the top of UI-004, the edit as before the request.
-    const failure = page.getByRole("alert").filter({ hasText: MSG_016_USAGE_LIMIT });
+    const failure = dialog(page).getByRole("alert").filter({ hasText: MSG_016_USAGE_LIMIT });
     await expect(failure).toBeVisible({ timeout: 60_000 });
     await expect(failure.locator("[data-icon='error']")).toHaveCount(1);
     await expectEditableAgain(page);
@@ -189,7 +191,7 @@ slowTest.describe("scenario slow_60s", () => {
     await button(page, "Stop").click();
     expect((await finished).status()).toBe(200);
     await expectEditableAgain(page);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(dialog(page).getByRole("alert")).toHaveCount(0);
     await expect(row(page, /AI running$/)).toHaveCount(0);
     expect(aborts).toHaveLength(1);
     await expectNoAxeViolations(page);
@@ -205,10 +207,14 @@ slowTest.describe("scenario slow_60s", () => {
     const file = path.join(project.dir, ".ramifold", "plans", RAG.planId, "nodes", `${RAG.n3}.json`);
     const node = JSON.parse(await fsp.readFile(file, "utf8")) as Record<string, unknown>;
     await fsp.writeFile(file, `${JSON.stringify({ ...node, title: "Auswertung (extern)" }, null, 2)}\n`);
+    // The request goes on and the edit stays while the dialog is closed.
+    await dialog(page).locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
     await row(page, /^3 Auswertung, /).click();
-    const readOnly = page.getByRole("alert").filter({ hasText: "Eigenes produktives RAG" });
-    await expect(readOnly).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Eigenes produktives RAG" })).toBeVisible();
+    const readOnly = dialog(page).getByRole("alert").filter({ hasText: "Eigenes produktives RAG" });
     await row(page, /^2 Retrieval, /).click();
+    await page.getByRole("button", { name: "Continue editing" }).click();
+    await expect(readOnly).toBeVisible();
 
     await expectDisabled(page);
     await expect(button(page, "Stop")).not.toHaveAttribute("aria-disabled");
@@ -217,7 +223,7 @@ slowTest.describe("scenario slow_60s", () => {
     expect((await finished).status()).toBe(200);
     await expect(runningBanner(page)).toHaveCount(0);
     await expect(row(page, /AI running$/)).toHaveCount(0);
-    await expect(page.getByRole("alert")).toHaveCount(1);
+    await expect(dialog(page).getByRole("alert")).toHaveCount(1);
     await expect(readOnly).toBeVisible();
     await expect(draftNotice(page, "Unsaved changes")).toBeVisible();
     await expect(resultField(page)).toHaveValue(EDITED);
@@ -239,8 +245,8 @@ slowTest.describe("scenario slow_60s", () => {
       await (await nodeAction(other, "Delete node …")).click();
       await other.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
 
-      await expect(page.getByRole("alert").filter({ hasText: "This node no longer exists." })).toBeVisible();
-      await expect(page.getByRole("alert")).toHaveCount(1);
+      await expect(dialog(page).getByRole("alert").filter({ hasText: "This node no longer exists." })).toBeVisible();
+      await expect(dialog(page).getByRole("alert")).toHaveCount(1);
       await expect(runningBanner(page)).toHaveCount(0);
       await expect(resultField(page)).toHaveValue(EDITED);
       await expectNoAxeViolations(page);
@@ -278,8 +284,8 @@ slowTest.describe("scenario slow_60s", () => {
     await page.keyboard.press("Enter");
     await button(page, "Summarize with AI").click({ force: true });
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
-    await expect(page.getByRole("alert")).toHaveCount(1);
-    await expect(page.getByRole("alert").filter({ hasText: "AI request running" })).toHaveCount(0);
+    await expect(dialog(page).getByRole("alert")).toHaveCount(1);
+    await expect(dialog(page).getByRole("alert").filter({ hasText: "AI request running" })).toHaveCount(0);
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-004.server-down");
   });
@@ -299,7 +305,7 @@ slowTest.describe("scenario slow_60s", () => {
     await expect(draftNotice(page, "Unsaved changes")).toBeVisible();
     await expect(resultField(page)).toBeFocused();
     await expect(resultField(page)).toHaveValue(EDITED);
-    await expect(page.getByRole("alert")).toHaveCount(1);
+    await expect(dialog(page).getByRole("alert")).toHaveCount(1);
     await expectNoAxeViolations(page);
   });
 });

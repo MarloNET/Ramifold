@@ -96,6 +96,14 @@ export function needsDiscardConfirmation(edit: ResultEdit, saved: NodeDetailDto[
   return saved === null ? edit.text.trim() !== "" : edit.text !== saved.content;
 }
 
+/**
+ * Whether closing UI-004 ("Close", "x", Esc) keeps the result edit (TechSpec 2.5 "Schließen von UI-004", AL-16): a changed
+ * text, a text from "Use in result" also before the first input, and every edit while a summary of the node runs.
+ */
+export function keepsResultEditOnClose(edit: ResultEdit, summaryRunning: boolean): boolean {
+  return summaryRunning || (edit.adoptedFrom ?? null) !== null || edit.text !== edit.originalText;
+}
+
 /** Key of the chat input of a node (UI-003 "Message"). */
 export function chatInputKey(planId: string, nodeId: string): string {
   return `chat/${planId}/${nodeId}`;

@@ -269,7 +269,7 @@ test.describe("with a failed Discard draft", () => {
     );
     await discardDraft(page).click();
     await question(page).getByRole("button", { name: "Discard draft" }).click();
-    const banner = page.locator(".result-editor").getByRole("status").filter({ hasText: MSG_017 });
+    const banner = page.getByRole("dialog", { name: "Edit result" }).getByRole("status").filter({ hasText: MSG_017 });
     await expect(banner).toBeVisible();
     await expect(resultField(page)).toHaveValue(EDITED);
     for (const name of ["Discard draft", "Save as concept", "Save as fixed plan"]) {
@@ -280,6 +280,14 @@ test.describe("with a failed Discard draft", () => {
     await banner.getByRole("button", { name: "Dismiss" }).click();
     await expect(banner).toHaveCount(0);
     await expect(discardDraft(page)).toHaveAttribute("aria-disabled", "true");
+
+    // "Close" ends the edit, frees the lock and loads the node again (TechSpec 2.5 "Schließen von UI-004").
+    await page.unroute("**/result-lock");
+    const released = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/result-lock"));
+    await page.locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
+    expect((await released).postDataJSON()).toEqual({ discardAiDraftId: null });
+    await expect(resultField(page)).toHaveCount(0);
+    await expect(treeRow(page, "2 Retrieval, Concept")).toBeVisible();
   });
 
   test("409 plan_read_only from Discard draft (DER-350-02): MSG-005 shows, the entry stays", async ({ page }) => {
@@ -297,7 +305,7 @@ test.describe("with a failed Discard draft", () => {
     );
     await discardDraft(page).click();
     await question(page).getByRole("button", { name: "Discard draft" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "was changed outside Ramifold" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Edit result" }).getByRole("alert").filter({ hasText: "was changed outside Ramifold" })).toBeVisible();
     await expect(resultField(page)).toHaveValue(EDITED);
     await expect(treeRow(page, "2 Retrieval, Concept, Draft")).toBeVisible();
     await expect(discardDraft(page)).toHaveAttribute("aria-disabled", "true");

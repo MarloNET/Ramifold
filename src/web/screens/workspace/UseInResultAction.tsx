@@ -18,8 +18,7 @@ import { messages } from "../../text/messages";
 // An entry asks the server first, also if this window holds the lock (step 1: `POST …/result-lock` with
 // `purpose: "adopt"`); after `200` the window adds the answer to its result edit (step 5): nothing is saved, no AI request
 // is sent, and the data notice (UI-009) plays no part. Then `planViewStore.openResultDialog` opens UI-004 in edit mode, with
-// "Unsaved changes", the line "Started from the message of <time>" and the focus in "Result (Markdown)"; until UI-004 is a
-// dialog (task #356) its entry in the inputStore shows it in the chat column. One request at a time (double click).
+// "Unsaved changes", the line "Started from the message of <time>" and the focus in "Result (Markdown)". One request at a time (double click).
 // The additional text of an entry is part of its name (no `description` slot), so that name and visible text agree (axe
 // `label-content-name-mismatch`).
 // Not available (TechSpec 2.17 "Gesperrt", `adoptionLock`): `aria-disabled`, still focusable, with the reason as short text

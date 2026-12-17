@@ -7,9 +7,8 @@ import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtu
 
 // "Use in result" at complete AI answers (task #343, story #342; TechSpec 2.17, 6 F-ADO-01 to -03, -08): the menu at the
 // answer, the result edit of this window in UI-004 with "Unsaved changes" and "Started from the message of 10:31",
-// nothing saved, no AI request, no UI-010, no data notice. AC-REQ-075-07 (append to an own edit) is not reachable in the
-// browser while UI-004 replaces the chat column (UI-004 as a dialog follows with task #356); the component test
-// `use-in-result-action.test.tsx` checks it. The same holds for the own edit of F-ADO-09 (DER-347-02).
+// nothing saved, no AI request, no UI-010, no data notice. AC-REQ-075-07 (append to an own edit) is checked by the
+// component test `use-in-result-action.test.tsx`.
 // Not available (task #348, story #347; F-ADO-07, F-ADO-09; UI-003 permission, summarizing, read-only, server-down, deleted
 // node): `aria-disabled` with the reason, nothing sent; a stale window learns it from the answer of the server.
 
@@ -139,7 +138,7 @@ async function expectAdopted(page: Page, text: string, time: string) {
   await expect(page.getByText(`Started from the message of ${time}`, { exact: true })).toBeVisible();
   // No UI-010, no UI-009.
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
 }
 
 test.describe("data notice confirmed", () => {
@@ -343,6 +342,7 @@ test.describe("F-ADO-08, AC-REQ-075-14: a chat request in 3.1 runs (fake-claude 
     await expectAdopted(page, `${SAVED}\n\n${ANSWER}`, "10:31");
     await expectNoAxeViolations(page);
 
+    await page.keyboard.press("Escape");
     await selectNode(page, "3.1 Metriken, No result yet", "3.1 Metriken");
     // Hang limit above the central 15 s (TechSpec 4.1 (a)): the answer of fake-claude `slow_10s` takes 10 s.
     await expect(page.getByRole("log").locator('.chat-message[data-sender="ai"]')).toContainText("simulated Claude Code", { timeout: 30_000 });
@@ -504,6 +504,31 @@ test.describe("F-ADO-07, F-ADO-09: Use in result not available (story #347)", ()
     await expect(tree(page).getByRole("row", { name: "2.2 Embedding-Modell, Concept", exact: true })).toBeVisible();
     await attachScreenshot(page, "UI-003.node-deleted");
     await a.context().close();
+  });
+
+  test("F-ADO-09, DER-347-02: with an own edit of 2.2, kept by Close, 2.2 is deleted in another window: one lock request, MSG-004, the edit unchanged", async ({ page, browser, baseURL }) => {
+    const b = await secondWindow(browser, baseURL!);
+    await openEmbedding(b);
+    await openEmbedding(page);
+    await page.getByRole("button", { name: "Edit result" }).click();
+    await field(page).fill(`${SAVED}\nown edit`);
+    await page.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(field(page)).toHaveCount(0);
+    await (await nodeAction(b, "Delete node …")).click();
+    await b.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+    await expect(b.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
+
+    const requests: string[] = [];
+    page.on("request", (request) => requests.push(`${request.method()} ${new URL(request.url()).pathname}`));
+    await adopt(page, chatMessage(page, ANSWER_SHOWN), "Append as section");
+    await expect(msg004(page)).toBeVisible();
+    await expectNotAvailable(page, { short: null, tooltip: null });
+    await expect(msg004(page)).toHaveCount(1);
+    expect(requests).toEqual([`POST /api/plans/${RAG.planId}/nodes/${RAG.n22}/result-lock`]);
+    await attachScreenshot(page, "UI-003.node-deleted-own-edit");
+    await page.getByRole("button", { name: "Continue editing" }).click();
+    await expect(field(page)).toHaveValue(`${SAVED}\nown edit`);
+    await b.context().close();
   });
 
   test("UI-003.read-only: the plan was changed from outside: tooltip with the reason, nothing sent, MSG-005 stays", async ({ page, project, browser, baseURL }) => {
