@@ -170,7 +170,7 @@ test("AC-REQ-030-01, AC-REQ-030-02: the first message opens UI-009; unconfirmed 
   await expect(dataNotice(page)).toBeVisible();
   await confirmAndExpectSent(page, QUESTION);
   expect(sends).toEqual([JSON.stringify({ text: QUESTION })]);
-  expect(await agentRequests(recordDir)).toEqual([QUESTION]);
+  await expect.poll(() => agentRequests(recordDir)).toEqual([QUESTION]);
   expect(await exists(consentFile(project.dir))).toBe(true);
 });
 
@@ -192,7 +192,7 @@ test("AC-REQ-030-03: after the confirmation and a restart a message is sent with
     await openNode(page, restarted.url);
     await expect(chatMessages(page)).toHaveCount(2);
     await sendWithoutNotice(page, SECOND_QUESTION, 2);
-    expect(await agentRequests(recordDir)).toEqual([QUESTION, SECOND_QUESTION]);
+    await expect.poll(() => agentRequests(recordDir)).toEqual([QUESTION, SECOND_QUESTION]);
 
     // "jederzeit aufrufbar": Data notice opens the notice in the view mode.
     await dataNoticeLink(page).click();
@@ -234,7 +234,7 @@ test("AC-REQ-030-04: confirmed in project folder A, a second instance for projec
     expect(await agentRequests(recordB)).toEqual([]);
 
     await confirmAndExpectSent(page, SECOND_QUESTION);
-    expect(await agentRequests(recordB)).toEqual([SECOND_QUESTION]);
+    await expect.poll(() => agentRequests(recordB)).toEqual([SECOND_QUESTION]);
     // A is unchanged: one request, its confirmation still there.
     expect(await agentRequests(recordDir)).toEqual([QUESTION]);
     expect(await exists(consentFile(project.dir))).toBe(true);
@@ -302,7 +302,7 @@ test.describe("Git clone of a versioned project folder", () => {
       await expect(chatMessages(page).filter({ hasText: SECOND_QUESTION })).toHaveCount(1);
       await expect(answers).toHaveCount(before + 1);
       expect(sends).toEqual([JSON.stringify({ text: SECOND_QUESTION })]);
-      expect(await agentRequests(recordClone)).toEqual([SECOND_QUESTION]);
+      await expect.poll(() => agentRequests(recordClone)).toEqual([SECOND_QUESTION]);
       // The confirmation of the clone stays local as well.
       expect(await exists(consentFile(clone))).toBe(true);
       expect((await run("git", ["status", "--porcelain", "--untracked-files=all", "--ignored=no"], { cwd: clone })).stdout).not.toContain(

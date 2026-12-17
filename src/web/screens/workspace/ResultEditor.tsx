@@ -444,7 +444,7 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
           <DiscardDraftAction
             api={api}
             planId={planId}
-            nodeId={node.id}
+            node={node}
             saved={saved}
             readOnly={readOnly}
             disabled={saving || summaryRunning || draftGone !== null}
