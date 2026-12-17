@@ -134,6 +134,7 @@ export const messages = {
   "UI-003.progressCount": (fixed: number, total: number) => `${fixed} of ${total} fixed`,
   "UI-003.collapseResult": "Collapse result",
   "UI-003.expandResult": "Expand result",
+  "UI-003.resizeResult": "Resize result",
   "UI-003.objectiveMore": "more",
   "UI-003.objectiveLess": "less",
   "UI-003.moreActions": "More actions",

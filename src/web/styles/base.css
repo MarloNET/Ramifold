@@ -850,10 +850,42 @@ code {
 
 /* Chat column and result area side by side in the main landmark */
 .workspace__main {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--result-w);
   min-width: 0;
   min-height: 0;
+}
+
+/* Splitter of the result area (ResultSplitter, tier `wide` only): a 12 px hit area centred on the left border of the
+   result area, outside the grid, with the handle in the middle (mockup UI-003-default.png). */
+.result-splitter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: var(--result-w);
+  z-index: 1;
+  width: 12px;
+  transform: translateX(50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.result-splitter::before {
+  content: "";
+  width: 6px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--divider);
+}
+
+.result-splitter:focus-visible {
+  outline-offset: -2px;
 }
 
 .workspace[data-plan-collapsed="true"] {
