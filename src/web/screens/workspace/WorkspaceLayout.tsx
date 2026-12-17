@@ -4,9 +4,11 @@ import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components";
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
+import { ServerDownBanner } from "../../components/ServerDownBanner";
 import { STATUS_BADGE_ICON } from "../../components/StatusBadge";
 import { layoutSettingsStore } from "../../state/layout-settings-store";
 import { useLayoutTier } from "../../state/layout-tier";
+import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ResultSplitter } from "./ResultSplitter";
 import { STATUS_WORD } from "./tree-row-text";
@@ -26,7 +28,7 @@ import { STATUS_WORD } from "./tree-row-text";
 // The state of the tiers is state of this window per tier, kept across node changes and zoom changes for the lifetime of
 // the layout (AL-20). From 1024 px the frame has the height of the window and every column scrolls on its own; below,
 // the page scrolls (CSS in base.css, no measuring by script). It needs no server and stays usable while Ramifold is
-// stopped (UI-003 server-down).
+// stopped (UI-003 server-down); the drawer then shows MSG-013 like every open dialog (TechSpec 2.19, N-36).
 // The head of the tree area holds the counter "x of n fixed" (TechSpec 2.18 "Ort"); while collapsed only in name and
 // tooltip of "Expand plan"; below 1024 px visible next to "Show plan"/"Hide plan" and in its name, where the head is
 // hidden (A-UX-32); no counter while the tree loads. `ResultSection` stays mounted (hidden while collapsed or while the
@@ -50,6 +52,7 @@ export function WorkspaceLayout(props: {
 }) {
   const { tree, chat, result, resultStatus, progress } = props;
   const tier = useLayoutTier();
+  const serverDown = useServerDown();
   const narrow = tier === "narrow";
   const withProgress = (label: string) => (progress === null ? label : `${label}, ${progress}`);
   const [folding, setFolding] = useState<Record<"wide" | "medium", Folding>>({
@@ -174,6 +177,8 @@ export function WorkspaceLayout(props: {
           <Modal className="modal modal--panel workspace__drawer">
             {/* Named by the heading "Result" of ResultSection. */}
             <Dialog className="modal-dialog workspace__drawer-dialog" aria-labelledby="result-heading" ref={setAriaModal}>
+              {/* The drawer is a dialog: MSG-013 first, above the content of the column, as in ModalDialog (TechSpec 2.19, N-36). */}
+              {serverDown && <ServerDownBanner />}
               <div ref={placeResult} style={{ display: "contents" }} />
               <IconButton
                 icon="close"
