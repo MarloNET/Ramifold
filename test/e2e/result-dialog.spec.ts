@@ -553,3 +553,41 @@ test("F-DIS-04 (DER-355-03, AL-16): Edit result or Review AI draft, then Close w
   await expectNoAxeViolations(page);
   await other.context().close();
 });
+
+test.describe("UI-004 closed while Edit waits for the lock (bug #509)", () => {
+  for (const way of ["Esc", "Close", "x"] as const) {
+    test(`UI-004.default read (DER-355-03, REQ-073): ${way} before the answer to POST result-lock closes the dialog for good, leaves no edit and frees the lock`, async ({ page, browser, baseURL }) => {
+      await openRetrieval(page);
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route("**/result-lock", async (route) => {
+        if (route.request().method() === "POST") await held;
+        await route.fallback();
+      });
+      const requests = lockRequests(page);
+      await largeView(page).click();
+      const posted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/result-lock"));
+      await foot(page).getByRole("button", { name: "Edit", exact: true }).click();
+      await posted;
+
+      if (way === "Esc") await page.keyboard.press("Escape");
+      else await (way === "Close" ? foot(page).getByRole("button", { name: "Close" }) : closeX(page)).click();
+      await expect(anyDialog(page)).toHaveCount(0);
+
+      const freed = page.waitForResponse((response) => response.request().method() === "DELETE" && response.url().endsWith("/result-lock"));
+      answer();
+      expect((await freed).status()).toBe(200);
+      await expect(anyDialog(page)).toHaveCount(0);
+      await expect(largeView(page)).toBeFocused();
+      await expect(row(page, "1 Retrieval, Concept")).toBeVisible();
+      await expect(section(page).getByText(UNSAVED)).toHaveCount(0);
+      expect(requests).toEqual(['POST {"purpose":"edit"}', 'DELETE {"discardAiDraftId":null}']);
+
+      const other = await secondWindow(browser, baseURL!);
+      await openRetrieval(other);
+      await editResult(other).click();
+      await expect(field(other)).toHaveValue(SAVED);
+      await other.context().close();
+    });
+  }
+});
