@@ -60,5 +60,5 @@ Keine.
 ## Ergänzung Runde 2
 Zustand „read-only“ (MSG-005) und „server-down“ (MSG-013): Bestätigung deaktiviert, Eingaben bleiben markierbar, Banner im Dialog. Siehe UI-003.
 
-## Änderung MAR-2096 (Entwurf, Freigabe ausstehend)
+## Änderung MAR-2096 (Design 0.5, freigegeben mit Gate „Wie“ MAR-2115)
 Größe M (640 px). Buttons rechts, primär ganz rechts; Initialfokus im ersten Feld. **Einzeilige Felder (Title) senden mit Enter**; im mehrzeiligen Feld „Objective“ gilt Strg/Cmd+Enter (Enter = Zeilenumbruch). Auslöser sind jetzt „Add child“ (Knotenkopf) sowie „Rename“ und „Edit objective“ im ⋯-Menü (siehe UI-003).
