@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
+import { expect, expectGreyedOutActions, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
 
 // The state "server-down" (task #143, story #65): Ramifold ends in the terminal; the window shows MSG-013 above the
 // header in every screen, the page title starts with "Stopped – ", every action that needs Ramifold is `aria-disabled`
@@ -12,6 +12,7 @@ import { expect, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
 // a running answer shows "incomplete", and the window never reconnects, not even to a new Ramifold on the same port.
 // docs/ux/screens/UI-003-workspace/screen.md (server-down, "Zustand server-down in Dialogen"), UI-001 server-down,
 // UI-002, UI-004, UI-006; uiux-design.md MSG-013, A-UX-16; TechSpec 2.2. DER-65-01 to DER-65-04.
+// The 1 s budget until MSG-013 (DER-65-01) is measured only in test/perf/server-down.spec.ts (TechSpec 4.1, N-30).
 
 const test = ramifoldTest;
 // slow_60s: one answer part per second, so the answer still runs when Ramifold ends.
@@ -91,7 +92,7 @@ async function expectWindowBanner(page: Page) {
   expect(bannerBox.y + bannerBox.height).toBeLessThanOrEqual(headerBox.y);
 }
 
-test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disabled, inputs kept and copyable, running answer incomplete (DER-65-01 to DER-65-03)", async ({ page, context, project, ramifold }) => {
+test("UI-003.server-down (UIP-12-03): MSG-013, title 'Stopped – ', actions disabled, inputs kept and copyable, running answer incomplete (DER-65-01 to DER-65-03)", async ({ page, context, project, ramifold }) => {
   await seed(project.dir);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`/plans/${PLAN.planId}`);
@@ -109,7 +110,7 @@ test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disa
   await message.fill("Keep this text");
 
   await ramifold.stop();
-  await expect(serverDownBanner(page)).toBeVisible({ timeout: 1_000 });
+  await expect(serverDownBanner(page)).toBeVisible();
   const requests = recordRequests(page);
 
   await expectWindowBanner(page);
@@ -148,6 +149,9 @@ test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disa
   // The loaded state stays readable, the typed text stays and can be copied.
   await expect(message).toHaveValue("Keep this text");
   expect(await copyField(page, message)).toBe("Keep this text");
+  // UI polish at 1280 px (task #449, UIP-12-03; mockup docs/ux/redesign/UI-003-server-down.png): the actions that need
+  // Ramifold are visibly greyed out.
+  await expectGreyedOutActions(page, ["Add child", "Edit result", "Suggest sub-items", "Send", "Summarize with AI"]);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-003.server-down");
 
@@ -170,7 +174,7 @@ test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confir
   await title.fill("Unsaved new title");
 
   await ramifold.stop();
-  await expect(dialog.getByRole("alert")).toHaveText(MSG_013, { timeout: 1_000 });
+  await expect(dialog.getByRole("alert")).toHaveText(MSG_013);
   const requests = recordRequests(page);
   await expect(dialog.getByRole("alert").locator("[data-icon]")).toHaveAttribute("data-icon", "error");
   await expect(button(dialog, "Save title")).toHaveAttribute("aria-disabled", "true");
@@ -188,6 +192,24 @@ test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confir
   expect(requests).toEqual([]);
 });
 
+test("UI-008.server-down: the open context panel shows MSG-013 in its banner and Close still works (TechSpec 2.2, N-36)", async ({ page, project, ramifold }) => {
+  await seed(project.dir);
+  await page.goto(`/plans/${PLAN.planId}`);
+  await expect(heading(page)).toHaveText(PLAN.title);
+  await button(page, "Show context").click();
+  const panel = page.getByRole("dialog", { name: `Context for ${PLAN.title}` });
+  await expect(panel).toContainText("<ramifold-context");
+  // The context text is the first monospace text: its font loads now and must be complete before Ramifold ends.
+  await page.evaluate(() => document.fonts.ready);
+
+  await ramifold.stop();
+  await expect(panel.getByRole("alert")).toHaveText(MSG_013);
+  await expect(panel).toContainText("<ramifold-context");
+  await expectNoAxeViolations(page);
+  await panel.locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+});
+
 test("UI-004.server-down: saving is disabled, the result text stays and can be selected and copied (DER-65-02)", async ({ page, context, project, ramifold }) => {
   await seed(project.dir);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -198,18 +220,30 @@ test("UI-004.server-down: saving is disabled, the result text stays and can be s
   await field.fill("An unsaved result");
 
   await ramifold.stop();
-  await expect(serverDownBanner(page)).toBeVisible({ timeout: 1_000 });
+  await expect(serverDownBanner(page)).toBeVisible();
   const requests = recordRequests(page);
   await expectWindowBanner(page);
-  for (const name of ["Save as concept", "Save as fixed plan", "Discard draft"]) {
-    await expect(button(page, name), name).toHaveAttribute("aria-disabled", "true");
+  const dialog = page.getByRole("dialog", { name: "Edit result" });
+  for (const name of ["Summarize with AI", "Save as concept", "Save as fixed plan", "Discard draft"]) {
+    await expect(button(dialog, name), name).toHaveAttribute("aria-disabled", "true");
   }
   await button(page, "Save as fixed plan").click({ force: true });
-  await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(dialog.getByRole("alert")).toHaveCount(1);
+  await expect(dialog.getByRole("alert")).toHaveText(MSG_013);
   await expect(field).toHaveValue("An unsaved result");
   expect(await copyField(page, field)).toBe("An unsaved result");
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.server-down");
+
+  // Closing keeps the text; the read mode opens with "Edit" disabled.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await button(page, "Open result in large view").click();
+  const reading = page.getByRole("dialog", { name: "Result", exact: true });
+  await expect(reading.getByRole("alert")).toHaveText(MSG_013);
+  await expect(button(reading, "Edit")).toHaveAttribute("aria-disabled", "true");
+  await button(reading, "Continue editing").click();
+  await expect(field).toHaveValue("An unsaved result");
   expect(requests).toEqual([]);
 });
 
@@ -225,7 +259,7 @@ test("UI-001.server-down and UI-002.server-down: banner above the header, title 
   await title.fill("Not created yet");
 
   await ramifold.stop();
-  await expect(dialog.getByRole("alert")).toHaveText(MSG_013, { timeout: 1_000 });
+  await expect(dialog.getByRole("alert")).toHaveText(MSG_013);
   const requests = recordRequests(page);
   await expect(button(dialog, "Create project")).toHaveAttribute("aria-disabled", "true");
   await button(dialog, "Create project").click({ force: true });
@@ -256,7 +290,7 @@ test("F-02 restart: after a restart on the same port the window stays server-dow
   await expect(heading(page)).toHaveText(PLAN.title);
 
   await ramifold.stop();
-  await expect(serverDownBanner(page)).toBeVisible({ timeout: 1_000 });
+  await expect(serverDownBanner(page)).toBeVisible();
   const requests = recordRequests(page);
   const restarted = await startRamifold({ folder: project.dir, port: String(ramifold.port), env: { RAMIFOLD_FAKE_SCENARIO: "slow_60s" } });
   try {

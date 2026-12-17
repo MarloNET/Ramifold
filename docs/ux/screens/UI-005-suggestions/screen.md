@@ -5,7 +5,7 @@
 - Anforderungen: REQ-037, REQ-038, REQ-039, REQ-040, REQ-005 (Regeln), REQ-069; AC-REQ-037-* bis AC-REQ-040-*
 - Rollen: Planer. Nur der Planer macht Vorschläge zu Knoten (LP-03).
 - Gerät(e): Desktop ab 1280 px; darunter Dialog füllt die Breite
-- Stand: **Entwurf zur Änderung MAR-2096**, Freigabe ausstehend (bis dahin gilt v0.4.8). UI-005 ist ein **Dialog der Größe M (640 px)** über UI-003 und liegt nicht mehr als Panel im Chat.
+- Stand: **Design 0.5 (Änderung MAR-2096), freigegeben mit Gate „Wie“ MAR-2115** (PR #328, Merge-Commit `4e25a26`); löst v0.4.8 ab. UI-005 ist ein **Dialog der Größe M (640 px)** über UI-003 und liegt nicht mehr als Panel im Chat.
 - Artefakte: `../../redesign/UI-005-suggestions-dialog.png` (Quelle `.html`, Viewport 1440 px, Look „Werkbank“)
 
 ## Screen-Konzept

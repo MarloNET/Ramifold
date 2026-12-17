@@ -5,7 +5,8 @@ import { expect, ramifoldTest as test } from "./fixtures";
 
 // Side panel UI-008 "Show context" (docs/ux/screens/UI-008-context/screen.md, states default, loading, error, actions)
 // and the button "Show context" of UI-003 below the message field; TechSpec 2.8, 2.16; story #51 (DER-51-01 to
-// DER-51-04), task #121.
+// DER-51-04), task #121. Modal over the result area, chat visible but not usable (TechSpec 2.19 "Dialoge", F-LAY-11 part
+// UI-008; DER-362-04) and the focus ring of the title beside the "x" (UIP-9-01): task #364.
 
 const PLAN = { planId: "01JDQ7Z8M3A6Y2W4X5V7T9R9P1", title: "Eigenes produktives RAG" };
 const ID = {
@@ -42,6 +43,8 @@ const textArea = (page: Page) => panel(page).getByRole("region", { name: "Contex
 
 async function openPanel(page: Page) {
   await page.goto(`/plans/${PLAN.planId}`);
+  // Below 1024 px the tree is closed at first (TechSpec 2.19, B-1).
+  if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: /^Show plan/ }).click();
   await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.2 Embedding-Modell, No result yet", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
   await showContext(page).click();
@@ -92,6 +95,72 @@ test("UI-008.default (DER-51-01): below 1024 px the panel fills the width", asyn
   await expectNoAxeViolations(page);
 });
 
+/** UIP-9-01: the focused title with its focus ring (2 px, offset 2 px) does not reach the "x". */
+async function expectTitleRingBesideClose(page: Page) {
+  const title = panel(page).getByRole("heading", { level: 2 });
+  await expect(title).toBeFocused();
+  const [titleBox, closeBox] = await Promise.all([title.boundingBox(), panel(page).locator(".modal-dialog__close").boundingBox()]);
+  expect(titleBox!.x + titleBox!.width + 4).toBeLessThanOrEqual(closeBox!.x);
+}
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1100, height: 800 },
+  { width: 800, height: 700 },
+]) {
+  test.describe(`F-LAY-11 at ${viewport.width} px`, () => {
+    test.use({ viewport });
+
+    test("UI-008 (DER-362-04): modal over the result area (below 1024 px the full width), the chat is visible but not usable, the focus returns to Show context", async ({ page }) => {
+      await openPanel(page);
+      await expect(textArea(page)).toContainText("<ramifold-context");
+      await expect(panel(page).getByRole("heading", { level: 2 })).toBeFocused();
+      const box = (await panel(page).boundingBox())!;
+      expect(Math.round(box.x + box.width)).toBe(viewport.width);
+      expect(Math.round(box.height)).toBe(viewport.height);
+
+      const chat = (await page.locator(".workspace__chat").boundingBox())!;
+      if (viewport.width < 1024) {
+        expect(Math.round(box.x)).toBe(0);
+      } else {
+        // Covers the whole result area; the left part of the chat column stays in view.
+        const result = (await page.locator(".workspace__result").boundingBox())!;
+        expect(box.x).toBeLessThanOrEqual(result.x);
+        expect(box.x).toBeGreaterThan(chat.x);
+        // A click on the chat field reaches the overlay, not the field.
+        const field = (await page.locator(".chat-composer textarea").boundingBox())!;
+        await page.mouse.click(field.x + 10, field.y + 10);
+        await expect(page.locator(".chat-composer textarea")).not.toBeFocused();
+        await expect(panel(page)).toBeVisible();
+      }
+      // The page behind is inert (not focusable, hidden from assistive technology), and the focus stays in the panel.
+      expect(await page.locator(".workspace__chat").evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+      for (let i = 0; i < 4; i++) {
+        await page.keyboard.press("Tab");
+        expect(await panel(page).evaluate((element) => element.contains(document.activeElement))).toBe(true);
+      }
+      await expectNoAxeViolations(page);
+
+      await page.keyboard.press("Escape");
+      await expect(panel(page)).toHaveCount(0);
+      await expect(showContext(page)).toBeFocused();
+      await showContext(page).press("Enter");
+      await panel(page).locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
+      await expect(panel(page)).toHaveCount(0);
+      await expect(showContext(page)).toBeFocused();
+    });
+  });
+}
+
+for (const width of [1366, 1000]) {
+  test(`UI-008.default (UIP-9-01) at ${width} px: the focus ring of the title does not overlap the x`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openPanel(page);
+    await expect(textArea(page)).toContainText("<ramifold-context");
+    await expectTitleRingBesideClose(page);
+  });
+}
+
 test("UI-008.loading (DER-51-02): while the request runs, 'Loading context…' stands in the text area", async ({ page }) => {
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
@@ -129,6 +198,18 @@ test.describe("UI-008.error", () => {
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
+
+  for (const width of [1366, 1000]) {
+    test(`UI-008.error (UIP-9-01) at ${width} px: the focus ring of the title does not overlap the x`, async ({ page }) => {
+      await page.route(CONTEXT_URL, (route: Route) =>
+        route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "node_not_found" } }) }),
+      );
+      await page.setViewportSize({ width, height: 800 });
+      await openPanel(page);
+      await expect(textArea(page)).toHaveAttribute("data-state", "error");
+      await expectTitleRingBesideClose(page);
+    });
+  }
 });
 
 test("UI-008 actions (DER-51-04): Close, x and ESC close the panel and return the focus to 'Show context'; every opening builds the context anew", async ({ page }) => {

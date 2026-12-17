@@ -5,7 +5,8 @@ import { expect, expectNoAxeViolations, nodeAction, ramifoldTest as test } from 
 // Dialog sizes and the common focus and button rules (TechSpec 2.19 "Dialoge", 6 F-LAY-06; DESIGN.md; mockup
 // docs/ux/redesign/dialog-standard.png); story #362 (DER-362-01, DER-362-02), task #363. Per viewport 1440 (wide),
 // 1100 (medium) and 800 px (narrow): width of the dialog, initial focus, buttons at the right with the primary action
-// rightmost and the safe choice left of it, axe. UI-010 (size s) is checked in replace-draft.spec.ts.
+// rightmost and the safe choice left of it, axe. UI-010 (size s) is checked in replace-draft.spec.ts, UI-008 (side panel)
+// in show-context.spec.ts; UI-009 (F-LAY-11) came with task #364.
 
 const PLAN = { planId: "01JDQ7Z8M3A6Y2W4X5V7T9RDP1", title: "Eigenes produktives RAG" };
 const ID = { root: "01JDQ7Z8M3A6Y2W4X5V7T9RDA0", n1: "01JDQ7Z8M3A6Y2W4X5V7T9RDA1", n2: "01JDQ7Z8M3A6Y2W4X5V7T9RDA2" };
@@ -34,7 +35,8 @@ function expectedWidth(size: "s" | "m", viewport: number): number {
 
 async function expectSize(page: Page, size: "s" | "m") {
   const viewport = page.viewportSize()!.width;
-  const box = await page.locator(".modal").boundingBox();
+  // The dialog on top: "Discard the draft?" opens over UI-004 (size l: result-dialog.spec.ts).
+  const box = await page.locator(".modal").last().boundingBox();
   expect(box!.width).toBeCloseTo(expectedWidth(size, viewport), 0);
   expect(box!.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.9 + 1);
 }
@@ -51,6 +53,8 @@ async function expectButtonOrder(dialog: Locator, names: [safe: string, primary:
 
 async function openNode(page: Page) {
   await page.goto(`/plans/${PLAN.planId}`);
+  // Below 1024 px the tree is closed at first (TechSpec 2.19, B-1).
+  if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: /^Show plan/ }).click();
   await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "1 Retrieval, Concept", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "1 Retrieval" })).toBeVisible();
 }
@@ -70,6 +74,22 @@ for (const viewport of [
       await expect(dialog.getByRole("textbox", { name: "Title (required)" })).toBeFocused();
       await expectSize(page, "m");
       await expectButtonOrder(dialog, ["Cancel", "Create project"]);
+      await expectNoAxeViolations(page);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    });
+
+    test("F-LAY-11 UI-009 (DER-362-01, DER-362-02): size m, focus on the title, Cancel left of Continue, details closed and open", async ({ page }) => {
+      await page.goto("/");
+      await page.getByRole("banner").getByRole("link", { name: "Data notice" }).click();
+      const dialog = page.getByRole("dialog", { name: "Your content is sent to the AI provider" });
+      await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+      await expectSize(page, "m");
+      await expectButtonOrder(dialog, ["Cancel", "Continue"]);
+      await expectNoAxeViolations(page);
+      await dialog.getByRole("button", { name: "What exactly is sent" }).click();
+      await expect(dialog.getByRole("listitem")).toHaveCount(3);
+      await expectSize(page, "m");
       await expectNoAxeViolations(page);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
@@ -103,9 +123,11 @@ for (const viewport of [
       await expect(confirm).toHaveCount(0);
 
       // "Discard the draft?" of UI-004: s, focus on Keep editing.
+      // Below 1024 px the result is a drawer opened with "Result" in the node header (TechSpec 2.19).
+      if (viewport.width < 1024) await page.getByRole("button", { name: /^Result, / }).click();
       await page.getByRole("button", { name: "Edit result", exact: true }).click();
       await page.getByRole("textbox", { name: "Result (Markdown)" }).fill("Verworfen");
-      await page.getByRole("button", { name: "Discard draft" }).click();
+      await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
       const discard = page.getByRole("alertdialog", { name: "Discard the draft?" });
       await expect(discard.getByRole("button", { name: "Keep editing" })).toBeFocused();
       await expectSize(page, "s");

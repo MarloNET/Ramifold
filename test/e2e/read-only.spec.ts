@@ -7,7 +7,7 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
-import { expect, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
+import { addSelectedButton, expect, expectGreyedOutActions, nodeAction, openNodeMenu, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // The state "read-only" in the window (task #140, story #63): MSG-005 in the banner strip with "Affected: <number>
 // <title>", the mark "Read-only" in the header, all changing actions `aria-disabled`, reading and navigating stay
@@ -178,8 +178,10 @@ test("AC-REQ-074-01, DER-63-05, UI-004 read-only: after git pull, Save as concep
   await expect(readOnlyMark(page)).toBeVisible();
   await expect(field).toHaveValue("Hybrid-Suche");
   await expect(field).toHaveAttribute("readonly", "");
+  // MSG-005 in the dialog as well, because the banner of the window is behind it.
+  await expectMsg005(page.getByRole("dialog", { name: "Edit result" }).getByRole("alert"), "2 Retrieval");
   for (const name of ["Save as concept", "Save as fixed plan", "Discard draft"]) {
-    await expect(button(page, name)).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
   }
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.read-only");
@@ -187,11 +189,20 @@ test("AC-REQ-074-01, DER-63-05, UI-004 read-only: after git pull, Save as concep
   // Neither the disabled buttons nor Ctrl+S send anything; the text stays.
   const writes = recordWrites(page);
   await button(page, "Save as fixed plan").click({ force: true });
-  await button(page, "Discard draft").click({ force: true });
+  await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click({ force: true });
   await field.press("ControlOrMeta+s");
   await expect(field).toHaveValue("Hybrid-Suche");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(writes.map((request) => request.url())).toEqual([]);
+
+  // "Close" works and keeps the text; the read mode opens, with "Edit" disabled.
+  const foot = page.locator(".modal-dialog__foot");
+  await foot.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText("You have unsaved changes to this result.")).toBeVisible();
+  await button(page, "Open result in large view").click();
+  await expectMsg005(page.getByRole("dialog", { name: "Result", exact: true }).getByRole("alert"), "2 Retrieval");
+  for (const name of ["Edit", "Summarize with AI"]) await expect(foot.getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
+  await expectNoAxeViolations(page);
 
   expect(await checksums(planDir(project))).toEqual(afterPull);
   expect(ramifold.stdout()).toBe(stdout);
@@ -247,7 +258,7 @@ test("AC-REQ-074-03, DER-63-06 (UI-006): after git checkout, Add child Hybrid Se
   expect(await errorLog(project)).toBe("");
 });
 
-test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 stands in the banner strip and stays on node change, the header says Read-only, every changing action is aria-disabled, reading and navigating stay usable", async ({
+test("UI-003.read-only (DER-63-01, DER-63-02, UIP-12-02): found on opening a node, MSG-005 stands in the banner strip and stays on node change, the header says Read-only, every changing action is aria-disabled, reading and navigating stay usable", async ({
   page,
   project,
 }) => {
@@ -280,6 +291,8 @@ test("UI-003.read-only (DER-63-01, DER-63-02): found on opening a node, MSG-005 
   // The message field keeps its text to copy.
   const message = page.getByRole("textbox", { name: "Message" });
   await message.fill("Welche Modelle sind lokal nutzbar?");
+  // UI polish at 1280 px (task #449, UIP-12-02; mockup docs/ux/redesign/UI-003-read-only.png): visibly greyed out.
+  await expectGreyedOutActions(page, disabled);
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-003.read-only");
 
@@ -374,7 +387,7 @@ test("DER-63-06 (UI-007): Delete permanently after a change from outside deletes
   expect(await checksums(planDir(project))).toEqual(afterPull);
 });
 
-test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; the panel shows MSG-005, Accept, Accept all, Discard and Discard all are disabled, the cards keep their text", async ({
+test("DER-63-06 (UI-005): Add selected after a change from outside creates nothing; the dialog shows MSG-005, Add selected, Discard and Discard all are disabled, Close is not, the cards keep their text", async ({
   page,
   project,
 }) => {
@@ -382,7 +395,7 @@ test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; th
   await openPlan(page);
   await openNode(page, "2 Retrieval, No result yet", "2 Retrieval");
   await button(page, "Suggest sub-items").click();
-  const panel = page.getByRole("region", { name: "Suggested sub-items" });
+  const panel = suggestionsDialog(page);
   const card = panel.getByRole("group", { name: "Suggestion 1", exact: true });
   const title = card.getByRole("textbox", { name: "Title (required)" });
   await expect(title).toHaveValue("Hybrid-Suche");
@@ -391,15 +404,13 @@ test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; th
   await retitle(nodeFile(project.dir, RAG.n1), "Datenquellen (von Hand)");
   const afterChange = await checksums(planDir(project));
   const answer = page.waitForResponse((response) => response.url().endsWith("/suggestions/accept"));
-  await card.getByRole("button", { name: "Accept" }).click();
+  await addSelectedButton(page).click();
   expect((await answer).status()).toBe(409);
 
   await expectMsg005(panel.getByRole("alert"), "2 Retrieval");
   await expectMsg005(windowBanner(page), "2 Retrieval");
-  for (const name of ["Accept all", "Discard all"]) await expect(panel.getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
-  for (const name of ["Accept", "Discard"]) {
-    for (const each of await panel.getByRole("button", { name, exact: true }).all()) await expect(each).toHaveAttribute("aria-disabled", "true");
-  }
+  for (const name of ["Add selected (2)", "Discard all"]) await expect(panel.getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
+  for (const each of await panel.getByRole("button", { name: "Discard", exact: true }).all()) await expect(each).toHaveAttribute("aria-disabled", "true");
   await expect(panel.getByRole("group")).toHaveCount(2);
   await expect(title).toHaveValue("Hybrid-Suche (BM25)");
   await expect(panel.getByRole("group", { name: "Suggestion 2", exact: true }).getByRole("textbox", { name: "Title (required)" })).toHaveValue("Reranking");
@@ -407,11 +418,14 @@ test("DER-63-06 (UI-005): Accept after a change from outside creates nothing; th
   await attachScreenshot(page, "UI-005.read-only");
 
   const writes = recordWrites(page);
-  await panel.getByRole("button", { name: "Accept all" }).click({ force: true });
+  await addSelectedButton(page).click({ force: true });
   await panel.getByRole("button", { name: "Discard all" }).click({ force: true });
   await card.getByRole("button", { name: "Discard" }).click({ force: true });
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByRole("dialog", { name: "Discard all suggestions?" })).toHaveCount(0);
   await expect(panel.getByRole("group")).toHaveCount(2);
+  await panel.locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
   expect(writes).toEqual([]);
   expect(await checksums(planDir(project))).toEqual(afterChange);
 });

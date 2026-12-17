@@ -5,7 +5,7 @@ import { DEFAULT_SEED } from "../../tools/seed/seed-scenarios";
 import { runRamifoldToExit, startRamifold } from "../helpers/ramifold-process";
 import { createTempProject } from "../helpers/temp-project";
 import { areaContents, fakeAiContents, foreignTerminalLines, foreignTexts, messageSource } from "../helpers/ui-language";
-import { expect, nodeAction, ramifoldTest } from "./fixtures";
+import { addOnlySuggestion, expect, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // REQ-068 (task #164): with German browser language (`locale: "de-DE"`) and German system language
 // (`LANG=de_DE.UTF-8` for the Ramifold process) every text of the web-ui comes from `messages` and every terminal line
@@ -145,20 +145,20 @@ test.describe("views and dialogs", () => {
     await expect(button(page, "Stop")).toHaveCount(0);
     await collect(page);
 
-    // UI-005: suggestions, accepting one, the confirmation of "Discard all".
+    // UI-005: suggestions, adding one, the confirmation of "Discard all".
     await button(page, "Suggest sub-items").click();
-    await expect(page.getByRole("heading", { name: "Suggested sub-items" })).toBeVisible();
+    await expect(suggestionsDialog(page)).toBeVisible();
     await collect(page);
-    await page.getByRole("group", { name: "Suggestion 1" }).getByRole("button", { name: "Accept" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Added" })).toBeVisible();
+    await addOnlySuggestion(page, 1);
+    await expect(page.locator(".toast").filter({ hasText: "Added" })).toBeVisible();
     await collect(page);
     // With a changed card "Discard all" asks first.
     await page.getByRole("group", { name: /^Suggestion / }).first().getByRole("textbox", { name: "Title (required)" }).fill(TYPED.suggestion);
     await button(page, "Discard all").click();
     await expect(page.getByRole("dialog", { name: "Discard all suggestions?" })).toBeVisible();
     await collect(page);
-    await page.getByRole("dialog", { name: "Discard all suggestions?" }).getByRole("button", { name: "Discard", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Suggested sub-items" })).toHaveCount(0);
+    await page.getByRole("dialog", { name: "Discard all suggestions?" }).getByRole("button", { name: "Discard all", exact: true }).click();
+    await expect(suggestionsDialog(page)).toHaveCount(0);
     await collect(page);
 
     // The AI draft arrives while another node is open (draft notice), UI-010 when summarizing again, UI-004 with the AI

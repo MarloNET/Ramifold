@@ -35,7 +35,7 @@ function setup(visible: boolean, existing: boolean) {
     }),
     setSummaryFailure: vi.fn(),
   };
-  const planViewStore = { showsNode: vi.fn().mockReturnValue(visible), setNode: vi.fn() };
+  const planViewStore = { showsNode: vi.fn().mockReturnValue(visible), setNode: vi.fn(), openResultDialog: vi.fn() };
   const inputStore = { hasResultEdit: vi.fn().mockReturnValue(existing), set: vi.fn() };
   const api = {
     get: vi.fn().mockResolvedValue(detail),
@@ -87,6 +87,8 @@ describe("own summary end (TS-A-14, TS-A-15)", () => {
     expect(inputStore.set).toHaveBeenCalledExactlyOnceWith("result/plan/node", expectedEdit);
     expect(inputStore.set).toHaveBeenCalledBefore(planViewStore.setNode);
     expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, detail);
+    expect(planViewStore.setNode).toHaveBeenCalledBefore(planViewStore.openResultDialog);
+    expect(planViewStore.openResultDialog).toHaveBeenCalledExactlyOnceWith(planId, nodeId, "edit");
     expect(api.delete).not.toHaveBeenCalled();
   });
 
@@ -98,6 +100,7 @@ describe("own summary end (TS-A-14, TS-A-15)", () => {
     await end();
     expect(api.post).toHaveBeenCalledBefore(api.get);
     expect(planViewStore.setNode).toHaveBeenCalledExactlyOnceWith(planId, lockedDetail);
+    expect(planViewStore.openResultDialog).not.toHaveBeenCalled();
     expect(inputStore.set).not.toHaveBeenCalled();
     expect(api.delete).not.toHaveBeenCalled();
   });

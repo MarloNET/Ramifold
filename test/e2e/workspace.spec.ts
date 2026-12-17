@@ -1,9 +1,8 @@
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // Opening a plan and reading its tree: UI-001 (open, error) and UI-003 (loading, tree rows, tooltip, keyboard,
 // header, page title, plan column below 1024 px). docs/ux/screens/UI-001-project-list/screen.md,
@@ -49,13 +48,6 @@ async function seedPlans(projectFolder: string) {
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name, exact: true });
-
-async function expectNoAxeViolations(page: Page, screen: "UI-001" | "UI-003" | "UI-003.loading") {
-  // The h1 of UI-003 is the node header "<number> <title>" (NodeHeader); only while the plan loads there is none yet.
-  const builder = new AxeBuilder({ page });
-  const axe = await (screen === "UI-003.loading" ? builder.disableRules(["page-has-heading-one"]) : builder).analyze();
-  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
-}
 
 async function openRag(page: Page) {
   await page.goto("/");
@@ -111,7 +103,7 @@ test.describe("AC-REQ-006-02", () => {
     await page.goto("/");
     await expect(page.getByText("No project in this folder yet.")).toBeVisible();
     await expect(page.getByRole("button", { name: "New project" })).toBeVisible();
-    await expectNoAxeViolations(page, "UI-001");
+    await expectNoAxeViolations(page);
   });
 });
 
@@ -139,7 +131,7 @@ async function expectListError(page: Page) {
   await expect(banner.locator('[data-icon="error"]')).toHaveCount(1);
   await expect(page.getByText("Loading projects…")).toHaveCount(0);
   await expect(page.getByRole("table")).toHaveCount(0);
-  await expectNoAxeViolations(page, "UI-001");
+  await expectNoAxeViolations(page);
 }
 
 test("UI-001.loading (DER-19-08): Loading projects… without axe violations", async ({ page }) => {
@@ -152,7 +144,7 @@ test("UI-001.loading (DER-19-08): Loading projects… without axe violations", a
   await page.goto("/");
   await expect(page.getByText("Loading projects…")).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
-  await expectNoAxeViolations(page, "UI-001");
+  await expectNoAxeViolations(page);
   release();
   await expect(page.getByRole("table")).toBeVisible();
 });
@@ -175,7 +167,14 @@ test("UI-003.loading (DER-19-02): Loading plan… in the tree, node area empty; 
   await expect(page.locator("[data-icon]").filter({ visible: true })).toHaveCount(3);
   await expect(page.getByRole("main")).toBeEmpty();
   await expect(tree(page)).toHaveCount(0);
-  await expectNoAxeViolations(page, "UI-003.loading");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expectNoAxeViolations(page);
+  // Below 1024 px the tree area with "Loading plan…" is closed; the h1 stays (#434).
+  await page.setViewportSize({ width: 800, height: 700 });
+  await expect(plan.getByText("Loading plan…")).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expectNoAxeViolations(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   release();
   await expect(plan.getByText("Loading plan…")).toHaveCount(0);
@@ -259,14 +258,14 @@ test("UI-003.default tree rows (AC-REQ-007-01, DER-19-03): number, title, status
   await expect(root.locator(".tree-row__number")).toHaveCount(0);
   await expect(root.getByText(RAG.title)).toHaveCSS("font-weight", "700");
 
-  // An overlong title is shortened with "…"; the name has the full title.
+  // An overlong title is shortened with "…" after two lines (UIP-4-01); the name has the full title.
   const longTitle = treeRow(page, `3 ${LONG_TITLE}, No result yet`).getByText(LONG_TITLE);
-  await expect(longTitle).toHaveCSS("text-overflow", "ellipsis");
-  expect(await longTitle.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  await expect(longTitle).toHaveCSS("-webkit-line-clamp", "2");
+  expect(await longTitle.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
 
   // Symbols are no focus points of their own.
   await expect(tree(page).locator("svg[focusable='false'][aria-hidden='true']")).toHaveCount(7);
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page);
 });
 
 test.describe("UI-003 tree with a German browser language (REQ-068)", () => {
@@ -299,7 +298,7 @@ test("UI-003 status mark tooltip (DER-19-04): one tooltip, status word or full t
   await expect(tooltip).toHaveCount(1);
   await expect(tooltip).toHaveText("Concept");
   await expect(tooltip).toHaveAttribute("aria-hidden", "true");
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page);
 
   // It stays while the row has the focus.
   await page.waitForTimeout(1000);
@@ -327,6 +326,46 @@ test("UI-003 status mark tooltip (DER-19-04): one tooltip, status word or full t
 
   // Resizing the window hides it (position and shortening were measured when it appeared).
   await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(tooltip).toHaveCount(0);
+});
+
+test("UI-003 status mark tooltip (#438, DER-19-04): a click through the tooltip of a row opens the row it covers", async ({ page }) => {
+  await openRag(page);
+  const tooltip = page.getByRole("tooltip", { includeHidden: true });
+  const heading = page.getByRole("heading", { level: 1 });
+  const chunking = treeRow(page, "2.1 Chunking, Fixed plan");
+
+  // Like a person: rest on row 2 until its tooltip shows, then move on to the part of row 2.1 that it covers.
+  await treeRow(page, "2 Retrieval, Concept").hover();
+  await expect(tooltip).toHaveText("Concept");
+  const box = (await tooltip.boundingBox())!;
+  const covered = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const row = (await chunking.boundingBox())!;
+  expect(covered.y).toBeGreaterThan(row.y);
+  expect(covered.y).toBeLessThan(row.y + row.height);
+  await page.mouse.move(covered.x, covered.y, { steps: 10 });
+
+  // Hoverable (WCAG 1.4.13): it stays while the pointer is on it, longer than the delay of the tooltip of row 2.1.
+  await page.waitForTimeout(1000);
+  await expect(tooltip).toHaveText("Concept");
+
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(heading).toHaveText("2.1 Chunking");
+  await expect(chunking).toHaveAttribute("aria-selected", "true");
+
+  // It goes when the pointer left row and tooltip.
+  await expect(tooltip).toHaveText("Concept");
+  await page.mouse.move(900, 600);
+  await expect(tooltip).toHaveCount(0);
+
+  // Esc hides it also with the pointer on it. The opened row now has the keyboard focus and shows its own tooltip.
+  await treeRow(page, "2 Retrieval, Concept").hover();
+  await expect(tooltip).toHaveText("Concept");
+  await page.mouse.move(covered.x, covered.y, { steps: 10 });
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveText("Fixed plan");
+  await page.keyboard.press("Escape");
   await expect(tooltip).toHaveCount(0);
 });
 
@@ -400,7 +439,7 @@ test("UI-003 keyboard (DER-19-05): one tab stop, arrows, Home/End, Enter opens t
   // Mouse click opens a node too.
   await chunking.click();
   await expect(chunking).toHaveAttribute("aria-selected", "true");
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page);
 });
 
 test("UI-003 header and page title (DER-19-06): breadcrumbs with one separator, Data notice, Simulated AI", async ({
@@ -428,7 +467,7 @@ test("UI-003 header and page title (DER-19-06): breadcrumbs with one separator, 
   await expect(header.getByRole("link", { name: "Data notice" })).toBeVisible();
   await expect(header.getByText("Simulated AI")).toBeVisible();
   await expect(header.locator('[data-icon="simulated-ai"]')).toHaveCount(1);
-  await expectNoAxeViolations(page, "UI-003");
+  await expectNoAxeViolations(page);
 
   // "Projects" leads to UI-001.
   await breadcrumb.getByRole("link", { name: "Projects" }).click();
@@ -456,50 +495,56 @@ test.describe("UI-003 page title with a long plan title (DER-19-06)", () => {
 test.describe("UI-003 below 1024 px (DER-19-07)", () => {
   test.use({ viewport: { width: 1000, height: 800 } });
 
-  test("the plan column is an expandable area, initially open; the state stays when the node changes", async ({ page }) => {
-    await openRag(page);
-    const toggle = page.getByRole("button", { name: "Hide plan" });
-    await expect(toggle).toBeVisible();
+  /** Opens the plan from the project list; below 1024 px the tree starts closed (B-1, task #371). */
+  async function openRagNarrow(page: Page) {
+    await page.goto("/");
+    await page.getByRole("link", { name: RAG.title }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(RAG.title);
+  }
+
+  test("the plan column is an expandable area, initially closed; the state stays when the node changes", async ({ page }) => {
+    await openRagNarrow(page);
+    const show = page.getByRole("button", { name: /^Show plan/ });
+    await expect(show).toBeVisible();
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    await expect(show.locator('[data-icon="expand"]')).toHaveCount(1);
+    await expect(show).toHaveAttribute("aria-controls", "plan-column");
+    await expect(tree(page)).toBeHidden();
+    // Not in the tab order: Tab from the button does not reach the tree.
+    await show.focus();
+    await page.keyboard.press("Tab");
+    await expect(tree(page).locator(":focus")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expectNoAxeViolations(page);
+
+    await show.click();
+    const toggle = page.getByRole("button", { name: /^Hide plan/ });
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(toggle.locator('[data-icon="collapse"]')).toHaveCount(1);
-    await expect(toggle).toHaveAttribute("aria-controls", "plan-column");
+    await expect(toggle).toBeFocused();
     await expect(tree(page)).toBeVisible();
     // Above the single-column node area.
     const treeBox = (await tree(page).boundingBox())!;
     const mainBox = (await page.getByRole("main").boundingBox())!;
     expect(treeBox.y + treeBox.height).toBeLessThanOrEqual(mainBox.y + 0.5);
-    await expectNoAxeViolations(page, "UI-003");
+    await expectNoAxeViolations(page);
 
     // Changing the node keeps the state.
     await treeRow(page, "2 Retrieval, Concept").click();
     await expect(treeRow(page, "2 Retrieval, Concept")).toHaveAttribute("aria-selected", "true");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-
     await toggle.click();
-    const show = page.getByRole("button", { name: "Show plan" });
     await expect(show).toHaveAttribute("aria-expanded", "false");
-    await expect(show.locator('[data-icon="expand"]')).toHaveCount(1);
     await expect(show).toBeFocused();
     await expect(tree(page)).toBeHidden();
-    // Not in the tab order: Tab from the button does not reach the tree.
-    await page.keyboard.press("Tab");
-    await expect(tree(page).locator(":focus")).toHaveCount(0);
-    // Tab reaches the node actions, whose icon button shows its tooltip outside the landmarks; Esc closes it.
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await expectNoAxeViolations(page, "UI-003");
-
-    await show.click();
-    await expect(page.getByRole("button", { name: "Hide plan" })).toHaveAttribute("aria-expanded", "true");
-    await expect(treeRow(page, "2 Retrieval, Concept")).toHaveAttribute("aria-selected", "true");
   });
 
   test("at 1280 px there is no button and the tree is always visible", async ({ page }) => {
-    await page.setViewportSize({ width: 1000, height: 800 });
-    await openRag(page);
-    await page.getByRole("button", { name: "Hide plan" }).click();
+    await openRagNarrow(page);
+    await expect(page.getByRole("button", { name: /^Show plan/ })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByRole("button", { name: /^(Show|Hide) plan$/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Show|Hide) plan/ })).toHaveCount(0);
     await expect(tree(page)).toBeVisible();
   });
 });

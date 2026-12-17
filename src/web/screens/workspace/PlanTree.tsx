@@ -9,7 +9,7 @@ import { STATUS_WORD, hiddenCount, treeRowName } from "./tree-row-text";
 import { TreeRowTooltip } from "./TreeRowTooltip";
 
 // The tree of UI-003 (TechSpec 2.16 "Baumzeile", 2.4; ARIA tree pattern of React Aria `Tree`, role treegrid): per row
-// the expand arrow (only with children), number, title (one line, shortened with "…") and the status symbol; the
+// the expand arrow (only with children), number, title (at most two lines, then shortened with "…") and the status symbol; the
 // accessible name of the row comes from `treeRowName`. One tab stop, arrow keys, Home/End, Enter selects the node.
 // A collapsed node shows "+n" (all hidden descendants, REQ-009); the expansion state lives only in `planViewStore`.
 // The node in which an AI request of the instance runs shows the mark "AI running" (symbol `ai-running` and text) before

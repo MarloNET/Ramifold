@@ -26,6 +26,7 @@ import {
   ListTree,
   LoaderCircle,
   Lock,
+  Maximize2,
   Pencil,
   Plus,
   RefreshCw,
@@ -80,6 +81,7 @@ export const ICON_MAP = {
   "column-left": ChevronsLeft,
   "column-right": ChevronsRight,
   "use-in-result": CornerDownRight,
+  "open-large": Maximize2,
   // Decorative, the only shared symbol (DESIGN.md v0.4.4, AL-04).
   "breadcrumb-separator": ChevronRight,
 } as const;

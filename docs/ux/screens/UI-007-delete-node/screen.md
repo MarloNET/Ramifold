@@ -52,5 +52,5 @@ Keine.
 ## Ergänzung Runde 2
 Zustand „read-only“ (MSG-005) und „server-down“ (MSG-013): „Delete permanently“ deaktiviert, Banner im Dialog. Siehe UI-003.
 
-## Änderung MAR-2096 (Entwurf, Freigabe ausstehend)
-Größe S (480 px). Buttons rechts: die sichere Wahl „Cancel“ links, „Delete node“ (rot, primär) ganz rechts; Initialfokus auf „Cancel“. Auslöser: „Delete node …“ im ⋯-Menü (UI-003), nicht mehr als Button neben den Verschiebe-Aktionen.
+## Änderung MAR-2096 (Design 0.5, freigegeben mit Gate „Wie“ MAR-2115)
+Größe S (480 px). Buttons rechts: die sichere Wahl „Cancel“ links, „Delete permanently“ (rot, primär) ganz rechts; Initialfokus auf „Cancel“. Auslöser: „Delete node …“ im ⋯-Menü (UI-003), nicht mehr als Button neben den Verschiebe-Aktionen.

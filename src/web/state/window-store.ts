@@ -26,7 +26,7 @@ export type Connection = "connecting" | "connected" | "server_down";
 export type SaveFailure = { planId: string; nodeId: string | null; cause: SaveFailureCause };
 
 /** The failed end of an own summary for the shown node (MSG-016 or MSG-004). */
-type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause" | "reason">;
+export type SummaryFailure = Pick<AiRequestFinishedEvent, "planId" | "nodeId" | "cause" | "reason">;
 
 /** The text parts of the running chat answer from `ai_chunk` (only the requesting window gets them, CC-07). */
 export type LiveAnswer = { requestId: string; messageId: string; seq: number; text: string; saved: boolean };
@@ -34,8 +34,11 @@ export type LiveAnswer = { requestId: string; messageId: string; seq: number; te
 /** The live parts of an own chat answer that was not saved because of a change from outside (MSG-012). */
 export type UnsavedAnswer = { planId: string; nodeId: string; messageId: string; text: string };
 
-/** The own chat answer whose run ended with `complete`, `aborted` or `incomplete`, with the text shown so far. */
-export type EndedAnswer = { planId: string; nodeId: string; text: string };
+/**
+ * The own chat answer whose run ended with `complete`, `aborted` or `incomplete`, with the text shown so far;
+ * `messageId` null if no part arrived.
+ */
+export type EndedAnswer = { planId: string; nodeId: string; messageId: string | null; text: string };
 
 /** Finding about Claude Code from a request of this window: missing or too old (`409`) or not signed in / not started. */
 export type AgentProblem = AgentUnavailableCause | "not_authenticated";
@@ -182,6 +185,17 @@ export function createWindowStore() {
         request.kind === "summarize" && request.planId === planId && request.nodeId === nodeId;
       return (state.aiRequest !== null && matches(state.aiRequest)) || [...ownRequests.values()].some(matches);
     },
+    /**
+     * The requestId of this window's own summary of the node from its `202` answer until its end, else null (TechSpec
+     * 4.3, v0.27): the only source of "Stop" in UI-004.disabled and UI-003.summarizing. An end before the `202` answer
+     * never makes it own.
+     */
+    ownSummaryIn(planId: string, nodeId: string): string | null {
+      for (const request of ownRequests.values()) {
+        if (request.kind === "summarize" && request.planId === planId && request.nodeId === nodeId) return request.requestId;
+      }
+      return null;
+    },
     aiRequestFinished(event: AiRequestFinishedEvent) {
       const request = ownRequests.get(event.requestId);
       if (request === undefined) unclaimedEnds.set(event.requestId, event);
@@ -196,7 +210,7 @@ export function createWindowStore() {
       const ownChat = live !== null || request?.kind === "chat";
       const kept = ownChat && (event.outcome === "complete" || event.outcome === "aborted" || event.outcome === "incomplete");
       set({
-        ...(kept ? { endedAnswer: { planId: event.planId, nodeId: event.nodeId, text: live?.text ?? "" } } : {}),
+        ...(kept ? { endedAnswer: { planId: event.planId, nodeId: event.nodeId, messageId: live?.messageId ?? null, text: live?.text ?? "" } } : {}),
         ...(state.aiRequest?.requestId === event.requestId ? { aiRequest: null } : {}),
         ...(state.liveAnswer?.requestId === event.requestId ? { liveAnswer: null } : {}),
         lastFinished: event,

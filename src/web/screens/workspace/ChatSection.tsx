@@ -7,7 +7,7 @@ import { usePlanViewState } from "../../state/plan-view-store";
 import { isAdoptableAnswer } from "../../state/result-adoption";
 import { aiRequestIn, useWindowState, windowStore, type EndedAnswer, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
-import { agentUnavailableCauseOf, isConsentRequired } from "./ChatComposer";
+import { chatRequestFailed, isConsentRequired, rejectedByRunningRequest } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
 
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
@@ -36,7 +36,8 @@ const AT_END_TOLERANCE_PX = 8;
 /**
  * The entries the chat shows: with a chat request running in the node, its running answer stays at its place or, if the
  * loaded chat has none, comes at the end without text; without one, running answers are left out, unless the own answer
- * of this node has ended (`ended`): then they keep its text shown so far until the reload replaces them.
+ * of this node has ended (`ended`): then they keep its text shown so far until the reload replaces them. If the run ended
+ * before a reload delivered the running answer, the ended one comes at the end until the chat has the saved one (#435).
  */
 export function shownChatEntries(
   entries: readonly ChatEntryDto[],
@@ -44,17 +45,18 @@ export function shownChatEntries(
   ended: EndedAnswer | null = null,
 ): readonly ChatEntryDto[] {
   const isRunning = (entry: ChatEntryDto) => entry.kind === "ai" && entry.status === "running";
+  const hasRunning = entries.some(isRunning);
   if (running === null || running.kind !== "chat") {
     if (ended === null) return entries.filter((entry) => !isRunning(entry));
-    return entries.map((entry) => (isRunning(entry) ? { ...entry, text: ended.text } : entry));
-  }
-  if (entries.some(isRunning)) return entries;
+    if (hasRunning) return entries.map((entry) => (isRunning(entry) ? { ...entry, text: ended.text } : entry));
+    if (ended.messageId === null || entries.some((entry) => entry.id === ended.messageId)) return entries;
+  } else if (hasRunning) return entries;
   const answer: ChatEntryDto = {
     kind: "ai",
     id: null,
     // Not shown; the question may not be in a chat loaded before the start.
     replyTo: "",
-    text: "",
+    text: ended?.text ?? "",
     at: null,
     status: "running",
     cause: null,
@@ -97,10 +99,12 @@ export function ChatSection(props: {
   nodeId: string;
   entries: readonly ChatEntryDto[];
   onStop: (() => void) | null;
+  /** Immediately before the `POST` of "Send again" (TechSpec 2.6): the end banners of the node go. */
+  onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** After `202` of "Send again": the request runs. */
   onSentAgain: (sent: SendChatMessageResponseDto) => void;
 }) {
-  const { api, nodeId, onStop, onSentAgain } = props;
+  const { api, nodeId, onStop, onOwnRequestSubmitting, onSentAgain } = props;
   const planId = usePlanViewState((s) => s.planId);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   /** The question whose "Send again" waits for the data notice (TechSpec 2.11: the window remembers the action). */
@@ -147,12 +151,15 @@ export function ChatSection(props: {
   }, [nodeId, entries, liveLength]);
 
   const sendAgain = async (messageId: string, confirmed = consentConfirmed !== false) => {
-    if (sendingRef.current) return;
+    if (planId === null || sendingRef.current || windowStore.getState().readOnlyPlans.has(planId)) return;
+    if (rejectedByRunningRequest(planId, nodeId, "message")) return;
     if (!confirmed) {
       setPendingResend(messageId);
       return;
     }
     sendingRef.current = true;
+    windowStore.setSaveFailure(null);
+    onOwnRequestSubmitting(planId, nodeId);
     try {
       onSentAgain(await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/resend`, sendChatMessageResponseSchema, { messageId }));
     } catch (error) {
@@ -160,26 +167,29 @@ export function ChatSection(props: {
         windowStore.setConsentConfirmed(false);
         setPendingResend(messageId);
       }
-      const agentCause = agentUnavailableCauseOf(error);
-      if (agentCause !== null) windowStore.setAgentProblem(agentCause);
+      chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;
     }
   };
 
+  let answers = 0;
   return (
     <section ref={sectionRef} className="node-section" aria-labelledby="chat-heading">
-      <div className="node-section__head">
-        <h2 id="chat-heading">{messages["UI-003.chat"]}</h2>
-      </div>
+      {/* Name of the section for assistive technology only; the mockup shows no heading (UIP-4-02, REQ-062). */}
+      <h2 id="chat-heading" className="visually-hidden">
+        {messages["UI-003.chat"]}
+      </h2>
       {entries.length === 0 ? (
-        <p className="empty-text">{messages["UI-003.noMessages"]}</p>
+        <p className="empty-text chat-empty">{messages["UI-003.noMessages"]}</p>
       ) : (
         // Focusable area in the tab order (screen.md UI-003, "Tab-Reihenfolge").
         <div className="chat-log" role="log" aria-live="polite" aria-labelledby="chat-heading" tabIndex={0}>
-          {entries.map((entry, index) => (
+          {entries.map((entry) => (
             <ChatMessageView
-              key={entry.id ?? `derived-${index}`}
+              // The n-th answer stays the n-th: its id comes only with a reload, and a new key would insert the answer
+              // anew, so that `aria-live` announces it twice (bug #435).
+              key={entry.kind === "ai" ? `answer-${answers++}` : entry.id}
               entry={entry}
               notSaved={notSaved(entry)}
               running={running}

@@ -2,6 +2,9 @@
 # Operation without internet (REQ-056, REQ-064; TechSpec 5 row REQ-056; task #145): runs the unit, integration and
 # end-to-end tests in a Linux network namespace without any connection. Only the loopback interface exists there, so
 # Ramifold, the simulated agent (fake-claude) and Chromium reach 127.0.0.1 and nothing else.
+# TechSpec v0.31 (task #374): the end-to-end run includes "Use in result" and "Discard draft" (F-ADO-01,
+# use-in-result.spec.ts, discard-draft.spec.ts), the progress counter (F-CNT-01, progress-count.spec.ts) and the layout
+# settings in the browser storage (F-LAY-02, layout-settings.spec.ts), so these work without network as well.
 # Needs: Linux with unprivileged user namespaces (Ubuntu 24.04: sysctl kernel.apparmor_restrict_unprivileged_userns=0),
 # `npm ci`, `npm run build` and the Playwright Chromium installed before (these steps need the network).
 set -euo pipefail

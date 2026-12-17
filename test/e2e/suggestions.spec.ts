@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, nodeAction, ramifoldTest } from "./fixtures";
+import { addSelectedButton, expect, nodeAction, ramifoldTest, suggestionsDialog as panel } from "./fixtures";
 
 // Requesting, checking and showing sub-item suggestions (task #124, story #53): UI-005 default, loading, error and
 // inputs, "Suggest sub-items" below the chat input of UI-003, UI-009 before the first request.
@@ -65,7 +65,6 @@ async function seed(projectFolder: string, options: { consent?: boolean } = {}) 
 
 const tree = (page: Page) => page.getByRole("treegrid", { name: "Plan" });
 const suggestButton = (page: Page) => page.getByRole("button", { name: "Suggest sub-items" });
-const panel = (page: Page) => page.getByRole("region", { name: "Suggested sub-items" });
 const cards = (page: Page) => panel(page).getByRole("group");
 const card = (page: Page, n: number) => panel(page).getByRole("group", { name: `Suggestion ${n}`, exact: true });
 const titleField = (page: Page, n: number) => card(page, n).getByRole("textbox", { name: "Title (required)" });
@@ -96,7 +95,8 @@ function recordRequests(page: Page): string[] {
   return requests;
 }
 
-const treeRows = (page: Page) => tree(page).getByRole("row").allTextContents();
+/** `includeHidden`: behind the open dialog UI-005 the tree is inert. */
+const treeRows = (page: Page) => page.getByRole("row", { includeHidden: true }).allTextContents();
 
 async function expectDemoCards(page: Page) {
   await expect(cards(page)).toHaveCount(3);
@@ -115,24 +115,31 @@ test("AC-REQ-037-01, DER-53-01 (UI-005.default): three suggestions with title an
   const rowsBefore = await treeRows(page);
   await suggestButton(page).click();
 
-  await expect(panel(page).getByRole("heading", { name: "Suggested sub-items" })).toBeVisible();
-  await expect(panel(page)).toContainText("3 suggestions from the AI. Nothing is added to the plan until you accept.");
+  // The dialog opens by itself in the requesting window, with the initial focus on its title.
+  await expect(panel(page).getByRole("heading", { name: "Suggested sub-items for 2 Retrieval", exact: true })).toBeFocused();
+  await expect(panel(page)).toContainText(
+    "3 suggestions from the AI. Nothing is added to the plan until you add it. Suggestions you do not add stay open.",
+  );
   await expectDemoCards(page);
-  // Tab order (screen.md): the head actions "Discard all" and "Accept all" before the cards; per card title,
-  // objective, "Discard", "Accept" (tasks #126, #127, #128).
-  await panel(page).getByRole("button", { name: "Discard all" }).focus();
-  await page.keyboard.press("Tab");
-  await expect(panel(page).getByRole("button", { name: "Accept all" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(titleField(page, 1)).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(objectiveField(page, 1)).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(card(page, 1).getByRole("button", { name: "Discard", exact: true })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(card(page, 1).getByRole("button", { name: "Accept" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(titleField(page, 2)).toBeFocused();
+  // Tab order (screen.md): per card checkbox, title, objective, "Discard"; then the foot; the close button is last.
+  for (const n of [1, 2, 3]) {
+    const controls = [card(page, n).getByRole("checkbox"), titleField(page, n), objectiveField(page, n), card(page, n).getByRole("button", { name: "Discard" })];
+    for (const control of controls) {
+      await page.keyboard.press("Tab");
+      await expect(control).toBeFocused();
+    }
+  }
+  const foot = panel(page).locator(".modal-dialog__foot");
+  for (const control of [
+    foot.getByRole("checkbox", { name: "Select all" }),
+    foot.getByRole("button", { name: "Discard all" }),
+    foot.getByRole("button", { name: "Close" }),
+    foot.getByRole("button", { name: "Add selected (3)" }),
+    panel(page).locator(".modal-dialog__close"),
+  ]) {
+    await page.keyboard.press("Tab");
+    await expect(control).toBeFocused();
+  }
   await expectNoAxeViolations(page);
 
   // The tree is unchanged, the chat of 2 contains neither request nor suggestions.
@@ -149,6 +156,8 @@ test("AC-REQ-037-01, DER-53-01 (UI-005.default): three suggestions with title an
   // A second window of the instance shows the same suggestions (REQ-071).
   const other = await page.context().newPage();
   await openRetrieval(other);
+  await expect(panel(other)).toHaveCount(0);
+  await other.getByRole("button", { name: "Show suggestions (3)" }).click();
   await expectDemoCards(other);
   await other.close();
 });
@@ -234,7 +243,7 @@ test("AC-REQ-037-02, DER-53-02 (UI-005.error): no usable list shows MSG-009, oth
   await expectDemoCards(page);
 });
 
-test("UI-005.error (N-28): accepting on a node deleted in another window shows MSG-004 and keeps the card", async ({
+test("UI-005.error (N-28): Add selected on a node deleted in another window shows MSG-004 and keeps the card", async ({
   browser,
   page,
   project,
@@ -256,7 +265,7 @@ test("UI-005.error (N-28): accepting on a node deleted in another window shows M
     await other.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
     await expect(other.getByRole("status").filter({ hasText: "Node deleted" })).toBeVisible();
 
-    await card(page, 1).getByRole("button", { name: "Accept", exact: true }).click();
+    await addSelectedButton(page).click();
     const banner = panel(page).getByRole("alert").filter({ hasText: "This node no longer exists. It was deleted in another window. Your text stays here so you can copy it." });
     await expect(banner).toBeVisible();
     await expect(banner).toHaveAttribute("data-variant", "error");
@@ -264,7 +273,7 @@ test("UI-005.error (N-28): accepting on a node deleted in another window shows M
     await expect(cards(page)).toHaveCount(3);
     await expect(titleField(page, 1)).toHaveValue("Edited title to keep");
     await expectNoAxeViolations(page);
-    await test.info().attach("UI-005.error-accept@1280.png", { body: await page.screenshot(), contentType: "image/png" });
+    await test.info().attach("UI-005.error-add@1280.png", { body: await page.screenshot(), contentType: "image/png" });
   } finally {
     await otherContext.close();
   }
@@ -282,6 +291,7 @@ test("DER-53-03 (UI-005 inputs, KL-05): a new request discards the open suggesti
   await objectiveField(page, 2).fill("Mein geänderter Auftrag");
   await expectNoAxeViolations(page);
 
+  await panel(page).locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
   await useScenario(project.dir, "slow_10s");
   await suggestButton(page).click();
   // Accepted by the server: the earlier cards are gone, without a question or dialog.

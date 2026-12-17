@@ -6,12 +6,16 @@ import {
   nodeDetailSchema,
   planUnreadableDetailsSchema,
   planViewSchema,
+  releaseResultLockResponseSchema,
+  resultLockResponseSchema,
+  type AcquireResultLockRequestDto,
   type DeletionImpactDto,
+  type NodeDetailDto,
   type SuggestionDto,
 } from "../../../shared/api-schemas";
 import type { CauseCode } from "../../../shared/codes";
 import type { AiRequestFinishedEvent } from "../../../shared/sse-events";
-import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
+import { ApiError, isNodeNotFound, resultLockedReasonOf, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
 import { onAiRequestFinished } from "../../api/event-stream-client";
 import { shortenPlanTitle, usePageTitle } from "../../app/page-title";
 import { navigate } from "../../app/router";
@@ -27,7 +31,7 @@ import {
   type ReadOnlyNotice,
 } from "../../components/Banner";
 import { showToast } from "../../components/ToastRegion";
-import { inputStore, resultEditKey, type ResultEdit } from "../../state/input-store";
+import { inputStore, keepsResultEditOnClose, resultEditKey, type ResultEdit } from "../../state/input-store";
 import { planViewStore, siblingPlace, usePlanViewState, type PlanViewStore } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
@@ -39,7 +43,8 @@ import { NodeHeader } from "./NodeHeader";
 import { PlanTree } from "./PlanTree";
 import { ResultEditor } from "./ResultEditor";
 import { ResultSection } from "./ResultSection";
-import { SuggestionsPanel, SuggestionsToggle } from "./SuggestionsPanel";
+import { SuggestionsPanel } from "./SuggestionsPanel";
+import { useInResultId } from "./UseInResultAction";
 import { countFixedNodes } from "./progress-count";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 
@@ -65,30 +70,35 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // position <n>" shows.
 // "Delete" (not at the root) loads the numbers of the subtree (`deletion-impact`) and then opens UI-007; after `200` the
 // dialog closes, the tree shows the numbers anew, the parent is selected and the toast "Node deleted" shows.
-// "Edit result" opens UI-004 (ResultEditor) in the chat column instead of node header and chat, the result area is
-// empty (UI-004 as a dialog follows with task #356); the tree stays
-// usable, and selecting another node keeps the editor entry in the window's input store. After `201` of "Save as concept" or "Save as fixed plan" the
-// editor closes, the section "Result" and the tree row show the text and the status from the answer (no reload), and
-// the toast "Saved as concept" or "Saved as fixed plan" shows; after saving
-// or discarding the focus returns to "Edit result".
+// UI-004 (ResultEditor) is a dialog over UI-003, open while `planViewStore.resultDialog` names the selected node (TechSpec
+// 2.5 "Öffnen eines Knotens"): "Open result in large view" opens it in read mode; "Edit result", "Continue editing", "Review
+// AI draft", "Use in result" and an arriving own summary in edit mode. A node always opens as UI-003, also with an edit of
+// this window. Closing keeps a changed edit in the window's input store; an unchanged one ends and its lock is freed.
+// After `201` of "Save as concept" or "Save as fixed plan" the dialog closes, the section "Result" and the tree row show
+// the text and the status from the answer (no reload), and the toast "Saved as concept" or "Saved as fixed plan" shows.
+// When the dialog closes, the focus returns to the element that opened it; if that is gone or not shown, to "Use in
+// result" of the used answer if the edit started from the chat, else to "Edit result", and while that is not shown to
+// "Result" (drawer closed) or "Expand result" (collapsed).
 // "Send" in the chat (TechSpec 2.7): after `202` the node is loaded anew, so the question shows at once; once
 // `ai_request_finished` of this window's request arrives, the node is loaded again and shows the answer. The end can
 // arrive before the `202` (two connections), so ends of requests are remembered until their `202`. An answer of this
 // window that ends `incomplete` shows the warning banner MSG-007 with its cause in the chat column until another node is
-// selected or a chat message is sent (again); "Send again" works like "Send" (task #116). An end with
+// selected or a new AI request of the node is sent (`onOwnRequestSubmitting`); "Send again" works like "Send" (task #116). An end with
 // `reason: "node_deleted"` shows MSG-004 if the window still shows the node (task #268).
 // "Summarize with AI" (TechSpec 2.10): once `ai_request_finished` of this window's summary arrives with `complete`, the
-// node is loaded again and, if it is still selected, UI-004 opens with its AI draft ("AI draft, not saved yet"). Every
+// node is loaded again and, if it is still selected, UI-004 opens with its AI draft (ownSummaryEnd). Every
 // window marks the tree row of a completed summary with "Draft". Saving the AI draft drops it from the shown node at
 // once; after saving or discarding it the node is loaded again, so the removed draft is gone from it. A failed end
-// shows MSG-016 in the section "Result" of the node until the next summary request or another node; Stop shows nothing.
+// shows MSG-016 in the section "Result" of the node, or at the top of UI-004 while the editor is open (UI-004.error),
+// until the next AI request of the node or another node; Stop shows nothing. While this window's summary of the node runs,
+// UI-004 and the section "Result" (UI-003.summarizing) get `onStop` (`windowStore.ownSummaryIn`, TechSpec 2.10 "Stop").
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
-// `complete` loads the node and shows the panel above the chat history, `failed` shows MSG-009 or MSG-015 in the chat
-// column, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Accept" on a card
-// (task #126) takes the tree and the open rest of the suggestions from the `201`; the node stays selected. Opening the
-// node again shows its open suggestions (task #125); "Back to node" in the node head hides the panel of this window
-// until "Show suggestions (n)", another node or a new suggestion request.
+// `complete` loads the node and opens the dialog UI-005 if the window still shows the node, `failed` shows MSG-009 or
+// MSG-015 in the chat column, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Add
+// selected" takes the tree and the open rest of the suggestions from the `201`; the node stays selected. Opening the node
+// again opens no dialog; "Show suggestions (n)" in ChatComposer does, as long as the node has open suggestions (task
+// #125, #359).
 // A failed write of a node action in UI-003 shows MSG-002 with its cause (UI-003.error, TechSpec 2.0, 2.4) until the next
 // attempt or another node: "Move up"/"Move down" in the banner strip (`moveFailure`), "Send" and "Suggest sub-items"
 // in the chat column (`windowStore.saveFailure` of the node), "Summarize with AI" in ResultSection.
@@ -127,6 +137,17 @@ export function chatEndedOnDeletedNode(
   if (end.reason === "node_deleted" && views.showsNode(planId, nodeId)) views.nodeGone(planId, nodeId);
 }
 
+/**
+ * "Stop" of chat, suggestions and summary (TechSpec 2.6, 2.10): `POST /api/ai-requests/:requestId/abort`. `200` and
+ * `404 ai_request_not_found` show nothing; a network error sets server-down through the `ApiClient` (MSG-013 only).
+ */
+export function abortAiRequest(api: Pick<ApiClient, "post">, requestId: string): Promise<void> {
+  return api.post(`/api/ai-requests/${requestId}/abort`, z.object({}), {}).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; planId: string; folderName: string | null }) {
   const { api, connected, planId, folderName } = props;
   /** MSG-002 of a failed "Move up"/"Move down", shown in the banner strip until the next move or another node. */
@@ -137,17 +158,22 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [deleteDialog, setDeleteDialog] = useState<{ node: DeleteNodeTarget; impact: DeletionImpactDto } | null>(null);
   /** The failed end of this window's last suggestion request (MSG-009, MSG-015). */
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
-  /** The node whose suggestions panel this window hid with "Back to node", or null. */
-  const [suggestionsHiddenFor, setSuggestionsHiddenFor] = useState<string | null>(null);
+  /** UI-005 was opened and not closed; it shows only with open suggestions (`suggestionsShown`). */
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const summaryFailure = useWindowState((s) => s.summaryFailure);
   /** The incomplete end of this window's last chat answer (MSG-007). */
   const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
-  const returnFocusToEditResult = useRef(false);
+  /** The element with the focus when UI-004 opened; the focus returns to it. */
+  const resultDialogOpener = useRef<Element | null>(null);
+  const resultDialogWasOpen = useRef(false);
+  /** The chat answer the edit in UI-004 started from, for the focus after closing; null without one. */
+  const resultDialogAnswerId = useRef<string | null>(null);
   const view = usePlanViewState((s) => (s.planId === planId ? s.view : null));
   const selectedNodeId = usePlanViewState((s) => s.selectedNodeId);
   const goneNodeId = usePlanViewState((s) => s.goneNodeId);
   const draftGoneNodeId = usePlanViewState((s) => s.draftGoneNodeId);
+  const resultDialog = usePlanViewState((s) => s.resultDialog);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
   const node = usePlanViewState((s) => s.node);
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
@@ -155,6 +181,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const agentProblem = useWindowState((s) => s.agentProblem);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const ownsRunningRequest = useWindowState((s) => s.aiRequest !== null && windowStore.isOwnRequest(s.aiRequest.requestId));
+  /** This window's running summary of the shown node (TechSpec 2.10, v0.27): the source of "Stop" in UI-004.disabled and UI-003.summarizing. */
+  const ownSummary = useWindowState(() => (node === null ? null : windowStore.ownSummaryIn(planId, node.node.id)));
   const saveFailure = useWindowState((s) => s.saveFailure);
   const readOnlyPlan = useWindowState((s) => s.readOnlyPlans.get(planId) ?? null);
   const serverDown = useServerDown();
@@ -169,13 +197,17 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const place = view === null || node === null ? null : siblingPlace(view.nodes, node.node.id);
   const suggestRunning =
     node !== null && aiRequest?.kind === "suggest" && aiRequest.planId === planId && aiRequest.nodeId === node.node.id ? aiRequest : null;
-  /** Open suggestions the panel can show: "Back to node" / "Show suggestions (n)" only while there are some. */
+  /** Open suggestions UI-005 can show; none while a new request runs. */
   const suggestionCount = suggestRunning === null ? (node?.suggestions?.length ?? 0) : 0;
-  const suggestionsHidden = suggestionCount > 0 && suggestionsHiddenFor === node?.node.id;
+  const suggestionsShown = suggestionsOpen && suggestionCount > 0;
   const editKey = node === null ? null : resultEditKey(planId, node.node.id);
   const editJson = editKey === null ? "" : inputStore.get(editKey);
   const editing: ResultEdit | null = editJson === "" ? null : JSON.parse(editJson) as ResultEdit;
-  const editingResult = editing !== null;
+  const resultDialogMode = node !== null && resultDialog?.nodeId === node.node.id ? resultDialog.mode : null;
+  // During the render, because the dialog takes the focus before any effect of this component runs.
+  if (resultDialogMode !== null && !resultDialogWasOpen.current && typeof document !== "undefined") resultDialogOpener.current = document.activeElement;
+  resultDialogWasOpen.current = resultDialogMode !== null;
+  if (resultDialogMode !== null) resultDialogAnswerId.current = editing?.adoptedFrom?.messageId ?? null;
   const shownSummaryFailure =
     summaryFailure !== null && planViewStore.showsNode(summaryFailure.planId, summaryFailure.nodeId) ? summaryFailure : null;
   const summaryNodeDeleted = shownSummaryFailure?.reason === "node_deleted";
@@ -183,13 +215,16 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   /** MSG-004 for a stale node; the tree refresh does not change the selection or the current input. */
   const handleNodeGone = (nodeId: string, error: unknown): boolean => {
     if (!isNodeNotFound(error)) return false;
+    nodeGone(nodeId);
+    return true;
+  };
+  const nodeGone = (nodeId: string) => {
     planViewStore.nodeGone(planId, nodeId);
     windowStore.setSaveFailure(null);
     void api.get(`/api/plans/${planId}`, planViewSchema).then(
       (fresh) => planViewStore.treeReloaded(planId, fresh),
       () => undefined,
     );
-    return true;
   };
 
   usePageTitle(view === null || folderName === null ? null : messages["UI-003.pageTitle"](shortenPlanTitle(view.title), folderName));
@@ -223,44 +258,72 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     };
   }, [api, connected, planId]);
 
+  /** Loads a node and shows it; an answer that arrives after the one to a later request is older and not shown (#435). */
+  const nodeLoads = useRef({ requested: 0, shown: 0 });
+  const loadNode = async (nodeId: string): Promise<NodeDetailDto> => {
+    const load = ++nodeLoads.current.requested;
+    const detail = await api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema);
+    if (load > nodeLoads.current.shown) {
+      nodeLoads.current.shown = load;
+      planViewStore.setNode(planId, detail);
+    }
+    return detail;
+  };
+
   useEffect(() => {
     if (!connected || !loaded || selectedNodeId === null) return;
     // planViewStore.setNode drops a late answer for a node that is no longer selected.
-    api.get(`/api/plans/${planId}/nodes/${selectedNodeId}`, nodeDetailSchema).then(
-      (detail) => planViewStore.setNode(planId, detail),
+    loadNode(selectedNodeId).then(
+      () => undefined,
       (error: unknown) => { handleNodeGone(selectedNodeId, error); },
     );
   }, [api, connected, planId, loaded, selectedNodeId]);
 
   // A node change hides the banners of a failed suggestion request, summary or write; its result edit stays in the input
-  // store. The suggestions panel of the next node shows again.
+  // store. UI-005 belongs to the node it was opened for.
   useEffect(() => {
     setSuggestFailure(null);
-    setSuggestionsHiddenFor(null);
+    setSuggestionsOpen(false);
     windowStore.setSummaryFailure(null);
     setChatIncomplete(null);
     windowStore.setSaveFailure(null);
     setMoveFailure(null);
   }, [selectedNodeId]);
 
+  // Without open suggestions UI-005 is closed for good; later ones do not open it by themselves.
   useEffect(() => {
-    if (editingResult || !returnFocusToEditResult.current) return;
-    returnFocusToEditResult.current = false;
-    editResultRef.current?.focus();
-  }, [editingResult]);
+    if (suggestionCount === 0) setSuggestionsOpen(false);
+  }, [suggestionCount]);
 
-  const reloadNode = (nodeId: string) => {
+  useEffect(() => {
+    const opener = resultDialogOpener.current;
+    if (resultDialogMode !== null || opener === null) return;
+    resultDialogOpener.current = null;
+    const answerId = resultDialogAnswerId.current;
+    const targets = [
+      // The opener can be gone, for example "Continue editing" after saving.
+      opener === document.body ? null : opener,
+      answerId === null ? null : document.getElementById(useInResultId(answerId))?.querySelector("button"),
+      editResultRef.current,
+      document.querySelector(".node-header__result, .workspace__result-strip button"),
+    ];
+    for (const target of targets) {
+      if (!(target instanceof HTMLElement)) continue;
+      target.focus();
+      // An element that is gone or not shown does not take the focus.
+      if (document.activeElement === target) return;
+    }
+  }, [resultDialogMode]);
+
+  const reloadNode = (nodeId: string, onLoaded?: (detail: NodeDetailDto) => void) => {
     if (!planViewStore.showsNode(planId, nodeId)) return;
-    api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
-      (detail) => planViewStore.setNode(planId, detail),
-      () => undefined,
-    );
+    loadNode(nodeId).then(onLoaded, () => undefined);
   };
   /**
-   * After `save_failed` with created nodes (TechSpec 2.9): tree and open suggestions of the node load anew. Resolves
-   * with the open suggestions, null if loading failed.
+   * After `save_failed` with created nodes or `suggestion_not_found` (TechSpec 2.9): tree and open suggestions of the
+   * node load anew. Resolves with the open suggestions, null if loading failed.
    */
-  const reloadAfterPartialAccept = (nodeId: string): Promise<readonly SuggestionDto[] | null> =>
+  const reloadSuggestions = (nodeId: string): Promise<readonly SuggestionDto[] | null> =>
     Promise.all([api.get(`/api/plans/${planId}`, planViewSchema), api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema)]).then(
       ([view, detail]) => {
         const remaining = detail.suggestions ?? [];
@@ -278,8 +341,12 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       chatEndedOnDeletedNode(planViewStore, planId, nodeId, end);
       if (end.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId, cause: end.cause });
     } else if (request.kind === "suggest") {
-      if (end.outcome === "complete") reloadNode(nodeId);
-      else if (end.outcome === "failed" && end.reason === null && end.cause !== null) setSuggestFailure({ nodeId, cause: end.cause });
+      if (end.outcome === "complete") {
+        // UI-005.default: the dialog opens once its suggestions are loaded, if the window still shows the node.
+        reloadNode(nodeId, (detail) => {
+          if (planViewStore.showsNode(planId, nodeId) && detail.suggestions !== null && detail.suggestions.length > 0) setSuggestionsOpen(true);
+        });
+      } else if (end.outcome === "failed" && end.reason === null && end.cause !== null) setSuggestFailure({ nodeId, cause: end.cause });
     }
   };
   const requestEndedRef = useRef(requestEnded);
@@ -307,45 +374,91 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     [],
   );
 
-  const suggestionsRequested = (nodeId: string) => {
-    setSuggestFailure(null);
-    // The new suggestions open the panel (TechSpec 2.9 UI-005.default).
-    setSuggestionsHiddenFor(null);
-    reloadNode(nodeId);
+  /**
+   * Immediately before the `POST` of a new own AI request of the node (TechSpec 2.6, MAR-2119): the end banners of its
+   * previous own request go (MSG-007, MSG-009, MSG-015, MSG-016). Open suggestions stay until the `202` (2.9).
+   */
+  const onOwnRequestSubmitting = (requestPlanId: string, nodeId: string) => {
+    setChatIncomplete((shown) => (shown?.nodeId === nodeId ? null : shown));
+    setSuggestFailure((shown) => (shown?.nodeId === nodeId ? null : shown));
+    const failure = windowStore.getState().summaryFailure;
+    if (failure?.planId === requestPlanId && failure.nodeId === nodeId) windowStore.setSummaryFailure(null);
   };
 
-  const stopAiRequest = (requestId: string) => {
-    api.post(`/api/ai-requests/${requestId}/abort`, z.object({}), {}).then(
-      () => undefined,
-      () => undefined,
-    );
-  };
+  const stopAiRequest = (requestId: string) => void abortAiRequest(api, requestId);
 
-  const chatMessageSent = (nodeId: string) => {
-    setChatIncomplete(null);
-    reloadNode(nodeId);
-  };
+  const releaseResultLock = (nodeId: string) =>
+    // An error is not shown: the server frees the lock at the latest with the end of the window (TechSpec 2.10).
+    void api.delete(`/api/plans/${planId}/nodes/${nodeId}/result-lock`, releaseResultLockResponseSchema, { discardAiDraftId: null }).catch(() => undefined);
 
-  const closeResultEditor = () => {
-    returnFocusToEditResult.current = true;
-    // A saved or discarded AI draft is removed in the instance; the node is loaded again without it.
-    if (editing?.basis === "ai_draft" && node !== null) reloadNode(node.node.id);
-    if (editKey !== null) inputStore.set(editKey, "");
-    // A late save answer must not close UI-004 of the node shown meanwhile.
-    if (node !== null && planViewStore.showsNode(planId, node.node.id)) planViewStore.closeResultDialog();
-  };
-
-  const openResultEditor = (basis: ResultEdit["basis"]) => {
+  /** Saved or discarded: UI-004 closes and the edit of this window ends. */
+  const endResultEdit = () => {
     if (node === null) return;
-    const draft = basis === "ai_draft" ? node.aiDraft : null;
-    if (basis === "ai_draft" && draft === null) return;
-    const originalText = draft?.content ?? node.result?.content ?? "";
-    inputStore.set(resultEditKey(planId, node.node.id), JSON.stringify({
-      text: originalText,
-      basis,
-      aiDraftId: draft?.draftId ?? null,
-      originalText,
-    } satisfies ResultEdit));
+    const nodeId = node.node.id;
+    // A saved or discarded AI draft is removed in the instance; the node is loaded again without it.
+    if (editing?.basis === "ai_draft") reloadNode(nodeId);
+    // A late save answer must not close UI-004 of the node shown meanwhile.
+    if (planViewStore.showsNode(planId, nodeId)) planViewStore.closeResultDialog();
+    inputStore.set(resultEditKey(planId, nodeId), "");
+  };
+
+  /** "Close", "x" and Esc in UI-004 (TechSpec 2.5 "Schließen von UI-004"); `draftGone`: after MSG-017 in the dialog. */
+  const closeResultEditor = (draftGone: boolean) => {
+    if (node === null) return;
+    const nodeId = node.node.id;
+    planViewStore.closeResultDialog();
+    if (editing === null || (!draftGone && keepsResultEditOnClose(editing, windowStore.summaryRunningIn(planId, nodeId)))) return;
+    inputStore.set(resultEditKey(planId, nodeId), "");
+    releaseResultLock(nodeId);
+    if (draftGone) reloadNode(nodeId);
+  };
+
+  /**
+   * UI-004 in edit mode (TechSpec 2.5 "Öffnen eines Knotens"): with an edit of this window at once, otherwise the window
+   * takes the lock for the purpose first and the edit starts from the saved text or the AI draft. Rejects with the error
+   * of the lock, for the banner of the view.
+   */
+  const openResultEditor = async (purpose: "edit" | "review_ai_draft") => {
+    if (node === null) return;
+    const nodeId = node.node.id;
+    if (!inputStore.hasResultEdit(planId, nodeId)) {
+      const draft = purpose === "review_ai_draft" ? node.aiDraft : null;
+      const body: AcquireResultLockRequestDto = draft === null ? { purpose: "edit" } : { purpose: "review_ai_draft", aiDraftId: draft.draftId };
+      try {
+        await api.post(`/api/plans/${planId}/nodes/${nodeId}/result-lock`, resultLockResponseSchema, body);
+      } catch (error) {
+        if (error instanceof ApiError && error.body?.error.code === "ai_draft_gone") {
+          planViewStore.draftGone(planId, nodeId);
+          reloadNode(nodeId);
+          return;
+        }
+        const reason = resultLockedReasonOf(error);
+        if (reason !== null) planViewStore.resultLockChecked(planId, nodeId, reason);
+        throw error;
+      }
+      // An edit that came meanwhile ("Use in result") stays.
+      if (!inputStore.hasResultEdit(planId, nodeId)) {
+        if (!planViewStore.showsNode(planId, nodeId)) {
+          releaseResultLock(nodeId);
+          return;
+        }
+        const originalText = draft?.content ?? node.result?.content ?? "";
+        const edit: ResultEdit = {
+          text: originalText,
+          basis: draft !== null ? "ai_draft" : node.result === null ? "empty" : "saved",
+          aiDraftId: draft?.draftId ?? null,
+          originalText,
+        };
+        inputStore.set(resultEditKey(planId, nodeId), JSON.stringify(edit));
+      }
+    }
+    planViewStore.openResultDialog(planId, nodeId, "edit");
+  };
+
+  const checkResultLock = async (nodeId: string) => {
+    const { resultLock } = await api.get(`/api/plans/${planId}/nodes/${nodeId}/result-lock`, resultLockResponseSchema);
+    planViewStore.resultLockChecked(planId, nodeId, resultLock);
+    return resultLock;
   };
 
   const moveNode = (nodeId: string, direction: "up" | "down") => {
@@ -373,33 +486,13 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
 
   const shownSaveFailure = saveFailure?.planId === planId ? saveFailure : null;
   const showNodeDeleted =
-    (!editingResult && selectedNodeId !== null && goneNodeId === selectedNodeId) || (summaryNodeDeleted && goneNodeId !== selectedNodeId);
+    (selectedNodeId !== null && goneNodeId === selectedNodeId) || (summaryNodeDeleted && goneNodeId !== selectedNodeId);
 
-  let chatColumn: ReactNode = null;
+  let chatColumn: (onOpenResult: (() => void) | undefined) => ReactNode = () => null;
   if (selectedNodeId !== null && node === null) {
-    chatColumn = goneNodeId === selectedNodeId ? <h1 className="visually-hidden">{view?.title}</h1> : <p className="loading-text">{messages["UI-003.loadingNode"]}</p>;
-  } else if (node !== null && editingResult) {
-    chatColumn = (
-      <ResultEditor
-        key={`${node.node.id}/${editing?.aiDraftId ?? "saved"}`}
-        api={api}
-        planId={planId}
-        node={node.node}
-        saved={node.result}
-        aiDraft={node.aiDraft}
-        edit={editing!}
-        onSummaryRequested={() => windowStore.setSummaryFailure(null)}
-        readOnly={readOnly}
-        onClose={closeResultEditor}
-        onSaved={(saved) => {
-          planViewStore.resultSaved(planId, node.node.id, saved, editing!.aiDraftId);
-          closeResultEditor();
-          showToast(messages[saved.result.status === "fixed" ? "UI-004.savedAsFixedPlan" : "UI-004.savedAsConcept"]);
-        }}
-      />
-    );
+    chatColumn = () => goneNodeId === selectedNodeId ? <h1 className="visually-hidden">{view?.title}</h1> : <h1 className="loading-text">{messages["UI-003.loadingNode"]}</h1>;
   } else if (node !== null) {
-    chatColumn = (
+    chatColumn = (onOpenResult) => (
       <>
         <NodeHeader
           key={node.node.id}
@@ -420,30 +513,23 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           }
           onDelete={node.node.parentId === null ? null : () => openDeleteDialog(node.node)}
           readOnly={readOnly !== null || serverDown}
-          titleAction={
-            suggestionCount > 0 && (
-              <SuggestionsToggle
-                count={suggestionCount}
-                hidden={suggestionsHidden}
-                onToggle={() => setSuggestionsHiddenFor(suggestionsHidden ? null : node.node.id)}
-              />
-            )
-          }
+          onOpenResult={onOpenResult}
+          resultStatus={node.result?.status ?? "open"}
         />
         <div className="workspace__chat-scroll">
-          {!suggestionsHidden && (
+          {(suggestRunning !== null || suggestionsShown) && (
             <SuggestionsPanel
               key={node.node.id}
               api={api}
               planId={planId}
-              nodeId={node.node.id}
-              suggestions={node.suggestions}
+              node={node.node}
+              suggestions={node.suggestions ?? []}
               running={suggestRunning}
               onStop={ownsRunningRequest && aiRequest?.kind === "suggest" ? () => stopAiRequest(aiRequest.requestId) : null}
               onAccepted={(accepted) => planViewStore.suggestionsAccepted(planId, node.node.id, accepted.tree, accepted.remaining)}
               onDiscarded={(remaining) => planViewStore.suggestionsDiscarded(planId, node.node.id, remaining)}
-              onSuggestionGone={() => reloadNode(node.node.id)}
-              onPartlyAccepted={() => reloadAfterPartialAccept(node.node.id)}
+              onReload={() => reloadSuggestions(node.node.id)}
+              onClose={() => setSuggestionsOpen(false)}
               readOnly={readOnly}
             />
           )}
@@ -452,8 +538,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             nodeId={node.node.id}
             entries={node.chat.entries}
             onStop={ownsRunningRequest && aiRequest?.kind === "chat" ? () => stopAiRequest(aiRequest.requestId) : null}
+            onOwnRequestSubmitting={onOwnRequestSubmitting}
             onSentAgain={({ requestId }) => {
-              chatMessageSent(node.node.id);
+              reloadNode(node.node.id);
               windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId: node.node.id });
             }}
           />
@@ -465,8 +552,12 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           nodeId={node.node.id}
           nodeNumber={node.node.number}
           nodeTitle={node.node.title}
-          onSent={() => chatMessageSent(node.node.id)}
-          onSuggested={() => suggestionsRequested(node.node.id)}
+          onOwnRequestSubmitting={onOwnRequestSubmitting}
+          onSent={() => reloadNode(node.node.id)}
+          onSuggested={() => reloadNode(node.node.id)}
+          suggestionCount={suggestionCount}
+          suggestionsOpen={suggestionsShown}
+          onShowSuggestions={() => setSuggestionsOpen(true)}
           readOnly={readOnly !== null}
           banners={
             <>
@@ -511,9 +602,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
         }
         chat={chatColumn}
         progress={progress === null ? null : messages["UI-003.progressCount"](progress.fixed, progress.total)}
-        resultStatus={node === null || editingResult ? null : (node.result?.status ?? "open")}
+        resultStatus={node === null ? null : (node.result?.status ?? "open")}
         result={
-          node === null || editingResult
+          node === null
             ? null
             : (onCollapse) => (
                 <ResultSection
@@ -525,21 +616,59 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                   resultLock={node.resultLock}
                   backflow={node.backflow}
                   editResultRef={editResultRef}
-                  onEditResult={() => openResultEditor(node.result === null ? "empty" : "saved")}
-                  onReviewAiDraft={() => openResultEditor("ai_draft")}
-                  onDraftGone={() => {
-                    planViewStore.draftGone(planId, node.node.id);
-                    reloadNode(node.node.id);
+                  hasEdit={editing !== null}
+                  onEditResult={() => openResultEditor("edit")}
+                  onReviewAiDraft={() => openResultEditor("review_ai_draft")}
+                  onContinueEditing={() => planViewStore.openResultDialog(planId, node.node.id, "edit")}
+                  onDiscarded={endResultEdit}
+                  onDiscardFailed={(failure) => {
+                    const nodeId = node.node.id;
+                    if (failure.kind === "node-gone") {
+                      nodeGone(nodeId);
+                      return;
+                    }
+                    planViewStore.draftGone(planId, nodeId);
+                    reloadNode(nodeId);
                   }}
+                  onOpenLargeView={() => planViewStore.openResultDialog(planId, node.node.id, "read")}
+                  onCheckLock={() => checkResultLock(node.node.id)}
                   summaryFailure={summaryNodeDeleted ? null : shownSummaryFailure?.cause ?? null}
-                  onSummaryRequested={() => windowStore.setSummaryFailure(null)}
+                  onOwnRequestSubmitting={onOwnRequestSubmitting}
                   readOnly={readOnly}
                   onCollapse={onCollapse}
                   bannerStrip={bannerStrip}
+                  onStop={ownSummary === null ? null : () => stopAiRequest(ownSummary)}
                 />
               )
         }
       />
+      {node !== null && resultDialogMode !== null && (
+        <ResultEditor
+          key={`${node.node.id}/${editing?.aiDraftId ?? "saved"}`}
+          api={api}
+          planId={planId}
+          node={node.node}
+          mode={resultDialogMode}
+          saved={node.result}
+          backflow={node.backflow}
+          resultLock={node.resultLock}
+          aiDraft={node.aiDraft}
+          edit={editing}
+          summaryFailure={shownSummaryFailure}
+          onStop={ownSummary === null ? null : () => stopAiRequest(ownSummary)}
+          readOnly={readOnly}
+          onEdit={() => openResultEditor("edit")}
+          onCheckLock={() => checkResultLock(node.node.id)}
+          onOwnRequestSubmitting={onOwnRequestSubmitting}
+          onClose={closeResultEditor}
+          onDiscarded={endResultEdit}
+          onSaved={(saved) => {
+            planViewStore.resultSaved(planId, node.node.id, saved, editing?.aiDraftId ?? null);
+            endResultEdit();
+            showToast(messages[saved.result.status === "fixed" ? "UI-004.savedAsFixedPlan" : "UI-004.savedAsConcept"]);
+          }}
+        />
+      )}
       {nodeForm !== null && (
         <NodeFormDialog
           api={api}

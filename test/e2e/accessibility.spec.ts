@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { DEFAULT_SEED, UNREADABLE_SEED } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Proof of the selected WCAG 2.2 AA criteria of REQ-062 (task #162, TechSpec 2.16 and 5): every flow of Requirements
 // 5.2 driven only with the keyboard (2.1.1), with visible focus at every stop (2.4.7) in reading order (2.4.3), an axe
@@ -23,9 +23,12 @@ const test = ramifoldTest.extend({
   },
 });
 
-/** 1280 × 800 is the smallest supported window (REQ-067); 640 × 400 is the same window at 200 % zoom (REQ-062, 1.4.4). */
+/** 1280 × 800 at 100 % zoom is the smallest supported window (REQ-067); 1024 × 640, 853 × 533 and 640 × 400 are the
+ * same window at 125 %, 150 % and 200 % zoom (REQ-062, 1.4.4; TechSpec 2.19 "Layout-Stufen", 5). */
 const VIEWPORTS = [
   { width: 1280, height: 800 },
+  { width: 1024, height: 640 },
+  { width: 853, height: 533 },
   { width: 640, height: 400 },
 ];
 
@@ -104,8 +107,36 @@ async function openNodeMenuItem(page: Page, name: string) {
   await page.keyboard.press("Enter");
 }
 
-/** Moves the focus in the tree with the arrow keys to the row and opens it with Enter. */
+/** Below 1024 px (tier `narrow`, TechSpec 2.19) the tree starts closed and the result is a drawer. */
+const narrow = (page: Page) => page.viewportSize()!.width < 1024;
+/** From 1024 to below 1280 px (tier `medium`) the tree area starts collapsed to 52 px and there is no splitter. */
+const medium = (page: Page) => !narrow(page) && page.viewportSize()!.width < 1280;
+const showPlan = (page: Page) => button(page, /^Show plan, \d+ of \d+ fixed$/);
+const resultDrawer = (page: Page) => page.getByRole("dialog", { name: "Result", exact: true });
+
+/** Below 1024 px: opens the drawer of the result with "Result" in the node header. */
+async function openResultDrawer(page: Page) {
+  if (!narrow(page)) return;
+  await tabTo(page, button(page, /^Result, /), "Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(resultDrawer(page)).toBeVisible();
+}
+
+/** Below 1024 px: closes the drawer of the result with Esc if it is open. */
+async function closeResultDrawer(page: Page) {
+  if (!narrow(page) || !(await resultDrawer(page).isVisible())) return;
+  await page.keyboard.press("Escape");
+  await expect(resultDrawer(page)).toHaveCount(0);
+}
+
+/** Moves the focus in the tree with the arrow keys to the row and opens it with Enter; below 1024 px first opens the
+ * tree with "Show plan" if it is closed. */
 async function openWithKeyboard(page: Page, row: string, title: string, key: "ArrowDown" | "ArrowUp" = "ArrowDown") {
+  if (narrow(page) && (await showPlan(page).count()) > 0) {
+    await tabTo(page, showPlan(page), "Shift+Tab");
+    await page.keyboard.press("Enter");
+    await expect(tree(page)).toBeVisible();
+  }
   await tabTo(page, tree(page).getByRole("row"));
   for (let presses = 0; presses < 40 && !(await isFocused(treeRow(page, row))); presses++) {
     await page.keyboard.press(key);
@@ -122,7 +153,8 @@ async function checkView(page: Page, view: string) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${view}: horizontal overflow of the page`).toBeLessThanOrEqual(0);
   const { width } = page.viewportSize()!;
-  await test.info().attach(`${view}@${width}.png`, { body: await page.screenshot(), contentType: "image/png" });
+  const name = `${view}@${width}.png`;
+  await test.info().attach(name, { body: await page.screenshot({ path: test.info().outputPath(name) }), contentType: "image/png" });
 }
 
 for (const viewport of VIEWPORTS) {
@@ -227,7 +259,7 @@ for (const viewport of VIEWPORTS) {
         await tabTo(page, page.getByRole("link", { name: "Eigenes produktives RAG" }));
         await checkView(page, "UI-001.default");
         await page.keyboard.press("Enter");
-        await expect(tree(page)).toBeVisible();
+        await expect(narrow(page) ? showPlan(page) : tree(page)).toBeVisible();
         expect(await pointerEvents()).toEqual([]);
       });
     });
@@ -272,22 +304,26 @@ for (const viewport of VIEWPORTS) {
         await page.keyboard.press("Escape");
         await expect(button(page, "Show context")).toBeFocused();
 
-        // Flow 5: suggest sub-items; change a card and accept it, discard a card, Discard all with its question.
+        // Flow 5: suggest sub-items; change a card and add it, discard a card, Discard all with its question.
         await tabTo(page, button(page, "Suggest sub-items"), "Shift+Tab");
         await page.keyboard.press("Enter");
-        const suggestions = page.getByRole("region", { name: "Suggested sub-items" });
+        const suggestions = suggestionsDialog(page);
         const cards = suggestions.getByRole("group");
         const card = (n: number) => suggestions.getByRole("group", { name: `Suggestion ${n}`, exact: true });
         await expect(cards).toHaveCount(3);
         await checkView(page, "UI-005.default");
-        await tabTo(page, card(1).getByRole("textbox", { name: "Title (required)" }), "Shift+Tab");
+        await tabTo(page, card(1).getByRole("textbox", { name: "Title (required)" }));
         await page.keyboard.press("ControlOrMeta+a");
         await page.keyboard.type("Anforderungen klären");
         await checkView(page, "UI-005.default (card changed)");
-        await tabTo(page, button(card(1), "Accept"));
-        await page.keyboard.press("Enter");
-        await expect(treeRow(page, "1.4 Anforderungen klären, No result yet")).toBeVisible();
+        for (const n of [2, 3]) {
+          await tabTo(page, card(n).getByRole("checkbox"));
+          await page.keyboard.press("Space");
+        }
+        await checkView(page, "UI-005.default (part selected)");
+        await page.keyboard.press("ControlOrMeta+Enter");
         await expect(cards).toHaveCount(2);
+        await expect(card(1).getByRole("textbox", { name: "Title (required)" })).toBeFocused();
         await tabTo(page, button(card(1), "Discard"));
         await page.keyboard.press("Enter");
         await expect(cards).toHaveCount(1);
@@ -295,7 +331,7 @@ for (const viewport of VIEWPORTS) {
         await tabTo(page, card(1).getByRole("textbox", { name: "Objective" }));
         await page.keyboard.press("End");
         await page.keyboard.type(" Mit Testfällen.");
-        await tabTo(page, button(suggestions, "Discard all"), "Shift+Tab");
+        await tabTo(page, button(suggestions, "Discard all"));
         await page.keyboard.press("Enter");
         const question = page.getByRole("dialog", { name: "Discard all suggestions?" });
         await expect(button(question, "Keep")).toBeFocused();
@@ -305,21 +341,23 @@ for (const viewport of VIEWPORTS) {
         await expect(cards).toHaveCount(1);
         await expect(button(suggestions, "Discard all")).toBeFocused();
         await page.keyboard.press("Enter");
-        await tabTo(page, button(question, "Discard"));
+        await tabTo(page, button(question, "Discard all"));
         await page.keyboard.press("Enter");
         await expect(page.getByRole("status").filter({ hasText: "No suggestions left" })).toBeVisible();
         await expect(suggestions).toHaveCount(0);
+        await expect(treeRow(page, "1.4 Anforderungen klären, No result yet")).toBeVisible();
 
-        // Flow 5: suggest again and accept them all.
-        await tabTo(page, button(page, "Suggest sub-items"));
+        // Flow 5: suggest again and add them all.
+        await expect(button(page, "Suggest sub-items")).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(cards).toHaveCount(3);
-        await tabTo(page, button(suggestions, "Accept all"), "Shift+Tab");
+        await tabTo(page, button(suggestions, "Add selected (3)"));
         await page.keyboard.press("Enter");
         await expect(treeRow(page, "1.5 Clarify requirements, No result yet")).toBeVisible();
         await expect(treeRow(page, "1.7 Plan verification, No result yet")).toBeVisible();
 
         // Flow 6: write the result of 1 and save it as fixed plan.
+        await openResultDrawer(page);
         await tabTo(page, button(page, "Edit result"));
         await page.keyboard.press("Enter");
         await tabTo(page, page.getByRole("textbox", { name: "Result (Markdown)" }));
@@ -328,9 +366,11 @@ for (const viewport of VIEWPORTS) {
         await tabTo(page, button(page, "Save as fixed plan"));
         await page.keyboard.press("Enter");
         await expect(treeRow(page, "1 Datenquellen und Ingestion, Fixed plan")).toBeVisible();
+        await closeResultDrawer(page);
 
         // Flow 6: summarize 2 with the AI and save the draft as concept.
         await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
+        await openResultDrawer(page);
         await tabTo(page, button(page, "Summarize with AI"));
         await page.keyboard.press("Enter");
         await expect(page.getByText("AI draft, not saved yet")).toBeVisible();
@@ -339,6 +379,7 @@ for (const viewport of VIEWPORTS) {
         await page.keyboard.press("Enter");
         await expect(page.locator(".toast").filter({ hasText: "Saved as concept" })).toBeVisible();
         await expect(button(page, "Edit result")).toBeVisible();
+        await closeResultDrawer(page);
 
         // Flow 7: export.
         await tabTo(page, exportButton(page), "Shift+Tab");
@@ -351,27 +392,32 @@ for (const viewport of VIEWPORTS) {
       test("2.4.3: in UI-003 the focus follows the reading order of the design", async ({ page }) => {
         await openPlan(page);
         await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
-        // From the last stop "Summarize with AI" the focus wraps to the start of the page.
-        await tabTo(page, button(page, "Summarize with AI"));
+        // From the last stop the focus wraps to the start of the page: "Summarize with AI", below 1024 px "Send" (the
+        // result is a drawer behind "Result").
+        await tabTo(page, button(page, narrow(page) ? "Send" : "Summarize with AI"));
         await page.keyboard.press("Tab");
 
         const log = page.getByRole("log");
         // Order of screen.md UI-003 "Responsive und Barrierefreiheit" (Design 0.5): header, head of the tree area
-        // (Collapse plan; below 1024 px "Hide plan" instead), tree, node head (more, Add child, More actions), chat
-        // history with "Use in result" of each complete answer in reading order (TechSpec 2.17), message, Suggest sub-items, Show context, Send, head of the result column.
+        // (Collapse plan; below 1024 px "Hide plan" instead), tree, node head (more, below 1024 px Result, Add child,
+        // More actions), chat history with "Use in result" of each complete answer in reading order (TechSpec 2.17),
+        // message, Suggest sub-items, Show context, Send, splitter (from 1280 px, task #369), head of the result column.
         const expected: Locator[] = [
           page.getByRole("link", { name: "Projects" }),
           page.getByRole("banner").getByRole("link", { name: "Data notice" }),
           exportButton(page),
-          button(page, viewport.width < 1024 ? /^Hide plan, \d+ of \d+ fixed$/ : "Collapse plan"),
+          button(page, narrow(page) ? /^Hide plan, \d+ of \d+ fixed$/ : medium(page) ? /^Expand plan, \d+ of \d+ fixed$/ : "Collapse plan"),
           treeRow(page, "2 Retrieval, Concept"),
-          ...["more", "Add child", "More actions"].map((name) => button(page, name)),
+          button(page, "more"),
+          ...(narrow(page) ? [button(page, /^Result, /)] : []),
+          ...["Add child", "More actions"].map((name) => button(page, name)),
           log,
           log.locator(".markdown__scroll"),
           ...[0, 1].map((n) => log.getByRole("button", { name: "Use in result" }).nth(n)),
           message(page),
-          ...["Suggest sub-items", "Show context", "Send", "Edit result", "Collapse result"].map((name) => button(page, name)),
-          button(page, "Summarize with AI"),
+          ...["Suggest sub-items", "Show context", "Send"].map((name) => button(page, name)),
+          ...(page.viewportSize()!.width >= 1280 ? [page.getByRole("separator", { name: "Resize result" })] : []),
+          ...(narrow(page) ? [] : ["Edit result", "Open result in large view", "Collapse result", "Summarize with AI"].map((name) => button(page, name))),
         ];
         let previous = -1;
         for (const element of expected) {
@@ -384,24 +430,105 @@ for (const viewport of VIEWPORTS) {
         }
       });
 
-      test("1.4.4: at 200 % zoom the plan column is a collapsible area operable with the keyboard (DER-19-07)", async ({ page }) => {
+      test("1.4.4: at 150 % and 200 % zoom the plan column is a collapsible area operable with the keyboard, initially closed (DER-19-07, DER-370-02)", async ({ page }) => {
         test.skip(viewport.width >= 1024, "only below 1024 px");
         await openPlan(page);
-        const toggle = button(page, /^Hide plan, \d+ of \d+ fixed$/);
-        await tabTo(page, toggle);
-        await expect(toggle).toHaveAttribute("aria-expanded", "true");
-        await expect(tree(page)).toBeVisible();
-        await page.keyboard.press("Enter");
-        const show = button(page, /^Show plan, \d+ of \d+ fixed$/);
-        await expect(show).toBeFocused();
+        const show = showPlan(page);
+        await tabTo(page, show);
         await expect(show).toHaveAttribute("aria-expanded", "false");
         await expect(tree(page)).toBeHidden();
         await checkView(page, "UI-003.default (plan hidden)");
         await page.keyboard.press("Tab");
         await expect(button(page, "more")).toBeFocused();
         await page.keyboard.press("Shift+Tab");
-        await page.keyboard.press("Space");
+        await page.keyboard.press("Enter");
+        const hide = button(page, /^Hide plan, \d+ of \d+ fixed$/);
+        await expect(hide).toBeFocused();
+        await expect(hide).toHaveAttribute("aria-expanded", "true");
         await expect(tree(page)).toBeVisible();
+        await checkView(page, "UI-003.default (plan shown)");
+        await page.keyboard.press("Space");
+        await expect(tree(page)).toBeHidden();
+      });
+
+      test("REQ-062 (task #375): menus, UI-004, UI-010, splitter, drawer and tree area with the keyboard and without axe finding", async ({ page }) => {
+        test.setTimeout(120_000);
+        const pointerEvents = await recordPointerEvents(page);
+        if (viewport.width === 1280) {
+          // REQ-067: the smallest supported window is measured at 100 % zoom.
+          expect(await page.evaluate(() => ({ width: window.innerWidth, ratio: window.devicePixelRatio }))).toEqual({ width: 1280, ratio: 1 });
+        }
+        await openPlan(page);
+        await openWithKeyboard(page, "2 Retrieval, Concept", "2 Retrieval");
+
+        // ⋯ menu of the node header: opened with Enter, axe, Esc returns the focus.
+        await tabTo(page, button(page, "More actions"));
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
+        await checkView(page, "UI-003.more-menu");
+        await page.keyboard.press("Escape");
+        await expect(button(page, "More actions")).toBeFocused();
+
+        // "Use in result" at the latest answer (TechSpec 2.17): menu, "Append as section" opens UI-004 with the answer.
+        const log = page.getByRole("log");
+        const useInResult = log.getByRole("button", { name: "Use in result" }).last();
+        const chooseInMenu = async (name: string) => {
+          await tabTo(page, useInResult);
+          await page.keyboard.press("Enter");
+          const item = page.getByRole("menu", { name: "Use in result" }).getByRole("menuitem", { name: new RegExp(`^${name} `) });
+          for (let presses = 0; presses < 4 && !(await isFocused(item)); presses++) await page.keyboard.press("ArrowDown");
+          await expect(item).toBeFocused();
+          if (name === "Append as section") await checkView(page, "UI-003.use-in-result-menu");
+          await page.keyboard.press("Enter");
+        };
+        await chooseInMenu("Append as section");
+        const editor = page.getByRole("dialog", { name: "Edit result", exact: true });
+        await expect(editor.getByRole("textbox", { name: "Result (Markdown)" })).toBeVisible();
+        await checkView(page, "UI-004.edit (from the chat)");
+        // "Close" keeps the edit in this window ("Draft in this window").
+        await tabTo(page, button(editor, "Close").last());
+        await page.keyboard.press("Enter");
+        await expect(editor).toHaveCount(0);
+
+        // "Replace result" over the own edit asks with UI-010; the focus is on the safe choice, Esc returns it.
+        await chooseInMenu("Replace result");
+        const question = page.getByRole("alertdialog", { name: "Replace the unsaved changes?" });
+        await expect(button(question, "Keep my changes")).toBeFocused();
+        await checkView(page, "UI-010.adopt");
+        await page.keyboard.press("Escape");
+        await expect(question).toHaveCount(0);
+        await expect(useInResult).toBeFocused();
+
+        if (viewport.width >= 1280) {
+          // Splitter (REQ-077 with the keyboard): 320, 640 and 480 px.
+          const splitter = page.getByRole("separator", { name: "Resize result" });
+          await tabTo(page, splitter);
+          await page.keyboard.press("Home");
+          await expect(splitter).toHaveAttribute("aria-valuenow", "320");
+          await page.keyboard.press("End");
+          await expect(splitter).toHaveAttribute("aria-valuenow", "640");
+          for (const key of ["Shift+ArrowRight", "Shift+ArrowRight", "ArrowRight", "ArrowRight"]) await page.keyboard.press(key);
+          await expect(splitter).toHaveAttribute("aria-valuenow", "480");
+          await checkView(page, "UI-003.default (splitter 480)");
+        } else if (medium(page)) {
+          // Tier medium: no splitter; "Expand plan" shows the tree area in this window, "Collapse plan" closes it.
+          await expect(page.getByRole("separator")).toHaveCount(0);
+          await tabTo(page, button(page, /^Expand plan, \d+ of \d+ fixed$/), "Shift+Tab");
+          await page.keyboard.press("Enter");
+          await expect(button(page, "Collapse plan")).toBeFocused();
+          await checkView(page, "UI-003.default (plan expanded at 1024)");
+          await page.keyboard.press("Enter");
+          await expect(button(page, /^Expand plan, \d+ of \d+ fixed$/)).toBeFocused();
+        } else {
+          // Tier narrow: the result drawer opens with "Result", Esc closes it and returns the focus.
+          await openResultDrawer(page);
+          await expect(button(resultDrawer(page), "Continue editing")).toBeVisible();
+          await checkView(page, "UI-003.default (result drawer)");
+          await page.keyboard.press("Escape");
+          await expect(resultDrawer(page)).toHaveCount(0);
+          await expect(button(page, /^Result, /)).toBeFocused();
+        }
+        expect(await pointerEvents()).toEqual([]);
       });
     });
   });
@@ -464,7 +591,7 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
 
       await button(page, "Edit result").click();
       await expect(button(page, "Save as fixed plan").locator("[data-icon]")).toHaveAttribute("data-icon", "status-fixed");
-      await button(page, "Discard draft").click();
+      await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
 
       await exportButton(page).click();
       const msg010 = page.getByRole("status").filter({ hasText: "Exported to" });

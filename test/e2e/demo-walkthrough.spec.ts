@@ -51,9 +51,9 @@ test("demo plan: open, edit a node, chat with the simulated AI, save as concept,
   await expect(treeRow(page, "1 Datenquellen und Ingestion, No result yet")).toBeVisible();
   await expect(treeRow(page, "2 Retrieval, Concept")).toBeVisible();
   await expect(treeRow(page, "2.1 Chunking, Fixed plan")).toBeVisible();
-  // The long title of 2.3 is shortened in the 320 px tree column.
+  // The long title of 2.3 is shortened after two lines in the tree column (UIP-4-01).
   const longTitle = treeRow(page, `2.3 ${rag.longTitle}, No result yet`).locator(".tree-row__title");
-  expect(await longTitle.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  expect(await longTitle.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
 
   // Node 2: objective, backflow note of 2.1, chat with Markdown.
   await openNode(page, "2 Retrieval, Concept", "2 Retrieval");
