@@ -35,7 +35,9 @@ const props = {
   onOwnRequestSubmitting: noop,
 };
 const BANNER_TEXT = "AI request running in 2.2 Embedding-Modell. A summary is being created. The saved result stays untouched until it arrives.";
-const button = (html: string, name: string) => new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*${name}</button>`).exec(html)?.[0] ?? "";
+// By accessible name: aria-label of an icon button (Edit result, TechSpec 2.16), else the visible text.
+const button = (html: string, name: string) =>
+  (new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`).exec(html) ?? new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*${name}</button>`).exec(html))?.[0] ?? "";
 
 describe("ResultSection running indicator of a summary (DER-46-02)", () => {
   windowStore.aiRequestStarted({ requestId: REQUEST_ID, planId: PLAN_ID, nodeId: NODE.id, nodeNumber: "2.2", nodeTitle: "Embedding-Modell", kind: "summarize" });
