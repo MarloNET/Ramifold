@@ -8,7 +8,7 @@ import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtu
 // "Use in result" at complete AI answers (task #343, story #342; TechSpec 2.17, 6 F-ADO-01 to -03, -08): the menu at the
 // answer, the result edit of this window in UI-004 with "Unsaved changes" and "Started from the message of 10:31",
 // nothing saved, no AI request, no UI-010, no data notice. AC-REQ-075-07 (append to an own edit) is checked by the
-// component test `use-in-result-action.test.tsx`.
+// component test `use-in-result-action.test.tsx` and in the browser by `replace-chat-answer.spec.ts` (task #346, with UI-010).
 // Not available (task #348, story #347; F-ADO-07, F-ADO-09; UI-003 permission, summarizing, read-only, server-down, deleted
 // node): `aria-disabled` with the reason, nothing sent; a stale window learns it from the answer of the server.
 

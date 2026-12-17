@@ -69,6 +69,7 @@ const MESSAGE_SAMPLES: { [K in FunctionKey]: Parameters<Messages[K]>[] } = {
   "UI-007.fixedPlanCount": counts,
   "UI-008.title": nodeRef,
   "UI-010.text": nodeRef,
+  "UI-010.adoptText": nodeRef,
   "UI-011.title": [[SLOT]],
 };
 

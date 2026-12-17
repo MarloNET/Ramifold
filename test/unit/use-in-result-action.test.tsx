@@ -9,9 +9,10 @@ import { createPlanViewStore, planViewStore } from "../../src/web/state/plan-vie
 import type { AdoptableAnswer } from "../../src/web/state/result-adoption";
 import { createWindowStore, windowStore } from "../../src/web/state/window-store";
 
-// UseInResultAction (TechSpec 2.17; DER-342-01, DER-342-02; AC-REQ-075-01, -03, -04, -06, -07) as component test (TechSpec
-// 6, N-34): the rendered button and where it stands, and the decision of the flow with a fake ApiClient. Opening the menu,
-// Esc, the tab order and the focus are checked in E2E (test/e2e/use-in-result.spec.ts).
+// UseInResultAction (TechSpec 2.17; DER-342-01, DER-342-02; AC-REQ-075-01, -03, -04, -06 to -11, AC-REQ-073-11, DER-345-02,
+// DER-345-03) as component test (TechSpec 6, N-34): the rendered button and where it stands, and the decision of the flow
+// with a fake ApiClient and a fake answer to UI-010. Opening the menu and the dialog, Esc, the tab order and the focus are
+// checked in E2E (test/e2e/use-in-result.spec.ts, test/e2e/replace-chat-answer.spec.ts).
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P1";
 const NODE_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1N2";
@@ -86,7 +87,11 @@ describe("ChatMessageView with Use in result (DER-342-01, AC-REQ-075-06)", () =>
 
 describe("adoptAnswer (TechSpec 2.17 Ablauf steps 1, 2 and 5)", () => {
   const key = resultEditKey(PLAN_ID, NODE_ID);
-  const setup = (existing: ResultEdit | null = null, answerOf: (...args: unknown[]) => Promise<unknown> = () => Promise.resolve({ resultLock: "mine" })) => {
+  const setup = (
+    existing: ResultEdit | null = null,
+    answerOf: (...args: unknown[]) => Promise<unknown> = () => Promise.resolve({ resultLock: "mine" }),
+    answers: boolean[] = [],
+  ) => {
     const inputStore = createInputStore(null);
     if (existing !== null) inputStore.set(key, JSON.stringify(existing));
     const post = vi.fn(answerOf);
@@ -97,7 +102,12 @@ describe("adoptAnswer (TechSpec 2.17 Ablauf steps 1, 2 and 5)", () => {
     views.startLoading(PLAN_ID);
     views.select(NODE_ID);
     views.setNode(PLAN_ID, detail());
-    return { inputStore, post, get, planViewStore: { ...views, openResultDialog }, windowStore: createWindowStore(), api: { get, post } as unknown as ApiClient, edit: () => JSON.parse(inputStore.get(key)) as ResultEdit };
+    // UI-010: each question takes the next answer of the planner; a question without one fails the test.
+    const confirm = vi.fn(() => {
+      const next = answers.shift();
+      return next === undefined ? Promise.reject(new Error("no question expected")) : Promise.resolve(next);
+    });
+    return { inputStore, post, get, confirm, planViewStore: { ...views, openResultDialog }, windowStore: createWindowStore(), api: { get, post } as unknown as ApiClient, edit: () => JSON.parse(inputStore.get(key)) as ResultEdit };
   };
   const origin = { messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", at: AT_1031 };
 
@@ -161,20 +171,150 @@ describe("adoptAnswer (TechSpec 2.17 Ablauf steps 1, 2 and 5)", () => {
     expect(deps.edit().text).toBe(ANSWER_TEXT);
   });
 
-  it("Replace result over a changed own edit changes nothing (UI-010 follows with task #346)", async () => {
-    const own: ResultEdit = { text: "Eigene Bearbeitung", basis: "saved", aiDraftId: null, originalText: SAVED!.content };
-    const deps = setup(own);
+  it("AC-REQ-075-08: Replace result over a changed own edit asks with UI-010 without a further request; Keep my changes changes nothing", async () => {
+    const own: ResultEdit = { text: "## Auswahl\nbge-m3 oder e5-large", basis: "saved", aiDraftId: null, originalText: SAVED!.content };
+    const deps = setup(own, undefined, [false]);
     expect(await adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), "replace")).toBe(false);
+    expect(deps.confirm).toHaveBeenCalledTimes(1);
+    expect(deps.post).toHaveBeenCalledTimes(1);
     expect(deps.edit()).toEqual(own);
     expect(deps.planViewStore.openResultDialog).not.toHaveBeenCalled();
   });
 
-  it("a rejection of the server changes nothing in the inputStore and opens nothing", async () => {
-    const rejected = () => Promise.reject(new ApiError(409, { error: { code: "replace_confirmation_required", details: { aiDraftId: "D1" } } }));
-    const deps = setup(null, rejected);
-    expect(await adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), "append")).toBe(false);
+  it("AC-REQ-075-09: Replace result over a changed own edit confirmed: exactly the answer, basis and original of the edit stay", async () => {
+    const own: ResultEdit = { text: "## Auswahl\nbge-m3 oder e5-large", basis: "saved", aiDraftId: null, originalText: SAVED!.content };
+    const deps = setup(own, undefined, [true]);
+    expect(await adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), "replace")).toBe(true);
+    expect(deps.post).toHaveBeenCalledTimes(1);
+    expect(deps.edit()).toEqual({ ...own, text: ANSWER_TEXT, adoptedFrom: origin, appendedFirstLine: null });
+    expect(deps.get).not.toHaveBeenCalled();
+  });
+
+  it("Append as section to a changed own edit does not ask (AC-REQ-075-07)", async () => {
+    const own: ResultEdit = { text: "Eigene Bearbeitung", basis: "saved", aiDraftId: null, originalText: SAVED!.content };
+    const deps = setup(own);
+    expect(await adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), "append")).toBe(true);
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("adoptAnswer with an AI draft (TechSpec 2.17 Ablauf step 3; AC-REQ-075-10, -11, AC-REQ-073-11, DER-345-02, DER-345-03)", () => {
+  const key = resultEditKey(PLAN_ID, NODE_ID);
+  const apiError = (status: number, code: string, details: Record<string, unknown> = {}) => new ApiError(status, { error: { code, details } } as ConstructorParameters<typeof ApiError>[1]);
+  const confirmationRequired = (aiDraftId: string) => apiError(409, "replace_confirmation_required", { aiDraftId });
+  /** The server answers the lock requests in this order; the reload of the node answers with `reloaded`. */
+  const setup = (lockAnswers: unknown[], answers: boolean[], existing: ResultEdit | null = null) => {
+    const inputStore = createInputStore(null);
+    if (existing !== null) inputStore.set(key, JSON.stringify(existing));
+    const post = vi.fn((..._args: unknown[]) => {
+      const next = lockAnswers.shift();
+      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+    });
+    const reloaded = detail({ aiDraft: null });
+    const get = vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve(reloaded));
+    const views = createPlanViewStore();
+    views.startLoading(PLAN_ID);
+    views.select(NODE_ID);
+    views.setNode(PLAN_ID, detail({ aiDraft: { draftId: "D1", content: "## Auswahl\nbge-m3, selbst gehostet", createdAt: "2026-12-14T09:00:00.000Z" } } as Partial<NodeDetailDto>));
+    const confirm = vi.fn(() => {
+      const next = answers.shift();
+      return next === undefined ? Promise.reject(new Error("no question expected")) : Promise.resolve(next);
+    });
+    const deps = { api: { get, post } as unknown as ApiClient, inputStore, planViewStore: views, windowStore: createWindowStore(), confirm };
+    return { ...deps, get, views, bodies: () => post.mock.calls.map((call) => call[2]) };
+  };
+  const adopt = (deps: ReturnType<typeof setup>, mode: "append" | "replace" = "append") =>
+    adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), mode);
+
+  it("AC-REQ-075-10: 409 replace_confirmation_required asks; Keep my changes sends nothing more, takes no lock and creates no edit", async () => {
+    const deps = setup([confirmationRequired("D1")], [false]);
+    expect(await adopt(deps)).toBe(false);
+    expect(deps.bodies()).toEqual([{ purpose: "adopt", discardAiDraftId: null }]);
     expect(deps.inputStore.get(key)).toBe("");
-    expect(deps.planViewStore.openResultDialog).not.toHaveBeenCalled();
+    expect(deps.views.getState().resultDialog).toBeNull();
+    expect(deps.get).not.toHaveBeenCalled();
+  });
+
+  it("AC-REQ-075-11, DER-345-03: confirmed: discards exactly D1, start text is the saved result, node loaded anew", async () => {
+    const deps = setup([confirmationRequired("D1"), { resultLock: "mine" }], [true]);
+    expect(await adopt(deps)).toBe(true);
+    expect(deps.bodies()).toEqual([{ purpose: "adopt", discardAiDraftId: null }, { purpose: "adopt", discardAiDraftId: "D1" }]);
+    expect(JSON.parse(deps.inputStore.get(key))).toEqual({
+      text: "## Auswahl\nbge-m3 als Kandidat\n\n" + ANSWER_TEXT,
+      basis: "saved",
+      aiDraftId: null,
+      originalText: SAVED!.content,
+      adoptedFrom: { messageId: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", at: AT_1031 },
+      appendedFirstLine: "## Kosten",
+    });
+    expect(deps.views.getState().resultDialog).toEqual({ nodeId: NODE_ID, mode: "edit" });
+    expect(deps.get).toHaveBeenCalledExactlyOnceWith(`/api/plans/${PLAN_ID}/nodes/${NODE_ID}`, expect.anything());
+    expect(deps.views.getState().node!.aiDraft).toBeNull();
+  });
+
+  it("AC-REQ-073-11: an edit started from the AI draft is not the start text; the new entry has no AI draft id", async () => {
+    const fromDraft: ResultEdit = { text: "Hybrid-Suche mit BM25 als Fallback", basis: "ai_draft", aiDraftId: "D1", originalText: "Hybrid-Suche mit BM25" };
+    const deps = setup([confirmationRequired("D1"), { resultLock: "mine" }], [true], fromDraft);
+    expect(await adopt(deps)).toBe(true);
+    expect(JSON.parse(deps.inputStore.get(key))).toMatchObject({ text: "## Auswahl\nbge-m3 als Kandidat\n\n" + ANSWER_TEXT, basis: "saved", aiDraftId: null, originalText: SAVED!.content });
+  });
+
+  it("an own edit besides the AI draft is not the start text either (REQ-075 rule 2: AI draft discarded)", async () => {
+    const own: ResultEdit = { text: "Eigene Bearbeitung", basis: "saved", aiDraftId: null, originalText: SAVED!.content };
+    const deps = setup([confirmationRequired("D1"), { resultLock: "mine" }], [true], own);
+    expect(await adopt(deps)).toBe(true);
+    expect(JSON.parse(deps.inputStore.get(key)).text).toBe("## Auswahl\nbge-m3 als Kandidat\n\n" + ANSWER_TEXT);
+  });
+
+  it("Replace result with an AI draft asks once (no second question for the own edit) and gives exactly the answer", async () => {
+    const own: ResultEdit = { text: "Eigene Bearbeitung", basis: "saved", aiDraftId: null, originalText: SAVED!.content };
+    const deps = setup([confirmationRequired("D1"), { resultLock: "mine" }], [true], own);
+    expect(await adopt(deps, "replace")).toBe(true);
+    expect(deps.confirm).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(deps.inputStore.get(key)).text).toBe(ANSWER_TEXT);
+  });
+
+  it("DER-345-02: the AI draft changed: asks again with the new id; nothing adopted until confirmed", async () => {
+    const deps = setup([confirmationRequired("D1"), confirmationRequired("D2"), { resultLock: "mine" }], [true, true]);
+    expect(await adopt(deps)).toBe(true);
+    expect(deps.confirm).toHaveBeenCalledTimes(2);
+    expect(deps.bodies()).toEqual([
+      { purpose: "adopt", discardAiDraftId: null },
+      { purpose: "adopt", discardAiDraftId: "D1" },
+      { purpose: "adopt", discardAiDraftId: "D2" },
+    ]);
+  });
+
+  it("DER-345-02: the AI draft changed and the planner keeps: nothing adopted", async () => {
+    const deps = setup([confirmationRequired("D1"), confirmationRequired("D2")], [true, false]);
+    expect(await adopt(deps)).toBe(false);
+    expect(deps.inputStore.get(key)).toBe("");
+    expect(deps.get).not.toHaveBeenCalled();
+  });
+
+  it("DER-345-02: 409 ai_draft_gone: MSG-017 for the node, node loaded anew, nothing adopted", async () => {
+    const deps = setup([confirmationRequired("D1"), apiError(409, "ai_draft_gone")], [true]);
+    expect(await adopt(deps)).toBe(false);
+    expect(deps.views.getState().draftGoneNodeId).toBe(NODE_ID);
+    expect(deps.get).toHaveBeenCalledTimes(1);
+    expect(deps.inputStore.get(key)).toBe("");
+    expect(deps.views.getState().resultDialog).toBeNull();
+  });
+
+  it("DER-345-02: any other answer after the confirmation is handled like step 4 (MSG-004, MSG-003, MSG-002)", async () => {
+    const gone = setup([confirmationRequired("D1"), apiError(404, "node_not_found")], [true]);
+    expect(await adopt(gone)).toBe(false);
+    expect(gone.views.getState().goneNodeId).toBe(NODE_ID);
+    const running = setup([confirmationRequired("D1"), apiError(409, "result_locked", { reason: "summary_running" })], [true]);
+    expect(await adopt(running)).toBe(false);
+    expect(running.views.getState().aiRequestRejection?.rejection).toEqual({ variant: "request", nodeNumber: "2.2", nodeTitle: "Embedding-Modell" });
+    const failed = setup([confirmationRequired("D1"), apiError(500, "internal_error")], [true]);
+    expect(await adopt(failed)).toBe(false);
+    expect(failed.windowStore.getState().saveFailure).toEqual({ planId: PLAN_ID, nodeId: NODE_ID, cause: "unknown" });
+    for (const deps of [gone, running, failed]) {
+      expect(deps.inputStore.get(key)).toBe("");
+      expect(deps.views.getState().draftGoneNodeId).toBeNull();
+    }
   });
 });
 
@@ -191,7 +331,8 @@ describe("adoptAnswer rejected by the server (TechSpec 2.17 Ablauf step 4, AC-RE
     const window = createWindowStore();
     const post = vi.fn(() => Promise.reject(error));
     const get = vi.fn(reloaded);
-    const deps = { api: { get, post } as unknown as ApiClient, inputStore, planViewStore: views, windowStore: window };
+    const confirm = vi.fn(() => Promise.reject(new Error("no question expected")));
+    const deps = { api: { get, post } as unknown as ApiClient, inputStore, planViewStore: views, windowStore: window, confirm };
     expect(await adoptAnswer(deps, { planId: PLAN_ID, nodeId: NODE_ID, saved: SAVED }, answer(), "append")).toBe(false);
     // In every case: one request, the result edit unchanged, UI-004 closed.
     expect(post).toHaveBeenCalledTimes(1);
