@@ -29,6 +29,10 @@ export async function createTempProject(options: { git?: boolean; scenario?: key
     await git("config", "user.email", "test@example.invalid");
     await git("config", "user.name", "Ramifold Test");
     await git("config", "commit.gpgsign", "false");
+    // No automatic maintenance after commits: it runs detached and writes into .git (objects/maintenance.lock,
+    // packs) while tests take checksums of the folder (#496). maintenance.auto for Git >= 2.29, gc.auto before.
+    await git("config", "maintenance.auto", "false");
+    await git("config", "gc.auto", "0");
   }
   if (options.scenario !== undefined) await SEED_SCENARIOS[options.scenario]!(dir);
   // RAMIFOLD_TEST_KEEP_PROJECTS: the folders stay for the scan of the Ramifold areas after the run (test/nfr/no-credentials.sh).
