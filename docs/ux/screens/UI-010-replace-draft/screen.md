@@ -6,7 +6,7 @@
 - Anforderungen: REQ-073 (Regeln 2, 4, 5), REQ-041, REQ-075 (Regeln 2, 4); AC-REQ-073-*, AC-REQ-075-07 bis -11
 - Rollen: Planer
 - Gerät(e): Desktop ab 1280 px
-- Stand: **Entwurf zur Änderung MAR-2096**: Dialog Größe S (480 px), Buttons rechts, die sichere Wahl „Keep my draft“ links neben dem Primärbutton (Initialfokus auf der sicheren Wahl). Neue Variante „Replace with the chat answer?“ (REQ-075, Requirements v0.5, freigegeben), siehe Abschnitt „Variante“.
+- Stand: **Design 0.5 (Änderung MAR-2096), freigegeben mit Gate „Wie“ MAR-2115**: Dialog Größe S (480 px), Buttons rechts, die sichere Wahl „Keep my draft“ links neben dem Primärbutton (Initialfokus auf der sicheren Wahl). Neue Variante „Replace with the chat answer?“ (REQ-075, Requirements v0.5, freigegeben), siehe Abschnitt „Variante“.
 - Artefakte: Zusammenfassung: `default.png` (Stand v0.4.8, wird mit der Freigabe des Redesigns neu gerendert; Quelle `default.html`, Viewport 1366 px, gerendert 2026-11-24); Variante „Use in result“: `../../redesign/UI-010-replace-with-chat-answer.png` (Quelle `.html`, Viewport 1440 px, Entwurf 0.5)
 
 ## Variante „Replace with the chat answer?“ (Entwurf 0.5, REQ-075 freigegeben mit Requirements v0.5)
