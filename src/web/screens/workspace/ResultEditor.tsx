@@ -68,7 +68,9 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // of the browser, wherever the focus is (listener on `document`). "Save as fixed plan" saves the same way with status
 // `fixed`, without a confirmation dialog (A-UX-02).
 // An edit from an AI draft (REQ-073) saves with `basis: "ai_draft"` and the `aiDraftId` (the server removes the draft).
-// A failed save or "Discard draft" (DiscardDraftAction) keeps the dialog open with the text; again is the retry.
+// A failed save or "Discard draft" (DiscardDraftAction) keeps the dialog open with the text; again is the retry. While
+// "Discard draft" waits for the server, the field is only readable and the buttons are disabled; "Close", "x" and Esc do
+// nothing, so text typed meanwhile is never lost and a failure always shows in the dialog (bug #437, rule of CR-441-01).
 // `409 ai_draft_gone` from "Discard draft" is UI-004 `permission (Entwurf verworfen)` (AL-18): MSG-017 (with "Dismiss"),
 // the text stays in the field to copy, saving and discarding are disabled, and closing ends the edit.
 // read-only (TechSpec 2.12), server-down (2.2) and disabled (a summary of the node runs, `summaryRunningIn`, 2.10): the
@@ -318,9 +320,13 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
   const [saving, setSaving] = useState(false);
   // Guards against a second save before the state update renders (double click, Ctrl+S held).
   const savingRef = useRef(false);
+  // "Discard draft" waits for the server: like saving, nothing typed meanwhile can be lost and closing waits (bug #437).
+  const [discarding, setDiscarding] = useState(false);
+  const discardingRef = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const previewLabelId = useId();
-  const disabled = saving || locked;
+  const busy = saving || discarding;
+  const disabled = busy || locked;
 
   useEffect(() => {
     const timer = setTimeout(() => setPreview(text), PREVIEW_DELAY_MS);
@@ -337,7 +343,7 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
   };
 
   const save = async (status: ResultDto["status"]) => {
-    if (savingRef.current || locked) return;
+    if (savingRef.current || discardingRef.current || locked) return;
     if (!nonEmptyTextRule(text).valid) {
       showRequired();
       return;
@@ -387,8 +393,8 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Not while saving: a failure must show in the dialog, and a late success must not end an edit opened again.
-  const close = () => !savingRef.current && onClose(draftGone !== null);
+  // Not while saving or discarding: a failure must show in the dialog, and a late success must not end an edit opened again.
+  const close = () => !savingRef.current && !discardingRef.current && onClose(draftGone !== null);
   const mark =
     basis === "ai_draft" ? messages["UI-004.aiDraft"] : basis === "empty" && adoptedFrom === null ? messages["UI-004.newResult"] : messages["UI-004.unsavedChanges"];
 
@@ -465,19 +471,23 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
       footer={
         <>
           {/* Plain buttons like in UI-006: disabled with `aria-disabled`, so they stay focusable. */}
-          {summarizeAction(saving || summaryRunning)}
+          {summarizeAction(busy || summaryRunning)}
           <DiscardDraftAction
             api={api}
             planId={planId}
             node={node}
             saved={saved}
             readOnly={readOnly}
-            disabled={saving || summaryRunning || draftGone !== null}
+            disabled={busy || summaryRunning || draftGone !== null}
             onDiscarded={onDiscarded}
             onFailed={discardFailed}
+            onPending={(pending) => {
+              discardingRef.current = pending;
+              setDiscarding(pending);
+            }}
           />
           <span className="result-editor__spacer" />
-          <button type="button" className="button" aria-disabled={saving || undefined} onClick={close}>
+          <button type="button" className="button" aria-disabled={busy || undefined} onClick={close}>
             {messages["UI-004.close"]}
           </button>
           <button
