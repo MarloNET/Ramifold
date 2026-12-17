@@ -1,10 +1,9 @@
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
 
 // Collapsing and expanding subtrees in UI-003 (Story #21, task #77): arrow and ←/→, `aria-expanded`, "+n" in the row
 // and in its accessible name; the state lives only in the window (REQ-009). docs/ux/screens/UI-003-workspace/screen.md
@@ -60,12 +59,6 @@ async function rowNames(page: Page) {
   return tree(page)
     .getByRole("row")
     .evaluateAll((elements) => elements.map((e) => e.getAttribute("aria-label")));
-}
-
-async function expectNoAxeViolations(page: Page) {
-  // The h1 of UI-003 is the node header (NodeHeader), which comes with task #78.
-  const axe = await new AxeBuilder({ page }).disableRules(["page-has-heading-one"]).analyze();
-  expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
 }
 
 async function openPlan(page: Page) {

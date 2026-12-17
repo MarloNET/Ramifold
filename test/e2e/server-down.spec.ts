@@ -12,6 +12,7 @@ import { expect, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
 // a running answer shows "incomplete", and the window never reconnects, not even to a new Ramifold on the same port.
 // docs/ux/screens/UI-003-workspace/screen.md (server-down, "Zustand server-down in Dialogen"), UI-001 server-down,
 // UI-002, UI-004, UI-006; uiux-design.md MSG-013, A-UX-16; TechSpec 2.2. DER-65-01 to DER-65-04.
+// The 1 s budget until MSG-013 (DER-65-01) is measured only in test/perf/server-down.spec.ts (TechSpec 4.1, N-30).
 
 const test = ramifoldTest;
 // slow_60s: one answer part per second, so the answer still runs when Ramifold ends.
@@ -91,7 +92,7 @@ async function expectWindowBanner(page: Page) {
   expect(bannerBox.y + bannerBox.height).toBeLessThanOrEqual(headerBox.y);
 }
 
-test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disabled, inputs kept and copyable, running answer incomplete (DER-65-01 to DER-65-03)", async ({ page, context, project, ramifold }) => {
+test("UI-003.server-down: MSG-013, title 'Stopped – ', actions disabled, inputs kept and copyable, running answer incomplete (DER-65-01 to DER-65-03)", async ({ page, context, project, ramifold }) => {
   await seed(project.dir);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`/plans/${PLAN.planId}`);
@@ -109,7 +110,7 @@ test("UI-003.server-down: MSG-013 within 1 s, title 'Stopped – ', actions disa
   await message.fill("Keep this text");
 
   await ramifold.stop();
-  await expect(serverDownBanner(page)).toBeVisible({ timeout: 1_000 });
+  await expect(serverDownBanner(page)).toBeVisible();
   const requests = recordRequests(page);
 
   await expectWindowBanner(page);
@@ -170,7 +171,7 @@ test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confir
   await title.fill("Unsaved new title");
 
   await ramifold.stop();
-  await expect(dialog.getByRole("alert")).toHaveText(MSG_013, { timeout: 1_000 });
+  await expect(dialog.getByRole("alert")).toHaveText(MSG_013);
   const requests = recordRequests(page);
   await expect(dialog.getByRole("alert").locator("[data-icon]")).toHaveAttribute("data-icon", "error");
   await expect(button(dialog, "Save title")).toHaveAttribute("aria-disabled", "true");
@@ -216,7 +217,7 @@ test("UI-004.server-down: saving is disabled, the result text stays and can be s
   await field.fill("An unsaved result");
 
   await ramifold.stop();
-  await expect(serverDownBanner(page)).toBeVisible({ timeout: 1_000 });
+  await expect(serverDownBanner(page)).toBeVisible();
   const requests = recordRequests(page);
   await expectWindowBanner(page);
   const dialog = page.getByRole("dialog", { name: "Edit result" });
@@ -255,7 +256,7 @@ test("UI-001.server-down and UI-002.server-down: banner above the header, title 
   await title.fill("Not created yet");
 
   await ramifold.stop();
-  await expect(dialog.getByRole("alert")).toHaveText(MSG_013, { timeout: 1_000 });
+  await expect(dialog.getByRole("alert")).toHaveText(MSG_013);
   const requests = recordRequests(page);
   await expect(button(dialog, "Create project")).toHaveAttribute("aria-disabled", "true");
   await button(dialog, "Create project").click({ force: true });
@@ -286,7 +287,7 @@ test("F-02 restart: after a restart on the same port the window stays server-dow
   await expect(heading(page)).toHaveText(PLAN.title);
 
   await ramifold.stop();
-  await expect(serverDownBanner(page)).toBeVisible({ timeout: 1_000 });
+  await expect(serverDownBanner(page)).toBeVisible();
   const requests = recordRequests(page);
   const restarted = await startRamifold({ folder: project.dir, port: String(ramifold.port), env: { RAMIFOLD_FAKE_SCENARIO: "slow_60s" } });
   try {
