@@ -55,7 +55,7 @@ export function ModalDialog(props: {
   variant?: "dialog" | "panel";
   /** Buttons at the foot of the dialog, right-aligned. */
   footer: ReactNode;
-  /** Content between head and foot; a confirmation like "Discard the draft?" has none. */
+  /** Content between head and foot. */
   children?: ReactNode;
 }) {
   const { title, headDetails, headIcon, onClose, showClose = false, banner, describedBy, focusTitle = false, focusClose = false, variant = "dialog", size = "m", footer, children } = props;

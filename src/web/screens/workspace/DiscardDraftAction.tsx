@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { releaseResultLockResponseSchema, type NodeDetailDto } from "../../../shared/api-schemas";
 import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient, type SaveFailureCause } from "../../api/api-client";
@@ -12,8 +12,8 @@ import { resultEditOf } from "./SummarizeAction";
 
 // "Discard draft" (TechSpec v0.31 2.5 "Verwerfen", 4.3; Design UI-003, UI-004; REQ-073 rule 4, REQ-071 rule 4) in the
 // foot of UI-004 and in the hint "Draft in this window" of UI-003. Activating it reads the edit of this window from the
-// `inputStore` and asks "Discard the draft?" (alert dialog in the pattern of UI-007, "Keep editing" with the initial
-// focus, "Discard draft") exactly when `needsDiscardConfirmation(edit, saved)` holds; otherwise it discards at once.
+// `inputStore` and asks "Discard the draft?" (alert dialog in the pattern of UI-007, text of the mockup with number and
+// title of the node, "Keep editing" with the initial focus, "Discard draft") exactly when `needsDiscardConfirmation(edit, saved)` holds; otherwise it discards at once.
 // Discarding sends `DELETE …/result-lock {discardAiDraftId}` with the id of the AI draft the edit started from (else
 // null); on `200` the view is told (it closes UI-004) and the entry leaves the `inputStore`, so "Draft" goes. Saved
 // result and versions stay. On an error the entry stays and the view shows `discardFailureOf(error)`: MSG-017 for
@@ -34,7 +34,8 @@ export function discardFailureOf(error: unknown): DiscardFailure | null {
 export function DiscardDraftAction(props: {
   api: ApiClient;
   planId: string;
-  nodeId: string;
+  /** The node; number and title name it in the text of the question. */
+  node: { id: string; number: string | null; title: string };
   /** The saved result of the node, the reference of `needsDiscardConfirmation`. */
   saved: NodeDetailDto["result"];
   /** MSG-005 while the plan is read-only, null otherwise. */
@@ -46,7 +47,9 @@ export function DiscardDraftAction(props: {
   /** Before the attempt with null, after a failed one with its message. */
   onFailed: (failure: DiscardFailure | null) => void;
 }) {
-  const { api, planId, nodeId, saved, readOnly, disabled = false, onDiscarded, onFailed } = props;
+  const { api, planId, node, saved, readOnly, disabled = false, onDiscarded, onFailed } = props;
+  const nodeId = node.id;
+  const descriptionId = useId();
   const serverDown = useServerDown();
   const summaryRunning = useWindowState(
     (s) => s.aiRequest?.kind === "summarize" && s.aiRequest.planId === planId && s.aiRequest.nodeId === nodeId,
@@ -96,6 +99,7 @@ export function DiscardDraftAction(props: {
           title={messages["UI-004.discardTitle"]}
           size="s"
           headIcon={{ icon: "warning", tone: "error" }}
+          describedBy={descriptionId}
           onClose={() => setConfirm(false)}
           banner={readOnly === null ? undefined : <ReadOnlyBanner {...readOnly} />}
           footer={
@@ -108,7 +112,9 @@ export function DiscardDraftAction(props: {
               </Button>
             </>
           }
-        />
+        >
+          <p id={descriptionId}>{messages["UI-004.discardText"](node.number, node.title)}</p>
+        </ModalDialog>
       )}
     </>
   );

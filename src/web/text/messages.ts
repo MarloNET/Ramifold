@@ -219,6 +219,9 @@ export const messages = {
   "UI-004.savedAsConcept": "Saved as concept",
   "UI-004.savedAsFixedPlan": "Saved as fixed plan",
   "UI-004.discardTitle": "Discard the draft?",
+  // Text of the mockup UI-004-discard-draft-confirm.png (decision on inbox #419); without number for the root node.
+  "UI-004.discardText": (number: string | null, title: string) =>
+    `The unsaved changes to the result of ${number === null ? title : `${number} ${title}`} are lost. The saved result stays as it is.`,
   "UI-004.keepEditing": "Keep editing",
 
   "UI-005.title": (number: string | null, title: string) => `Suggested sub-items for ${number === null ? title : `${number} ${title}`}`,
