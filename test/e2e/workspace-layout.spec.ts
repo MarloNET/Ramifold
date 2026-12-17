@@ -569,3 +569,51 @@ for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }
     });
   });
 }
+
+// F-LAY-12 (TechSpec v0.35 N-36, 2.2, 2.19 "server-down"; screen.md UI-003 "Zustand server-down in Dialogen"; REQ-062):
+// the drawer is a dialog and shows MSG-013 in its own area while Ramifold is stopped; bug #444 (CR-413-02).
+const MSG_013_START = "Ramifold is no longer running.";
+test.describe("tier narrow at 853 × 533, server-down", () => {
+  test.use({ viewport: { width: 853, height: 533 } });
+  // The browser logs the end of the event stream when Ramifold ends.
+  test.use({ expectedConsoleErrors: [/ERR_INCOMPLETE_CHUNKED_ENCODING/] });
+
+  test("UI-003.server-down drawer, F-LAY-12: MSG-013 once in the drawer and above the header; x and Esc close it, Result opens it again with MSG-013", async ({
+    page,
+    ramifold,
+  }) => {
+    await page.goto(`/plans/${PLAN.planId}`);
+    await showPlan(page).click();
+    await treeRow(page, "2.2 Embedding-Modell, Concept").click();
+    await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
+    await resultButton(page).click();
+    const panel = drawer(page);
+    await expect(panel.getByText("Absatz 1:")).toBeVisible();
+    // Fonts must be complete before Ramifold ends (font race of the server-down tests).
+    await page.evaluate(() => document.fonts.ready);
+
+    await ramifold.stop();
+    const inDrawer = panel.getByRole("alert").filter({ hasText: MSG_013_START });
+    await expect(inDrawer).toHaveCount(1);
+    // Above the header too; React Aria hides it for assistive technology while the drawer is open.
+    await expect(page.locator(".server-down-banner .banner")).toHaveCount(1);
+    await expect(page.locator(".server-down-banner .banner")).toContainText(MSG_013_START);
+    // The first element, above the content of the column.
+    const bannerBottom = (await inDrawer.boundingBox())!;
+    expect(bannerBottom.y + bannerBottom.height).toBeLessThanOrEqual((await panel.getByRole("heading", { level: 2, name: "Result" }).boundingBox())!.y);
+    for (const name of ["Edit result", "Summarize with AI"]) {
+      await expect(panel.getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
+    }
+    await expectNoAxeViolations(page, "UI-003.server-down, drawer open");
+    await page.screenshot({ path: test.info().outputPath("UI-003.server-down-drawer@853.png") });
+
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(resultButton(page)).toBeFocused();
+    await resultButton(page).click();
+    await expect(panel.getByRole("alert").filter({ hasText: MSG_013_START })).toHaveCount(1);
+    await panel.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(resultButton(page)).toBeFocused();
+  });
+});
