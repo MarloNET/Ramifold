@@ -311,7 +311,8 @@ test.describe("UI-004.success: the focus returns to Use in result of the used an
     });
   }
 
-  test("at 1280 px with the result area collapsed", async ({ page }) => {
+  // Bug #440: the focus was on `body` because "Edit result" lies in the collapsed area.
+  test("at 1280 px with the result area collapsed: after Save as concept, Discard draft and Close", async ({ page }) => {
     await openPlan(page);
     await selectNode(page, "2.2 Embedding-Modell, Concept", "2.2 Embedding-Modell");
     await page.getByRole("button", { name: "Collapse result", exact: true }).click();
@@ -321,6 +322,12 @@ test.describe("UI-004.success: the focus returns to Use in result of the used an
     await adoptWithKeyboard(page, ANSWER_SHOWN);
     await discardDraft(page);
     await expectFocusOnUsedAnswer(page, ANSWER_SHOWN);
+    // "Close" in the foot keeps the edit; the focus still returns to the trigger.
+    await adoptWithKeyboard(page, ANSWER_SHOWN);
+    await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Close", exact: true }).last().focus();
+    await page.keyboard.press("Enter");
+    await expectFocusOnUsedAnswer(page, ANSWER_SHOWN);
+    await expect(page.getByRole("button", { name: "Expand result", exact: true })).toBeVisible();
   });
 });
 
