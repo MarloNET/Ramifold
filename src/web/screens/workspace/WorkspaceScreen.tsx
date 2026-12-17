@@ -416,9 +416,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   /**
    * UI-004 in edit mode (TechSpec 2.5 "Öffnen eines Knotens"): with an edit of this window at once, otherwise the window
    * takes the lock for the purpose first and the edit starts from the saved text or the AI draft. Rejects with the error
-   * of the lock, for the banner of the view.
+   * of the lock, for the banner of the view. `fromDialog`: "Edit" in read mode; UI-004 closed before the lock answer
+   * ("Close", "x", Esc) stays closed.
    */
-  const openResultEditor = async (purpose: "edit" | "review_ai_draft") => {
+  const openResultEditor = async (purpose: "edit" | "review_ai_draft", fromDialog = false) => {
     if (node === null) return;
     const nodeId = node.node.id;
     if (!inputStore.hasResultEdit(planId, nodeId)) {
@@ -438,7 +439,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       }
       // An edit that came meanwhile ("Use in result") stays.
       if (!inputStore.hasResultEdit(planId, nodeId)) {
-        if (!planViewStore.showsNode(planId, nodeId)) {
+        if (!planViewStore.showsNode(planId, nodeId) || (fromDialog && planViewStore.getState().resultDialog === null)) {
           releaseResultLock(nodeId);
           return;
         }
@@ -658,7 +659,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           summaryFailure={shownSummaryFailure}
           onStop={ownSummary === null ? null : () => stopAiRequest(ownSummary)}
           readOnly={readOnly}
-          onEdit={() => openResultEditor("edit")}
+          onEdit={() => openResultEditor("edit", true)}
           onCheckLock={() => checkResultLock(node.node.id)}
           onOwnRequestSubmitting={onOwnRequestSubmitting}
           onClose={closeResultEditor}
