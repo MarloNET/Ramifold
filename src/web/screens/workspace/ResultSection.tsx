@@ -19,6 +19,7 @@ import { findNewSectionLine } from "../../state/new-section-marker";
 import { planViewStore, usePlanViewState } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { DiscardDraftAction, type DiscardFailure } from "./DiscardDraftAction";
 import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 
 // Section "Result" of UI-003 (TechSpec 2.5 "Zustandsabbildung", 2.10): status pill with symbol and word, the actions
@@ -39,8 +40,11 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // replace_confirmation_required` opens UI-010 as well. A failed write of the summary request
 // (`500 save_failed`, an unexpected error) shows MSG-002 at the top of this section (TechSpec 2.0, 2.19); "Summarize with
 // AI" again is the retry, and the MSG-002 goes immediately before its `POST` (TechSpec 2.6).
-// With a result edit of this window (TechSpec 2.5, REQ-073) the notice "You have unsaved changes to this result." with
-// "Continue editing" stands instead of the AI draft notice; the text below stays the saved result. "Open result in large
+// With a result edit of this window (TechSpec 2.5 "Öffnen eines Knotens", REQ-073) the notice "Draft in this window"
+// (`Banner` `draft`, "You have unsaved changes to this result.") with "Continue editing" and "Discard draft"
+// (DiscardDraftAction) stands instead of the AI draft notice; the text below stays the saved result. After discarding,
+// the focus moves to "Edit result"; a failed discard keeps the edit and shows MSG-002 at the top of the section, MSG-017
+// or MSG-004 through the view (`onDiscardFailed`). "Open result in large
 // view" (`open-large`) opens UI-004 in read mode in every state, also without the lock, read-only and server-down.
 // Result lock between windows (TechSpec 2.5, REQ-071): "Edit result" and "Review AI draft" take the lock with
 // `POST …/result-lock` before UI-004 opens (WorkspaceScreen). While another window holds it (`resultLock` `other_window` when the node
@@ -93,6 +97,10 @@ export function ResultSection(props: {
   onReviewAiDraft: () => Promise<void>;
   /** Opens UI-004 with the edit of this window. */
   onContinueEditing: () => void;
+  /** "Discard draft" in the notice "Draft in this window" succeeded: the edit of this window ends. */
+  onDiscarded: () => void;
+  /** "Discard draft" failed because the AI draft was discarded elsewhere (MSG-017) or the node is gone (MSG-004). */
+  onDiscardFailed: (failure: Exclude<DiscardFailure, { kind: "save-failed" }>) => void;
   /** Opens UI-004 in read mode. */
   onOpenLargeView: () => void;
   /** Asks the server for the lock and updates the node detail. */
@@ -122,6 +130,8 @@ export function ResultSection(props: {
     onReviewAiDraft,
     hasEdit,
     onContinueEditing,
+    onDiscarded,
+    onDiscardFailed,
     onOpenLargeView,
     onCheckLock,
     onOwnRequestSubmitting,
@@ -203,6 +213,12 @@ export function ResultSection(props: {
     failed(error);
   };
 
+  /** A failed "Discard draft" in the notice; null clears MSG-002 before the attempt. */
+  const discardFailed = (failure: DiscardFailure | null) => {
+    setSaveFailure(failure?.kind === "save-failed" ? { nodeId: node.id, cause: failure.cause } : null);
+    if (failure !== null && failure.kind !== "save-failed") onDiscardFailed(failure);
+  };
+
   const lockedBanner = <ResultLockedBanner disabled={serverDown} onCheckAgain={() => void checkAgain()} />;
 
   return (
@@ -214,7 +230,7 @@ export function ResultSection(props: {
       {backflow.length > 0 && <Banner variant="info">{messages["UI-003.backflow"](backflow)}</Banner>}
       {/* One button for both notices: it stays the same element, so the focus returns to it when UI-004 closes. */}
       {(hasEdit || (aiDraft !== null && lock === "free")) && (
-        <Banner variant="info">
+        <Banner variant={hasEdit ? "draft" : "info"}>
           <div className="result-draft-notice">
             <span>{messages[hasEdit ? "UI-003.draftInThisWindow" : "UI-003.aiDraftNotice"]}</span>
             <button
@@ -225,6 +241,20 @@ export function ResultSection(props: {
             >
               {messages[hasEdit ? "UI-003.continueEditing" : "UI-003.reviewAiDraft"]}
             </button>
+            {hasEdit && (
+              <DiscardDraftAction
+                api={api}
+                planId={planId}
+                node={node}
+                saved={result}
+                readOnly={readOnly}
+                onDiscarded={() => {
+                  onDiscarded();
+                  editResultButton.current?.focus();
+                }}
+                onFailed={discardFailed}
+              />
+            )}
           </div>
         </Banner>
       )}

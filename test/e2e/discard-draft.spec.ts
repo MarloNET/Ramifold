@@ -73,7 +73,7 @@ const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name
 const editResult = (page: Page) => page.getByRole("button", { name: "Edit result" });
 const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
 const resultContent = (page: Page) => page.locator(".result-content");
-const discardDraft = (page: Page) => page.getByRole("button", { name: "Discard draft" });
+const discardDraft = (page: Page) => page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" });
 const question = (page: Page) => page.getByRole("alertdialog", { name: "Discard the draft?" });
 const draftNotice = (page: Page) => page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });
 const reviewAiDraft = (page: Page) => draftNotice(page).getByRole("button", { name: "Review AI draft" });
@@ -277,7 +277,7 @@ test.describe("with a failed Discard draft", () => {
     await expect(banner).toBeVisible();
     await expect(resultField(page)).toHaveValue(EDITED);
     for (const name of ["Discard draft", "Save as concept", "Save as fixed plan"]) {
-      await expect(page.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+      await expect(page.getByRole("dialog", { name: "Edit result" }).getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
     }
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-004.permission-draft-discarded");

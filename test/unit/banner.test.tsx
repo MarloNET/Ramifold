@@ -19,8 +19,8 @@ import { messages } from "../../src/web/text/messages";
 // TechSpec 2.16 "Banner" (Design v0.4.4, DL-04): the symbol depends only on the variant, success has none.
 
 describe("Banner", () => {
-  it("BANNER_ICON: error -> error, warn -> warning, info -> info, running -> ai-running, success -> null", () => {
-    expect(BANNER_ICON).toEqual({ error: "error", warn: "warning", info: "info", running: "ai-running", success: null });
+  it("BANNER_ICON: error -> error, warn -> warning, info -> info, running -> ai-running, draft -> draft, success -> null", () => {
+    expect(BANNER_ICON).toEqual({ error: "error", warn: "warning", info: "info", running: "ai-running", draft: "draft", success: null });
   });
 
   it("a success banner renders no element with data-icon", () => {
@@ -34,6 +34,7 @@ describe("Banner", () => {
     ["warn", "warning", "alert"],
     ["info", "info", "status"],
     ["running", "ai-running", "status"],
+    ["draft", "draft", "status"],
   ] as const)("a %s banner shows the symbol %s and has role %s", (variant, icon, role) => {
     const html = renderToStaticMarkup(<Banner variant={variant}>Text</Banner>);
     expect(html.match(/data-icon="([^"]+)"/g)).toEqual([`data-icon="${icon}"`]);

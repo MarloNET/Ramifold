@@ -395,7 +395,7 @@ for (const viewport of VIEWPORTS) {
         // Order of screen.md UI-003 "Responsive und Barrierefreiheit" (Design 0.5): header, head of the tree area
         // (Collapse plan; below 1024 px "Hide plan" instead), tree, node head (more, below 1024 px Result, Add child,
         // More actions), chat history with "Use in result" of each complete answer in reading order (TechSpec 2.17),
-        // message, Suggest sub-items, Show context, Send, head of the result column.
+        // message, Suggest sub-items, Show context, Send, splitter (from 1280 px, task #369), head of the result column.
         const expected: Locator[] = [
           page.getByRole("link", { name: "Projects" }),
           page.getByRole("banner").getByRole("link", { name: "Data notice" }),
@@ -410,6 +410,7 @@ for (const viewport of VIEWPORTS) {
           ...[0, 1].map((n) => log.getByRole("button", { name: "Use in result" }).nth(n)),
           message(page),
           ...["Suggest sub-items", "Show context", "Send"].map((name) => button(page, name)),
+          ...(page.viewportSize()!.width >= 1280 ? [page.getByRole("separator", { name: "Resize result" })] : []),
           ...(narrow(page) ? [] : ["Edit result", "Open result in large view", "Collapse result", "Summarize with AI"].map((name) => button(page, name))),
         ];
         let previous = -1;
@@ -504,7 +505,7 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
 
       await button(page, "Edit result").click();
       await expect(button(page, "Save as fixed plan").locator("[data-icon]")).toHaveAttribute("data-icon", "status-fixed");
-      await button(page, "Discard draft").click();
+      await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
 
       await exportButton(page).click();
       const msg010 = page.getByRole("status").filter({ hasText: "Exported to" });

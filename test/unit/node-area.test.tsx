@@ -91,7 +91,7 @@ const noRequest = () => Promise.resolve();
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R1P0";
 const NODE = { id: "01JDQ7Z8M3A6Y2W4X5V7T9R1N2", number: "2", title: "Retrieval" };
 /** Props for "Summarize with AI"; rendering never sends a request. */
-const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, aiDraft: null, resultLock: "free" as const, hasEdit: false, onEditResult: noRequest, onReviewAiDraft: noRequest, onContinueEditing: noEdit, onOpenLargeView: noEdit, onCheckLock: () => Promise.resolve("free" as const), onOwnRequestSubmitting: noEdit };
+const summary = { api: {} as ApiClient, planId: PLAN_ID, node: NODE, aiDraft: null, resultLock: "free" as const, hasEdit: false, onEditResult: noRequest, onReviewAiDraft: noRequest, onContinueEditing: noEdit, onDiscarded: noEdit, onDiscardFailed: noEdit, onOpenLargeView: noEdit, onCheckLock: () => Promise.resolve("free" as const), onOwnRequestSubmitting: noEdit };
 
 describe("ResultSection", () => {
   it("has the action Edit result with the symbol pencil in the head of the section, with and without a result", () => {
@@ -171,6 +171,16 @@ describe("ResultSection with the result lock (TechSpec 2.5, REQ-071)", () => {
     expect(html).not.toContain(messages["UI-003.reviewAiDraft"]);
     // Below it stays the saved result.
     expect(html).toContain("Embedding");
+  });
+
+  it("DER-350-03: the notice Draft in this window is the banner draft (file-pen, role status) with Continue editing and Discard draft", () => {
+    const html = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} hasEdit />);
+    expect(html).toMatch(/<div class="banner" data-variant="draft" role="status"><svg[^>]*data-icon="draft"/);
+    expect(html).toMatch(/Continue editing<\/button><button type="button" class="button button--danger-text"><svg[^>]*data-icon="discard"[\s\S]*Discard draft<\/button>/);
+    // Without an edit neither the draft banner nor Discard draft.
+    const without = renderToStaticMarkup(<ResultSection result={result} backflow={[]} {...summary} aiDraft={aiDraft} />);
+    expect(without).not.toContain('data-variant="draft"');
+    expect(without).not.toContain("Discard draft");
   });
 
   it.each(["free", "mine", "other_window", "summary_running"] as const)("DER-355-02: Open result in large view (open-large) is active with the lock %s", (resultLock) => {

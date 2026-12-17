@@ -8,14 +8,16 @@ import { STATUS_BADGE_ICON } from "../../components/StatusBadge";
 import { layoutSettingsStore } from "../../state/layout-settings-store";
 import { useLayoutTier } from "../../state/layout-tier";
 import { messages } from "../../text/messages";
+import { ResultSplitter } from "./ResultSplitter";
 import { STATUS_WORD } from "./tree-row-text";
 
 // Frame of UI-003 below the header and the banner strip (TechSpec 2.19 "Aufbau", "Layout-Stufen", "Eingeklappt",
 // "Höhe"), per layout tier (useLayoutTier):
 // - `wide` (from 1280 px): tree area 260 px (collapsed 52 px), chat column (the rest) and result area 400 px (collapsed
 //   44 px) side by side, after the layout settings read from the browser when the page loaded (layoutSettingsStore,
-//   TechSpec 2.19 "Layout-Einstellungen"; defaults 400 px, both expanded); changing and remembering them follows with
-//   task #369.
+//   TechSpec 2.19 "Layout-Einstellungen"; defaults 400 px, both expanded); the splitter (ResultSplitter) changes the
+//   width, collapsing and expanding are remembered there too (setPlanCollapsed, setResultCollapsed). The state of
+//   `wide` here and the store change together, so the remembered values apply again whenever the window is `wide`.
 // - `medium` (1024 to below 1280 px): tree area collapsed to 52 px, "Expand plan" shows it with 260 px; result area
 //   fixed 320 px (CSS) with "Collapse/Expand result"; no splitter.
 // - `narrow` (below 1024 px): one column; above the node header the bar "Show plan"/"Hide plan" with the counter next to
@@ -54,11 +56,17 @@ export function WorkspaceLayout(props: {
     wide: { planCollapsed: layoutSettingsStore.get().planCollapsed, resultCollapsed: layoutSettingsStore.get().resultCollapsed },
     medium: { planCollapsed: true, resultCollapsed: false },
   });
+  const [resultWidth, setResultWidth] = useState(() => layoutSettingsStore.get().resultWidth);
   const [planOpen, setPlanOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { planCollapsed, resultCollapsed } = narrow ? { planCollapsed: false, resultCollapsed: false } : folding[tier];
   const fold = (change: Partial<Folding>) => {
-    if (!narrow) setFolding((current) => ({ ...current, [tier]: { ...current[tier], ...change } }));
+    if (narrow) return;
+    setFolding((current) => ({ ...current, [tier]: { ...current[tier], ...change } }));
+    // Remembered only in `wide` (TechSpec 2.19, AL-20); in `medium` only state of this window.
+    if (tier !== "wide") return;
+    if (change.planCollapsed !== undefined) layoutSettingsStore.setPlanCollapsed(change.planCollapsed);
+    if (change.resultCollapsed !== undefined) layoutSettingsStore.setResultCollapsed(change.resultCollapsed);
   };
   const frameRef = useRef<HTMLDivElement>(null);
   // The pressed button goes with the change; the focus moves to its counterpart ("Expand result" / "Collapse result").
@@ -100,7 +108,7 @@ export function WorkspaceLayout(props: {
     <div
       ref={frameRef}
       className="workspace"
-      style={{ "--result-width-setting": `${layoutSettingsStore.get().resultWidth}px` } as CSSProperties}
+      style={{ "--result-width-setting": `${resultWidth}px` } as CSSProperties}
       data-plan-open={planOpen}
       data-plan-collapsed={planCollapsed}
       data-result-collapsed={resultCollapsed}
@@ -138,6 +146,7 @@ export function WorkspaceLayout(props: {
       </aside>
       <main className="workspace__main">
         <div className="workspace__chat">{chat(narrow && resultContent !== null ? () => setDrawerOpen(true) : undefined)}</div>
+        {tier === "wide" && !resultCollapsed && <ResultSplitter width={resultWidth} onResize={setResultWidth} />}
         <div className="workspace__result">
           {resultCollapsed && (
             <div className="workspace__result-strip">

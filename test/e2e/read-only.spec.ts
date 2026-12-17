@@ -181,7 +181,7 @@ test("AC-REQ-074-01, DER-63-05, UI-004 read-only: after git pull, Save as concep
   // MSG-005 in the dialog as well, because the banner of the window is behind it.
   await expectMsg005(page.getByRole("dialog", { name: "Edit result" }).getByRole("alert"), "2 Retrieval");
   for (const name of ["Save as concept", "Save as fixed plan", "Discard draft"]) {
-    await expect(button(page, name)).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
   }
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.read-only");
@@ -189,7 +189,7 @@ test("AC-REQ-074-01, DER-63-05, UI-004 read-only: after git pull, Save as concep
   // Neither the disabled buttons nor Ctrl+S send anything; the text stays.
   const writes = recordWrites(page);
   await button(page, "Save as fixed plan").click({ force: true });
-  await button(page, "Discard draft").click({ force: true });
+  await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click({ force: true });
   await field.press("ControlOrMeta+s");
   await expect(field).toHaveValue("Hybrid-Suche");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);

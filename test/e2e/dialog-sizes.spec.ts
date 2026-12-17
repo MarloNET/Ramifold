@@ -127,7 +127,7 @@ for (const viewport of [
       if (viewport.width < 1024) await page.getByRole("button", { name: /^Result, / }).click();
       await page.getByRole("button", { name: "Edit result", exact: true }).click();
       await page.getByRole("textbox", { name: "Result (Markdown)" }).fill("Verworfen");
-      await page.getByRole("button", { name: "Discard draft" }).click();
+      await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
       const discard = page.getByRole("alertdialog", { name: "Discard the draft?" });
       await expect(discard.getByRole("button", { name: "Keep editing" })).toBeFocused();
       await expectSize(page, "s");
