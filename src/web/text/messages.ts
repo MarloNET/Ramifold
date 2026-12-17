@@ -297,6 +297,12 @@ export const messages = {
     `${number === null ? title : `${number} ${title}`} has an unsaved draft. If you summarize again, the new AI draft replaces it as soon as it arrives. Until then your draft stays untouched.`,
   "UI-010.keepDraft": "Keep my draft",
   "UI-010.summarizeAndReplace": "Summarize and replace",
+  // Variant "Replace with the chat answer?" ("Use in result", TechSpec 2.17).
+  "UI-010.adoptTitle": "Replace the unsaved changes?",
+  "UI-010.adoptText": (number: string | null, title: string) =>
+    `${number === null ? title : `${number} ${title}`} has unsaved changes or an unsaved AI draft. If you continue, the chat answer replaces them in the editor. Nothing is saved yet.`,
+  "UI-010.adoptKeep": "Keep my changes",
+  "UI-010.adoptReplace": "Replace with chat answer",
 
   "UI-011.title":(title: string) => `${title} cannot be opened`,
   "UI-011.titleUntitled": "This project cannot be opened",

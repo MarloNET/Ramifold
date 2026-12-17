@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover, Tooltip, TooltipTrigger } from "react-aria-components";
 import { nodeDetailSchema, resultLockResponseSchema, type NodeDetailDto } from "../../../shared/api-schemas";
-import { isNodeNotFound, resultLockedReasonOf, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
+import { ApiError, isNodeNotFound, resultLockedReasonOf, saveFailureCauseOf, type ApiClient } from "../../api/api-client";
 import { Icon } from "../../components/Icon";
 import { TOOLTIP_DELAY_MS } from "../../components/IconButton";
 import { inputStore as windowInputs, needsDiscardConfirmation, resultEditKey, type InputStore, type ResultEdit } from "../../state/input-store";
@@ -10,6 +10,7 @@ import { planViewStore, usePlanViewState, type PlanViewStore } from "../../state
 import { adoptedResultText, adoptionStartText, type AdoptableAnswer } from "../../state/result-adoption";
 import { useServerDown, useWindowState, windowStore, type WindowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 
 // "Use in result" at a complete AI answer of UI-003 (TechSpec 2.17, REQ-075; screen.md UI-003 "Use in result"): menu
 // button (`corner-down-right`, React Aria `MenuTrigger`/`Menu`) with "Append as section" and "Replace result". It is
@@ -25,8 +26,11 @@ import { messages } from "../../text/messages";
 // beside the button and as tooltip. Activating it opens no menu and sends nothing; while a summary of this node runs it
 // shows MSG-003 above the input, the other reasons already have their banner. If the window did not know the reason yet,
 // the server rejects the request (step 4, `adoptionRejected`); the result edit stays unchanged.
-// Not yet here: UI-010 before "Replace result" over a changed own edit and after `409 replace_confirmation_required`
-// (task #346); until then they change nothing.
+// UI-010 in the variant "Replace with the chat answer?" (steps 2 and 3, REQ-075 rule 4): before "Replace result" over an own
+// edit that differs from the saved result (no further request), and after `409 replace_confirmation_required {aiDraftId}`
+// for both entries; "Replace with chat answer" then sends `discardAiDraftId`, the server discards exactly this AI draft in
+// all windows, and the start text is the saved result (REQ-075 rule 2, REQ-073 rule 5). "Keep my changes" and Esc change
+// nothing, take no lock and create no edit; the focus returns to the button (ModalDialog).
 
 export type AdoptionMode = "append" | "replace";
 
@@ -67,24 +71,42 @@ export function showSummaryRunning(views: Pick<PlanViewStore, "getState" | "aiRe
 type AdoptionDeps = {
   api: Pick<ApiClient, "get" | "post">;
   inputStore: Pick<InputStore, "get" | "set">;
-  planViewStore: Pick<PlanViewStore, "openResultDialog" | "getState" | "aiRequestRejected" | "nodeGone" | "setNode">;
+  planViewStore: Pick<PlanViewStore, "openResultDialog" | "getState" | "aiRequestRejected" | "nodeGone" | "setNode" | "draftGone">;
   windowStore: Pick<WindowStore, "setSaveFailure">;
+  /**
+   * Shows UI-010 in the variant `adopt` (or asks again while it is open) and resolves true for "Replace with chat answer",
+   * false for "Keep my changes" and Esc. The caller closes the dialog when `adoptAnswer` resolves.
+   */
+  confirm: () => Promise<boolean>;
 };
+
+/** The id of the AI draft of `409 replace_confirmation_required {aiDraftId}`; null for every other answer. */
+function confirmationDraftIdOf(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.body?.error.code !== "replace_confirmation_required") return null;
+  const aiDraftId = (error.body.error.details as { aiDraftId?: unknown } | undefined)?.aiDraftId;
+  return typeof aiDraftId === "string" ? aiDraftId : null;
+}
+
+/** `GET …/nodes/:nodeId` and `setNode`, so that notice and mark of a discarded AI draft go; a failure changes nothing. */
+async function reloadNode({ api, planViewStore }: AdoptionDeps, planId: string, nodeId: string) {
+  await api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
+    (detail) => planViewStore.setNode(planId, detail),
+    () => undefined,
+  );
+}
 
 /**
  * Step 4 of TechSpec 2.17 "Ablauf". `409 plan_read_only` (MSG-005) and a network error (server-down) are handled by the
  * ApiClient; an unexpected error shows MSG-002 in the chat column (TechSpec 2.0, K-02).
  */
-async function adoptionRejected({ api, planViewStore, windowStore }: AdoptionDeps, planId: string, nodeId: string, error: unknown) {
+async function adoptionRejected(deps: AdoptionDeps, planId: string, nodeId: string, error: unknown) {
+  const { planViewStore, windowStore } = deps;
   const reason = resultLockedReasonOf(error);
   if (reason === "summary_running") {
     showSummaryRunning(planViewStore, planId, nodeId);
   } else if (reason === "other_window") {
     // UI-003.permission with MSG-011 comes from the lock in the node detail.
-    await api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
-      (detail) => planViewStore.setNode(planId, detail),
-      () => undefined,
-    );
+    await reloadNode(deps, planId, nodeId);
   } else if (isNodeNotFound(error)) {
     planViewStore.nodeGone(planId, nodeId);
   } else {
@@ -94,8 +116,37 @@ async function adoptionRejected({ api, planViewStore, windowStore }: AdoptionDep
 }
 
 /**
- * Steps 1, 2 (case without question), 4 and 5 of TechSpec 2.17 "Ablauf": takes the lock with purpose `adopt`, then sets the
- * result edit of the node to the start text with the answer and opens UI-004. Resolves true if the edit was set.
+ * Step 3 of TechSpec 2.17 "Ablauf": asks with UI-010 and, after "Replace with chat answer", takes the lock and discards
+ * exactly the confirmed AI draft in one request. Asks again while the server names another AI draft. Resolves true once
+ * the AI draft is discarded; false after "Keep my changes", Esc or any other answer (nothing adopted).
+ */
+async function discardConfirmedAiDraft(deps: AdoptionDeps, planId: string, nodeId: string, aiDraftId: string): Promise<boolean> {
+  for (let asked = aiDraftId; ; ) {
+    if (!(await deps.confirm())) return false;
+    try {
+      await deps.api.post(`/api/plans/${planId}/nodes/${nodeId}/result-lock`, resultLockResponseSchema, { purpose: "adopt", discardAiDraftId: asked });
+      return true;
+    } catch (error) {
+      const changed = confirmationDraftIdOf(error);
+      if (changed !== null) {
+        asked = changed;
+        continue;
+      }
+      if (error instanceof ApiError && error.body?.error.code === "ai_draft_gone") {
+        deps.planViewStore.draftGone(planId, nodeId);
+        await reloadNode(deps, planId, nodeId);
+      } else {
+        await adoptionRejected(deps, planId, nodeId, error);
+      }
+      return false;
+    }
+  }
+}
+
+/**
+ * TechSpec 2.17 "Ablauf": takes the lock with purpose `adopt` (step 1), asks with UI-010 where something unsaved would be
+ * lost (steps 2 and 3), then sets the result edit of the node to the start text with the answer and opens UI-004 (step
+ * 5). Resolves true if the edit was set.
  */
 export async function adoptAnswer(
   deps: AdoptionDeps,
@@ -107,29 +158,37 @@ export async function adoptAnswer(
   // A new attempt replaces the banners of an earlier one.
   deps.planViewStore.aiRequestRejected(planId, nodeId, "composer", null);
   deps.windowStore.setSaveFailure(null);
+  let discarded = false;
   try {
     await deps.api.post(`/api/plans/${planId}/nodes/${nodeId}/result-lock`, resultLockResponseSchema, { purpose: "adopt", discardAiDraftId: null });
   } catch (error) {
-    // UI-010 after `409 replace_confirmation_required` follows with task #346.
-    await adoptionRejected(deps, planId, nodeId, error);
-    return false;
+    const aiDraftId = confirmationDraftIdOf(error);
+    if (aiDraftId === null) {
+      await adoptionRejected(deps, planId, nodeId, error);
+      return false;
+    }
+    if (!(await discardConfirmedAiDraft(deps, planId, nodeId, aiDraftId))) return false;
+    discarded = true;
   }
   const key = resultEditKey(planId, nodeId);
   const json = deps.inputStore.get(key);
   const edit = json === "" ? null : (JSON.parse(json) as ResultEdit);
-  // REQ-075 rule 4 b: replacing a changed own edit asks with UI-010 first (task #346); until then nothing is replaced.
-  if (mode === "replace" && edit !== null && needsDiscardConfirmation(edit, saved)) return false;
-  const text = adoptedResultText(adoptionStartText(edit, false, saved), answer.text, mode);
+  // REQ-075 rule 4 b: replacing a changed own edit asks with UI-010 first, without a further request.
+  if (!discarded && mode === "replace" && edit !== null && needsDiscardConfirmation(edit, saved) && !(await deps.confirm())) return false;
+  // REQ-075 rule 2: after a discarded AI draft the start text is the saved result.
+  const own = !discarded && edit !== null && edit.basis !== "ai_draft" ? edit : null;
+  const text = adoptedResultText(adoptionStartText(edit, discarded, saved), answer.text, mode);
   const origin = {
     adoptedFrom: { messageId: answer.id, at: answer.at },
     appendedFirstLine: mode === "append" ? firstContentLine(answer.text) : null,
   };
-  const next: ResultEdit =
-    edit !== null && edit.basis !== "ai_draft"
-      ? { ...edit, text, ...origin }
-      : { text, basis: saved === null ? "empty" : "saved", aiDraftId: null, originalText: saved?.content ?? "", ...origin };
+  const next: ResultEdit = own !== null
+    ? { ...own, text, ...origin }
+    : { text, basis: saved === null ? "empty" : "saved", aiDraftId: null, originalText: saved?.content ?? "", ...origin };
   deps.inputStore.set(key, JSON.stringify(next));
   deps.planViewStore.openResultDialog(planId, nodeId, "edit");
+  // Notice and mark "Draft" of the discarded AI draft go (DER-345-03).
+  if (discarded) await reloadNode(deps, planId, nodeId);
   return true;
 }
 
@@ -145,6 +204,11 @@ export function UseInResultAction(props: {
   // Guards against a second request before the answer to the first (double click).
   const requestingRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // UI-010 while it is open: the number of the question; the answer of the planner resolves the waiting `confirm`.
+  const [question, setQuestion] = useState<number | null>(null);
+  const answerRef = useRef<((replace: boolean) => void) | null>(null);
+  const readOnlyPlan = useWindowState((s) => s.readOnlyPlans.get(planId) ?? null);
+  const planView = usePlanViewState((s) => s.view);
   const shortTextId = useId();
   const lock = adoptionLock({
     serverDown: useServerDown(),
@@ -170,12 +234,29 @@ export function UseInResultAction(props: {
     requestingRef.current = true;
     const shown = planViewStore.getState().node;
     const saved = shown?.node.id === nodeId ? shown.result : null;
+    const confirm = () =>
+      new Promise<boolean>((resolve) => {
+        answerRef.current = resolve;
+        setQuestion((asked) => (asked ?? 0) + 1);
+      });
     try {
-      await adoptAnswer({ api, inputStore: windowInputs, planViewStore, windowStore }, { planId, nodeId, saved }, answer, mode);
+      await adoptAnswer({ api, inputStore: windowInputs, planViewStore, windowStore, confirm }, { planId, nodeId, saved }, answer, mode);
     } finally {
       requestingRef.current = false;
+      answerRef.current = null;
+      setQuestion(null);
     }
   };
+
+  /** The planner's choice in UI-010; while the server answers a confirmation, the dialog stays and ignores further choices. */
+  const choose = (replace: boolean) => {
+    const resolve = answerRef.current;
+    if (resolve === null) return;
+    answerRef.current = null;
+    if (!replace) setQuestion(null);
+    resolve(replace);
+  };
+  const shownNode = planView?.nodes.find((item) => item.id === nodeId);
 
   return (
     <div id={useInResultId(answer.id)} className="chat-message__actions use-in-result" data-latest={latest || undefined}>
@@ -210,6 +291,19 @@ export function UseInResultAction(props: {
           </Menu>
         </Popover>
       </MenuTrigger>
+      {question !== null && shownNode !== undefined && (
+        <ReplaceDraftDialog
+          variant="adopt"
+          ask={question}
+          node={shownNode}
+          readOnly={readOnlyPlan === null || planView === null ? null : {
+            planTitle: planView.title,
+            affected: planView.nodes.find((item) => item.id === readOnlyPlan.affectedNodeId) ?? null,
+          }}
+          onKeep={() => choose(false)}
+          onReplace={() => choose(true)}
+        />
+      )}
       {lockTexts?.short !== undefined && (
         // Not announced by the live region of the chat: the text stands at every answer.
         <span id={shortTextId} className="use-in-result__reason" aria-live="off">
