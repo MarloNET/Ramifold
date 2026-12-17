@@ -481,6 +481,32 @@ describe("plan view visibility (TS-A-14)", () => {
   });
 });
 
+describe("plan view store node load order (bug #435, #493; REQ-071)", () => {
+  it("an answer to an older node request does not replace the shown answer to a newer one", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    const older = store.nodeLoadStarted();
+    const newer = store.nodeLoadStarted();
+    const newerDetail = detail(CHILD, "Newer");
+    store.setNode(PLAN, newerDetail, newer);
+    store.setNode(PLAN, detail(CHILD, "Older"), older);
+    expect(store.getState().node).toBe(newerDetail);
+  });
+
+  it("answers that arrive in the order of their requests are all shown; an answer for another node does not count", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    const forRoot = store.nodeLoadStarted();
+    store.select(CHILD);
+    const first = store.nodeLoadStarted();
+    const second = store.nodeLoadStarted();
+    store.setNode(PLAN, detail(ROOT, "Late root"), forRoot);
+    store.setNode(PLAN, detail(CHILD, "First"), first);
+    expect(store.getState().node?.node.title).toBe("First");
+    store.setNode(PLAN, detail(CHILD, "Second"), second);
+    expect(store.getState().node?.node.title).toBe("Second");
+  });
+});
+
 describe("plan view store aiRequestRejected (MSG-003, REQ-069)", () => {
   const rejection = { variant: "message", nodeNumber: "2.2", nodeTitle: "Embedding-Modell" } as const;
 
