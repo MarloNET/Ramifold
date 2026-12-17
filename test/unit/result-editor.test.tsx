@@ -160,6 +160,53 @@ const RUNNING_TEXT = "AI request running in 2.2 Embedding-Modell. A summary is b
 const ACTIONS = ["Summarize with AI", "Discard draft", "Save as concept", "Save as fixed plan"];
 const noop = () => undefined;
 
+// UI-004.read-running (task #357, DER-355-06; TechSpec 2.10 "UI-004 im Lesen-Modus während der Anfrage", AL-22): the
+// running indicator of the section "Result" at the top of the dialog, above the text.
+describe("ResultEditor in read mode while a summary of the node runs (UI-004.read-running)", () => {
+  const READ_RUNNING_TEXT = "AI request running in 2.2 Embedding-Modell. A summary is being created. The saved result stays untouched until it arrives.";
+  const describedBy = (tag: string) => /aria-describedby="([^"]+)"/.exec(tag)?.[1];
+
+  it("without a running summary: no running indicator, Edit without a description", () => {
+    const html = render({ mode: "read", edit: null, onStop: noop });
+    expect(html).not.toContain("AI request running");
+    expect(html).not.toContain(">Stop<");
+    expect(buttonTag(html, "Edit")).not.toContain("aria-describedby");
+  });
+
+  it("DER-355-06: with onStop the banner running with Stop above the saved text; Edit and Summarize with AI aria-disabled, described by the indicator", () => {
+    windowStore.aiRequestStarted(running);
+    const html = render({ mode: "read", edit: null, onStop: noop });
+    expect(statusBanners(html)).toEqual(["running"]);
+    expect(html).toMatch(new RegExp(`<span id="([^"]+)">${READ_RUNNING_TEXT.replace(/\./g, "\\.")}</span><button type="button" class="button"><svg[^>]*data-icon="stop"`));
+    expect(html.indexOf(READ_RUNNING_TEXT)).toBeLessThan(html.indexOf("<h2>Gespeichert</h2>"));
+    const id = /<span id="([^"]+)">AI request running/.exec(html)![1];
+    for (const name of ["Edit", "Summarize with AI"]) {
+      expect(buttonTag(html, name)).toContain('aria-disabled="true"');
+      expect(describedBy(buttonTag(html, name))).toBe(id);
+    }
+    expect(buttonTag(html, "Close")).not.toContain("aria-disabled");
+    expect(html).not.toContain("<textarea");
+  });
+
+  it("DER-355-06: without onStop (another window) the short form of UI-003.summarizing without Stop", () => {
+    windowStore.aiRequestStarted(running);
+    const html = render({ mode: "read", edit: null, onStop: null });
+    expect(html).toMatch(/<p class="ai-running-indicator" role="status" id="([^"]+)"><svg[^>]*data-icon="ai-running"[\s\S]*?AI request running in 2\.2 Embedding-Modell<\/p>/);
+    expect(html).not.toContain("A summary is being created");
+    expect(html).not.toContain(">Stop<");
+    const id = /<p class="ai-running-indicator" role="status" id="([^"]+)"/.exec(html)![1];
+    for (const name of ["Edit", "Summarize with AI"]) expect(describedBy(buttonTag(html, name))).toBe(id);
+  });
+
+  it("DER-355-06: read-only keeps Stop usable; with an edit of this window the notice with Continue editing stays", () => {
+    windowStore.aiRequestStarted(running);
+    const html = render({ mode: "read", onStop: noop, readOnly: { planTitle: "Plan", affected: null } });
+    expect(buttonTag(html, "Stop")).not.toContain("aria-disabled");
+    expect(html).toContain("You have unsaved changes to this result.");
+    expect(html).toContain(">Continue editing</button>");
+  });
+});
+
 // UI-004.disabled (TechSpec 2.10 "UI-004 während der Anfrage"; task #133). The window store is the module's own and
 // server-down is final, so that test comes last.
 describe("ResultEditor in edit mode while a summary of the node runs (UI-004.disabled)", () => {
@@ -215,5 +262,12 @@ describe("ResultEditor in edit mode while a summary of the node runs (UI-004.dis
     expect(html).toMatch(/<textarea[^>]*aria-readonly="true"/);
     expect(html).toContain("Geändert");
     for (const name of ACTIONS) expect(buttonTag(html, name)).toContain('aria-disabled="true"');
+    // UI-004.read-running (DER-355-06): no running indicator in read mode either, Edit stays disabled.
+    for (const onStop of [noop, null]) {
+      const read = render({ mode: "read", edit: null, onStop });
+      expect(read).not.toContain("AI request running");
+      expect(read).not.toContain(">Stop<");
+      expect(buttonTag(read, "Edit")).toContain('aria-disabled="true"');
+    }
   });
 });
