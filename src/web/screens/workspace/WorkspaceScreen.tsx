@@ -91,7 +91,7 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // once; after saving or discarding it the node is loaded again, so the removed draft is gone from it. A failed end
 // shows MSG-016 in the section "Result" of the node, or at the top of UI-004 while the editor is open (UI-004.error),
 // until the next AI request of the node or another node; Stop shows nothing. While this window's summary of the node runs,
-// UI-004 gets `onStop` (`windowStore.ownSummaryIn`, TechSpec 2.10 "Stop").
+// UI-004 and the section "Result" (UI-003.summarizing) get `onStop` (`windowStore.ownSummaryIn`, TechSpec 2.10 "Stop").
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
 // `complete` loads the node and opens the dialog UI-005 if the window still shows the node, `failed` shows MSG-009 or
@@ -137,6 +137,17 @@ export function chatEndedOnDeletedNode(
   if (end.reason === "node_deleted" && views.showsNode(planId, nodeId)) views.nodeGone(planId, nodeId);
 }
 
+/**
+ * "Stop" of chat, suggestions and summary (TechSpec 2.6, 2.10): `POST /api/ai-requests/:requestId/abort`. `200` and
+ * `404 ai_request_not_found` show nothing; a network error sets server-down through the `ApiClient` (MSG-013 only).
+ */
+export function abortAiRequest(api: Pick<ApiClient, "post">, requestId: string): Promise<void> {
+  return api.post(`/api/ai-requests/${requestId}/abort`, z.object({}), {}).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; planId: string; folderName: string | null }) {
   const { api, connected, planId, folderName } = props;
   /** MSG-002 of a failed "Move up"/"Move down", shown in the banner strip until the next move or another node. */
@@ -170,7 +181,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const agentProblem = useWindowState((s) => s.agentProblem);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const ownsRunningRequest = useWindowState((s) => s.aiRequest !== null && windowStore.isOwnRequest(s.aiRequest.requestId));
-  /** This window's running summary of the shown node (TechSpec 2.10, v0.27): the source of "Stop" in UI-004.disabled. */
+  /** This window's running summary of the shown node (TechSpec 2.10, v0.27): the source of "Stop" in UI-004.disabled and UI-003.summarizing. */
   const ownSummary = useWindowState(() => (node === null ? null : windowStore.ownSummaryIn(planId, node.node.id)));
   const saveFailure = useWindowState((s) => s.saveFailure);
   const readOnlyPlan = useWindowState((s) => s.readOnlyPlans.get(planId) ?? null);
@@ -374,12 +385,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     if (failure?.planId === requestPlanId && failure.nodeId === nodeId) windowStore.setSummaryFailure(null);
   };
 
-  const stopAiRequest = (requestId: string) => {
-    api.post(`/api/ai-requests/${requestId}/abort`, z.object({}), {}).then(
-      () => undefined,
-      () => undefined,
-    );
-  };
+  const stopAiRequest = (requestId: string) => void abortAiRequest(api, requestId);
 
   const releaseResultLock = (nodeId: string) =>
     // An error is not shown: the server frees the lock at the latest with the end of the window (TechSpec 2.10).
@@ -631,6 +637,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
                   readOnly={readOnly}
                   onCollapse={onCollapse}
                   bannerStrip={bannerStrip}
+                  onStop={ownSummary === null ? null : () => stopAiRequest(ownSummary)}
                 />
               )
         }

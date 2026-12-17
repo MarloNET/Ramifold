@@ -31,7 +31,8 @@ import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 // 7. When UI-009 or UI-010 closes, the focus returns to this button.
 // After `failed` or `aborted` of the own summary of its node, and when the window goes server-down during it (the
 // running indicator banner disappears), the button takes the focus by `takesFocusAfterSummary` (TechSpec 2.10 "Wer was
-// tut"). Wired for UI-004 here; the instance in UI-003 (ResultSection) follows with task #259 and uses the same rule.
+// tut"), in UI-004 and in UI-003 (ResultSection). In UI-003 the decision is taken after the render without the banner, so
+// that a focus on "Stop" counts as lost.
 
 /**
  * What activating the button does before any dialog (TechSpec 2.10 "Auslösen" step 1): nothing while read-only or
@@ -104,20 +105,28 @@ export function SummarizeAction(props: {
   const requestingRef = useRef(false);
   const returnFocus = useRef(false);
   const ownSummary = useWindowState(() => windowStore.ownSummaryIn(planId, node.id));
-  // UI-003 follows with task #259.
-  const handlesFocus = view === "UI-004";
   useEffect(
     () =>
       windowStore.onOwnRequestEnded((request, end) => {
-        if (!handlesFocus || request.kind !== "summarize" || request.planId !== planId || request.nodeId !== node.id) return;
+        if (view !== "UI-004" || request.kind !== "summarize" || request.planId !== planId || request.nodeId !== node.id) return;
         if (end.outcome !== "failed" && end.outcome !== "aborted") return;
         if (takesFocusAfterSummary({ view, serverDown: false, focusLost: focusLost() })) button.current?.focus();
       }),
-    [handlesFocus, planId, node.id, view],
+    [planId, node.id, view],
   );
+  // UI-003: after the render in which the end of the own summary removed the banner (`ownSummaryIn` became null).
+  const shownSummary = useRef(ownSummary);
+  useLayoutEffect(() => {
+    const ended = shownSummary.current;
+    shownSummary.current = ownSummary;
+    if (view !== "UI-003" || ended === null || ownSummary !== null) return;
+    const end = windowStore.getState().lastFinished;
+    if (end?.requestId !== ended || (end.outcome !== "failed" && end.outcome !== "aborted")) return;
+    if (takesFocusAfterSummary({ view, serverDown: false, focusLost: focusLost() })) button.current?.focus();
+  }, [ownSummary]);
   // After the render in which server-down removed the running indicator banner (and a focused "Stop" with it).
   useLayoutEffect(() => {
-    if (!handlesFocus || !serverDown || ownSummary === null) return;
+    if (!serverDown || ownSummary === null) return;
     if (takesFocusAfterSummary({ view, serverDown, focusLost: focusLost() })) button.current?.focus();
     // Only the switch to server-down counts; the own summary stays recorded after it (no end arrives any more).
   }, [serverDown]);

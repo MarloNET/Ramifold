@@ -282,9 +282,12 @@ test.describe("with scenario slow_10s", () => {
     expect(requests).toHaveLength(1);
     expect(JSON.parse(requests[0]!.body!)).toMatchObject({ replaceConfirmed: true });
     const locks = record(page, (request) => request.method() === "POST" && isResultLock(request));
-    // UI-003.summarizing: the running indicator ("Stop" in it follows with task #259), "Discard draft" in the notice
+    // UI-003.summarizing: the running indicator banner with "Stop" (task #259), "Discard draft" in the notice
     // aria-disabled.
-    await expect(runningIndicator(page, "2.2 Embedding-Modell")).toBeVisible();
+    await expect(runningIndicator(page, "2.2 Embedding-Modell")).toHaveText(
+      "AI request running in 2.2 Embedding-Modell. A summary is being created. The saved result stays untouched until it arrives.Stop",
+    );
+    await expect(runningIndicator(page, "2.2 Embedding-Modell").getByRole("button", { name: "Stop", exact: true })).not.toHaveAttribute("aria-disabled");
     await expect(notice(page)).toHaveText(new RegExp(`^${NOTICE}`));
     await expect(discardDraft(page)).toHaveAttribute("aria-disabled", "true");
     await discardDraft(page).click({ force: true });
@@ -309,7 +312,7 @@ test.describe("with scenario slow_10s", () => {
     await summarize(page).click();
     await accepted;
     await expect(replaceDialog(page)).toHaveCount(0);
-    await expect(runningIndicator(page, "3 Auswertung")).toBeVisible();
+    await expect(runningIndicator(page, "3 Auswertung").getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     await expect(discardDraft(page)).toHaveAttribute("aria-disabled", "true");
   });
 });
