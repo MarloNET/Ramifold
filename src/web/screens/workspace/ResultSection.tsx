@@ -245,7 +245,7 @@ export function ResultSection(props: {
               <DiscardDraftAction
                 api={api}
                 planId={planId}
-                nodeId={node.id}
+                node={node}
                 saved={result}
                 readOnly={readOnly}
                 onDiscarded={() => {

@@ -189,6 +189,10 @@ test("UI-003 Discard draft in Draft in this window (DER-350-03): Keep editing ke
 
   await discardDraft(page).click();
   await expect(discardQuestion(page)).toBeVisible();
+  // The text of the mockup names number and title of the node.
+  await expect(discardQuestion(page)).toHaveAccessibleDescription(
+    "The unsaved changes to the result of 2 Retrieval are lost. The saved result stays as it is.",
+  );
   await expect(discardQuestion(page).getByRole("button", { name: "Keep editing" })).toBeFocused();
   await expectNoAxeViolations(page);
   await discardQuestion(page).getByRole("button", { name: "Keep editing" }).click();
