@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { DEFAULT_SEED } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "../e2e/fixtures";
+import { expect, nodeAction, ramifoldTest } from "../e2e/fixtures";
 
 // Response times of the local actions without AI (task #161, REQ-053): 95 % of the actions ≤ 1 s and every action
 // ≤ 2 s until the visible update, 100 repetitions per kind of action; export of the test plan ≤ 5 s.
@@ -171,7 +171,7 @@ test("REQ-053 add a node and delete it again", async ({ page }) => {
     created.push(await measure(page, [headingCheck(`2.4 ${title}`), { selector: newRow }], addNode));
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await (await nodeAction(page, "Delete node …")).click();
     const confirm = page.getByRole("alertdialog").locator(".button--danger");
     deleted.push(await measure(page, [headingCheck(headingOf(2)), { selector: newRow, absent: true }], confirm));
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -186,7 +186,7 @@ test("REQ-053 rename a node", async ({ page }) => {
   const times: number[] = [];
   for (let n = 1; n <= REPETITIONS; n++) {
     const title = `Punkt 2 (${n})`;
-    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await (await nodeAction(page, "Rename")).click();
     await page.getByRole("dialog").getByRole("textbox", { name: "Title (required)" }).fill(title);
     const save = page.getByRole("dialog").getByRole("button", { name: "Save title" });
     times.push(await measure(page, [headingCheck(`2 ${title}`), { selector: rowSelector(`2 ${title}, No result yet`) }], save));
@@ -201,7 +201,7 @@ test("REQ-053 edit the objective of a node", async ({ page }) => {
   const times: number[] = [];
   for (let n = 1; n <= REPETITIONS; n++) {
     const objective = `Auftrag Nr. ${n} geändert`;
-    await page.getByRole("button", { name: "Edit objective", exact: true }).click();
+    await (await nodeAction(page, "Edit objective")).click();
     await page.getByRole("dialog").getByRole("textbox", { name: "Objective" }).fill(objective);
     const save = page.getByRole("dialog").getByRole("button", { name: "Save objective" });
     times.push(await measure(page, [{ selector: ".objective", text: objective }], save));
@@ -217,7 +217,8 @@ test("REQ-053 move a node among its siblings (alternately down and up)", async (
   const times: number[] = [];
   for (let n = 1; n <= REPETITIONS; n++) {
     const down = n % 2 === 1;
-    const action = page.getByRole("button", { name: down ? "Move down" : "Move up", exact: true });
+    // Opening the ⋯ menu is preparation; the click on the entry is measured.
+    const action = await nodeAction(page, down ? "Move down" : "Move up");
     times.push(await measure(page, [headingCheck(`${down ? "1.3" : "1.2"} ${titleOf(5)}`)], action));
   }
   await report("Move a node", times);
