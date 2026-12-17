@@ -268,24 +268,21 @@ export function ResultSection(props: {
           </span>
         )}
         <div className="node-section__actions">
-          {/* Only the pencil (screen.md "Edit result", UIP-12-01); a native button without a React Aria tooltip, so the
-              focus returned from UI-004 and the next Esc behave as before. */}
-          <button
-            type="button"
-            className="button button--icon"
+          {/* Only the pencil (screen.md "Edit result", UIP-12-01); no tooltip when the focus returns from UI-004, so the
+              next Esc behaves as before. */}
+          <IconButton
+            icon="edit-result"
+            label={messages["UI-003.editResult"]}
             ref={(element) => {
               editResultButton.current = element;
               if (typeof editResultRef === "function") editResultRef(element);
               else if (editResultRef) editResultRef.current = element;
             }}
-            aria-label={messages["UI-003.editResult"]}
-            title={messages["UI-003.editResult"]}
-            aria-disabled={editDisabled || undefined}
-            aria-describedby={otherWindow ? lockNoteId : undefined}
-            onClick={() => !editDisabled && void openEditor(onEditResult)}
-          >
-            <Icon name="edit-result" />
-          </button>
+            isDisabled={editDisabled}
+            ariaDescribedBy={otherWindow ? lockNoteId : undefined}
+            quietFocusReturn
+            onPress={() => void openEditor(onEditResult)}
+          />
           <IconButton icon="open-large" label={messages["UI-003.openResultInLargeView"]} onPress={onOpenLargeView} />
           {onCollapse !== undefined && (
             <IconButton icon="column-right" label={messages["UI-003.collapseResult"]} ariaExpanded onPress={onCollapse} />

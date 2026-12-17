@@ -222,6 +222,33 @@ for (const way of ["Close", "x", "Esc"] as const) {
   });
 }
 
+test("UI-003 Edit result as icon button (TechSpec 2.16, REQ-062, task #449): its tooltip shows at once with keyboard focus; none when the focus returns from UI-004, so the next Esc is not taken by it", async ({ page }) => {
+  await openRetrieval(page);
+  await largeView(page).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(editResult(page)).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveText("Edit result");
+  await expect(editResult(page)).toHaveText("");
+
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(anyDialog(page)).toHaveCount(0);
+  await expect(editResult(page)).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+  // Tab away and back: the tooltip is there again.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(editResult(page)).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveText("Edit result");
+  // Esc closes the tooltip (it stands outside the landmarks, which axe reports); the focus stays.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(editResult(page)).toBeFocused();
+  await expectNoAxeViolations(page);
+});
+
 test("UI-004 (DER-355-03): reloading the browser asks first while a closed edit is unsaved", async ({ page }) => {
   await openRetrieval(page);
   await editResult(page).click();

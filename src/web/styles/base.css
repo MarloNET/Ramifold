@@ -1392,13 +1392,13 @@ code {
   color: var(--info);
 }
 
-/* An AI draft that another window edits (UI-003.permission): below the saved result, read-only, framed like it. */
+/* An AI draft that another window edits (UI-003.permission): below the saved result, read-only. */
 .result-ai-draft {
   margin-top: 16px;
 }
 
-/* The saved result as running text in the column (permission.png, read-only.png, UIP-12-02); an AI draft that another
-   window edits stays framed. */
+/* The AI draft stays framed; the saved result (`.result-content`) has no frame and stands as running text in the column
+   (permission.png, read-only.png, UIP-12-02). */
 .result-ai-draft__content {
   max-width: 84ch;
   padding: 16px 20px;

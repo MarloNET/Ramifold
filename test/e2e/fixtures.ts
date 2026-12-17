@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { SEED_SCENARIOS } from "../../tools/seed/seed-scenarios";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
@@ -98,9 +98,9 @@ export async function addOnlySuggestion(page: Page, n: number) {
  * UIP-12-01 to UIP-12-03): muted (`text-muted`, #4A5561) and faded, without a background of their own ("Send" keeps
  * the grey fill of the primary button); "Edit result" is only the pencil, faded more strongly. `aria-disabled` stays.
  */
-export async function expectGreyedOutActions(page: Page, names: string[]) {
+export async function expectGreyedOutActions(scope: Page | Locator, names: string[]) {
   for (const name of names) {
-    const action = page.getByRole("button", { name, exact: true });
+    const action = scope.getByRole("button", { name, exact: true });
     await expect(action, name).toHaveAttribute("aria-disabled", "true");
     await expect(action, name).toHaveCSS("color", "rgb(74, 85, 97)");
     if (name === "Edit result") {
