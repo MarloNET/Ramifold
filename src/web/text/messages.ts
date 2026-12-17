@@ -178,6 +178,8 @@ export const messages = {
   "UI-003.aiRequestRunning": (number: string | null, title: string) =>
     number === null ? `AI request running in ${title}` : `AI request running in ${number} ${title}`,
   "UI-003.stop": "Stop",
+  "UI-003.summaryRunning": (number: string | null, title: string) =>
+    `AI request running in ${number === null ? title : `${number} ${title}`}. A summary is being created. The saved result stays untouched until it arrives.`,
   "UI-003.showContext": "Show context",
   "UI-003.rename": "Rename",
   "UI-003.editObjective": "Edit objective",

@@ -32,9 +32,13 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // while any AI request of the instance runs; if the data notice is not confirmed, UI-009 opens and the request is sent
 // after "Continue" (also after `409 consent_required`), "Cancel"/ESC send nothing. While a summary runs for this node,
 // in every window (events `ai_request_started`/`ai_request_finished`) "Edit result" and "Summarize with AI" are
-// `aria-disabled` and the running indicator "AI request running in <number> <title>" (`loader-circle`, `role="status"`)
-// shows below the head. After a failed summary of this window the error banner MSG-016 shows at the top of the section
-// (UI-003.error; after Stop none); the saved result below stays as it was. An unedited AI draft has the info banner
+// `aria-disabled` and below the head, above the result text, stands the running indicator (TechSpec 2.10 "UI-003 während
+// der Anfrage", in this order): none while server-down; with `onStop` (this window's own summary of the node,
+// `windowStore.ownSummaryIn`) the banner `running` "AI request running in <number> <title>. A summary is being created.
+// …" with "Stop" (UI-003.summarizing, usable also while read-only); otherwise the short form "AI request running in
+// <number> <title>" (`loader-circle`, `role="status"`) without "Stop" (a summary from another window). After a failed
+// summary of this window the error banner MSG-016 shows at the top of the section (UI-003.error; after Stop none); the
+// saved result below stays as it was. An unedited AI draft has the info banner
 // with "Review AI draft". "Summarize with AI" is the unit SummarizeAction (TechSpec 2.10 "Auslösen"): UI-009, then
 // UI-010 if something unsaved would be replaced (`needsReplaceConfirmation` with the edit of this window), `409
 // replace_confirmation_required` opens UI-010 as well. A failed write of the summary request
@@ -117,6 +121,8 @@ export function ResultSection(props: {
   onCollapse?: () => void;
   /** The banner strip of the workspace for MSG-011; null: MSG-011 at the top of the section. */
   bannerStrip?: HTMLElement | null;
+  /** "Stop" of this window's own summary of the node (`ownSummaryIn`); null: no banner with "Stop". */
+  onStop?: (() => void) | null;
 }) {
   const {
     api,
@@ -140,6 +146,7 @@ export function ResultSection(props: {
     readOnly = null,
     onCollapse,
     bannerStrip = null,
+    onStop = null,
   } = props;
   const aiRequest = useWindowState((s) => s.aiRequest);
   const serverDown = useServerDown();
@@ -289,7 +296,18 @@ export function ResultSection(props: {
           )}
         </div>
       </div>
-      {summaryRunning && !serverDown && (
+      {!serverDown && onStop !== null && (
+        <Banner variant="running">
+          <div className="banner__with-action">
+            <span>{messages["UI-003.summaryRunning"](node.number, node.title)}</span>
+            <button type="button" className="button" onClick={onStop}>
+              <Icon name="stop" />
+              {messages["UI-003.stop"]}
+            </button>
+          </div>
+        </Banner>
+      )}
+      {!serverDown && onStop === null && summaryRunning && (
         <p className="ai-running-indicator" role="status">
           <Icon name="ai-running" />
           {messages["UI-003.aiRequestRunning"](node.number, node.title)}
