@@ -348,7 +348,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 853, height: 533 
 
     // Window B discards the AI draft.
     await b.getByRole("button", { name: "Review AI draft" }).click();
-    await b.getByRole("button", { name: "Discard draft" }).click();
+    await b.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
     await b.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
     await expect(aiDraftNotice(b)).toHaveCount(0);
 
