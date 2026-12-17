@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { sendChatMessageResponseSchema, type ChatEntryDto, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
-import type { ApiClient } from "../../api/api-client";
+import { ApiError, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { usePlanViewState } from "../../state/plan-view-store";
 import { isAdoptableAnswer } from "../../state/result-adoption";
@@ -24,7 +24,8 @@ import { ChatMessageView } from "./ChatMessageView";
 // "Send again" (TechSpec 2.7, 2.11; task #116) at the latest entry, if resendable: POST …/chat/resend with the id of the
 // question; if the data notice is not confirmed (also after `409 consent_required`), UI-009 opens first and the resend
 // follows after "Continue"; "Cancel"/ESC sends nothing. After `202` the node is loaded anew like after "Send";
-// `409 agent_unavailable` shows MSG-001 in the variant on request (task #98).
+// `409 agent_unavailable` shows MSG-001 in the variant on request (task #98); `409 not_resendable` (e.g. sent again in
+// another window) loads the node anew, so that "Send again" goes (TechSpec 2.0, bug #492). Read-only: `aria-disabled`.
 // Change from outside (TechSpec 2.7, 2.12, MSG-012; task #142): an own answer that ended with `external_change` is in no
 // file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
 // it was saved) with the mark "not saved".
@@ -103,9 +104,12 @@ export function ChatSection(props: {
   onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** After `202` of "Send again": the request runs. */
   onSentAgain: (sent: SendChatMessageResponseDto) => void;
+  /** After `409 not_resendable`: the node loads anew. */
+  onNotResendable: () => void;
 }) {
-  const { api, nodeId, onStop, onOwnRequestSubmitting, onSentAgain } = props;
+  const { api, nodeId, onStop, onOwnRequestSubmitting, onSentAgain, onNotResendable } = props;
   const planId = usePlanViewState((s) => s.planId);
+  const readOnly = useWindowState((s) => planId !== null && s.readOnlyPlans.has(planId));
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
   /** The question whose "Send again" waits for the data notice (TechSpec 2.11: the window remembers the action). */
   const [pendingResend, setPendingResend] = useState<string | null>(null);
@@ -167,6 +171,7 @@ export function ChatSection(props: {
         windowStore.setConsentConfirmed(false);
         setPendingResend(messageId);
       }
+      if (error instanceof ApiError && error.body?.error.code === "not_resendable") onNotResendable();
       chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;
@@ -195,6 +200,7 @@ export function ChatSection(props: {
               running={running}
               onStop={onStop}
               onSendAgain={(messageId) => void sendAgain(messageId)}
+              readOnly={readOnly}
               adoption={planId === null ? undefined : { api, planId, nodeId, latest: entry === latestAdoptable }}
             />
           ))}

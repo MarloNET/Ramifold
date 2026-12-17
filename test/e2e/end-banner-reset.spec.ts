@@ -226,7 +226,9 @@ test.describe("read-only", () => {
     page.on("request", (request) => {
       if (request.url().endsWith("/chat/resend")) resends++;
     });
-    await sendAgain(page);
+    // Send again is aria-disabled when read-only (bug #492); Playwright waits for enabled, so the click is forced.
+    await expect(button(page, "Send again")).toHaveAttribute("aria-disabled", "true");
+    await button(page, "Send again").click({ force: true });
     await expect(page.getByRole("alert").filter({ hasText: MSG_007 })).toBeVisible();
     expect(resends).toBe(0);
   });
