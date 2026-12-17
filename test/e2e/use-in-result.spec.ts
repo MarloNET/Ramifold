@@ -561,6 +561,10 @@ test.describe("F-ADO-07, F-ADO-09: Use in result not available (story #347)", ()
 
   test("UI-003.server-down: aria-disabled without a message of its own", async ({ page, ramifold }) => {
     await openEmbedding(page);
+    // The browser loads each font face when text first needs it. A face still loading when Ramifold ends breaks off with
+    // ERR_CONNECTION_RESET, one first needed afterwards (server-down banner, greyed actions) fails with
+    // ERR_CONNECTION_REFUSED (bug #489): load all of them while Ramifold runs.
+    await page.evaluate(() => Promise.all([...document.fonts].map((font) => font.load())));
     await ramifold.stop();
     await expect(page.locator(".server-down-banner").getByRole("alert")).toBeVisible();
     await expectNotAvailable(page, { short: null, tooltip: null });
