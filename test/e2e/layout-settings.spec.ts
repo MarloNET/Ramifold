@@ -419,7 +419,10 @@ test.describe("F-LAY-09 (AC-REQ-077-08)", () => {
           createdAt: at,
           events: [
             { t: "planner_message", id: "01JDQ7Z8M3A6Y2W4X5V7T9K7Q1", text: `Frage ${MARKER}`, at },
-            { t: "planner_status", id: "01JDQ7Z8M3A6Y2W4X5V7T9K7Q1", status: "sent", at },
+            // A complete answer for "Use in result" (task #374).
+            { t: "ai_start", id: "01JDQ7Z8M3A6Y2W4X5V7T9K7Q2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9K7Q1", sessionRebuilt: false, at },
+            { t: "ai_text", id: "01JDQ7Z8M3A6Y2W4X5V7T9K7Q2", text: `Antwort ${MARKER}` },
+            { t: "ai_end", id: "01JDQ7Z8M3A6Y2W4X5V7T9K7Q2", status: "complete", at },
           ],
         },
       ],
@@ -432,7 +435,12 @@ test.describe("F-LAY-09 (AC-REQ-077-08)", () => {
     await project.git("commit", "--quiet", "-m", "seed");
   });
 
-  test("UI-003.default: the entry holds only the three settings, no marker, no path; checksums and git status unchanged", async ({ page, project }) => {
+  // REQ-052 (task #374, TechSpec 5 "REQ-052 Ausnahme"): Use in result, Discard draft and the progress counter leave the
+  // project folder unchanged as well.
+  test("UI-003.default: the entry holds only the three settings, no marker, no path; checksums and git status unchanged, also after Use in result, Discard draft and with the counter", async ({
+    page,
+    project,
+  }) => {
     const open = async () => {
       await page.goto(`/plans/${P.planId}`);
       await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: /^1\.1 Embedding MARKER-LAYOUT-7/ }).click();
@@ -441,6 +449,19 @@ test.describe("F-LAY-09 (AC-REQ-077-08)", () => {
     await open();
     const status = await project.git("status", "--porcelain", "--untracked-files=all");
     const sums = await checksums(project.dir);
+    const counter = page.locator(".workspace__plan-head .workspace__plan-count");
+    await expect(counter).toHaveText("0 of 3 fixed");
+
+    // Use in result: Append as section, then Discard draft.
+    const answer = page.getByRole("log").locator(".chat-message").filter({ hasText: `Antwort ${MARKER}` });
+    await answer.getByRole("button", { name: "Use in result" }).click();
+    await page.getByRole("menu", { name: "Use in result" }).getByRole("menuitem", { name: "Append as section" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("textbox", { name: "Result (Markdown)" })).toHaveValue(`Ergebnis ${MARKER}\n\nAntwort ${MARKER}`);
+    await dialog.getByRole("button", { name: "Discard draft" }).click();
+    await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(".result-content")).toHaveText(`Ergebnis ${MARKER}`);
 
     await set560WithKeys(page);
     await dragSplitter(page, 80);
@@ -452,6 +473,7 @@ test.describe("F-LAY-09 (AC-REQ-077-08)", () => {
     await button(page, "Collapse result").click();
     await open();
     await expect.poll(() => width(page, ".workspace__result")).toBe(44);
+    await expect(page.getByRole("button", { name: "Expand plan, 0 of 3 fixed" })).toBeVisible();
 
     const storage = await page.evaluate(() => Object.entries(window.localStorage));
     expect(storage.map(([key]) => key)).toEqual([KEY]);
