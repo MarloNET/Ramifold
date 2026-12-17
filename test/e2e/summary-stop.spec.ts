@@ -112,6 +112,22 @@ function recordAborts(page: Page): string[] {
   return seen;
 }
 
+/** Every `ai_request_finished` the page receives (TechSpec 2.0); call before the page loads. */
+async function recordFinished(page: Page): Promise<() => Promise<unknown[]>> {
+  await page.addInitScript(() => {
+    const seen: unknown[] = [];
+    (window as unknown as { aiRequestsFinished: unknown[] }).aiRequestsFinished = seen;
+    const NativeEventSource = window.EventSource;
+    window.EventSource = class extends NativeEventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        this.addEventListener("ai_request_finished", (event) => seen.push(JSON.parse((event as MessageEvent<string>).data)));
+      }
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { aiRequestsFinished: unknown[] }).aiRequestsFinished);
+}
+
 async function openNode22(page: Page) {
   const consent = page.waitForResponse((response) => response.url().endsWith("/api/consent"));
   await page.goto(`/plans/${RAG.planId}`);
@@ -166,12 +182,13 @@ async function expectEndedWithoutTrace(page: Page) {
   }
 }
 
-test("UI-003.summarizing (DER-46-02, F-SUM-16): the banner with Stop below the head; Stop ends with aborted without banner, toast and chat entry, the result unchanged, the focus on Summarize with AI", async ({
+test("UI-003.summarizing (AC-REQ-021-02, DER-46-02, F-SUM-16): the banner with Stop below the head; Stop ends with aborted without banner, toast and chat entry, the result unchanged, no AI draft also after a reload, the focus on Summarize with AI", async ({
   page,
   project,
 }) => {
   await seed(project.dir);
   await useScenario(project.dir, fakeScenarios.slow_10s);
+  const finished = await recordFinished(page);
   await openNode22(page);
   const before = await checksums(resultsDir(project.dir));
   const requestId = await startSummary(page);
@@ -197,6 +214,18 @@ test("UI-003.summarizing (DER-46-02, F-SUM-16): the banner with Stop below the h
   // A late end would have opened UI-004 with an AI draft.
   await page.waitForTimeout(500);
   await expect(editDialog(page)).toHaveCount(0);
+  // AC-REQ-021-02: exactly one end with the outcome `aborted`, nothing saved.
+  expect(await finished()).toEqual([
+    { requestId, planId: RAG.planId, nodeId: RAG.n22, kind: "summarize", outcome: "aborted", cause: "aborted_by_planner", saved: false, reason: null },
+  ]);
+  // The server keeps no AI draft either: a reloaded window shows 2.2 without "Draft" and with the saved concept.
+  await openNode22(page);
+  await expect(row(page, "2.2 Embedding-Modell, Concept")).toBeVisible();
+  await expect(section(page).locator(".result-content")).toHaveText(CONCEPT_22);
+  await expect(section(page).getByText("There is an unsaved AI draft for this node.")).toHaveCount(0);
+  await expect(section(page).getByRole("button", { name: "Review AI draft" })).toHaveCount(0);
+  expect(await runs(project.dir)).toBe(1);
+  expect(await checksums(resultsDir(project.dir))).toEqual(before);
 });
 
 test.describe("F-SUM-17: the focus after a failed summary in UI-003", () => {
