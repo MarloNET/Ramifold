@@ -51,6 +51,7 @@ const MESSAGE_SAMPLES: { [K in FunctionKey]: Parameters<Messages[K]>[] } = {
   "UI-003.backflow": [[one], [[...one, ...one]]],
   "UI-004.saved": [[SLOT]],
   "UI-004.startedFromMessage": [[SLOT]],
+  "UI-004.discardText": nodeRef,
   "UI-005.title": nodeRef,
   "UI-005.count": counts,
   "UI-005.suggestion": counts,

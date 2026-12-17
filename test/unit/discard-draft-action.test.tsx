@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, type ApiClient } from "../../src/web/api/api-client";
 import { DiscardDraftAction, discardFailureOf } from "../../src/web/screens/workspace/DiscardDraftAction";
 import { windowStore } from "../../src/web/state/window-store";
+import { messages } from "../../src/web/text/messages";
 
 // DiscardDraftAction (TechSpec v0.31 2.5 "Verwerfen", 4.3; DER-350-01, DER-350-02): the button "Discard draft" and how
 // the error answers of `DELETE …/result-lock` map to the messages of the view. Component test in the sense of TechSpec 6
@@ -19,7 +20,7 @@ const render = (props: { readOnly?: typeof readOnly | null; disabled?: boolean }
     <DiscardDraftAction
       api={api}
       planId={PLAN_ID}
-      nodeId={NODE_ID}
+      node={{ id: NODE_ID, number: "2.2", title: "Chunking" }}
       saved={null}
       readOnly={props.readOnly ?? null}
       disabled={props.disabled}
@@ -74,5 +75,19 @@ describe("DiscardDraftAction button (DER-350-01)", () => {
   it("is aria-disabled while the window is server-down", () => {
     windowStore.setServerDown();
     expect(render()).toContain('aria-disabled="true"');
+  });
+});
+
+describe("text of the question Discard the draft? (mockup UI-004-discard-draft-confirm.png; bug #436)", () => {
+  it("names number and title of the node", () => {
+    expect(messages["UI-004.discardText"]("2.2", "Chunking")).toBe(
+      "The unsaved changes to the result of 2.2 Chunking are lost. The saved result stays as it is.",
+    );
+  });
+
+  it("leaves out the number for the root node", () => {
+    expect(messages["UI-004.discardText"](null, "Eigenes produktives RAG")).toBe(
+      "The unsaved changes to the result of Eigenes produktives RAG are lost. The saved result stays as it is.",
+    );
   });
 });
