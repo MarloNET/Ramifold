@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeMenuItem, openNodeMenu, ramifoldTest as test } from "./fixtures";
+import { buttonTooltip, expect, expectNoAxeViolations, nodeMenuItem, openNodeMenu, ramifoldTest as test } from "./fixtures";
 
 // UI-003 in three columns (Design 0.5, docs/ux/screens/UI-003-workspace/screen.md "Aufbau", "Knotenkopf"; mockups
 // docs/ux/redesign/UI-003-default.png, -more-menu.png, -collapsed.png): TechSpec 2.19 ("Aufbau", "Layout-Stufen" row
@@ -485,7 +485,7 @@ for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }
       // landmarks, TechSpec 2.16) would open after TOOLTIP_DELAY_MS, during axe on a loaded host (#491). Move it to the
       // plain header background first.
       await page.mouse.move(0, 0);
-      await expect(page.getByRole("tooltip")).toHaveCount(0);
+      await expect(buttonTooltip(page)).toHaveCount(0);
       await expectNoAxeViolations(page, "UI-003 narrow, drawer closed");
     });
 
@@ -615,5 +615,29 @@ test.describe("tier narrow at 853 × 533, server-down", () => {
     await panel.getByRole("button", { name: "Close", exact: true }).click();
     await expect(panel).toHaveCount(0);
     await expect(resultButton(page)).toBeFocused();
+  });
+});
+
+// Bug #439 (REQ-062; TechSpec 2.16 "Icon-Buttons", 6 axe per state): at 800 px (tier `narrow`) the tooltip of "More
+// actions" opens at once with keyboard focus; axe must not report it while it is shown.
+test.describe("tier narrow at 800 × 600", () => {
+  test.use({ viewport: { width: 800, height: 600 } });
+
+  test("UI-003 narrow (#439, REQ-062): with keyboard focus on More actions its tooltip is shown and axe finds no violation", async ({
+    page,
+  }) => {
+    await page.goto(`/plans/${PLAN.planId}`);
+    await showPlan(page).click();
+    await treeRow(page, "2.2 Embedding-Modell, Concept").click();
+    await expect(page.getByRole("heading", { level: 1, name: "2.2 Embedding-Modell" })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await button(page, "Add child").focus();
+    await page.keyboard.press("Tab");
+    await expect(button(page, "More actions")).toBeFocused();
+    // The tooltip only repeats the name and lies in an aria-hidden layer, like the tree row tooltip (TechSpec 2.16).
+    const tooltip = buttonTooltip(page);
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveText("More actions");
+    await expectNoAxeViolations(page, "UI-003 narrow, tooltip of More actions");
   });
 });
