@@ -481,6 +481,11 @@ for (const viewport of [{ width: 853, height: 533 }, { width: 640, height: 400 }
       await panel.getByRole("button", { name: "Close", exact: true }).click();
       await expect(panel).toHaveCount(0);
       await expect(result).toBeFocused();
+      // The pointer still rests where x was, above "Export" of the header; its hover tooltip (portalled outside the
+      // landmarks, TechSpec 2.16) would open after TOOLTIP_DELAY_MS, during axe on a loaded host (#491). Move it to the
+      // plain header background first.
+      await page.mouse.move(0, 0);
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
       await expectNoAxeViolations(page, "UI-003 narrow, drawer closed");
     });
 
