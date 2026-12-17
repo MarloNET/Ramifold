@@ -227,7 +227,7 @@ test("UI-003 Edit result as icon button (TechSpec 2.16, REQ-062, task #449): its
   await largeView(page).focus();
   await page.keyboard.press("Shift+Tab");
   await expect(editResult(page)).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveText("Edit result");
+  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Edit result");
   await expect(editResult(page)).toHaveText("");
 
   await page.keyboard.press("Enter");
@@ -235,16 +235,16 @@ test("UI-003 Edit result as icon button (TechSpec 2.16, REQ-062, task #449): its
   await page.keyboard.press("Escape");
   await expect(anyDialog(page)).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveCount(0);
 
   // Tab away and back: the tooltip is there again.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(editResult(page)).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveText("Edit result");
-  // Esc closes the tooltip (it stands outside the landmarks, which axe reports); the focus stays.
+  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Edit result");
+  // Esc closes the tooltip (TechSpec 2.16); the focus stays.
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveCount(0);
   await expect(editResult(page)).toBeFocused();
   await expectNoAxeViolations(page);
 });

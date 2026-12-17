@@ -87,10 +87,10 @@ function countMoveRequests(page: Page): () => number {
   return () => count;
 }
 
-/** Closes the tooltip of the focused button (portalled outside the landmarks, TechSpec 2.16) and runs axe. */
+/** Closes the tooltip of the focused button with Esc (TechSpec 2.16) and runs axe. */
 async function expectNoAxeViolations(page: Page) {
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveCount(0);
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) }))).toEqual([]);
 }

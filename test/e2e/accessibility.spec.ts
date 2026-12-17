@@ -229,8 +229,8 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByRole("status").filter({ hasText: "Moved to position 1" })).toBeVisible();
         await expect(heading(page, "1 Datenquellen")).toBeVisible();
         await expect(button(page, "More actions")).toBeFocused();
-        // The tooltip of the focused icon button lies outside the landmarks (axe "region"); Esc closes it.
-        await page.keyboard.press("Escape");
+        // axe runs while the focused icon button shows its tooltip (#439).
+        await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("More actions");
         await checkView(page, "UI-003.disabled (Move up at the first child)");
 
         // Collapse and expand 1 Datenquellen with ← and →.

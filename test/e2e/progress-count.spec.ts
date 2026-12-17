@@ -238,7 +238,7 @@ test.describe("at 1440 × 900", () => {
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.collapsed");
     await expand.hover();
-    await expect(page.getByRole("tooltip")).toHaveText("Expand plan, 3 of 6 fixed");
+    await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Expand plan, 3 of 6 fixed");
     await expand.click();
     await expect(headCounter(page)).toHaveText("3 of 6 fixed");
     await expect(button(page, "Collapse plan")).toBeVisible();
