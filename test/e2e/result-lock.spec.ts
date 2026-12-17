@@ -77,7 +77,7 @@ const checkAgain = (page: Page) => page.getByRole("button", { name: "Check again
 const lockBanner = (page: Page) => page.getByRole("status").filter({ hasText: MSG_011 });
 const lockNote = (page: Page) => page.locator(".result-lock-note");
 const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
-const discardDraft = (page: Page) => page.getByRole("button", { name: "Discard draft" });
+const discardDraft = (page: Page) => page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" });
 const saveAsConcept = (page: Page) => page.getByRole("button", { name: "Save as concept" });
 const resultContent = (page: Page) => page.locator(".result-content");
 const draftNotice = (page: Page) => page.locator(".banner").filter({ hasText: "There is an unsaved AI draft for this node." });

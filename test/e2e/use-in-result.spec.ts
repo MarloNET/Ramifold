@@ -275,7 +275,7 @@ test.describe("UI-004.success: the focus returns to Use in result of the used an
   }
 
   async function discardDraft(page: Page) {
-    await page.getByRole("button", { name: "Discard draft" }).focus();
+    await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).focus();
     await page.keyboard.press("Enter");
     const question = page.getByRole("alertdialog", { name: "Discard the draft?" });
     await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();

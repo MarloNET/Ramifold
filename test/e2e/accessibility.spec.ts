@@ -505,7 +505,7 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
 
       await button(page, "Edit result").click();
       await expect(button(page, "Save as fixed plan").locator("[data-icon]")).toHaveAttribute("data-icon", "status-fixed");
-      await button(page, "Discard draft").click();
+      await page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" }).click();
 
       await exportButton(page).click();
       const msg010 = page.getByRole("status").filter({ hasText: "Exported to" });

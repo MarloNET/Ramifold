@@ -55,7 +55,7 @@ const treeRow = (page: Page, name: string) => tree(page).getByRole("row", { name
 const editResult = (page: Page) => page.getByRole("button", { name: "Edit result", exact: true });
 const resultField = (page: Page) => page.getByRole("textbox", { name: "Result (Markdown)" });
 const preview = (page: Page) => page.getByRole("region", { name: "Preview" });
-const discardDraft = (page: Page) => page.getByRole("button", { name: "Discard draft" });
+const discardDraft = (page: Page) => page.getByRole("dialog", { name: "Edit result", exact: true }).getByRole("button", { name: "Discard draft" });
 const closeButton = (page: Page) => page.locator(".modal--l .modal-dialog__foot").getByRole("button", { name: "Close" });
 const saveAsConcept = (page: Page) => page.getByRole("button", { name: "Save as concept" });
 const primaryButton = (page: Page) => page.getByRole("button", { name: /^(Save as fixed plan|Saving…)$/ });
