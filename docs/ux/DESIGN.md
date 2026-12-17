@@ -54,7 +54,7 @@ Radius nach Ebene: Marken und Baumzeile 3 px, Schaltflächen und Felder 4 px, Er
 | Marke „Simulated AI“ (Kopfzeile) | flask-conical | info | Text steht daneben; Tooltip „AI answers are simulated and do not come from a real AI.“ |
 | Marke „Draft“ (Baumzeile) | file-pen | tree-muted | Text „Draft“ steht daneben |
 | Warnung (Kopf der Warndialoge: Löschdialog UI-007 in error-Rot, Ersetzen-Dialog UI-010 in Bernstein) und Marke „Not readable“ in der Vorhabenliste | triangle-alert | error (UI-007), status-concept (UI-010), error-text auf error-bg (Marke, wie im Mockup) | Text steht daneben |
-| Ergebnis gesperrt / Marke „Read-only“ | lock | text-muted | „being edited in another window“ bzw. „Read-only“ |
+| Ergebnis gesperrt / Marke „Read-only“ | lock | text-muted | „Edited in another window“ bzw. „Read-only“ (Kurztext; der lange Satz nur als Tooltip und in MSG-011) |
 | Bild-Link (Bilder werden nicht geladen) | image | Link | Tooltip „Images are not loaded. Opens in a new tab.“ |
 | Absender „AI“ im Chat | bot | text-muted | Text „AI“ steht daneben |
 | Schließen (Dialog, Panel) | x | text | „Close“ |
