@@ -1432,6 +1432,7 @@ code {
   margin-top: 0;
 }
 
+.modal--l .modal-dialog > .ai-running-indicator,
 .modal--l .modal-dialog > .banner,
 .modal--l .modal-dialog > .result-editor__meta {
   flex: none;
