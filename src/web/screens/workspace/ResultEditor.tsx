@@ -51,8 +51,13 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // Read mode: the saved result up to 860 px wide with "Saved <time>", the backflow note and, with an edit of this window,
 // "You have unsaved changes to this result." with "Continue editing"; initial focus on the "x". "Edit" changes to edit
 // mode in the same dialog (takes the lock first if there is no edit). UI-004.permission: while another window holds the
-// lock, "Edit" and "Summarize with AI" are disabled with "being edited in another window" and MSG-011. The running
-// indicator during a summary (`read-running`) follows with task #357.
+// lock, "Edit" and "Summarize with AI" are disabled with "being edited in another window" and MSG-011.
+// UI-004.read-running (TechSpec 2.10 "UI-004 im Lesen-Modus während der Anfrage", AL-22): while a summary of the node runs,
+// the dialog stays in read mode and shows at the top the running indicator of the section "Result" (ResultSection):
+// none while server-down; with `onStop` the banner `running` with `UI-003.summaryRunning` and "Stop" (also while
+// read-only), otherwise the short form without "Stop". "Edit" and "Summarize with AI" are `aria-disabled`, described by
+// the indicator (the reason of MSG-003). The end is handled by WorkspaceScreen (`complete` opens edit mode) and
+// SummarizeAction (focus after `failed`/`aborted`).
 //
 // Edit mode: field "Result (Markdown)" left and "Preview" right, below 1024 px behind the tabs "Edit" and "Preview"; the
 // initial focus is in the field. The edit lives in the `inputStore`: closing keeps it (`keepsResultEditOnClose`).
@@ -177,13 +182,16 @@ function useResultDialog({ api, planId, node, saved, aiDraft, summaryFailure, re
 const useSummaryRunning = (planId: string, nodeId: string) => useWindowState(() => windowStore.summaryRunningIn(planId, nodeId));
 
 function ReadMode(props: ResultEditorProps) {
-  const { planId, node, saved, backflow, resultLock, edit, readOnly, onEdit, onCheckLock, onClose } = props;
+  const { planId, node, saved, backflow, resultLock, edit, readOnly, onStop, onEdit, onCheckLock, onClose } = props;
   const { banners, headDetails, summarizeAction, clearFailures, failed } = useResultDialog(props);
   const serverDown = useServerDown();
   const summaryRunning = useSummaryRunning(planId, node.id);
+  const showRunning = summaryRunning && !serverDown;
   const otherWindow = resultLock === "other_window";
   const editDisabled = summaryRunning || otherWindow || readOnly !== null || serverDown;
   const lockNoteId = useId();
+  const runningId = useId();
+  const describedBy = [otherWindow && lockNoteId, showRunning && runningId].filter(Boolean).join(" ") || undefined;
   const editButton = useRef<HTMLButtonElement>(null);
   // Guards against a second lock request before the answer to the first (double click).
   const requestingRef = useRef(false);
@@ -217,11 +225,28 @@ function ReadMode(props: ResultEditorProps) {
         <>
           {banners}
           {otherWindow && <ResultLockedBanner disabled={serverDown} onCheckAgain={() => void request(checkAgain)} />}
+          {showRunning && onStop !== null && (
+            <Banner variant="running">
+              <div className="banner__with-action">
+                <span id={runningId}>{messages["UI-003.summaryRunning"](node.number, node.title)}</span>
+                <button type="button" className="button" onClick={onStop}>
+                  <Icon name="stop" />
+                  {messages["UI-003.stop"]}
+                </button>
+              </div>
+            </Banner>
+          )}
+          {showRunning && onStop === null && (
+            <p className="ai-running-indicator" role="status" id={runningId}>
+              <Icon name="ai-running" />
+              {messages["UI-003.aiRequestRunning"](node.number, node.title)}
+            </p>
+          )}
         </>
       }
       footer={
         <>
-          {summarizeAction(summaryRunning || otherWindow, otherWindow ? lockNoteId : undefined)}
+          {summarizeAction(summaryRunning || otherWindow, describedBy)}
           <span className="result-editor__spacer" />
           {otherWindow && (
             <span className="result-lock-note" id={lockNoteId}>
@@ -237,7 +262,7 @@ function ReadMode(props: ResultEditorProps) {
             ref={editButton}
             className="button button--primary"
             aria-disabled={editDisabled || undefined}
-            aria-describedby={otherWindow ? lockNoteId : undefined}
+            aria-describedby={describedBy}
             onClick={() => !editDisabled && void request(onEdit)}
           >
             <Icon name="edit-result" />
