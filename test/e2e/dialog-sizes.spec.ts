@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { UNREADABLE_SEED, writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, expectNoAxeViolations, nodeAction, ramifoldTest as test } from "./fixtures";
 
-// Dialog sizes and the common focus and button rules (TechSpec 2.19 "Dialoge", 6 F-LAY-06; DESIGN.md; mockup
+// Dialog sizes and the common focus and button rules (TechSpec 2.19 "Dialoge", 6 F-LAY-11; DESIGN.md; mockup
 // docs/ux/redesign/dialog-standard.png); story #362 (DER-362-01, DER-362-02), task #363. Per viewport 1440 (wide),
 // 1100 (medium) and 800 px (narrow): width of the dialog, initial focus, buttons at the right with the primary action
 // rightmost and the safe choice left of it, axe. UI-010 (size s) is checked in replace-draft.spec.ts, UI-008 (side panel)
@@ -64,7 +64,7 @@ for (const viewport of [
   { width: 1100, height: 800 },
   { width: 800, height: 700 },
 ]) {
-  test.describe(`F-LAY-06 at ${viewport.width} px`, () => {
+  test.describe(`F-LAY-11 at ${viewport.width} px`, () => {
     test.use({ viewport });
 
     test("UI-002 (DER-362-01, DER-362-02): size m, focus in the first field, Cancel left of Create project", async ({ page }) => {
@@ -139,7 +139,7 @@ for (const viewport of [
   });
 }
 
-test.describe("F-LAY-06 UI-011", () => {
+test.describe("F-LAY-11 UI-011", () => {
   test.use({ scenario: "unreadable" });
 
   test("UI-011 (DER-362-02): unchanged size m", async ({ page }) => {
