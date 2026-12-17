@@ -71,7 +71,7 @@ export function showSummaryRunning(views: Pick<PlanViewStore, "getState" | "aiRe
 type AdoptionDeps = {
   api: Pick<ApiClient, "get" | "post">;
   inputStore: Pick<InputStore, "get" | "set">;
-  planViewStore: Pick<PlanViewStore, "openResultDialog" | "getState" | "aiRequestRejected" | "nodeGone" | "setNode" | "draftGone">;
+  planViewStore: Pick<PlanViewStore, "openResultDialog" | "getState" | "aiRequestRejected" | "nodeGone" | "nodeLoadStarted" | "setNode" | "draftGone">;
   windowStore: Pick<WindowStore, "setSaveFailure">;
   /**
    * Shows UI-010 in the variant `adopt` (or asks again while it is open) and resolves true for "Replace with chat answer",
@@ -87,10 +87,14 @@ function confirmationDraftIdOf(error: unknown): string | null {
   return typeof aiDraftId === "string" ? aiDraftId : null;
 }
 
-/** `GET …/nodes/:nodeId` and `setNode`, so that notice and mark of a discarded AI draft go; a failure changes nothing. */
+/**
+ * `GET …/nodes/:nodeId` and `setNode`, so that notice and mark of a discarded AI draft go; a failure changes nothing, and
+ * an answer older than the shown one is dropped (#493).
+ */
 async function reloadNode({ api, planViewStore }: AdoptionDeps, planId: string, nodeId: string) {
+  const load = planViewStore.nodeLoadStarted();
   await api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema).then(
-    (detail) => planViewStore.setNode(planId, detail),
+    (detail) => planViewStore.setNode(planId, detail, load),
     () => undefined,
   );
 }

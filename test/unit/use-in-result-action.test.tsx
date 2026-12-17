@@ -301,6 +301,21 @@ describe("adoptAnswer with an AI draft (TechSpec 2.17 Ablauf step 3; AC-REQ-075-
     expect(deps.views.getState().resultDialog).toBeNull();
   });
 
+  // Bug #493 (REQ-071): the answer to the reload after the discarded AI draft arrives after the answer to a later request.
+  it("a late answer to the reload of the node does not replace a newer state of the node", async () => {
+    const deps = setup([confirmationRequired("D1"), { resultLock: "mine" }], [true]);
+    let answerOlder!: (value: NodeDetailDto) => void;
+    deps.get.mockImplementation(() => new Promise((resolve) => (answerOlder = resolve)));
+    const adopted = adopt(deps);
+    await vi.waitFor(() => expect(deps.get).toHaveBeenCalledOnce());
+
+    const newer = detail({ aiDraft: null, resultLock: "mine" });
+    deps.views.setNode(PLAN_ID, newer, deps.views.nodeLoadStarted());
+    answerOlder(detail({ aiDraft: { draftId: "D1", content: "old", createdAt: "2026-12-14T09:00:00.000Z" } } as Partial<NodeDetailDto>));
+    expect(await adopted).toBe(true);
+    expect(deps.views.getState().node).toBe(newer);
+  });
+
   it("DER-345-02: any other answer after the confirmation is handled like step 4 (MSG-004, MSG-003, MSG-002)", async () => {
     const gone = setup([confirmationRequired("D1"), apiError(404, "node_not_found")], [true]);
     expect(await adopt(gone)).toBe(false);

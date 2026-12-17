@@ -259,14 +259,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   }, [api, connected, planId]);
 
   /** Loads a node and shows it; an answer that arrives after the one to a later request is older and not shown (#435). */
-  const nodeLoads = useRef({ requested: 0, shown: 0 });
   const loadNode = async (nodeId: string): Promise<NodeDetailDto> => {
-    const load = ++nodeLoads.current.requested;
+    const load = planViewStore.nodeLoadStarted();
     const detail = await api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema);
-    if (load > nodeLoads.current.shown) {
-      nodeLoads.current.shown = load;
-      planViewStore.setNode(planId, detail);
-    }
+    planViewStore.setNode(planId, detail, load);
     return detail;
   };
 
@@ -324,11 +320,12 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
    * node load anew. Resolves with the open suggestions, null if loading failed.
    */
   const reloadSuggestions = (nodeId: string): Promise<readonly SuggestionDto[] | null> =>
-    Promise.all([api.get(`/api/plans/${planId}`, planViewSchema), api.get(`/api/plans/${planId}/nodes/${nodeId}`, nodeDetailSchema)]).then(
+    Promise.all([api.get(`/api/plans/${planId}`, planViewSchema), loadNode(nodeId)]).then(
       ([view, detail]) => {
-        const remaining = detail.suggestions ?? [];
+        // A newer answer for the node may be shown already (#493): its suggestions count.
+        const shown = planViewStore.getState().node;
+        const remaining = (shown?.node.id === nodeId ? shown.suggestions : detail.suggestions) ?? [];
         planViewStore.suggestionsAccepted(planId, nodeId, view.nodes, remaining);
-        planViewStore.setNode(planId, detail);
         return remaining;
       },
       () => null,
