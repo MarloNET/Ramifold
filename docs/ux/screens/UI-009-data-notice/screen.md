@@ -17,7 +17,7 @@
 - Akzent: keiner.
 
 ## Angezeigte Daten
-**Stand: Entwurf zur Änderung MAR-2096, Freigabe ausstehend; Dialog Größe M (640 px).** Der Text ist gekürzt, der **Inhalt bleibt vollständig** (REQ-030, AC-REQ-030-05).
+**Stand: Design 0.5 (Änderung MAR-2096), freigegeben mit Gate „Wie“ MAR-2115; Dialog Größe M (640 px).** Der Text ist gekürzt, der **Inhalt bleibt vollständig** (REQ-030, AC-REQ-030-05).
 
 Immer sichtbar: Titel „Your content is sent to the AI provider“; **ein Satz**, der alle Kategorien und den Empfänger nennt: „Ramifold passes your objectives, results, chat messages, plan context and the project files the AI reads to Claude Code, which sends them to its AI provider (Anthropic). Ramifold itself sends nothing anywhere else and has no cloud.“; Checkbox (Bestätigungsmodus). 
 
