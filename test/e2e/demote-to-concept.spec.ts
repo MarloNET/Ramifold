@@ -2,15 +2,15 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { loadPlanFromDisk } from "../../src/server/area/plan-loader";
-import { buildContext, type ContextPlan } from "../../src/server/context/context-builder";
+import { buildContext, buildOutline, type ContextPlan } from "../../src/server/context/context-builder";
 import { buildTree, latestResultVersion } from "../../src/server/plan/tree-model";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest as test } from "./fixtures";
 
 // Saving a fixed plan as concept again in UI-004 (docs/ux/screens/UI-004-result-editor/screen.md, state success) and
 // the status mark "Concept" in UI-003 (tree row: symbol circle-dot only, word in the accessible name and the tooltip;
-// section "Result": pill with symbol and word); afterwards the context of the parent holds only title, objective and
-// "not fixed yet" for the node (TechSpec 2.5, 2.8, 2.16); story #31 (AC-REQ-044-02, DER-31-02), task #92.
+// section "Result": pill with symbol and word); afterwards the context of the parent no longer holds the node; its
+// title, status and description are in the plan outline (#527, TechSpec 2.5, 2.8, 2.16); story #31 (AC-REQ-044-02, DER-31-02), task #92.
 
 const PLAN = { planId: "01JDQ7Z8M3A6Y2W4X5V7T9R9P1", title: "Eigenes produktives RAG" };
 const ID = {
@@ -40,8 +40,8 @@ async function seedPlan(projectFolder: string) {
   });
 }
 
-/** The context text of node 2 built from the saved plan on disk, the way the plan layer passes it (TechSpec 2.8). */
-async function contextOfNode2(projectFolder: string): Promise<string | null> {
+/** The context text and the plan outline of node 2 built from the saved plan on disk, the way the plan layer passes it (TechSpec 2.8). */
+async function contextOfNode2(projectFolder: string): Promise<{ context: string | null; outline: string }> {
   const check = await loadPlanFromDisk(areaPaths(projectFolder), PLAN.planId);
   if (!check?.readable) throw new Error("plan not readable");
   const { plan } = check;
@@ -60,7 +60,7 @@ async function contextOfNode2(projectFolder: string): Promise<string | null> {
       };
     }),
   };
-  return buildContext(contextPlan, ID.n2);
+  return { context: buildContext(contextPlan, ID.n2), outline: buildOutline(contextPlan.nodes, ID.n2) };
 }
 
 /** The `<child>` element of node 2.2 in a context text. */
@@ -106,13 +106,13 @@ test.describe("node 2.2 with a fixed plan", () => {
     await seedPlan(project.dir);
   });
 
-  test("AC-REQ-044-02, UI-004.success (DER-31-02): Save as concept shows Concept at once; the context of node 2 holds only title, objective and not fixed yet for 2.2", async ({
+  test("AC-REQ-044-02, UI-004.success (DER-31-02): Save as concept shows Concept at once; the context of node 2 no longer holds 2.2, the outline shows it as concept", async ({
     page,
     project,
   }) => {
     // Before: the context of node 2 carries the fixed plan of its child 2.2.
-    expect(childElementOf22(await contextOfNode2(project.dir))).toBe(
-      ['<child number="2.2" title="Embedding-Modell">', "<objective>Embedding-Modell auswählen</objective>", `<result status="fixed plan">${FIXED_PLAN}</result>`, "</child>"].join("\n"),
+    expect(childElementOf22((await contextOfNode2(project.dir)).context)).toBe(
+      ['<child number="2.2" title="Embedding-Modell">', `<result status="fixed plan">${FIXED_PLAN}</result>`, "</child>"].join("\n"),
     );
 
     await page.goto(`/plans/${PLAN.planId}`);
@@ -142,12 +142,11 @@ test.describe("node 2.2 with a fixed plan", () => {
     await treeRow(page, "2.2 Embedding-Modell, Concept").locator(".tree-row__title").hover();
     await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Concept");
 
-    // After: for 2.2 the context of node 2 holds only title, objective and "not fixed yet", no content.
-    const context = await contextOfNode2(project.dir);
-    expect(childElementOf22(context)).toBe(
-      ['<child number="2.2" title="Embedding-Modell">', "<objective>Embedding-Modell auswählen</objective>", '<result status="not fixed yet"></result>', "</child>"].join("\n"),
-    );
-    expect(context).not.toContain("BAAI/bge-m3");
+    // After: 2.2 is only in the outline, with title, status and description; its content is in neither text.
+    const { context, outline } = await contextOfNode2(project.dir);
+    expect(context).not.toContain("Embedding-Modell");
+    expect(outline).toContain('<node number="2.2" title="Embedding-Modell" status="concept, not fixed yet">Embedding-Modell auswählen</node>');
+    expect(context + outline).not.toContain("BAAI/bge-m3");
 
     // After loading the plan again the node still shows "Concept".
     await page.reload();

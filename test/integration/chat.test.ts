@@ -10,7 +10,7 @@ import { writeSeedArea, writeSeedPlan, type SeedChat } from "../../tools/seed/se
 import { checksums } from "../helpers/checksums";
 import { errnoError } from "../helpers/fault-fs";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
-import { withoutOutline } from "../helpers/plan-outline";
+import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 import { startRamifold } from "../helpers/ramifold-process";
 
 // Sending a chat message against the simulated Claude Code (TechSpec 2.6, 2.7, 2.8, 2.14; task #109): AC-REQ-017-01,
@@ -165,7 +165,7 @@ describe("POST …/chat/messages (TechSpec 2.7)", () => {
     const [run] = await records();
     expect(withoutOutline(run!.stdin)).toBe(QUESTION);
     expect(run!.context).toContain('<current-node number="2.2" title="Embedding-Modell">');
-    expect(run!.context).toContain('<sibling number="2.1" title="Chunking">');
+    expect(outlineOf(run!.stdin)).toContain('<node number="2.1" title="Chunking"');
     expect(run!.context).not.toContain("<previous-conversation>");
 
     const { body } = await openNode(t.port, window.windowId, ID.n22);

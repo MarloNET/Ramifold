@@ -65,7 +65,7 @@ test("UI-008.default (DER-51-01): side panel at the right, 640 px, as dialog wit
   await expect(panel(page).getByText(HINT)).toBeVisible();
 
   await expect(textArea(page)).toContainText('<current-node number="2.2" title="Embedding-Modell">');
-  await expect(textArea(page)).toContainText('<sibling number="2.1" title="Chunking">');
+  await expect(panel(page).getByRole("region", { name: "Plan outline" })).toContainText('<node number="2.1" title="Chunking"');
   await expect(textArea(page)).toHaveAttribute("tabindex", "0");
   expect(await textArea(page).evaluate((element) => getComputedStyle(element).fontFamily)).toContain("IBM Plex Mono");
   // Read-only: no input, no editable content.

@@ -8,7 +8,8 @@ import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-ap
 import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 
 // When the outline of the whole plan goes with a message (#527), over the HTTP interface against the simulated Claude
-// Code with recording: once after a change in another branch, in the same session and with an unchanged context.
+// Code with recording: once after a change that is not in the context of the node (another branch, a sibling, a child
+// without a fixed plan), in the same session and with an unchanged context.
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9P0P1";
 const ID = {
@@ -21,6 +22,7 @@ const ID = {
   n21: "01JDQ7Z8M3A6Y2W4X5V7T9P021",
   n211: "01JDQ7Z8M3A6Y2W4X5V7T9P022",
   n2111: "01JDQ7Z8M3A6Y2W4X5V7T9P023",
+  n22: "01JDQ7Z8M3A6Y2W4X5V7T9P024",
 };
 const AT = "2026-12-30T09:00:00.000Z";
 const reply = { type: "reply", parts: 1, partMs: 10 };
@@ -54,6 +56,7 @@ beforeEach(async () => {
       { id: ID.n21, parentId: ID.n2, title: "Chunking", position: "a0" },
       { id: ID.n211, parentId: ID.n21, title: "Größe", position: "a0" },
       { id: ID.n2111, parentId: ID.n211, title: "Messung", position: "a0" },
+      { id: ID.n22, parentId: ID.n2, title: "Reranking", position: "a1" },
     ],
   });
   await fsp.mkdir(paths.localTmp, { recursive: true });
@@ -110,7 +113,7 @@ const saveResult = (nodeId: string, status: "concept" | "fixed") =>
   call("POST", `${nodeUrl(nodeId)}/results`, { status, content: "Ergebnis", basis: "empty", aiDraftId: null });
 
 describe("plan outline with the next message (#527)", () => {
-  it.each<[string, () => Promise<unknown>, string[]]>([
+  it.each<[string, () => Promise<unknown>, string[], string?]>([
     [
       "adding a node",
       () => call("POST", `/api/plans/${PLAN_ID}/nodes`, { parentId: ID.n1, title: "Handbuch", objective: "PDF" }),
@@ -127,10 +130,25 @@ describe("plan outline with the next message (#527)", () => {
       () => call("POST", `${nodeUrl(ID.n12)}/move`, { direction: "up" }),
       ['<node number="1.1" title="Tickets"', '<node number="1.2" title="Wiki"'],
     ],
-    ["deleting a node", () => call("DELETE", nodeUrl(ID.n11), {}), ['<node number="1.1" title="Tickets"', '<node number="1.2" title="Mails"']],
+    ["deleting a node", () => call("DELETE", nodeUrl(ID.n11), {}), ['<node number="1.1" title="Tickets"', '<node number="1.2" title="Mails"'], "Wiki"],
     ["saving a concept", () => saveResult(ID.n11, "concept"), ['<node number="1.1" title="Wiki" status="concept, not fixed yet">']],
     ["fixing a plan", () => saveResult(ID.n11, "fixed"), ['<node number="1.1" title="Wiki" status="fixed plan">']],
-  ])("%s in another branch: same session, unchanged context, the outline shows it", async (label, change, shown) => {
+    ["renaming a sibling", () => rename(ID.n22, "Ranking"), ['<node number="2.2" title="Ranking"'], "Reranking"],
+    [
+      "describing a sibling",
+      () => call("PATCH", nodeUrl(ID.n22), { objective: "Lohnt es sich?" }),
+      ['<node number="2.2" title="Reranking" status="no result yet">Lohnt es sich?</node>'],
+    ],
+    ["deleting a sibling", () => call("DELETE", nodeUrl(ID.n22), {}), [], "Reranking"],
+    [
+      "adding a child",
+      () => call("POST", `/api/plans/${PLAN_ID}/nodes`, { parentId: ID.n21, title: "Überlappung", objective: "" }),
+      ['<node number="2.1.2" title="Überlappung"'],
+    ],
+    ["renaming a child", () => rename(ID.n211, "Länge"), ['<node number="2.1.1" title="Länge"'], "Größe"],
+    ["deleting a child", () => call("DELETE", nodeUrl(ID.n211), {}), [], "Größe"],
+    ["saving a concept of a child", () => saveResult(ID.n211, "concept"), ['<node number="2.1.1" title="Größe" status="concept, not fixed yet">']],
+  ])("%s: same session, unchanged context, the outline shows it once", async (_label, change, shown, gone) => {
     const first = await send("F1");
     const { sessionId } = Object.values((await sessions()).sessions)[0]!;
     await change();
@@ -141,7 +159,31 @@ describe("plan outline with the next message (#527)", () => {
       expect(outlineOf(first.stdin)).not.toContain(line);
       expect(outline).toContain(line);
     }
-    if (label === "deleting a node") expect(outline).not.toContain("Wiki");
+    expect(outline).not.toBeNull();
+    if (gone !== undefined) {
+      expect(outlineOf(first.stdin)).toContain(`title="${gone}"`);
+      expect(outline).not.toContain(`title="${gone}"`);
+    }
+    expect(await send("F3")).toMatchObject({ resumeId: sessionId, stdin: "F3" });
+  });
+
+  it("a child gets a fixed plan: a new session with number, title and plan of the child in the context; its description stays in the outline", async () => {
+    await call("PATCH", nodeUrl(ID.n211), { objective: "Wie lang?" });
+    const first = await send("F1");
+    expect(first.context).not.toContain("<child");
+    await saveResult(ID.n211, "fixed");
+    const fixed = await send("F2");
+    expect(fixed.resumeId).toBeNull();
+    expect(fixed.context).toContain('<child number="2.1.1" title="Größe">\n<result status="fixed plan">Ergebnis</result>\n</child>');
+    expect(fixed.context).not.toContain("Wie lang?");
+    expect(outlineOf(fixed.stdin)).toContain('<node number="2.1.1" title="Größe" status="fixed plan">Wie lang?</node>');
+    // The description of the child is only in the outline, its title also in the context.
+    await call("PATCH", nodeUrl(ID.n211), { objective: "Wie kurz?" });
+    const described = await send("F3");
+    expect(described.resumeId).not.toBeNull();
+    expect(outlineOf(described.stdin)).toContain("Wie kurz?");
+    await rename(ID.n211, "Länge");
+    expect((await send("F4")).resumeId).toBeNull();
   });
 
   it("plan changes alone start no request and leave sessions.json unchanged", async () => {
@@ -253,16 +295,15 @@ describe("plan outline with the next message (#527)", () => {
     expect((await send("G3", ID.n11)).stdin).toBe("G3");
   });
 
-  it("accepting suggestions in the node itself: a new session, the outline once with the new children", async () => {
+  it("accepting suggestions in the node itself: the same session, the outline once with the new children", async () => {
     await send("F1");
     await aiRequest(`${nodeUrl(ID.n21)}/suggestions/request`, {});
     const { suggestions } = (await call("GET", nodeUrl(ID.n21))) as { suggestions: Array<{ suggestionId: string; title: string; objective: string }> };
     await call("POST", `${nodeUrl(ID.n21)}/suggestions/accept`, { items: suggestions });
     const next = await send("F2");
-    expect(next.resumeId).toBeNull();
+    expect(next.resumeId).not.toBeNull();
     expect(outlineOf(next.stdin)).toContain('<node number="2.1.2" title="Clarify requirements"');
     const last = await send("F3");
-    expect(last.resumeId).not.toBeNull();
-    expect(last.stdin).toBe("F3");
+    expect(last).toMatchObject({ resumeId: next.resumeId, stdin: "F3" });
   });
 });
