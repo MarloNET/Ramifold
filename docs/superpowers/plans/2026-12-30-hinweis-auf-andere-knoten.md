@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Entwurf vom 30.12.2026, noch nicht freigegeben
+**Status:** freigegeben am 30.12.2026, einschließlich eines Durchgangs der 30 KI-Anfragen in Aufgabe 2
 
 **Goal:** Die KI weist im Chat auf einen Knoten hin, zu dem das Thema eher gehört, und erfindet keine Ergebnisse, die ihr nicht vorliegen.
 
