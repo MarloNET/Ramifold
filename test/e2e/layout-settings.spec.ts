@@ -5,7 +5,7 @@ import { DEFAULT_SEED, SEED_SCENARIOS, writeSeedArea, writeSeedPlan } from "../.
 import { checksums } from "../helpers/checksums";
 import { startRamifold } from "../helpers/ramifold-process";
 import { createTempProject } from "../helpers/temp-project";
-import { expect, expectNoAxeViolations, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, loadFonts, ramifoldTest as test } from "./fixtures";
 
 // Layout settings in the browser (TechSpec 2.19 "Layout-Einstellungen", "Trenner", "Layout-Stufen", REQ-077; story
 // #367): reading the entry `ramifold.layout` once before the first render, invalid values give the defaults, blocked
@@ -348,6 +348,7 @@ test.describe("server-down (DER-367-04)", () => {
 
   test("UI-003.server-down: splitter and collapsing stay usable, not aria-disabled, and are remembered", async ({ page, ramifold }) => {
     await openEmbedding(page);
+    await loadFonts(page);
     await ramifold.stop();
     await expect(page.locator(".server-down-banner").getByRole("alert")).toBeVisible();
 

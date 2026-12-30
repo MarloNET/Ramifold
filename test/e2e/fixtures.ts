@@ -63,6 +63,15 @@ export async function expectNoAxeViolations(page: Page, message?: string) {
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) })), message).toEqual([]);
 }
 
+/**
+ * Loads all font faces; call it before Ramifold stops while the page stays open. The browser loads each face when text
+ * first needs it. A face still loading when Ramifold ends breaks off with ERR_CONNECTION_RESET, one requested afterwards
+ * fails with ERR_CONNECTION_REFUSED (bugs #489, #523).
+ */
+export async function loadFonts(page: Page) {
+  await page.evaluate(() => Promise.all([...document.fonts].map((font) => font.load())));
+}
+
 /** The tooltip of a button (TechSpec 2.16). `includeHidden`: icon button tooltips lie in an `aria-hidden` layer (#439).
  * Without the tree row tooltip, which opens after TOOLTIP_DELAY_MS wherever the pointer happens to rest on a row. */
 export const buttonTooltip = (page: Page) => page.getByRole("tooltip", { includeHidden: true }).and(page.locator(":not(.tree-tooltip)"));

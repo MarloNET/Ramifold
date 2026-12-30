@@ -5,7 +5,7 @@ import { DEFAULT_SEED } from "../../tools/seed/seed-scenarios";
 import { runRamifoldToExit, startRamifold } from "../helpers/ramifold-process";
 import { createTempProject } from "../helpers/temp-project";
 import { areaContents, fakeAiContents, foreignTerminalLines, foreignTexts, messageSource } from "../helpers/ui-language";
-import { addOnlySuggestion, expect, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { addOnlySuggestion, expect, loadFonts, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // REQ-068 (task #164): with German browser language (`locale: "de-DE"`) and German system language
 // (`LANG=de_DE.UTF-8` for the Ramifold process) every text of the web-ui comes from `messages` and every terminal line
@@ -270,6 +270,7 @@ test.describe("provoked messages", () => {
     test("MSG-013 after Ramifold stopped", async ({ page, project, ramifold, texts, collect, initialContents }) => {
       await page.goto(`/plans/${rag.planId}`);
       await expect(tree(page)).toBeVisible();
+      await loadFonts(page);
       await ramifold.stop();
       await expect(page.getByRole("alert").filter({ hasText: "Ramifold is no longer running." })).toBeVisible();
       await expect(page).toHaveTitle(/^Stopped – /);
