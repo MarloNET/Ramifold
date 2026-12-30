@@ -62,7 +62,8 @@ import { SummarizeAction, useSummarizeRejection } from "./SummarizeAction";
 // Edit mode: field "Result (Markdown)" left and "Preview" right, below 1024 px behind the tabs "Edit" and "Preview"; the
 // initial focus is in the field. The edit lives in the `inputStore`: closing keeps it (`keepsResultEditOnClose`).
 // States empty ("New result, not saved yet", "Nothing to preview."), validation (`nonEmptyTextRule` on save, like the
-// server's `422`: error below the field, focus in the field, nothing saved), loading (all buttons disabled, primary button
+// server's `422`: error below the field, focus in the field, nothing saved; the error goes once the text is no longer
+// blank and comes back only on the next save, bug #450), loading (all buttons disabled, primary button
 // "Saving…"; "Close", "x" and Esc do nothing) and success (the caller closes the dialog and shows the toast). The preview
 // renders with MarkdownView 250 ms after the last input and is not announced (`aria-live="off"`). Ctrl/Cmd+S saves as concept instead of the save dialog
 // of the browser, wherever the focus is (listener on `document`). "Save as fixed plan" saves the same way with status
@@ -404,6 +405,7 @@ function EditMode(props: ResultEditorProps & { edit: ResultEdit }) {
       value={text}
       onChange={(value) => {
         setText(value);
+        if (nonEmptyTextRule(value).valid) setRequired(false);
         inputStore.set(resultEditKey(planId, node.id), JSON.stringify({ ...edit, text: value } satisfies ResultEdit));
       }}
       isReadOnly={disabled}

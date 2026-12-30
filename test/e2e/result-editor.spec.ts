@@ -191,11 +191,29 @@ test("AC-REQ-042-02, UI-004.validation (DER-30-03): an empty or blank result is 
   await expect(error.locator('[data-icon="error"]')).toHaveCount(1);
   await expect(resultField(page)).toBeFocused();
   await expect(resultField(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(resultField(page)).toHaveAccessibleDescription("The result cannot be empty.");
   await expectNoAxeViolations(page);
   await attachScreenshot(page, "UI-004.validation");
 
+  // The message goes with the first character that is not blank, and comes back only on the next save (bug #450).
+  await resultField(page).pressSequentially("  ");
+  await expect(resultField(page)).toHaveValue("  ");
+  await expect(error).toBeVisible();
+  await expect(resultField(page)).toHaveAttribute("aria-invalid", "true");
+  await resultField(page).pressSequentially("H");
+  await expect(error).toHaveCount(0);
+  await expect(resultField(page)).not.toHaveAttribute("aria-invalid");
+  await expect(resultField(page)).not.toHaveAttribute("aria-describedby");
+  await expectNoAxeViolations(page);
+  await attachScreenshot(page, "UI-004.validation-corrected");
+  await resultField(page).fill("");
+  await expect(preview(page)).toHaveText("Nothing to preview.");
+  await expect(error).toHaveCount(0);
+  await expect(resultField(page)).not.toHaveAttribute("aria-invalid");
+
   // Only spaces and line breaks, Ctrl+S.
   await resultField(page).fill("   \n\t  ");
+  await expect(error).toHaveCount(0);
   await saveAsConcept(page).focus();
   await page.keyboard.press("Control+s");
   await expect(error).toBeVisible();
