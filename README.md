@@ -8,7 +8,7 @@ Supported systems: Linux (Ubuntu 24.04 LTS) and macOS (current and previous majo
 
 - **Node.js 24 or newer**, with npm (check with `node --version`).
 - **Claude Code v2.1.248 or newer**, installed and signed in (subscription login or API key; check with `claude --version`). Without it, Ramifold starts, but the AI features do not work.
-- **A browser**: Chrome or Chromium, Firefox or Safari (current or previous major version), window at least 1280 pixels wide.
+- **Google Chrome** (current or previous major version), window at least 1280 pixels wide.
 
 ## Install
 
