@@ -438,9 +438,13 @@ export class ChatService {
     }
   }
 
-  /** Writing `sessions.json` may fail; then the previous entry stays and the outcome of the run is unchanged. */
+  /**
+   * Writing `sessions.json` may fail; then the previous entry stays and the outcome of the run is unchanged. A compaction
+   * in a run that stores no entry of its own only takes the known plan outline from the previous one (#527).
+   */
   private async saveSessionEntry(run: ChatRun, outcome: ChatRunOutcome, answerSaved: boolean, result: AgentRunResult): Promise<void> {
-    const entry = sessionEntryAfterChatRun({
+    const { areaStore } = this.deps;
+    const newEntry = sessionEntryAfterChatRun({
       outcome,
       sessionId: run.sessionId ?? result.sessionId,
       answerId: outcome === "not_sent" ? null : run.answerId,
@@ -453,8 +457,11 @@ export class ChatService {
       historyThroughMessageId: run.historyThroughMessageId,
       now: this.clock.now(),
     });
-    if (entry === null || run.chatId === null) return;
-    await this.deps.areaStore.writeSessionEntry(run.chatId, entry).catch(() => undefined);
+    if (run.chatId === null) return;
+    const previous = newEntry === null && run.compacted ? await areaStore.readSessionEntry(run.chatId) : null;
+    const entry = previous === null ? newEntry : { ...previous, outlineFingerprint: undefined };
+    if (entry === null) return;
+    await areaStore.writeSessionEntry(run.chatId, entry).catch(() => undefined);
   }
 
   /**

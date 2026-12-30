@@ -653,6 +653,22 @@ describe("ChatService: plan outline (#527)", () => {
     expect(outlineOf(t.specs[2]!.message)).toContain(CHANGED);
   });
 
+  it("compacted, then not sent: only the known outline leaves the entry, the outline goes again in the same session", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    const before = { ...t.sessions.at(-1)!.entry };
+    await t.send("F2");
+    t.specs[1]!.onCompacted?.();
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent" });
+    expect(before.outlineFingerprint).toBeDefined();
+    expect(t.sessions).toHaveLength(2);
+    expect(t.sessions.at(-1)!.entry).toEqual({ ...before, outlineFingerprint: undefined });
+    await chat(t, "F3");
+    expect(t.specs[2]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(outlineOf(t.specs[2]!.message)).not.toBeNull();
+  });
+
   it("Send again checks anew: the outline of an incomplete answer goes again in the same session", async () => {
     const t = setupWithSibling();
     await chat(t, "F1");
