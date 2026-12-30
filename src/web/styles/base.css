@@ -416,10 +416,11 @@ h1.loading-text {
   font-size: var(--fs-h2);
 }
 
+/* On a low window (200 % zoom) the areas keep a readable height and the panel scrolls. */
 .context-panel__outline,
 .context-panel__text {
   flex: 1;
-  min-height: 0;
+  min-height: 160px;
   margin: 4px 0 0;
   padding: 12px 14px;
   overflow: auto;

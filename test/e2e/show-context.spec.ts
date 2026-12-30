@@ -191,6 +191,37 @@ test("#527: Show context shows the outline of the whole plan and whether it goes
   await expectNoAxeViolations(page);
 });
 
+for (const height of [400, 360]) {
+  // 1280 px wide windows of 800 and 720 px at 200 % zoom.
+  test(`#527: at 640 × ${height} px both areas stay readable, the panel scrolls to the context and to Close`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height });
+    await openPanel(page);
+    const outline = panel(page).getByRole("region", { name: "Plan outline" });
+    await expect(outline).toBeVisible();
+    const heights = await Promise.all([outline, textArea(page)].map((area) => area.evaluate((element) => element.clientHeight)));
+    for (const areaHeight of heights) expect(areaHeight).toBeGreaterThanOrEqual(150);
+    // With the keyboard: the whole context area, then the button at the end.
+    await outline.focus();
+    await page.keyboard.press("Tab");
+    await expect(textArea(page)).toBeFocused();
+    // Focusing may leave a pixel of the border outside.
+    await expect(textArea(page)).toBeInViewport({ ratio: 0.95 });
+    await page.keyboard.press("Tab");
+    const close = panel(page).locator(".modal-dialog__foot").getByRole("button", { name: "Close" });
+    await expect(close).toBeFocused();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Enter");
+    await expect(panel(page)).toHaveCount(0);
+  });
+}
+
+test("#527: at 1280 × 800 px the areas fill the panel, the panel itself does not scroll", async ({ page }) => {
+  await openPanel(page);
+  await expect(textArea(page)).toContainText("<ramifold-context");
+  expect(await panel(page).evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+});
+
 for (const width of [1366, 1000]) {
   test(`UI-008.default (UIP-9-01) at ${width} px: the focus ring of the title does not overlap the x`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
