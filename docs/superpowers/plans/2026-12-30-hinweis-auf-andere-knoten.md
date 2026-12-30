@@ -39,11 +39,11 @@ Fälle, die im Testplan der Spezifikation fehlen. Beide stehen in Aufgabe 2.
 **Interfaces:**
 - Produces: `CONTEXT_RULES` mit zwei zusätzlichen letzten Zeilen
 
-- [ ] **Step 1: Erwartung ergänzen.** In `states the fixed English rules of TechSpec 2.8` die zwei Zeilen aus Abschnitt 4 der Spezifikation wörtlich nach der `<plan-outline>`-Regel anhängen.
-- [ ] **Step 2: Test schlägt fehl.** `npx vitest run --project unit test/unit/context-builder.test.ts` → genau dieser Test FAIL.
-- [ ] **Step 3: Regeln ergänzen.** Dieselben zwei Zeilen am Ende von `CONTEXT_RULES`.
-- [ ] **Step 4: Gesamtprüfung.** `npm run lint`, `npm run typecheck`, `npm run build`, danach `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` → PASS.
-- [ ] **Step 5: Commit.** `Tell the AI to point to a better fitting node in the chat (#528)`
+- [x] **Step 1: Erwartung ergänzen.** In `states the fixed English rules of TechSpec 2.8` die zwei Zeilen aus Abschnitt 4 der Spezifikation wörtlich nach der `<plan-outline>`-Regel anhängen.
+- [x] **Step 2: Test schlägt fehl.** `npx vitest run --project unit test/unit/context-builder.test.ts` → genau dieser Test FAIL.
+- [x] **Step 3: Regeln ergänzen.** Dieselben zwei Zeilen am Ende von `CONTEXT_RULES`.
+- [x] **Step 4: Gesamtprüfung.** `npm run lint`, `npm run typecheck`, `npm run build`, danach `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` → PASS.
+- [x] **Step 5: Commit.** `Tell the AI to point to a better fitting node in the chat (#528)`
 
 ---
 
