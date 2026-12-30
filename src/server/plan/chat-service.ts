@@ -214,8 +214,8 @@ export class ChatService {
 
   /**
    * GET …/context (TechSpec 2.8, REQ-036): the context file the next chat message of the node would get, built anew from
-   * the saved plan with the same session planning as the run (`nextContext`), and the plan outline; no stamp check. `NodeNotFoundError` (404)
-   * for an unknown node.
+   * the saved plan with the same session planning as the run (`nextContext`), and the plan outline; no stamp check.
+   * `NodeNotFoundError` (404) for an unknown node.
    */
   async previewContext(planId: string, nodeId: string): Promise<ContextPreviewDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);

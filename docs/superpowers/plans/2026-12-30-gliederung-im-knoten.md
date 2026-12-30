@@ -350,7 +350,7 @@ E2E in `show-context.spec.ts`, Region `Plan outline` im Dialog:
 
 Testplan: Wurzel; 1 mit 1.1, 1.2, 1.3; 2 mit 2.1; darunter 2.1.1 und 2.1.1.1. Der Chat läuft in 2.1. Änderungen unter 1 stehen nicht im bisherigen Kontext von 2.1.
 
-- [ ] **Step 1: Tests schreiben**
+- [x] **Step 1: Tests schreiben**
 
 | Test | Erwartung |
 |---|---|
@@ -366,10 +366,10 @@ Testplan: Wurzel; 1 mit 1.1, 1.2, 1.3; 2 mit 2.1; darunter 2.1.1 und 2.1.1.1. De
 | `every node knows its own state` | Chats in 2.1 und 1.1; nach einer Änderung bekommt jeder die Gliederung einmal, mit eigenem `current="true"` |
 | `accepting suggestions in the node itself` | neue Sitzung, Gliederung einmal mit den neuen Kindern, danach nicht mehr |
 
-- [ ] **Step 2: Ausführen.** `npx vitest run --project integration test/integration/plan-outline.test.ts` → PASS. Die Umsetzung besteht schon; ein Fehlschlag zeigt einen Fehler in 1 bis 6 und wird dort behoben.
-- [ ] **Step 3: Gegenprobe.** In `outlineNeeded` kurz fest `true` zurückgeben → `three changes, then two messages` und `a change that is undone` schlagen fehl. Danach zurücknehmen.
-- [ ] **Step 4: Gesamtprüfung.** `npm run lint`, `npm run typecheck`, `npm run build`, danach parallel `npm run test:unit`, `npm run test:integration` und `npm run test:e2e` → PASS.
-- [ ] **Step 5: Commit.** `Prove when the plan outline is sent (#527)`
+- [x] **Step 2: Ausführen.** `npx vitest run --project integration test/integration/plan-outline.test.ts` → PASS. Die Umsetzung besteht schon; ein Fehlschlag zeigt einen Fehler in 1 bis 6 und wird dort behoben.
+- [x] **Step 3: Gegenprobe.** In `outlineNeeded` kurz fest `true` zurückgeben → `three changes, then two messages` und `a change that is undone` schlagen fehl. Danach zurücknehmen.
+- [x] **Step 4: Gesamtprüfung.** `npm run lint`, `npm run typecheck`, `npm run build`, danach parallel `npm run test:unit`, `npm run test:integration` und `npm run test:e2e` → PASS.
+- [x] **Step 5: Commit.** `Prove when the plan outline is sent (#527)`
 
 ---
 
