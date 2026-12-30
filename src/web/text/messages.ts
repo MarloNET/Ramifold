@@ -277,7 +277,11 @@ export const messages = {
 
   "UI-008.title": (number: string | null, title: string) => (number === null ? `Context for ${title}` : `Context for ${number} ${title}`),
   "UI-008.hint":
-    "This is the text Ramifold sends with the next AI request of this node. Claude Code may add its own instructions, which are not shown here.",
+    "This is what Ramifold gives the AI for the next AI request of this node. Claude Code may add its own instructions, which are not shown here.",
+  "UI-008.outline": "Plan outline",
+  "UI-008.outlineSent": "Sent with the next AI request of this node.",
+  "UI-008.outlineKnown": "Already known to the AI. Not sent again with the next request.",
+  "UI-008.context": "Context",
   "UI-008.loading": "Loading context…",
   "UI-008.error": "The context could not be loaded. Close this panel and try again.",
   "UI-008.close": "Close",

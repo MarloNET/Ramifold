@@ -255,8 +255,16 @@ export type DiscardSuggestionsResponseDto = z.infer<typeof discardSuggestionsRes
 
 // F-08 (show context, TechSpec 2.8)
 
-/** GET /api/plans/:planId/nodes/:nodeId/context: the context file of the next chat message of the node (REQ-036). */
-export const contextPreviewSchema = z.object({ text: z.string(), sessionMode: z.enum(["resume", "new"]), includesHistory: z.boolean() });
+/**
+ * GET /api/plans/:planId/nodes/:nodeId/context: the context file of the next chat message of the node (REQ-036), and the
+ * outline of the whole plan with whether it goes with that message (#527).
+ */
+export const contextPreviewSchema = z.object({
+  text: z.string(),
+  sessionMode: z.enum(["resume", "new"]),
+  includesHistory: z.boolean(),
+  outline: z.object({ text: z.string(), sent: z.boolean() }),
+});
 export type ContextPreviewDto = z.infer<typeof contextPreviewSchema>;
 
 // F-04/F-05 (node detail, TechSpec 2.5)

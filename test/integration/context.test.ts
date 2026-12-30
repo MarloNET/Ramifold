@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { outlineOf } from "../helpers/plan-outline";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 
@@ -112,11 +113,13 @@ async function connect(instance: RunningRamifold): Promise<Client> {
 
 const contextOf = (client: Client, nodeId: string) => client.request("GET", `/api/plans/${PLAN_ID}/nodes/${nodeId}/context`);
 
-/** The context files fake-claude recorded, one per run in the order of the runs. */
-async function recordedContexts(recordDir: string): Promise<string[]> {
+/** The runs fake-claude recorded, in their order. */
+async function recordedRuns(recordDir: string): Promise<Array<{ context: string; stdin: string }>> {
   const names = (await fsp.readdir(recordDir)).filter((name) => /^\d+\.json$/.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
-  return Promise.all(names.map(async (name) => (JSON.parse(await fsp.readFile(path.join(recordDir, name), "utf8")) as { context: string }).context));
+  return Promise.all(names.map(async (name) => JSON.parse(await fsp.readFile(path.join(recordDir, name), "utf8")) as { context: string; stdin: string }));
 }
+
+const recordedContexts = async (recordDir: string) => (await recordedRuns(recordDir)).map((run) => run.context);
 
 describe("GET …/context (TechSpec 2.8; built server, fake-claude)", () => {
   it("AC-REQ-036-01: shows the same text the simulated agent gets with the next message from 2.2, for a new and a resumed session", async () => {
@@ -134,6 +137,12 @@ describe("GET …/context (TechSpec 2.8; built server, fake-claude)", () => {
     expect(second.body).toMatchObject({ sessionMode: "resume" });
     await client.send(ID.n22, "Nur Open Source, bitte.");
     expect((await recordedContexts(recordDir))[1]).toBe(second.body.text);
+
+    // The plan outline (#527): shown as sent with the first message, and as known with the second.
+    const [firstRun, secondRun] = await recordedRuns(recordDir);
+    expect(first.body.outline).toEqual({ text: outlineOf(firstRun!.stdin), sent: true });
+    expect(second.body.outline).toEqual({ text: outlineOf(firstRun!.stdin), sent: false });
+    expect(outlineOf(secondRun!.stdin)).toBeNull();
   });
 
   it("AC-REQ-036-02: after the planner changes the objective of 2, the context of 2.2 shows the changed objective", async () => {

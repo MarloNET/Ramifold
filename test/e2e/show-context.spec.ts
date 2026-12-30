@@ -1,5 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page, Route } from "@playwright/test";
+import fsp from "node:fs/promises";
+import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest as test } from "./fixtures";
 
@@ -18,7 +20,7 @@ const ID = {
   reranking: "01JDQ7Z8M3A6Y2W4X5V7T9R9A5",
 };
 const HINT =
-  "This is the text Ramifold sends with the next AI request of this node. Claude Code may add its own instructions, which are not shown here.";
+  "This is what Ramifold gives the AI for the next AI request of this node. Claude Code may add its own instructions, which are not shown here.";
 const CONTEXT_URL = `**/api/plans/${PLAN.planId}/nodes/${ID.embedding}/context`;
 
 test.beforeEach(async ({ project }) => {
@@ -151,6 +153,43 @@ for (const viewport of [
     });
   });
 }
+
+test("#527: Show context shows the outline of the whole plan and whether it goes with the next request", async ({ page, project }) => {
+  await fsp.writeFile(areaPaths(project.dir).consentJson, JSON.stringify({ confirmedAt: "2026-11-24T09:00:00.000Z", noticeVersion: 1 }));
+  const outline = panel(page).getByRole("region", { name: "Plan outline" });
+  await openPanel(page);
+  await expect(panel(page).getByRole("heading", { level: 3 })).toHaveText(["Plan outline", "Context"]);
+  await expect(panel(page).getByText("Sent with the next AI request of this node.", { exact: true })).toBeVisible();
+  const text = (await outline.textContent())!;
+  expect([...text.matchAll(/<node number="([^"]*)" title="([^"]*)"/g)].map(([, number, title]) => [number, title])).toEqual([
+    ["", PLAN.title],
+    ["1", "Datenquellen und Ingestion"],
+    ["2", "Retrieval"],
+    ["2.1", "Chunking"],
+    ["2.2", "Embedding-Modell"],
+    ["2.3", "Reranking"],
+  ]);
+  expect(text.match(/current="true"/g)).toHaveLength(1);
+  expect(text).toContain('<node number="2.2" title="Embedding-Modell" status="no result yet" current="true">');
+  // Both areas are reached with the keyboard.
+  await outline.focus();
+  await page.keyboard.press("Tab");
+  await expect(textArea(page)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(outline).toBeFocused();
+  await expectNoAxeViolations(page);
+  await page.keyboard.press("Escape");
+
+  await page.locator(".chat-composer textarea").fill("Welche Modelle kommen in Frage?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  // The last part of the answer; Stop goes once the request has ended and the session entry is saved.
+  await expect(page.getByRole("log").locator(".chat-message").nth(1)).toContainText("More in the");
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  await showContext(page).click();
+  await expect(panel(page).getByText("Already known to the AI. Not sent again with the next request.", { exact: true })).toBeVisible();
+  await expect(outline).toHaveText(text);
+  await expectNoAxeViolations(page);
+});
 
 for (const width of [1366, 1000]) {
   test(`UI-008.default (UIP-9-01) at ${width} px: the focus ring of the title does not overlap the x`, async ({ page }) => {

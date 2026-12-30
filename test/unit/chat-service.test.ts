@@ -872,6 +872,30 @@ describe("ChatService.resendMessage (TechSpec 2.7 \"Erneut senden\", task #116)"
 });
 
 describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
+  it("shows the outline and whether it goes with the next message; looking at it does not count as sending (#527)", async () => {
+    const t = setup();
+    const outline = async () => (await t.service.previewContext(PLAN_ID, NODE)).outline;
+    const first = await outline();
+    expect(first.sent).toBe(true);
+    expect(await outline()).toEqual(first);
+    expect(t.sessions).toEqual([]);
+    await t.send("F1");
+    expect(outlineOf(t.specs[0]!.message)).toBe(first.text);
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A1" }, ["A1"], SESSION);
+    expect(await outline()).toEqual({ text: first.text, sent: false });
+
+    // The first concept of a child changes only the outline.
+    const child = "01JDQ7Z8M3A6Y2W4X5V7T9R8A2";
+    t.plan.nodes.push(node(child, NODE, "Chunking"));
+    await t.send("F2");
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A2" }, ["A2"], SESSION);
+    t.plan.results.set(child, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VA", nodeId: child, status: "concept", content: "Konzept", createdAt: NOW.toISOString() }]);
+    expect(await t.service.previewContext(PLAN_ID, NODE)).toMatchObject({
+      sessionMode: "resume",
+      outline: { sent: true, text: expect.stringContaining('title="Chunking" status="concept, not fixed yet"') },
+    });
+  });
+
   it("without messages: the context of a new session without history, byte-equal to the context of the next message", async () => {
     const t = setup();
     const preview = await t.service.previewContext(PLAN_ID, NODE);

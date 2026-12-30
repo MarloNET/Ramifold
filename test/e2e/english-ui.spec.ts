@@ -51,7 +51,7 @@ function collectPageTexts(): string[] {
   const texts = [document.title];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    if (node.parentElement?.closest("script, style, .context-panel__text")) continue;
+    if (node.parentElement?.closest("script, style, .context-panel__text, .context-panel__outline")) continue;
     texts.push(node.textContent ?? "");
   }
   for (const element of document.body.querySelectorAll("*")) {

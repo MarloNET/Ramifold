@@ -611,7 +611,12 @@ describe("PlanService.requestSuggestions (TechSpec 2.9)", () => {
 
 describe("PlanService previewContext (TechSpec 2.8)", () => {
   it("passes the context of the next chat message from ChatService through", async () => {
-    const preview = { text: "<ramifold-context version=\"1\">…</ramifold-context>", sessionMode: "new" as const, includesHistory: false };
+    const preview = {
+      text: "<ramifold-context version=\"1\">…</ramifold-context>",
+      sessionMode: "new" as const,
+      includesHistory: false,
+      outline: { text: "<plan-outline>\n…\n</plan-outline>", sent: true },
+    };
     const calls: string[][] = [];
     const service = new PlanService({
       planRegistry: { list: async () => expect.unreachable(), getLoaded: async () => expect.unreachable(), getChecked: async () => expect.unreachable(), create: async () => expect.unreachable() },

@@ -304,7 +304,7 @@ Als Änderung einen Knoten unter 1 anlegen (POST `/nodes`): Er steht in beiden T
 - Consumes: `nextContext(...).outline`
 - Produces: `ContextPreviewDto` zusätzlich `outline: { text: string; sent: boolean }`. `text` bleibt der bisherige Kontext ohne Gliederung.
 
-- [ ] **Step 1: Fehlschlagende Tests**
+- [x] **Step 1: Fehlschlagende Tests**
 
 ```ts
 // chat-service.test.ts, Block previewContext
@@ -322,9 +322,9 @@ E2E in `show-context.spec.ts`, Region `Plan outline` im Dialog:
 - Nach einer beantworteten Nachricht (Datenhinweis wie in `session-rebuild.spec.ts` über `consent.json` bestätigen): `Already known to the AI. Not sent again with the next request.`, Gliederung weiter sichtbar.
 - Beide Bereiche per Tastatur erreichbar, `expectNoAxeViolations`.
 
-- [ ] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/chat-service.test.ts` → FAIL.
-- [ ] **Step 3: Server und Schema umsetzen.**
-- [ ] **Step 4: Oberfläche umsetzen.** Im geladenen Zustand zuerst Überschrift (`h3`) „Plan outline“, Hinweis und Bereich, danach Überschrift „Context“ und der bisherige Bereich. Beim Laden und bei Fehlern bleibt nur der bisherige Bereich. Die Gliederung bekommt die eigene Klasse `context-panel__outline` mit denselben Regeln wie `context-panel__text`: Bestehende Tests erwarten genau ein `.context-panel__text`. Sie ist wie dieser `role="region"` mit `tabIndex={0}` und dem Namen „Plan outline“.
+- [x] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/chat-service.test.ts` → FAIL.
+- [x] **Step 3: Server und Schema umsetzen.**
+- [x] **Step 4: Oberfläche umsetzen.** Im geladenen Zustand zuerst Überschrift (`h3`) „Plan outline“, Hinweis und Bereich, danach Überschrift „Context“ und der bisherige Bereich. Beim Laden und bei Fehlern bleibt nur der bisherige Bereich. Die Gliederung bekommt die eigene Klasse `context-panel__outline` mit denselben Regeln wie `context-panel__text`: Bestehende Tests erwarten genau ein `.context-panel__text`. Sie ist wie dieser `role="region"` mit `tabIndex={0}` und dem Namen „Plan outline“.
 
 ```ts
 "UI-008.hint": "This is what Ramifold gives the AI for the next AI request of this node. Claude Code may add its own instructions, which are not shown here.",
@@ -334,9 +334,9 @@ E2E in `show-context.spec.ts`, Region `Plan outline` im Dialog:
 "UI-008.context": "Context",
 ```
 
-- [ ] **Step 5: Bestandstests anpassen.** Konstante `HINT` in `show-context.spec.ts`. In `english-ui.spec.ts` Zeile 54 `.context-panel__outline` in die Ausnahmen aufnehmen, weil der Bereich Texte des Planers enthält.
-- [ ] **Step 6: Prüfen.** `npm run typecheck`, `npm run lint`, `npm run build`, danach parallel `npm run test:unit`, `npx vitest run --project integration test/integration/context.test.ts test/integration/session-rebuild.test.ts` und `npm run test:e2e -- show-context session-rebuild english-ui accessibility dialog-sizes dialog-escape read-only server-down no-execution` → PASS. „Show context“ einmal bei 1280 px und 900 px Breite ansehen: beide Bereiche lesbar und scrollbar.
-- [ ] **Step 7: Commit.** `Show the plan outline in "Show context" and whether it is sent (#527)`
+- [x] **Step 5: Bestandstests anpassen.** Konstante `HINT` in `show-context.spec.ts`. In `english-ui.spec.ts` Zeile 54 `.context-panel__outline` in die Ausnahmen aufnehmen, weil der Bereich Texte des Planers enthält.
+- [x] **Step 6: Prüfen.** `npm run typecheck`, `npm run lint`, `npm run build`, danach parallel `npm run test:unit`, `npx vitest run --project integration test/integration/context.test.ts test/integration/session-rebuild.test.ts` und `npm run test:e2e -- show-context session-rebuild english-ui accessibility dialog-sizes dialog-escape read-only server-down no-execution` → PASS. „Show context“ einmal bei 1280 px und 900 px Breite ansehen: beide Bereiche lesbar und scrollbar.
+- [x] **Step 7: Commit.** `Show the plan outline in "Show context" and whether it is sent (#527)`
 
 ---
 
