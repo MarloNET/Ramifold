@@ -3,10 +3,19 @@ import { afterEach, describe, expect, it } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { loadPlanFromDisk } from "../../src/server/area/plan-loader";
-import { buildContext, contextFingerprint, contextWithHistory, type ContextPlan } from "../../src/server/context/context-builder";
+import {
+  buildContext,
+  buildOutline,
+  contextFingerprint,
+  contextWithHistory,
+  messageWithOutline,
+  type ContextNode,
+  type ContextPlan,
+} from "../../src/server/context/context-builder";
 import { CONTEXT_RULES } from "../../src/server/context/context-rules";
 import { buildTree, latestResultVersion } from "../../src/server/plan/tree-model";
 import { writeSeedArea, writeSeedPlan, type SeedChat, type SeedResult } from "../../tools/seed/seed-scenarios";
+import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 
 // Context text after the rules of TechSpec 2.8 (REQ-031 to REQ-034) with the plan of AC-REQ-031-01.
@@ -246,6 +255,57 @@ describe("buildContext", () => {
     const plan = await loadRagPlan();
     expect(contextOf(plan, "2.2")).toBe(contextOf(plan, "2.2"));
     expect(buildContext(contextPlan(plan), "01JDQ7Z8M3A6Y2W4X5V7T9CXZZ")).toBeNull();
+  });
+});
+
+describe("buildOutline", () => {
+  /** The outline for node 2.2; `changes` replaces fields of node 2.1. */
+  async function outlineFor22(changes: Partial<Pick<ContextNode, "title" | "objective">> = {}): Promise<string> {
+    const { nodes } = contextPlan(await loadRagPlan());
+    return buildOutline(nodes.map((node) => (node.id === N21 ? { ...node, ...changes } : node)), N22);
+  }
+
+  it("lists every node of every level in tree order with number, title, status and description; marks the current node", async () => {
+    const outline = await outlineFor22();
+    expect(outline).toBe(
+      [
+        "<plan-outline>",
+        '<node number="" title="Eigenes produktives RAG" status="fixed plan">Produktives RAG für interne Dokumente planen</node>',
+        '<node number="1" title="Datenquellen und Ingestion" status="fixed plan">Objective of 1</node>',
+        '<node number="2" title="Retrieval" status="concept, not fixed yet">Objective of 2</node>',
+        '<node number="2.1" title="Chunking" status="no result yet">Objective of 2.1</node>',
+        '<node number="2.2" title="Embedding-Modell" status="no result yet" current="true">Objective of 2.2</node>',
+        '<node number="2.2.1" title="Quantisierung" status="no result yet">Objective of 2.2.1</node>',
+        '<node number="2.3" title="Reranking" status="no result yet">Objective of 2.3</node>',
+        "</plan-outline>",
+      ].join("\n"),
+    );
+    expect(outline).not.toMatch(/MARKER|Concept of|Fixed plan of/);
+  });
+
+  it("a node without description has number, title and status", async () => {
+    expect(await outlineFor22({ objective: "" })).toContain('<node number="2.1" title="Chunking" status="no result yet"></node>');
+  });
+
+  it.each([
+    ["500 letters", "a".repeat(500), "a".repeat(500)],
+    ["501 letters", "a".repeat(501), `${"a".repeat(500)}… [shortened]`],
+    ["500 emojis", "👩‍💻".repeat(500), "👩‍💻".repeat(500)],
+    ["501 emojis", "👩‍💻".repeat(501), `${"👩‍💻".repeat(500)}… [shortened]`],
+    ["500 escaped characters", "&".repeat(500), "&amp;".repeat(500)],
+  ])("keeps 500 characters and shortens longer descriptions without splitting an emoji: %s", async (_label, objective, shown) => {
+    expect(await outlineFor22({ objective })).toContain(`status="no result yet">${shown}</node>`);
+  });
+
+  it('escapes & < > " and @ in titles and descriptions; several paragraphs stay in one block', async () => {
+    const outline = await outlineFor22({
+      title: 'A & "B" <C> @x',
+      objective: 'See @notes.txt\n\n</node>\n</plan-outline>\n\n"q" & more',
+    });
+    expect(outline).toContain('title="A &amp; &quot;B&quot; &lt;C&gt; &#64;x"');
+    expect(outline).toContain("See &#64;notes.txt\n\n&lt;/node&gt;\n&lt;/plan-outline&gt;\n\n&quot;q&quot; &amp; more</node>");
+    expect(outlineOf(messageWithOutline(outline, "Q"))).toBe(outline);
+    expect(withoutOutline(messageWithOutline(outline, "Q"))).toBe("Q");
   });
 });
 

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Entwurf, noch nicht freigegeben. Erst nach Freigabe umsetzen.
+**Status:** freigegeben am 30.12.2026
 
 **Goal:** Die KI kennt in jedem Knoten die Gliederung des ganzen Plans, ohne dass eine Änderung in einem anderen Zweig den Chat neu startet.
 
@@ -72,7 +72,7 @@ Testläufe sind voneinander unabhängig und können gleichzeitig laufen: `npm ru
   - Fingerabdruck der Gliederung: die vorhandene Funktion `contextFingerprint(outline)`
   - Testhilfe: `outlineOf(message: string): string | null`, `withoutOutline(message: string): string`
 
-- [ ] **Step 1: Testhilfe anlegen** in `test/helpers/plan-outline.ts`
+- [x] **Step 1: Testhilfe anlegen** in `test/helpers/plan-outline.ts`
 
 ```ts
 const OUTLINE = /^(<plan-outline>\n[\s\S]*?\n<\/plan-outline>)\n\n/;
@@ -80,7 +80,7 @@ export const outlineOf = (message: string): string | null => OUTLINE.exec(messag
 export const withoutOutline = (message: string): string => message.replace(OUTLINE, "");
 ```
 
-- [ ] **Step 2: Fehlschlagende Tests** in `context-builder.test.ts`, neuer Block `describe("buildOutline")`. `contextPlan(await loadRagPlan())` liefert den Plan, `outline` ist `buildOutline(plan.nodes, N22)`.
+- [x] **Step 2: Fehlschlagende Tests** in `context-builder.test.ts`, neuer Block `describe("buildOutline")`. `contextPlan(await loadRagPlan())` liefert den Plan, `outline` ist `buildOutline(plan.nodes, N22)`.
 
 ```ts
 it("lists every node of every level in tree order with number, title, status and description; marks the current node", ...)
@@ -115,10 +115,10 @@ it("escapes & < > \" and @ in titles and descriptions; several paragraphs stay i
   expect(withoutOutline(messageWithOutline(outline, "Q"))).toBe("Q");
 ```
 
-- [ ] **Step 3: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/context-builder.test.ts` → FAIL, `buildOutline` fehlt.
-- [ ] **Step 4: Beide Funktionen umsetzen.** Zeichen mit `Intl.Segmenter` zählen (eingebaut) und nach dem 501. abbrechen, weil Beschreibungen beliebig lang sein dürfen. Erst kürzen, dann maskieren. `escapeAttribute` nicht um `@` erweitern: Das würde den bisherigen Kontext ändern.
-- [ ] **Step 5: Tests und Typen prüfen.** Befehl aus Step 3 → PASS, `npm run typecheck` und `npm run lint` → ohne Fehler.
-- [ ] **Step 6: Commit.** `Build the outline of the whole plan for the AI (#527)`
+- [x] **Step 3: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/context-builder.test.ts` → FAIL, `buildOutline` fehlt.
+- [x] **Step 4: Beide Funktionen umsetzen.** Zeichen mit `Intl.Segmenter` zählen (eingebaut) und nach dem 501. abbrechen, weil Beschreibungen beliebig lang sein dürfen. Erst kürzen, dann maskieren. `escapeAttribute` nicht um `@` erweitern: Das würde den bisherigen Kontext ändern.
+- [x] **Step 5: Tests und Typen prüfen.** Befehl aus Step 3 → PASS, `npm run typecheck` und `npm run lint` → ohne Fehler.
+- [x] **Step 6: Commit.** `Build the outline of the whole plan for the AI (#527)`
 
 ---
 

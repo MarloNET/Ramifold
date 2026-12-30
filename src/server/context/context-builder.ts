@@ -70,6 +70,46 @@ export function contextFingerprint(baseText: string): string {
   return createHash("sha256").update(baseText, "utf8").digest("hex");
 }
 
+/** Longer descriptions are shortened in the outline of the plan (#527). */
+const OUTLINE_DESCRIPTION_CHARACTERS = 500;
+
+/**
+ * The outline of the whole plan for a request in node `nodeId` (#527): every node in the given tree order with number,
+ * title, status and shortened description, the node itself with `current="true"`. It goes with the message, never into
+ * the context text, so a change in another branch keeps the session. Its fingerprint is `contextFingerprint`.
+ */
+export function buildOutline(nodes: readonly ContextNode[], nodeId: string): string {
+  return [
+    "<plan-outline>",
+    ...nodes.map((node) => {
+      const current = node.id === nodeId ? ' current="true"' : "";
+      const attributes = `number="${node.number ?? ""}" title="${escapeOutline(node.title)}" status="${statusOf(node)}"${current}`;
+      return `<node ${attributes}>${escapeOutline(shortened(node.objective))}</node>`;
+    }),
+    "</plan-outline>",
+  ].join("\n");
+}
+
+/** The message for stdin with the outline before the planner's text or the task. */
+export function messageWithOutline(outline: string, text: string): string {
+  return `${outline}\n\n${text}`;
+}
+
+/** The first 500 characters as the planner sees them: an emoji of several code points counts as one and stays whole. */
+function shortened(description: string): string {
+  let characters = 0;
+  for (const { index } of new Intl.Segmenter().segment(description)) {
+    if (characters === OUTLINE_DESCRIPTION_CHARACTERS) return `${description.slice(0, index)}… [shortened]`;
+    characters += 1;
+  }
+  return description;
+}
+
+/** Also escapes `@`: Claude Code attaches the content of a file named as `@file` in a message. */
+function escapeOutline(value: string): string {
+  return escapeAttribute(value).replace(/@/g, "&#64;");
+}
+
 function element(name: string, node: ContextNode, result: string | null): string {
   const lines = [
     `<${name} number="${escapeAttribute(node.number ?? "")}" title="${escapeAttribute(node.title)}">`,
@@ -82,8 +122,12 @@ function element(name: string, node: ContextNode, result: string | null): string
 
 /** Result of an ancestor or the node itself. */
 function ownResult(node: ContextNode): string {
-  if (node.result === null) return resultElement("no result yet", "");
-  return resultElement(node.result.status === "fixed" ? "fixed plan" : "concept, not fixed yet", node.result.content);
+  return resultElement(statusOf(node), node.result?.content ?? "");
+}
+
+function statusOf(node: ContextNode): string {
+  if (node.result === null) return "no result yet";
+  return node.result.status === "fixed" ? "fixed plan" : "concept, not fixed yet";
 }
 
 /** Result of a direct child: only a fixed plan has content (REQ-033). */
