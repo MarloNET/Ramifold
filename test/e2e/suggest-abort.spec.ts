@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
+import { withoutOutline } from "../helpers/plan-outline";
 import { expect, expectNoAxeViolations, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Proof that an abort of the coding agent during "Suggest sub-items" is reported and leaves the tree unchanged
@@ -86,7 +87,7 @@ test("AC-REQ-028-04: the agent aborts during Suggest sub-items; MSG-015 reports 
   const runs = (await fsp.readdir(recordDir(project.dir))).filter((name) => /^\d+\.json$/.test(name));
   expect(runs).toHaveLength(1);
   const run = JSON.parse(await fsp.readFile(path.join(recordDir(project.dir), runs[0]!), "utf8")) as { stdin: string };
-  expect(run.stdin).toMatch(/^Suggest sub-items for the current node 2 Retrieval\./);
+  expect(withoutOutline(run.stdin)).toMatch(/^Suggest sub-items for the current node 2 Retrieval\./);
 
   // Unchanged: shown tree, after a reload, and every plan file byte-equal (SHA-256).
   expect(await treeRows(page)).toEqual(rowsBefore);

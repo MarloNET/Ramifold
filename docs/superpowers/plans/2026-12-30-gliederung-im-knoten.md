@@ -273,7 +273,7 @@ Der bestehende Helfer `run` bekommt `outlineFingerprint: OUT, outlineSent: false
 **Interfaces:**
 - Consumes: `buildOutline`, `messageWithOutline`, `outlineNeeded`, `fallback`
 
-- [ ] **Step 1: Fehlschlagende Tests.** In `suggestions.test.ts` und `summary.test.ts` je Anfrageart (Integration mit fake-claude):
+- [x] **Step 1: Fehlschlagende Tests.** In `suggestions.test.ts` und `summary.test.ts` je Anfrageart (Integration mit fake-claude):
 
 | Test | Erwartung |
 |---|---|
@@ -283,14 +283,14 @@ Der bestehende Helfer `run` bekommt `outlineFingerprint: OUT, outlineSent: false
 
 Als Änderung einen Knoten unter 1 anlegen (POST `/nodes`): Er steht in beiden Testplänen nicht im bisherigen Kontext des Testknotens.
 
-- [ ] **Step 2: Fehlschlag prüfen.** `npx vitest run --project integration test/integration/suggestions.test.ts test/integration/summary.test.ts` → Test 1 und 3 FAIL.
-- [ ] **Step 3: Umsetzen** in beiden `prepare`, nach dem Muster von `ChatService.prepare`: Auftrag mit Gliederung, wenn `outlineNeeded`; `fallback.message` immer mit Gliederung.
-- [ ] **Step 4: Bestandstests anpassen** mit `withoutOutline(...)`:
+- [x] **Step 2: Fehlschlag prüfen.** `npx vitest run --project integration test/integration/suggestions.test.ts test/integration/summary.test.ts` → Test 1 und 3 FAIL.
+- [x] **Step 3: Umsetzen** in beiden `prepare`, nach dem Muster von `ChatService.prepare`: Auftrag mit Gliederung, wenn `outlineNeeded`; `fallback.message` immer mit Gliederung.
+- [x] **Step 4: Bestandstests anpassen** mit `withoutOutline(...)`:
   - Unit `suggestion-service.test.ts` 132 und 167
   - Integration: `suggestions.test.ts` 276 und `summary.test.ts` 271. Der Ersatzlauf hat jetzt zusätzlich die Gliederung, also `withoutOutline(runs[n + 1].stdin)` mit `runs[n].stdin` vergleichen und `outlineOf(runs[n + 1].stdin)` nicht `null`.
   - E2E: `suggestions.spec.ts` 153, `suggest-abort.spec.ts` 89, `summary.spec.ts` 173
-- [ ] **Step 5: Prüfen.** `npm run typecheck`, `npm run lint`, `npm run build`, danach parallel `npm run test:unit`, der Befehl aus Step 2 und `npm run test:e2e -- suggest summar` → PASS.
-- [ ] **Step 6: Commit.** `Send the plan outline with suggestions and summaries (#527)`
+- [x] **Step 5: Prüfen.** `npm run typecheck`, `npm run lint`, `npm run build`, danach parallel `npm run test:unit`, der Befehl aus Step 2 und `npm run test:e2e -- suggest summar` → PASS.
+- [x] **Step 6: Commit.** `Send the plan outline with suggestions and summaries (#527)`
 
 ---
 

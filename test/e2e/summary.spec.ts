@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page, Request } from "@playwright/test";
+import { withoutOutline } from "../helpers/plan-outline";
 import { startRamifold } from "../helpers/ramifold-process";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
@@ -170,7 +171,7 @@ test("AC-REQ-041-01, AC-REQ-041-02, DER-57-01: the agent gets the fixed plan of 
   const [run] = await records(project.dir);
   expect(run!.context).toContain(`<child number="2.2" title="Embedding-Modell">`);
   expect(run!.context).toContain(`<result status="fixed plan">${FIXED_PLAN_22}</result>`);
-  expect(run!.stdin).toMatch(/^Write the result of the current node 2 Retrieval as Markdown\./);
+  expect(withoutOutline(run!.stdin)).toMatch(/^Write the result of the current node 2 Retrieval as Markdown\./);
 
   // AC-REQ-041-02: the result status of 2 is unchanged and its chat has no new message.
   await expect(tree(page).getByRole("row", { name: "2 Retrieval, Concept, Draft", exact: true })).toBeVisible();
