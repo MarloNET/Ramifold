@@ -94,8 +94,8 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // UI-004 and the section "Result" (UI-003.summarizing) get `onStop` (`windowStore.ownSummaryIn`, TechSpec 2.10 "Stop").
 // "Suggest sub-items" (TechSpec 2.9, UI-005): after `202` the node is loaded anew (its open suggestions are gone);
 // while the request runs the node shows its status, in this window with "Stop"; at the end of this window's request
-// `complete` loads the node and opens the dialog UI-005 if the window still shows the node, `failed` shows MSG-009 or
-// MSG-015 in the chat column, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Add
+// `complete` loads the node and opens the dialog UI-005 if the window still shows the node (while UI-004 is open, only
+// once it is closed, #520), `failed` shows MSG-009 or MSG-015 in the chat column, Stop shows nothing. Ends that arrive before the `202` are remembered as for the chat. "Add
 // selected" takes the tree and the open rest of the suggestions from the `201`; the node stays selected. Opening the node
 // again opens no dialog; "Show suggestions (n)" in ChatComposer does, as long as the node has open suggestions (task
 // #125, #359).
@@ -160,6 +160,8 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const [suggestFailure, setSuggestFailure] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   /** UI-005 was opened and not closed; it shows only with open suggestions (`suggestionsShown`). */
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  /** The node whose suggestions arrived while UI-004 was open; UI-005 opens for it once UI-004 is closed (#520). */
+  const [suggestionsWaiting, setSuggestionsWaiting] = useState<string | null>(null);
   const summaryFailure = useWindowState((s) => s.summaryFailure);
   /** The incomplete end of this window's last chat answer (MSG-007). */
   const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
@@ -280,6 +282,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   useEffect(() => {
     setSuggestFailure(null);
     setSuggestionsOpen(false);
+    setSuggestionsWaiting(null);
     windowStore.setSummaryFailure(null);
     setChatIncomplete(null);
     windowStore.setSaveFailure(null);
@@ -289,7 +292,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   // Without open suggestions UI-005 is closed for good; later ones do not open it by themselves.
   useEffect(() => {
     if (suggestionCount === 0) setSuggestionsOpen(false);
-  }, [suggestionCount]);
+  }, [suggestionCount, suggestionsOpen]);
 
   useEffect(() => {
     const opener = resultDialogOpener.current;
@@ -310,6 +313,27 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       if (document.activeElement === target) return;
     }
   }, [resultDialogMode]);
+
+  // UI-004 is closed while UI-005 waits (#520): the node loads once more, because another window may have changed its
+  // suggestions, then UI-005 opens with the open ones. Without an answer (server-down) the loaded ones count; after an
+  // error answer nothing opens. Until then the focus is where the effect above put it.
+  useEffect(() => {
+    if (suggestionsWaiting === null || suggestionsWaiting !== selectedNodeId || resultDialogMode !== null) return;
+    // Another node or UI-004 opened again meanwhile: this answer opens nothing.
+    let current = true;
+    const decide = (open: boolean) => {
+      if (!current) return;
+      setSuggestionsWaiting(null);
+      setSuggestionsOpen(open);
+    };
+    loadNode(suggestionsWaiting).then(
+      () => decide(true),
+      (error: unknown) => decide(!(error instanceof ApiError)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [suggestionsWaiting, selectedNodeId, resultDialogMode]);
 
   const reloadNode = (nodeId: string, onLoaded?: (detail: NodeDetailDto) => void) => {
     if (!planViewStore.showsNode(planId, nodeId)) return;
@@ -339,9 +363,12 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
       if (end.outcome === "incomplete" && end.cause !== null) setChatIncomplete({ nodeId, cause: end.cause });
     } else if (request.kind === "suggest") {
       if (end.outcome === "complete") {
-        // UI-005.default: the dialog opens once its suggestions are loaded, if the window still shows the node.
+        // UI-005.default: the dialog opens once its suggestions are loaded, if the window still shows the node; while
+        // UI-004 is open it waits (#520).
         reloadNode(nodeId, (detail) => {
-          if (planViewStore.showsNode(planId, nodeId) && detail.suggestions !== null && detail.suggestions.length > 0) setSuggestionsOpen(true);
+          if (!planViewStore.showsNode(planId, nodeId) || detail.suggestions === null || detail.suggestions.length === 0) return;
+          if (planViewStore.getState().resultDialog === null) setSuggestionsOpen(true);
+          else setSuggestionsWaiting(nodeId);
         });
       } else if (end.outcome === "failed" && end.reason === null && end.cause !== null) setSuggestFailure({ nodeId, cause: end.cause });
     }
