@@ -28,7 +28,7 @@ function optionValue(argv, name) {
 }
 
 /** Action types of a scenario step (scenarios.mjs). */
-const ACTION_TYPES = new Set(["init", "reply", "error", "session_unknown", "raw", "hang", "exit"]);
+const ACTION_TYPES = new Set(["init", "compact", "reply", "error", "session_unknown", "raw", "hang", "exit"]);
 
 /** Checks the form of a scenario file, so that a broken file fails clearly before anything is recorded. */
 function checkScenario(scenario, file) {
@@ -66,10 +66,14 @@ function loadScenario(env) {
   return scenario;
 }
 
-/** Task of the request, recognized by the start of the message on stdin (TechSpec 2.9, 2.10). */
+/** The outline of the plan that a message may start with (#527). */
+const OUTLINE = /^<plan-outline>\n[\s\S]*?\n<\/plan-outline>\n\n/;
+
+/** Task of the request, recognized by the start of the message on stdin after the plan outline (TechSpec 2.9, 2.10). */
 function taskOf(stdin) {
-  if (stdin.startsWith("Suggest sub-items")) return "suggest";
-  if (stdin.startsWith("Write the result of")) return "summarize";
+  const message = stdin.replace(OUTLINE, "");
+  if (message.startsWith("Suggest sub-items")) return "suggest";
+  if (message.startsWith("Write the result of")) return "summarize";
   return "chat";
 }
 
@@ -161,6 +165,9 @@ async function runStep(step, { io, sessionId, resumeId, task, deliveredAt }) {
     switch (action.type) {
       case "init":
         emit({ type: "system", subtype: "init", cwd: process.cwd(), model: "fake-claude" });
+        break;
+      case "compact":
+        emit({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto" } });
         break;
       case "reply":
         await streamReply(action, action.text ?? demoAnswers[task], { io, emit, deliveredAt });

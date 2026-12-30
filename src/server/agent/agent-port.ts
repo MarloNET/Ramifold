@@ -23,6 +23,8 @@ export type AgentRunSpec = {
   onText(text: string): void;
   /** Session id reported by the agent. */
   onSessionId?(sessionId: string): void;
+  /** The agent has compacted the chat of the session during the run (#527). */
+  onCompacted?(): void;
 };
 
 /** Who ended a run early: the planner (REQ-021) or the orderly stop of Ramifold (REQ-028). */

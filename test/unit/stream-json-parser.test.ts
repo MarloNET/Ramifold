@@ -23,6 +23,10 @@ describe("StreamJsonParser", () => {
     expect(parse(line({ type: "system", subtype: "init", session_id: "S1", cwd: "/x" }))).toEqual([{ type: "session", sessionId: "S1" }]);
   });
 
+  it("compact_boundary: Claude Code has compacted the chat", () => {
+    expect(parse(line({ type: "system", subtype: "compact_boundary", session_id: "S1", compact_metadata: { trigger: "auto" } }))).toEqual([{ type: "compacted" }]);
+  });
+
   it("text_delta: one text part per delta", () => {
     expect(parse(messageStart("m1"), blockStart(), delta("Hel"), delta("lo"))).toEqual([
       { type: "text", text: "Hel" },

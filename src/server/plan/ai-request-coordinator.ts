@@ -50,6 +50,7 @@ export type AiRequestOrder = {
   prepare(requestId: string): Promise<AiRequestRun>;
   onText?(text: string): void;
   onSessionId?(sessionId: string): void;
+  onCompacted?(): void;
   /** Called right before the one new run after `session_unknown` starts (chat: the session is rebuilt, TechSpec 2.7). */
   onFallback?(): void;
   /**
@@ -167,6 +168,7 @@ export class AiRequestCoordinator {
         ...run,
         onText: (text) => order.onText?.(text),
         onSessionId: (sessionId) => order.onSessionId?.(sessionId),
+        onCompacted: () => order.onCompacted?.(),
       };
       fallback = fallbackContext;
       slot.handle = await this.startRun(info, spec);

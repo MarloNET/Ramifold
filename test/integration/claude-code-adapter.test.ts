@@ -185,6 +185,18 @@ describe("ClaudeCodeAdapter with fake-claude", () => {
     results.forEach((result, i) => expect(result).toMatchObject(expected[i]!));
   });
 
+  it("reports a compaction by onCompacted and goes on to a complete result", async () => {
+    const file = path.join(project.dir, "compact.json");
+    const actions = [{ type: "init" }, { type: "compact" }, { type: "reply", parts: 1, partMs: 0 }];
+    await writeFile(file, JSON.stringify({ requests: [], default: { actions } }));
+    vi.stubEnv("RAMIFOLD_FAKE_SCENARIO_FILE", file);
+    let compactions = 0;
+    const run = await start(adapter(), { onCompacted: () => (compactions += 1) });
+    const result = await run.handle.done;
+    expect(compactions).toBe(1);
+    expect(result.outcome).toBe("complete");
+  });
+
   it("agent_not_found when the command does not exist (RAMIFOLD_CLAUDE_CMD=/nicht/vorhanden)", async () => {
     const result = await (await start(adapter({ command: ["/nicht/vorhanden"] }))).handle.done;
     expect(result).toEqual({ outcome: "failed", cause: "agent_not_found", sessionId: null, exitCode: null, signal: null });

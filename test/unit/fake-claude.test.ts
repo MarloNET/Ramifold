@@ -24,8 +24,9 @@ type Scenario = { version?: string; timestamps?: boolean; requests: Step[]; defa
 
 // Plain JavaScript modules without type declarations (shipped without build, TechSpec 2.6).
 const { runFakeClaude } = (await import(fakeClaude)) as { runFakeClaude: RunFakeClaude };
-const { fakeScenarios } = (await import(path.join(fakeDir, "scenarios.mjs"))) as {
+const { fakeScenarios, demoAnswers } = (await import(path.join(fakeDir, "scenarios.mjs"))) as {
   fakeScenarios: Record<string, Scenario>;
+  demoAnswers: Record<"chat" | "suggest" | "summarize", string>;
 };
 
 /** All shipped scenarios of TechSpec 2.6. */
@@ -294,6 +295,16 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
     expect(outcome.elapsedMs).toBe(expected.ms);
   });
 
+  it.each([
+    ["Suggest sub-items for the current node 1 A.", demoAnswers.suggest],
+    ["Write the result of the current node 1 A as Markdown.", demoAnswers.summarize],
+    ["Hello", demoAnswers.chat],
+  ])("recognizes the task after a plan outline: %s", async (task, answer) => {
+    const outline = '<plan-outline>\n<node number="" title="A" status="no result yet"></node>\n</plan-outline>';
+    const outcome = await simulate(RUN_ARGS, scenarioEnv("demo"), `${outline}\n\n${task}`);
+    expect(outcome.events.at(-1)).toMatchObject({ type: "result", result: answer });
+  });
+
   it("covers every shipped scenario with its event sequence, exit code and duration", () => {
     const multiRun = ["session_unknown_then_ok", "session_unknown_then_usage_limit"];
     expect([...SINGLE_RUN.map(([name]) => name), ...multiRun].sort()).toEqual([...SHIPPED].sort());
@@ -388,6 +399,15 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
     const results = [];
     for (let i = 0; i < 4; i += 1) results.push(resultOf((await simulate(RUN_ARGS, env)).events).result);
     expect(results).toEqual(["one", "two", "rest", "rest"]);
+  });
+
+  it("compact emits the compact_boundary event", async () => {
+    const file = path.join(tmp, "scenario.json");
+    const actions = [{ type: "init" }, { type: "compact" }, { type: "reply", text: "A", parts: 1, partMs: 0 }];
+    await writeFile(file, JSON.stringify({ requests: [], default: { actions } }));
+    const outcome = await simulate(RUN_ARGS, { RAMIFOLD_FAKE_SCENARIO_FILE: file });
+    expect(sequence(outcome.events)).toEqual(["init", "compact_boundary", "text", "assistant", "result:ok"]);
+    expect(outcome.events[1]).toMatchObject({ type: "system", subtype: "compact_boundary" });
   });
 
   it("holdAfter: delivers n parts, waits until releaseFile exists (checked every 100 ms), then the rest and the result", async () => {

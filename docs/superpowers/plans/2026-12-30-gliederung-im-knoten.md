@@ -135,7 +135,7 @@ it("escapes & < > \" and @ in titles and descriptions; several paragraphs stay i
   - fake-claude-Aktion `{ "type": "compact" }`
   - fake-claude erkennt den Auftrag auch hinter der Gliederung; aufgezeichnetes `stdin` bleibt vollständig
 
-- [ ] **Step 1: Fehlschlagende Tests**
+- [x] **Step 1: Fehlschlagende Tests**
 
 ```ts
 // stream-json-parser.test.ts
@@ -157,10 +157,10 @@ it("reports a compaction by onCompacted and goes on to a complete result", ...)
   expect(result.outcome).toBe("complete");
 ```
 
-- [ ] **Step 2: Fehlschlag prüfen.** Parallel: `npx vitest run --project unit test/unit/stream-json-parser.test.ts test/unit/fake-claude.test.ts` und `npx vitest run --project integration test/integration/claude-code-adapter.test.ts` → die neuen Tests FAIL.
-- [ ] **Step 3: Umsetzen.** In `handleEvents` braucht `compacted` einen eigenen Zweig: Der letzte `else` beendet den Lauf heute als Protokollfehler. In fake-claude `compact` in `ACTION_TYPES` aufnehmen und in `taskOf` eine führende Gliederung entfernen (Muster wie `OUTLINE` in Task 1).
-- [ ] **Step 4: Prüfen.** Befehle aus Step 2 → PASS, dazu `npm run typecheck` und `npm run lint`.
-- [ ] **Step 5: Commit.** `Report a compacted chat of Claude Code to the AI request (#527)`
+- [x] **Step 2: Fehlschlag prüfen.** Parallel: `npx vitest run --project unit test/unit/stream-json-parser.test.ts test/unit/fake-claude.test.ts` und `npx vitest run --project integration test/integration/claude-code-adapter.test.ts` → die neuen Tests FAIL.
+- [x] **Step 3: Umsetzen.** In `handleEvents` braucht `compacted` einen eigenen Zweig: Der letzte `else` beendet den Lauf heute als Protokollfehler. In fake-claude `compact` in `ACTION_TYPES` aufnehmen und in `taskOf` eine führende Gliederung entfernen (Muster wie `OUTLINE` in Task 1).
+- [x] **Step 4: Prüfen.** Befehle aus Step 2 → PASS, dazu `npm run typecheck` und `npm run lint`.
+- [x] **Step 5: Commit.** `Report a compacted chat of Claude Code to the AI request (#527)`
 
 ---
 
