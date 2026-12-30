@@ -3,9 +3,9 @@
 - Story: [#534](https://github.com/MarloNET/Ramifold/issues/534), Feature [#533](https://github.com/MarloNET/Ramifold/issues/533)
 - Baut auf: [Gliederung im Knoten (#527)](2026-12-30-gliederung-im-knoten-design.md), [ADR-008 (#535)](../../architecture/adr/ADR-008-chat-reference-input.md), feste Regeln aus #528
 - Ersetzt für #534 den nicht freigegebenen Entwurf im Branch `node-references-design`
-- Stand: **Entwurf, noch nicht freigegeben** (31.12.2026)
+- Stand: **freigegeben am 31.12.2026**
 
-**[Owner]** = vom Owner entschieden (im Gespräch oder im Ticket). **[Festlegung]** = Vorschlag dieser Spezifikation.
+**[Owner]** = vom Owner entschieden (im Gespräch oder im Ticket). **[Festlegung]** = Vorschlag dieser Spezifikation, mit ihr freigegeben.
 
 ## 1. Ziel und Warum
 
