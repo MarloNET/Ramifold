@@ -561,17 +561,17 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork or a re
     t.order({
       kind: "suggest",
       saveBefore: undefined,
-      prepare: async () => ({ context: "fork ctx", message: "task", session: { mode: "fork", sessionId: SESSION }, fallbackContext: "full ctx" }),
+      prepare: async () => ({ context: "fork ctx", message: "task", session: { mode: "fork", sessionId: SESSION }, fallback: { context: "full ctx", message: "fallback task" } }),
       ...overrides,
     });
 
-  it("starts exactly one new run under the same requestId: context file rewritten with the whole chat, same task, slot kept", async () => {
+  it("starts exactly one new run under the same requestId: context file rewritten with the whole chat, its own message, slot kept", async () => {
     const t = setup();
     const { requestId } = await t.coordinator.start(forkOrder(t));
     t.end(failed("session_unknown"));
     await settle();
     expect(t.runs).toHaveLength(2);
-    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "task", session: { mode: "new" } });
+    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "fallback task", session: { mode: "new" } });
     expect(t.written[1]).toEqual([{ name: `${requestId}.context.md`, content: "full ctx" }]);
     expect(t.coordinator.running?.requestId).toBe(requestId);
     expect(t.started).toHaveLength(1);
@@ -597,7 +597,7 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork or a re
     t.end(failed("session_unknown"));
     await settle();
     expect(t.runs).toHaveLength(2);
-    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "task", session: { mode: "new" } });
+    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "fallback task", session: { mode: "new" } });
     t.end({ outcome: "complete", sessionId: "new-session", resultText: "draft" });
     await settle();
     expect(finish).toHaveBeenCalledExactlyOnceWith({ outcome: "complete", sessionId: "new-session", resultText: "draft" });
@@ -651,14 +651,14 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork or a re
       forkOrder(t, {
         kind: "chat",
         onFallback,
-        prepare: async () => ({ context: "resume ctx", message: "question", session: { mode: "resume", sessionId: SESSION }, fallbackContext: "full ctx" }),
+        prepare: async () => ({ context: "resume ctx", message: "question", session: { mode: "resume", sessionId: SESSION }, fallback: { context: "full ctx", message: "fallback task" } }),
       }),
     );
     t.end(failed("session_unknown"));
     await settle();
     expect(onFallback).toHaveBeenCalledOnce();
     expect(t.runs).toHaveLength(2);
-    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "question", session: { mode: "new" } });
+    expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "fallback task", session: { mode: "new" } });
     expect(t.started).toHaveLength(1);
     t.end(failed("session_unknown"));
     await settle();
@@ -820,7 +820,7 @@ describe("AiRequestCoordinator.endForDeletion (TechSpec 2.4 \"Löschen\" (1), AC
       t.order({
         kind: "suggest",
         finish: undefined,
-        prepare: async () => ({ context: "fork", message: "task", session: { mode: "fork", sessionId: "s1" }, fallbackContext: "full" }),
+        prepare: async () => ({ context: "fork", message: "task", session: { mode: "fork", sessionId: "s1" }, fallback: { context: "full", message: "fallback task" } }),
       }),
     );
     const ended = t.coordinator.endForDeletion(PLAN_ID, new Set([N1]), Promise.resolve());

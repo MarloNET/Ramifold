@@ -155,9 +155,10 @@ export class SuggestionService {
     const context = contextWithHistory(baseText, renderHistory(session.history));
     const message = suggestSubItemsTask(node.number === null ? node.title : `${node.number} ${node.title}`);
     if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
-    const fallback = planSession({ ...input, sessionUnknown: true });
+    const wholeChat = planSession({ ...input, sessionUnknown: true });
+    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history)), message };
     const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
-    return { context, message, session: agentSession, fallbackContext: contextWithHistory(baseText, renderHistory(fallback.history)) };
+    return { context, message, session: agentSession, fallback };
   }
 
   /**

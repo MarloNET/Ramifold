@@ -30,10 +30,10 @@ export type AiRequestEnd = Pick<AiRequestFinishedEvent, "outcome" | "cause" | "s
 
 /**
  * Context, message for stdin and session of a run, built in step 7 while the slot is held (TechSpec 2.6, 2.8).
- * `fallbackContext`: the context with the whole chat for the one new run after a fork (suggestions, summary) or a
- * resumed chat session ended with `session_unknown` (TechSpec 2.7, 2.8).
+ * `fallback`: the context with the whole chat and the message for the one new run after a fork (suggestions, summary)
+ * or a resumed chat session ended with `session_unknown` (TechSpec 2.7, 2.8).
  */
-export type AiRequestRun = { context: string; message: string; session: AgentSession; fallbackContext?: string };
+export type AiRequestRun = { context: string; message: string; session: AgentSession; fallback?: { context: string; message: string } };
 
 /** An AI request of a kind service (chat, suggestions, summary); every hook is optional except `prepare`. */
 export type AiRequestOrder = {
@@ -152,7 +152,7 @@ export class AiRequestCoordinator {
     };
     this.slot = slot;
     let spec!: AgentRunSpec;
-    let fallback: string | undefined;
+    let fallback: AiRequestRun["fallback"];
     try {
       // 4. Data notice confirmed.
       await this.deps.consentService.assertConfirmed();
@@ -161,7 +161,7 @@ export class AiRequestCoordinator {
       // 6. Kind-specific saving before the run.
       await order.saveBefore?.();
       // 7. Context and session, run files, start.
-      const { fallbackContext, ...run } = await order.prepare(requestId);
+      const { fallback: fallbackRun, ...run } = await order.prepare(requestId);
       spec = {
         requestId,
         projectFolder: this.deps.projectFolder,
@@ -170,7 +170,7 @@ export class AiRequestCoordinator {
         onSessionId: (sessionId) => order.onSessionId?.(sessionId),
         onCompacted: () => order.onCompacted?.(),
       };
-      fallback = fallbackContext;
+      fallback = fallbackRun;
       slot.handle = await this.startRun(info, spec);
     } catch (error) {
       if (this.slot === slot) this.slot = null;
@@ -244,18 +244,18 @@ export class AiRequestCoordinator {
   /**
    * Waits for the run; a fork or a resumed chat session that ends with `session_unknown` is followed by exactly one new
    * run under the same requestId (TechSpec 2.7 "Ende des Laufs (Chat)", 2.8 "Ablauf bei Vorschlägen und
-   * Zusammenfassung"): the context file is written anew with the whole chat, the settings file and the message on stdin
-   * stay the same, and the slot is kept. A fallback run never gets a further fallback. Stop or the orderly shutdown
-   * before the fallback starts, also while its files are written, end the request as aborted or `instance_stopped`
-   * without a second run.
+   * Zusammenfassung"): the context file is written anew with the whole chat, the message on stdin is the one of the
+   * fallback, the settings file stays the same, and the slot is kept. A fallback run never gets a further fallback.
+   * Stop or the orderly shutdown before the fallback starts, also while its files are written, end the request as
+   * aborted or `instance_stopped` without a second run.
    */
-  private async runToEnd(slot: Slot, order: AiRequestOrder, spec: AgentRunSpec, fallbackContext: string | undefined): Promise<void> {
+  private async runToEnd(slot: Slot, order: AiRequestOrder, spec: AgentRunSpec, fallbackRun: AiRequestRun["fallback"]): Promise<void> {
     let result = await slot.handle!.done;
-    if (result.outcome === "failed" && result.cause === "session_unknown" && spec.session.mode !== "new" && fallbackContext !== undefined) {
+    if (result.outcome === "failed" && result.cause === "session_unknown" && spec.session.mode !== "new" && fallbackRun !== undefined) {
       if (slot.abortRequested) result = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
       else if (this.stopping) result = { ...result, cause: "instance_stopped" };
       else {
-        const fallback: AgentRunSpec = { ...spec, context: fallbackContext, session: { mode: "new" } };
+        const fallback: AgentRunSpec = { ...spec, ...fallbackRun, session: { mode: "new" } };
         // A failed write is reported there; the request then ends as `unknown`.
         const written = await this.writeRunFiles(slot.info, fallback).then(
           () => true,

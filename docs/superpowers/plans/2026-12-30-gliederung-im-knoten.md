@@ -173,7 +173,7 @@ it("reports a compaction by onCompacted and goes on to a complete result", ...)
 **Interfaces:**
 - Produces: `AiRequestRun = { context: string; message: string; session: AgentSession; fallback?: { context: string; message: string } }`. `fallbackContext` entfällt.
 
-- [ ] **Step 1: Tests umstellen.** In den drei `prepare` (Zeilen 564, 654, 823) `fallbackContext: "…"` durch `fallback: { context: "…", message: "fallback task" }` ersetzen, mit dem bisherigen Kontexttext. Zusätzlich:
+- [x] **Step 1: Tests umstellen.** In den drei `prepare` (Zeilen 564, 654, 823) `fallbackContext: "…"` durch `fallback: { context: "…", message: "fallback task" }` ersetzen, mit dem bisherigen Kontexttext. Zusätzlich:
 
 ```ts
 // Test "starts exactly one new run under the same requestId …"
@@ -182,10 +182,10 @@ expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "fall
 
 Die Erwartungen an `t.runs[1]` in den beiden Tests „a summary request …“ und „a resumed chat session …“ ebenso.
 
-- [ ] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/ai-request-coordinator.test.ts` → FAIL, der Ersatzlauf fehlt.
-- [ ] **Step 3: Umsetzen.** Die drei Dienste geben vorerst dieselbe Nachricht in `fallback.message`; das Verhalten bleibt gleich.
-- [ ] **Step 4: Prüfen.** `npm run test:unit`, `npm run typecheck` → PASS. `grep -rn fallbackContext src test` → kein Treffer.
-- [ ] **Step 5: Commit.** `Let the fallback run of an AI request have its own message (#527)`
+- [x] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/ai-request-coordinator.test.ts` → FAIL, der Ersatzlauf fehlt.
+- [x] **Step 3: Umsetzen.** Die drei Dienste geben vorerst dieselbe Nachricht in `fallback.message`; das Verhalten bleibt gleich.
+- [x] **Step 4: Prüfen.** `npm run test:unit`, `npm run typecheck` → PASS. `grep -rn fallbackContext src test` → kein Treffer.
+- [x] **Step 5: Commit.** `Let the fallback run of an AI request have its own message (#527)`
 
 ---
 

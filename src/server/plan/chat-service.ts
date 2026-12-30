@@ -239,7 +239,8 @@ export class ChatService {
     run.sessionRebuilt = session.sessionRebuilt;
     if (session.mode === "resume" && session.sessionId !== null && rebuild !== null) {
       run.rebuildHistoryThroughMessageId = rebuild.session.historyThroughMessageId;
-      return { context, message: run.text, session: { mode: "resume", sessionId: session.sessionId }, fallbackContext: rebuild.context };
+      const fallback = { context: rebuild.context, message: run.text };
+      return { context, message: run.text, session: { mode: "resume", sessionId: session.sessionId }, fallback };
     }
     return { context, message: run.text, session: { mode: "new" } };
   }

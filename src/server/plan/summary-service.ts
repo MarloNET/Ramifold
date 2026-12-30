@@ -19,7 +19,7 @@ import { buildTree } from "./tree-model";
 // "Summarize with AI" (TechSpec 2.10, F-10; REQ-041, REQ-073): an AI request of kind `summarize` over the
 // AiRequestCoordinator. Step 7 builds the base text, reads chat and session entry and lets planSession fork the chat
 // session or plan a new one-time session; the task goes only over stdin. A fork that ends with `session_unknown` gets
-// exactly one fallback run with the whole chat, run by the coordinator from `fallbackContext` (TechSpec 2.8). While the request runs, the result of the node is
+// exactly one fallback run with the whole chat, run by the coordinator from `fallback` (TechSpec 2.8). While the request runs, the result of the node is
 // `summary_running` (EditLockRegistry). A complete, non-empty result becomes the AI draft of the instance (AiDraftStore);
 // result status, chat and `sessions.json` stay unchanged. Server rule after option E (TechSpec 2.10): (1) the lock of
 // another window refuses the request with `409 result_locked other_window`; (2) an existing AI draft needs
@@ -97,9 +97,10 @@ export class SummaryService {
     const context = contextWithHistory(baseText, renderHistory(session.history));
     const message = summarizeTask(node.number === null ? node.title : `${node.number} ${node.title}`);
     if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
-    const fallback = planSession({ ...input, sessionUnknown: true });
+    const wholeChat = planSession({ ...input, sessionUnknown: true });
+    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history)), message };
     const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
-    return { context, message, session: agentSession, fallbackContext: contextWithHistory(baseText, renderHistory(fallback.history)) };
+    return { context, message, session: agentSession, fallback };
   }
 
   /**
