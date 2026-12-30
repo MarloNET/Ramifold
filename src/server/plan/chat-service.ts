@@ -215,17 +215,23 @@ export class ChatService {
   /**
    * GET …/context (TechSpec 2.8, REQ-036): the context file the next chat message of the node would get, built anew from
    * the saved plan with the same session planning as the run (`nextContext`), and the plan outline; no stamp check.
-   * `NodeNotFoundError` (404) for an unknown node.
+   * `NodeNotFoundError` (404) for an unknown node. While a request of the node runs, its session does not know the chat
+   * yet; whether the outline goes with the next message is then shown as after the complete end of the run (#527).
    */
   async previewContext(planId: string, nodeId: string): Promise<ContextPreviewDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
     const chat = plan.chats.get(nodeId) ?? null;
     const next = await this.nextContext(planId, nodeId, projectChat(chat).entries);
+    const run = this.runningChat(planId, nodeId) === null ? null : this.current;
+    const sent =
+      run === null
+        ? next.outline.sent
+        : run.compacted || run.fingerprint !== next.fingerprint || run.outlineFingerprint !== next.outline.fingerprint;
     return {
       text: next.context,
       sessionMode: next.session.mode === "resume" ? "resume" : "new",
       includesHistory: next.session.history.length > 0,
-      outline: { text: next.outline.text, sent: next.outline.sent },
+      outline: { text: next.outline.text, sent },
     };
   }
 

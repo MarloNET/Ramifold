@@ -896,6 +896,40 @@ describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
     });
   });
 
+  it("while a request of the node runs: the outline as after its complete end; a plan change meanwhile is sent (#527)", async () => {
+    const child = "01JDQ7Z8M3A6Y2W4X5V7T9R8A2";
+    const t = setup();
+    t.plan.nodes.push(node(child, NODE, "Chunking"));
+    const sent = async () => (await t.service.previewContext(PLAN_ID, NODE)).outline.sent;
+    const complete: AgentRunResult = { outcome: "complete", sessionId: SESSION, resultText: "" };
+    await t.send("F1");
+    expect(await sent()).toBe(false);
+    await t.finishRun(complete, ["A1"], SESSION);
+    expect(await sent()).toBe(false);
+
+    await t.send("F2");
+    expect(await sent()).toBe(false);
+    // The first concept of a child changes only the outline.
+    t.plan.results.set(child, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VA", nodeId: child, status: "concept", content: "Konzept", createdAt: NOW.toISOString() }]);
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A2"], SESSION);
+    expect(await sent()).toBe(true);
+
+    // After a compaction, and after a change of the context (a new session), the outline goes again.
+    await t.send("F3");
+    expect(await sent()).toBe(false);
+    t.specs.at(-1)!.onCompacted?.();
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A3"], SESSION);
+    expect(await sent()).toBe(true);
+    await t.send("F4");
+    expect(await sent()).toBe(false);
+    t.plan.nodes[0] = { ...t.plan.nodes[0]!, objective: "Changed objective" };
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A4"], SESSION);
+    expect(await sent()).toBe(true);
+  });
+
   it("without messages: the context of a new session without history, byte-equal to the context of the next message", async () => {
     const t = setup();
     const preview = await t.service.previewContext(PLAN_ID, NODE);
