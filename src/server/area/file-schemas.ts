@@ -117,12 +117,14 @@ export const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
 /**
  * One entry of `sessions.json`. `knownThroughMessageId` may be missing (entry from a state before v0.10: the session
- * does not know the chat); unknown fields are allowed (TechSpec 2.8).
+ * does not know the chat), `outlineFingerprint` too (it is not certain which plan outline the session knows, #527);
+ * unknown fields are allowed (TechSpec 2.8).
  */
 export const sessionEntrySchema = z.looseObject({
   agent: z.string(),
   sessionId: z.string().regex(SESSION_ID_PATTERN),
   contextFingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  outlineFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   historyThroughMessageId: ulidSchema.nullable(),
   knownThroughMessageId: ulidSchema.optional(),
   updatedAt: isoTimestampSchema,

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // A changed result of an ancestor reaches the AI with the next chat message (task #120, story #50): AC-REQ-035-01
 // against the simulated Claude Code with recording. The changed fingerprint makes a new session with the whole earlier
@@ -142,7 +143,8 @@ describe("context fresh on every request (REQ-035)", () => {
     runs = await records();
     expect(runs).toHaveLength(3);
     const latest = runs[2]!;
-    expect(latest).toMatchObject({ stdin: "Passt das zur neuen Suche?", resumeId: null, forked: false });
+    expect(latest).toMatchObject({ resumeId: null, forked: false });
+    expect(withoutOutline(latest.stdin)).toBe("Passt das zur neuen Suche?");
     expect(latest.context).toContain(
       `<ancestor number="2" title="Retrieval">\n<objective>Retrieval planen</objective>\n<result status="concept, not fixed yet">${CONCEPT_B}</result>`,
     );

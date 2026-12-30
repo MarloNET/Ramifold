@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan, type SeedChat } from "../../tools/seed/seed-scenarios";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
+import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 
 // Requesting sub-item suggestions against the simulated Claude Code (TechSpec 2.6, 2.8, 2.9; task #124): AC-REQ-037-01
 // as fork and as one-off session (F-FORK-01, -03, -05, -06, -09 of TechSpec 6) and AC-REQ-037-02.
@@ -197,6 +198,52 @@ function seededChat(): SeedChat {
   };
 }
 
+describe("Plan outline of a suggestion request (#527)", () => {
+  const TASK = /^Suggest sub-items for the current node 2\.2 Embedding-Modell\. /;
+
+  it("a one-off session gets the outline before the task", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    expect((await suggestRound(w)).finished).toMatchObject({ outcome: "complete" });
+    const [run] = await records();
+    expect(run!.resumeId).toBeNull();
+    expect(outlineOf(run!.stdin)).toContain('<node number="2.2" title="Embedding-Modell" status="no result yet" current="true">');
+    expect(withoutOutline(run!.stdin)).toMatch(TASK);
+  });
+
+  it("a fork of a session that knows the outline gets only the task", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    await chatRound(w, "Frage eins");
+    await suggestRound(w);
+    const fork = (await records())[1]!;
+    expect(fork.forked).toBe(true);
+    expect(outlineOf(fork.stdin)).toBeNull();
+    expect(fork.stdin).toMatch(TASK);
+  });
+
+  it("after a change in another branch the fork gets the new outline; sessions.json stays unchanged and the next chat message gets it too", async () => {
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    await chatRound(w, "Frage eins");
+    const before = await chatState();
+    const added = await request(w.windowId, "POST", `/api/plans/${PLAN_ID}/nodes`, { parentId: ID.n1, title: "Neue Quelle", objective: "" });
+    expect(added.status).toBe(201);
+    expect((await suggestRound(w)).finished).toMatchObject({ outcome: "complete" });
+    expect(await chatState()).toEqual(before);
+    await chatRound(w, "Frage zwei");
+    const [, fork, next] = await records();
+    expect(fork!.forked).toBe(true);
+    expect(outlineOf(fork!.stdin)).toContain('<node number="1.1" title="Neue Quelle"');
+    expect(withoutOutline(fork!.stdin)).toMatch(TASK);
+    expect(next).toMatchObject({ forked: false, resumeId: fork!.resumeId });
+    expect(outlineOf(next!.stdin)).toBe(outlineOf(fork!.stdin));
+  });
+});
+
 describe("Requesting sub-item suggestions (TechSpec 2.9)", () => {
   it("F-FORK-01 / AC-REQ-037-01: forks the chat session; context equal to the next chat message's, task only on stdin; three suggestions; tree, chat and sessions.json unchanged; the next chat message resumes without --fork-session", async () => {
     await seed();
@@ -273,7 +320,9 @@ describe("Requesting sub-item suggestions (TechSpec 2.9)", () => {
     expect(runs).toHaveLength(2);
     expect(runs[0]).toMatchObject({ forked: true });
     expect(runs[0]!.resumeId).not.toBeNull();
-    expect(runs[1]).toMatchObject({ forked: false, resumeId: null, stdin: runs[0]!.stdin });
+    expect(runs[1]).toMatchObject({ forked: false, resumeId: null });
+    expect(withoutOutline(runs[1]!.stdin)).toBe(runs[0]!.stdin);
+    expect(outlineOf(runs[1]!.stdin)).not.toBeNull();
     expect(historyMessages(runs[1]!.context)).toBe(2);
     expect((await openNode(w)).body.suggestions).toBeNull();
     expect((await openPlan(w)).body.nodes).toEqual(treeBefore);

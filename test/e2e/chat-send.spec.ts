@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // Sending a chat message and showing the answer (task #109, story #42): UI-003 "Message", "Send", chat history, and
 // UI-009 before the first sending. docs/ux/screens/UI-003-workspace/screen.md, UI-009-data-notice/screen.md;
@@ -133,7 +134,7 @@ test("AC-REQ-017-01, DER-42-02: the message appears at once as 'You' with time, 
   await expectNoAxeViolations(page);
 
   const [run] = await records(project.dir);
-  expect(run!.stdin).toBe(QUESTION);
+  expect(withoutOutline(run!.stdin)).toBe(QUESTION);
   expect(run!.context).toContain('<current-node number="2.2" title="Embedding-Modell">');
   expect(run!.context).toContain("<objective>Welches Embedding-Modell nutzen wir?</objective>");
 

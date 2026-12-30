@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // Errors and aborts in the chat and "Send again" (task #116, story #47): UI-003.error (mark "incomplete" with the short
 // text of the cause, warning banner MSG-007), action "Send again", and UI-009 before "Send again". docs/ux/screens/
@@ -198,7 +199,7 @@ test("UI-003 Send again DER-47-02: the same question again without a copy; the i
   await expect(chatMessages(page).nth(2).locator(".status-badge")).toHaveCount(0);
   await expect(sendAgain(page)).toHaveCount(0);
   await expect(warningBanner(page)).toHaveCount(0);
-  expect((await records(project.dir)).map((run) => run.stdin)).toEqual([QUESTION, QUESTION]);
+  expect((await records(project.dir)).map((run) => withoutOutline(run.stdin))).toEqual([QUESTION, QUESTION]);
   await expectNoAxeViolations(page);
 
   // A later question makes the incomplete answer no longer the latest: no Send again.
@@ -258,7 +259,7 @@ test.describe(() => {
     await expect(chatMessages(page).nth(2).locator('.status-badge[data-kind="incomplete"]')).toHaveText(
       "incomplete – The usage limit of the AI provider was reached.",
     );
-    expect((await records(project.dir)).map((run) => run.stdin)).toEqual([QUESTION]);
+    expect((await records(project.dir)).map((run) => withoutOutline(run.stdin))).toEqual([QUESTION]);
   });
 });
 
@@ -309,7 +310,7 @@ test.describe(() => {
     await expect(sendAgain(page)).toHaveCount(0);
     await expect(chatMessages(page)).toHaveCount(3);
     await expect(chatMessages(page).nth(2)).toContainText(DEMO_LAST);
-    expect((await records(project.dir)).map((run) => run.stdin)).toEqual([QUESTION]);
+    expect((await records(project.dir)).map((run) => withoutOutline(run.stdin))).toEqual([QUESTION]);
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.not-resendable");
   });

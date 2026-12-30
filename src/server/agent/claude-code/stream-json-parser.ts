@@ -6,6 +6,7 @@ export type ClaudeResult = { subtype: string; isError: boolean; text: string };
 export type StreamJsonEvent =
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
+  | { type: "compacted" }
   | { type: "result"; result: ClaudeResult }
   | { type: "protocol_error" };
 
@@ -31,6 +32,7 @@ export class StreamJsonParser {
     if (!isObject(value)) return [{ type: "protocol_error" }];
     switch (value.type) {
       case "system":
+        if (value.subtype === "compact_boundary") return [{ type: "compacted" }];
         return value.subtype === "init" && typeof value.session_id === "string"
           ? [{ type: "session", sessionId: value.session_id }]
           : [];

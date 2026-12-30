@@ -6,6 +6,7 @@ import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // A changed objective is part of the context from the next AI request on and creates no result version (task #84,
 // story #26): AC-REQ-013-01 against the simulated Claude Code with recording, AC-REQ-013-02 with `results/` before
@@ -118,7 +119,7 @@ describe("changing the objective (REQ-013)", () => {
     // Exactly one run: its context holds the new objective of the ancestor 2 and not the old one.
     const runs = await records();
     expect(runs).toHaveLength(1);
-    expect(runs[0]!.stdin).toBe(QUESTION);
+    expect(withoutOutline(runs[0]!.stdin)).toBe(QUESTION);
     const context = runs[0]!.context;
     expect(context).toContain(`<ancestor number="2" title="Retrieval">\n<objective>${NEW_OBJECTIVE}</objective>`);
     expect(context).toContain('<current-node number="2.1" title="Chunking">');

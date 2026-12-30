@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AREA_GITIGNORE_CONTENT } from "../../src/server/area/area-initializer";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { withoutOutline } from "../helpers/plan-outline";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 
@@ -240,7 +241,8 @@ describe("session lost: rebuilt from the saved chat (REQ-029)", () => {
     const runs = await records(pc);
     expect(runs).toHaveLength(2);
     expect(runs[0]).toMatchObject({ resumeId: entry.sessionId, forked: false, stdin: "Und für englische Texte?" });
-    expect(runs[1]).toMatchObject({ resumeId: null, forked: false, stdin: "Und für englische Texte?" });
+    expect(runs[1]).toMatchObject({ resumeId: null, forked: false });
+    expect(withoutOutline(runs[1]!.stdin)).toBe("Und für englische Texte?");
     expect(history(runs[1]!.context)).toEqual(conversation(before));
     // One request: one start and one end in the window (the live parts `ai_chunk` in between aside).
     const requestEvents = session.events.filter((event) => event.data.requestId === sent.body.requestId && event.name !== "ai_chunk");
@@ -290,7 +292,8 @@ describe("session lost: rebuilt from the saved chat (REQ-029)", () => {
     expect(await entries(session)).toEqual(four);
     await chat(session, "Frage vom Desktop");
     const [desktopRun] = await records(other);
-    expect(desktopRun).toMatchObject({ resumeId: null, stdin: "Frage vom Desktop" });
+    expect(desktopRun).toMatchObject({ resumeId: null });
+    expect(withoutOutline(desktopRun!.stdin)).toBe("Frage vom Desktop");
     expect(history(desktopRun!.context)).toEqual(conversation(four));
     const six = await entries(session);
     expect(six.slice(0, 4)).toEqual(four);

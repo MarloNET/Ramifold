@@ -10,10 +10,10 @@ import { titleRule } from "../../shared/validation-rules";
 import type { AgentRunResult, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { WriteQueue } from "../area/write-queue";
-import { buildContext, contextFingerprint, contextWithHistory } from "../context/context-builder";
+import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline } from "../context/context-builder";
 import { suggestSubItemsTask } from "../context/context-rules";
 import { renderHistory } from "../context/history-renderer";
-import { planSession, type SessionPlanInput } from "../context/session-planner";
+import { outlineNeeded, planSession, type SessionPlanInput } from "../context/session-planner";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat } from "./chat-projection";
 import { contextNodes } from "./chat-service";
@@ -136,13 +136,15 @@ export class SuggestionService {
   /**
    * Step 7 (TechSpec 2.8): base text and fingerprint from the saved plan, the whole chat and its session entry. A fork
    * gets the context file of the next chat message; the one new run after `session_unknown` and a one-off session get
-   * all messages of the chat.
+   * all messages of the chat. The plan outline goes before the task like for a chat message (#527).
    */
   private async prepare(run: SuggestRun): Promise<AiRequestRun> {
     const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
     const node = buildTree(plan).find((candidate) => candidate.id === run.nodeId);
-    const baseText = buildContext({ title: plan.title, nodes: contextNodes(plan) }, run.nodeId);
+    const nodes = contextNodes(plan);
+    const baseText = buildContext({ title: plan.title, nodes }, run.nodeId);
     if (node === undefined || baseText === null) throw new NodeNotFoundError(run.planId, run.nodeId);
+    const outline = buildOutline(nodes, run.nodeId);
     const chat = plan.chats.get(run.nodeId) ?? null;
     const input: SessionPlanInput = {
       kind: "suggest",
@@ -153,11 +155,14 @@ export class SuggestionService {
     };
     const session = planSession(input);
     const context = contextWithHistory(baseText, renderHistory(session.history));
-    const message = suggestSubItemsTask(node.number === null ? node.title : `${node.number} ${node.title}`);
+    const task = suggestSubItemsTask(node.number === null ? node.title : `${node.number} ${node.title}`);
+    const withOutline = messageWithOutline(outline, task);
+    const message = outlineNeeded(session, input.sessionEntry, contextFingerprint(outline)) ? withOutline : task;
     if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
-    const fallback = planSession({ ...input, sessionUnknown: true });
+    const wholeChat = planSession({ ...input, sessionUnknown: true });
+    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history)), message: withOutline };
     const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
-    return { context, message, session: agentSession, fallbackContext: contextWithHistory(baseText, renderHistory(fallback.history)) };
+    return { context, message, session: agentSession, fallback };
   }
 
   /**

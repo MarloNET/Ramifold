@@ -2,10 +2,10 @@ import type { RequestSummaryRequestDto, RequestSummaryResponseDto } from "../../
 import type { AgentRunResult, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { isoNow, systemClock, type Clock } from "../clock";
-import { buildContext, contextFingerprint, contextWithHistory } from "../context/context-builder";
+import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline } from "../context/context-builder";
 import { summarizeTask } from "../context/context-rules";
 import { renderHistory } from "../context/history-renderer";
-import { planSession, type SessionPlanInput } from "../context/session-planner";
+import { outlineNeeded, planSession, type SessionPlanInput } from "../context/session-planner";
 import { newId } from "../ids";
 import type { AiDraftStore } from "./ai-draft-store";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
@@ -19,7 +19,7 @@ import { buildTree } from "./tree-model";
 // "Summarize with AI" (TechSpec 2.10, F-10; REQ-041, REQ-073): an AI request of kind `summarize` over the
 // AiRequestCoordinator. Step 7 builds the base text, reads chat and session entry and lets planSession fork the chat
 // session or plan a new one-time session; the task goes only over stdin. A fork that ends with `session_unknown` gets
-// exactly one fallback run with the whole chat, run by the coordinator from `fallbackContext` (TechSpec 2.8). While the request runs, the result of the node is
+// exactly one fallback run with the whole chat, run by the coordinator from `fallback` (TechSpec 2.8). While the request runs, the result of the node is
 // `summary_running` (EditLockRegistry). A complete, non-empty result becomes the AI draft of the instance (AiDraftStore);
 // result status, chat and `sessions.json` stay unchanged. Server rule after option E (TechSpec 2.10): (1) the lock of
 // another window refuses the request with `409 result_locked other_window`; (2) an existing AI draft needs
@@ -78,13 +78,16 @@ export class SummaryService {
   /**
    * Step 7 (TechSpec 2.8): base text and fingerprint from the saved plan, the whole saved chat and the session entry;
    * planSession forks the chat session (context of the next chat message) or plans a new one-time session with the
-   * whole chat. A fork also gets the context with the whole chat for the one fallback run after `session_unknown`.
+   * whole chat. A fork also gets the context with the whole chat for the one fallback run after `session_unknown`. The
+   * plan outline goes before the task like for a chat message (#527).
    */
   private async prepare(planId: string, nodeId: string): Promise<AiRequestRun> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
     const node = buildTree(plan).find((candidate) => candidate.id === nodeId);
-    const baseText = buildContext({ title: plan.title, nodes: contextNodes(plan) }, nodeId);
+    const nodes = contextNodes(plan);
+    const baseText = buildContext({ title: plan.title, nodes }, nodeId);
     if (node === undefined || baseText === null) throw new NodeNotFoundError(planId, nodeId);
+    const outline = buildOutline(nodes, nodeId);
     const chat = plan.chats.get(nodeId) ?? null;
     const input: SessionPlanInput = {
       kind: "summarize",
@@ -95,11 +98,14 @@ export class SummaryService {
     };
     const session = planSession(input);
     const context = contextWithHistory(baseText, renderHistory(session.history));
-    const message = summarizeTask(node.number === null ? node.title : `${node.number} ${node.title}`);
+    const task = summarizeTask(node.number === null ? node.title : `${node.number} ${node.title}`);
+    const withOutline = messageWithOutline(outline, task);
+    const message = outlineNeeded(session, input.sessionEntry, contextFingerprint(outline)) ? withOutline : task;
     if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
-    const fallback = planSession({ ...input, sessionUnknown: true });
+    const wholeChat = planSession({ ...input, sessionUnknown: true });
+    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history)), message: withOutline };
     const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
-    return { context, message, session: agentSession, fallbackContext: contextWithHistory(baseText, renderHistory(fallback.history)) };
+    return { context, message, session: agentSession, fallback };
   }
 
   /**

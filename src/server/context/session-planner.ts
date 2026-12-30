@@ -61,6 +61,14 @@ function plan(mode: SessionPlan["mode"], sessionId: string | null, history: Hist
   return { mode, sessionId, history, historyThroughMessageId: history.at(-1)?.id ?? null, sessionRebuilt: rebuilt };
 }
 
+/**
+ * Whether a request (chat, suggestions, summary) gets the plan outline with its message (#527): a new session always,
+ * a resumed or forked one unless its entry says that it knows exactly this outline.
+ */
+export function outlineNeeded(session: SessionPlan, entry: SessionEntry | null, outlineFingerprint: string): boolean {
+  return session.mode === "new" || entry?.outlineFingerprint !== outlineFingerprint;
+}
+
 /** Entries of another agent kind or with an invalid session id count as missing (TechSpec 2.8, 3.2). */
 function validEntry(entry: SessionEntry | null, agentKind: string): SessionEntry | null {
   if (entry === null || entry.agent !== agentKind || !SESSION_ID_PATTERN.test(entry.sessionId)) return null;
@@ -92,6 +100,11 @@ export type ChatRunResult = {
   answerSaved: boolean;
   agentKind: string;
   contextFingerprint: string;
+  /** Fingerprint of the plan outline of this request, and whether the outline went with the message. */
+  outlineFingerprint: string;
+  outlineSent: boolean;
+  /** The agent has compacted the chat during the run, so the outline may be lost. */
+  compacted: boolean;
   historyThroughMessageId: string | null;
   now: Date;
 };
@@ -99,15 +112,19 @@ export type ChatRunResult = {
 /**
  * Rule for the session entry after a chat run (TechSpec 2.7, FIND-039): an entry is stored exactly for the outcomes
  * `complete`, `incomplete` (every cause) and `aborted`, if the session id is known and the answer's `ai_end` was
- * saved. Otherwise null: the previous entry stays unchanged.
+ * saved. Otherwise null: the previous entry stays unchanged. The plan outline counts as known only if that is certain
+ * (#527): not after an answer that broke off with the outline in its message, and not after a compaction.
  */
 export function sessionEntryAfterChatRun(run: ChatRunResult): SessionEntry | null {
   const stores = run.outcome === "complete" || run.outcome === "incomplete" || run.outcome === "aborted";
   if (!stores || run.sessionId === null || run.answerId === null || !run.answerSaved) return null;
+  // Not sent means that the session knew this outline already.
+  const outlineKnown = !run.compacted && (!run.outlineSent || run.outcome === "complete");
   return {
     agent: run.agentKind,
     sessionId: run.sessionId,
     contextFingerprint: run.contextFingerprint,
+    outlineFingerprint: outlineKnown ? run.outlineFingerprint : undefined,
     historyThroughMessageId: run.historyThroughMessageId,
     knownThroughMessageId: run.answerId,
     updatedAt: run.now.toISOString(),

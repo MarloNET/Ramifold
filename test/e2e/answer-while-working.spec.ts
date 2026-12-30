@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // The planner keeps working in other nodes while an AI request runs, and the answer appears in the chat of the asking
 // node (task #110, story #42). AC-REQ-017-04; TechSpec 2.7 (chat), 2.4 (add node), 6 (fake-claude `slow_10s`).
@@ -154,6 +155,6 @@ test("AC-REQ-017-04: while the request of 2.2 runs, the planner opens 3 and adds
   const records = (await fsp.readdir(path.join(project.dir, "record"))).filter((name) => /^\d+\.json$/.test(name));
   expect(records).toHaveLength(1);
   const run = JSON.parse(await fsp.readFile(path.join(project.dir, "record", records[0]!), "utf8"));
-  expect(run.stdin).toBe(QUESTION);
+  expect(withoutOutline(run.stdin)).toBe(QUESTION);
   expect(run.context).toContain('<current-node number="2.2" title="Embedding-Modell">');
 });

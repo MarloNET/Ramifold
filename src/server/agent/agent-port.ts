@@ -16,13 +16,15 @@ export type AgentRunSpec = {
   projectFolder: string;
   /** Context text for the system prompt (TechSpec 2.8). */
   context: string;
-  /** Message of the planner or task text; written to stdin as UTF-8. */
+  /** Message of the planner or task text, after the plan outline if it goes with it; written to stdin as UTF-8. */
   message: string;
   session: AgentSession;
   /** A text part of the answer (REQ-020). */
   onText(text: string): void;
   /** Session id reported by the agent. */
   onSessionId?(sessionId: string): void;
+  /** The agent has compacted the chat of the session during the run (#527). */
+  onCompacted?(): void;
 };
 
 /** Who ended a run early: the planner (REQ-021) or the orderly stop of Ramifold (REQ-028). */

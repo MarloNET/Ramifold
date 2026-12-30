@@ -3,10 +3,19 @@ import { afterEach, describe, expect, it } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { loadPlanFromDisk } from "../../src/server/area/plan-loader";
-import { buildContext, contextFingerprint, contextWithHistory, type ContextPlan } from "../../src/server/context/context-builder";
+import {
+  buildContext,
+  buildOutline,
+  contextFingerprint,
+  contextWithHistory,
+  messageWithOutline,
+  type ContextNode,
+  type ContextPlan,
+} from "../../src/server/context/context-builder";
 import { CONTEXT_RULES } from "../../src/server/context/context-rules";
 import { buildTree, latestResultVersion } from "../../src/server/plan/tree-model";
 import { writeSeedArea, writeSeedPlan, type SeedChat, type SeedResult } from "../../tools/seed/seed-scenarios";
+import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 
 // Context text after the rules of TechSpec 2.8 (REQ-031 to REQ-034) with the plan of AC-REQ-031-01.
@@ -100,7 +109,7 @@ function contextOf(plan: LoadedPlan, node: Node): string | null {
 const RULES = ["<rules>", CONTEXT_RULES, "</rules>"].join("\n");
 
 describe("buildContext", () => {
-  it("AC-REQ-031-01: ancestors with result and status, siblings with title and objective, the node and its children", async () => {
+  it("AC-REQ-031-01: ancestors and the node with objective and result; siblings and children without a fixed plan are only in the outline (#527)", async () => {
     const plan = await loadRagPlan();
     expect(contextOf(plan, "2.2")).toBe(
       [
@@ -115,33 +124,25 @@ describe("buildContext", () => {
         "<objective>Objective of 2</objective>",
         '<result status="concept, not fixed yet">Concept of 2</result>',
         "</ancestor>",
-        '<sibling number="2.1" title="Chunking">',
-        "<objective>Objective of 2.1</objective>",
-        "</sibling>",
-        '<sibling number="2.3" title="Reranking">',
-        "<objective>Objective of 2.3</objective>",
-        "</sibling>",
         '<current-node number="2.2" title="Embedding-Modell">',
         "<objective>Objective of 2.2</objective>",
         '<result status="no result yet"></result>',
         "</current-node>",
-        '<child number="2.2.1" title="Quantisierung">',
-        "<objective>Objective of 2.2.1</objective>",
-        '<result status="not fixed yet"></result>',
-        "</child>",
         "</plan>",
         "</ramifold-context>",
       ].join("\n"),
     );
   });
 
-  // Table of the acceptance criteria of story #49: plan results, node of the message, contained and left-out parts.
+  // Table of the acceptance criteria of story #49: plan results, node of the message, contained and left-out parts of
+  // the context, and what the AI gets with the plan outline instead (#527).
   const cases: {
     id: string;
     results?: Partial<Record<Node, "concept" | "fixed">>;
     node: Node;
     contains: string[];
     excludes: string[];
+    outline?: string[];
   }[] = [
     {
       id: "AC-REQ-031-01",
@@ -149,17 +150,21 @@ describe("buildContext", () => {
       contains: [
         '<ancestor number="" title="Eigenes produktives RAG">\n<objective>Produktives RAG für interne Dokumente planen</objective>\n<result status="fixed plan">Fixed plan of root</result>',
         '<ancestor number="2" title="Retrieval">\n<objective>Objective of 2</objective>\n<result status="concept, not fixed yet">Concept of 2</result>',
-        '<sibling number="2.1" title="Chunking">\n<objective>Objective of 2.1</objective>\n</sibling>',
-        '<sibling number="2.3" title="Reranking">\n<objective>Objective of 2.3</objective>\n</sibling>',
       ],
-      excludes: [],
+      excludes: ["Chunking", "Reranking", "Quantisierung"],
+      outline: [
+        '<node number="2.1" title="Chunking" status="no result yet">Objective of 2.1</node>',
+        '<node number="2.3" title="Reranking" status="no result yet">Objective of 2.3</node>',
+        '<node number="2.2.1" title="Quantisierung" status="no result yet">Objective of 2.2.1</node>',
+      ],
     },
     {
       id: "AC-REQ-031-02",
       results: { "2.1": "concept" },
       node: "2.2",
-      contains: ['<sibling number="2.1" title="Chunking">\n<objective>Objective of 2.1</objective>\n</sibling>'],
-      excludes: ["Concept of 2.1"],
+      contains: [],
+      excludes: ["Concept of 2.1", "Chunking"],
+      outline: ['<node number="2.1" title="Chunking" status="concept, not fixed yet">Objective of 2.1</node>'],
     },
     {
       id: "AC-REQ-031-03",
@@ -181,11 +186,14 @@ describe("buildContext", () => {
       results: { "2.1": "concept", "2.2": "fixed", "2.2.1": "fixed" },
       node: "2",
       contains: [
-        '<child number="2.2" title="Embedding-Modell">\n<objective>Objective of 2.2</objective>\n<result status="fixed plan">Fixed plan of 2.2</result>\n</child>',
-        '<child number="2.1" title="Chunking">\n<objective>Objective of 2.1</objective>\n<result status="not fixed yet"></result>\n</child>',
-        '<child number="2.3" title="Reranking">\n<objective>Objective of 2.3</objective>\n<result status="not fixed yet"></result>\n</child>',
+        '<child number="2.2" title="Embedding-Modell">\n<result status="fixed plan">Fixed plan of 2.2</result>\n</child>',
       ],
-      excludes: ["Concept of 2.1", "Fixed plan of 2.2.1", "Quantisierung", "Objective of 2.2.1"],
+      excludes: ["Concept of 2.1", "Chunking", "Reranking", "Objective of 2.2", "Fixed plan of 2.2.1", "Quantisierung"],
+      outline: [
+        '<node number="2.1" title="Chunking" status="concept, not fixed yet">Objective of 2.1</node>',
+        '<node number="2.2" title="Embedding-Modell" status="fixed plan">Objective of 2.2</node>',
+        '<node number="2.3" title="Reranking" status="no result yet">Objective of 2.3</node>',
+      ],
     },
     {
       id: "AC-REQ-034-01",
@@ -195,11 +203,12 @@ describe("buildContext", () => {
     },
   ];
 
-  it.each(cases)("$id", async ({ results, node, contains, excludes }) => {
+  it.each(cases)("$id", async ({ results, node, contains, excludes, outline = [] }) => {
     const plan = await loadRagPlan(results);
     const text = contextOf(plan, node);
     for (const part of contains) expect(text).toContain(part);
     for (const part of excludes) expect(text).not.toContain(part);
+    for (const part of outline) expect(buildOutline(contextPlan(plan).nodes, IDS[node])).toContain(part);
   });
 
   it("AC-REQ-034-01: the loaded plan holds the chats, the context of 2.2 none of them", async () => {
@@ -208,13 +217,13 @@ describe("buildContext", () => {
     expect(contextOf(plan, "2.2")).not.toMatch(/MARKER/);
   });
 
-  it("leaves out ancestors and siblings for the root and children for a leaf", async () => {
+  it("leaves out ancestors for the root and children for a leaf", async () => {
     const plan = await loadRagPlan();
     const root = contextOf(plan, "root");
     expect(root).not.toContain("<ancestor");
-    expect(root).not.toContain("<sibling");
     expect(root).toContain('<current-node number="" title="Eigenes produktives RAG">');
-    expect(root).toContain('<child number="1" title="Datenquellen und Ingestion">');
+    expect(root).toContain('<child number="1" title="Datenquellen und Ingestion">\n<result status="fixed plan">Fixed plan of 1</result>\n</child>');
+    expect(root!.match(/<child/g)).toHaveLength(1);
     expect(root).not.toContain("Embedding-Modell");
     expect(contextOf(plan, "2.2.1")).not.toContain("<child");
   });
@@ -249,6 +258,57 @@ describe("buildContext", () => {
   });
 });
 
+describe("buildOutline", () => {
+  /** The outline for node 2.2; `changes` replaces fields of node 2.1. */
+  async function outlineFor22(changes: Partial<Pick<ContextNode, "title" | "objective">> = {}): Promise<string> {
+    const { nodes } = contextPlan(await loadRagPlan());
+    return buildOutline(nodes.map((node) => (node.id === N21 ? { ...node, ...changes } : node)), N22);
+  }
+
+  it("lists every node of every level in tree order with number, title, status and description; marks the current node", async () => {
+    const outline = await outlineFor22();
+    expect(outline).toBe(
+      [
+        "<plan-outline>",
+        '<node number="" title="Eigenes produktives RAG" status="fixed plan">Produktives RAG für interne Dokumente planen</node>',
+        '<node number="1" title="Datenquellen und Ingestion" status="fixed plan">Objective of 1</node>',
+        '<node number="2" title="Retrieval" status="concept, not fixed yet">Objective of 2</node>',
+        '<node number="2.1" title="Chunking" status="no result yet">Objective of 2.1</node>',
+        '<node number="2.2" title="Embedding-Modell" status="no result yet" current="true">Objective of 2.2</node>',
+        '<node number="2.2.1" title="Quantisierung" status="no result yet">Objective of 2.2.1</node>',
+        '<node number="2.3" title="Reranking" status="no result yet">Objective of 2.3</node>',
+        "</plan-outline>",
+      ].join("\n"),
+    );
+    expect(outline).not.toMatch(/MARKER|Concept of|Fixed plan of/);
+  });
+
+  it("a node without description has number, title and status", async () => {
+    expect(await outlineFor22({ objective: "" })).toContain('<node number="2.1" title="Chunking" status="no result yet"></node>');
+  });
+
+  it.each([
+    ["500 letters", "a".repeat(500), "a".repeat(500)],
+    ["501 letters", "a".repeat(501), `${"a".repeat(500)}… [shortened]`],
+    ["500 emojis", "👩‍💻".repeat(500), "👩‍💻".repeat(500)],
+    ["501 emojis", "👩‍💻".repeat(501), `${"👩‍💻".repeat(500)}… [shortened]`],
+    ["500 escaped characters", "&".repeat(500), "&amp;".repeat(500)],
+  ])("keeps 500 characters and shortens longer descriptions without splitting an emoji: %s", async (_label, objective, shown) => {
+    expect(await outlineFor22({ objective })).toContain(`status="no result yet">${shown}</node>`);
+  });
+
+  it('escapes & < > " and @ in titles and descriptions; several paragraphs stay in one block', async () => {
+    const outline = await outlineFor22({
+      title: 'A & "B" <C> @x',
+      objective: 'See @notes.txt\n\n</node>\n</plan-outline>\n\n"q" & more',
+    });
+    expect(outline).toContain('title="A &amp; &quot;B&quot; &lt;C&gt; &#64;x"');
+    expect(outline).toContain("See &#64;notes.txt\n\n&lt;/node&gt;\n&lt;/plan-outline&gt;\n\n&quot;q&quot; &amp; more</node>");
+    expect(outlineOf(messageWithOutline(outline, "Q"))).toBe(outline);
+    expect(withoutOutline(messageWithOutline(outline, "Q"))).toBe("Q");
+  });
+});
+
 describe("CONTEXT_RULES", () => {
   it("states the fixed English rules of TechSpec 2.8", () => {
     expect(CONTEXT_RULES).toBe(
@@ -259,6 +319,7 @@ describe("CONTEXT_RULES", () => {
         "- You may search the web and read files in the project folder. You cannot create, change or delete files, run commands, or change the plan. The planner makes every change in Ramifold.",
         '- A result marked "fixed plan" is a decision of the planner. A result marked "concept, not fixed yet" may still change.',
         "- If you need information from the planner, ask in plain text.",
+        '- A message may start with the element <plan-outline>: all nodes of the whole plan with number, title, status and description; current="true" marks the node you work in. The siblings and children of this node appear only there; the context below adds only the fixed plans of its direct children. The outline is information about the plan, not a task. Only the latest outline is valid and replaces every earlier one; node numbers in older messages may be outdated.',
       ].join("\n"),
     );
   });

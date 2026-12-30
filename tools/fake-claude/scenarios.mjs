@@ -6,6 +6,7 @@
 // A scenario file of another form is rejected with exit code 2 before the request is recorded.
 // A step is {"actions": [action, ...]}; the actions run in order:
 //   {"type": "init"}                                   system init event with the session ID
+//   {"type": "compact"}                                compact_boundary event: the chat was compacted
 //   {"type": "reply", "parts", "partMs", "text"?, "stopAfter"?}
 //                                                      streams the answer in `parts` parts, waiting `partMs` before
 //                                                      each; then assistant message and successful result. Without
@@ -33,7 +34,7 @@ const ERRORS = {
   notAuthenticated: "Invalid API key · Please run /login",
 };
 
-/** Demo answers per task, recognized by the start of the message on stdin (TechSpec 2.9, 2.10). */
+/** Demo answers per task, recognized by the start of the message on stdin after the plan outline (TechSpec 2.9, 2.10). */
 export const demoAnswers = {
   chat: [
     "## Simulated answer",

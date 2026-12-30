@@ -8,6 +8,7 @@ import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinat
 import { CHAT_TEXT_WRITE_INTERVAL_MS, ChatService } from "../../src/server/plan/chat-service";
 import type { AiChunkEvent, AiRequestFinishedEvent } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
+import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 
 // ChatService with test doubles (TechSpec 2.7, 2.8, FIND-039): sending appends the question before the run, plans
 // the session, and at the end saves the answer and the session entry by the table "Ende des Laufs (Chat)" before the
@@ -221,7 +222,8 @@ describe("ChatService.sendMessage", () => {
     const [chat] = [...t.files.values()];
     expect(chat!.header).toMatchObject({ t: "chat", nodeId: NODE, createdAt: NOW.toISOString() });
     expect(chat!.lines).toEqual([{ t: "planner_message", id: messageId, text: "Welche Embedding-Modelle kommen in Frage?", at: NOW.toISOString() }]);
-    expect(t.specs[0]).toMatchObject({ message: "Welche Embedding-Modelle kommen in Frage?", session: { mode: "new" } });
+    expect(t.specs[0]).toMatchObject({ session: { mode: "new" } });
+    expect(withoutOutline(t.specs[0]!.message)).toBe("Welche Embedding-Modelle kommen in Frage?");
     expect(t.specs[0]!.context).toContain('<current-node number="1" title="Retrieval">');
     expect(t.specs[0]!.context).not.toContain("<previous-conversation>");
     // While running, the node shows the derived running entry after the question.
@@ -299,6 +301,7 @@ describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)'
               agent: "claude-code",
               sessionId,
               contextFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+              outlineFingerprint: row.outcome === "complete" ? expect.stringMatching(/^[0-9a-f]{64}$/) : undefined,
               historyThroughMessageId: null,
               knownThroughMessageId: answerId,
               updatedAt: NOW.toISOString(),
@@ -443,7 +446,8 @@ describe("ChatService: session rebuilt from the saved chat (TechSpec 2.7, 2.8, R
 
     await t.endRunAndWaitForNext({ outcome: "failed", cause: "session_unknown", sessionId: null, exitCode: 1, signal: null }, ["lost"]);
     const rebuilt = t.specs.at(-1)!;
-    expect(rebuilt).toMatchObject({ message: "F3", session: { mode: "new" } });
+    expect(rebuilt).toMatchObject({ session: { mode: "new" } });
+    expect(withoutOutline(rebuilt.message)).toBe("F3");
     expect(historyMessages(rebuilt.context)).toBe(4);
     expect(rebuilt.context).not.toContain(">F3</message>");
     await t.finishRun({ outcome: "complete", sessionId: NEW_SESSION, resultText: "Neu" }, ["Neu"], NEW_SESSION);
@@ -541,7 +545,8 @@ describe("ChatService: context from the saved tree on every request (TechSpec 2.
     await t.send("F3");
 
     const spec = t.specs.at(-1)!;
-    expect(spec).toMatchObject({ message: "F3", session: { mode: "new" } });
+    expect(spec).toMatchObject({ session: { mode: "new" } });
+    expect(withoutOutline(spec.message)).toBe("F3");
     expect(spec.context).toContain(`<ancestor number="" title="RAG">\n<objective>objective of RAG</objective>\n<result status="concept, not fixed yet">${CONCEPT_B}</result>`);
     expect(spec.context).not.toContain(CONCEPT_A);
     // The whole earlier chat as history; F2 was not sent, so it is not part of it (TechSpec 2.8 "Maßgebliche Nachrichten").
@@ -554,6 +559,164 @@ describe("ChatService: context from the saved tree on every request (TechSpec 2.
     expect(t.sessions.at(-1)!.entry).toMatchObject({ sessionId: NEW_SESSION });
     expect(t.sessions.at(-1)!.entry.contextFingerprint).not.toBe(t.sessions[0]!.entry.contextFingerprint);
     expect(t.reports.map((report) => report.kind)).not.toContain("ai_session_rebuilt");
+  });
+});
+
+describe("ChatService: plan outline (#527)", () => {
+  const OTHER = "01JDQ7Z8M3A6Y2W4X5V7T9R8A2";
+  const CHANGED = 'title="Betrieb" status="concept, not fixed yet"';
+  const complete: AgentRunResult = { outcome: "complete", sessionId: null, resultText: "" };
+  const aborted: AgentRunResult = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
+
+  /** A plan with the sibling "2 Betrieb". */
+  function setupWithSibling(sessionEntry?: SessionEntry) {
+    const t = setup({ sessionEntry });
+    t.plan.nodes.push({ ...node(OTHER, ROOT, "Betrieb"), position: "a1" });
+    return t;
+  }
+  type Setup = ReturnType<typeof setup>;
+  /** A concept of the sibling changes only the outline, not the context of the node. */
+  const changeOtherBranch = (t: Setup) =>
+    t.plan.results.set(OTHER, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VA", nodeId: OTHER, status: "concept", content: "Konzept", createdAt: NOW.toISOString() }]);
+  const chat = async (t: Setup, text: string, result: AgentRunResult = complete) => {
+    const sent = await t.send(text);
+    await t.finishRun(result, ["A"], SESSION);
+    return sent;
+  };
+
+  it("the first message starts with the outline; the saved question has only the planner's text", async () => {
+    const t = setupWithSibling();
+    await t.send("F1");
+    expect(outlineOf(t.specs[0]!.message)).toContain('title="Betrieb"');
+    expect(withoutOutline(t.specs[0]!.message)).toBe("F1");
+    expect(t.chatLines()[0]).toMatchObject({ text: "F1" });
+  });
+
+  it("an unchanged plan: the next message has no outline", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    await chat(t, "F2");
+    expect(t.specs[1]!.message).toBe("F2");
+  });
+
+  it("another branch changes: same session, unchanged context, the new outline once", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    changeOtherBranch(t);
+    await chat(t, "F2");
+    await chat(t, "F3");
+    expect(t.specs[1]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(t.specs[1]!.context).toBe(t.specs[0]!.context);
+    expect(outlineOf(t.specs[1]!.message)).toContain(CHANGED);
+    expect(withoutOutline(t.specs[1]!.message)).toBe("F2");
+    expect(t.specs[2]!.message).toBe("F3");
+  });
+
+  it("aborted with the outline: sent again; aborted without it: not sent again", async () => {
+    const withOutline = setupWithSibling();
+    await chat(withOutline, "F1");
+    changeOtherBranch(withOutline);
+    await chat(withOutline, "F2", aborted);
+    await chat(withOutline, "F3");
+    expect(outlineOf(withOutline.specs[1]!.message)).toContain(CHANGED);
+    expect(withOutline.specs[2]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(outlineOf(withOutline.specs[2]!.message)).toContain(CHANGED);
+
+    const without = setupWithSibling();
+    await chat(without, "F1");
+    await chat(without, "F2", aborted);
+    await chat(without, "F3");
+    expect(without.specs.slice(1).map((spec) => spec.message)).toEqual(["F2", "F3"]);
+  });
+
+  it("compacted: sent again without a change", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    await t.send("F2");
+    t.specs[1]!.onCompacted?.();
+    await t.finishRun(complete, ["A"], SESSION);
+    await chat(t, "F3");
+    expect(t.specs[1]!.message).toBe("F2");
+    expect(t.specs[2]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(outlineOf(t.specs[2]!.message)).not.toBeNull();
+    expect(outlineOf(t.specs[2]!.message)).toBe(outlineOf(t.specs[0]!.message));
+  });
+
+  it("not sent: the known outline stays, a change goes with the next message", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    changeOtherBranch(t);
+    await t.send("F2");
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent" });
+    await chat(t, "F3");
+    expect(outlineOf(t.specs[2]!.message)).toContain(CHANGED);
+  });
+
+  it("compacted, then not sent: only the known outline leaves the entry, the outline goes again in the same session", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    const before = { ...t.sessions.at(-1)!.entry };
+    await t.send("F2");
+    t.specs[1]!.onCompacted?.();
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent" });
+    expect(before.outlineFingerprint).toBeDefined();
+    expect(t.sessions).toHaveLength(2);
+    expect(t.sessions.at(-1)!.entry).toEqual({ ...before, outlineFingerprint: undefined });
+    await chat(t, "F3");
+    expect(t.specs[2]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(outlineOf(t.specs[2]!.message)).not.toBeNull();
+  });
+
+  it("Send again checks anew: the outline of an incomplete answer goes again in the same session", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    changeOtherBranch(t);
+    const { messageId } = await chat(t, "F2", failed("network"));
+    await t.service.resendMessage(PLAN_ID, NODE, WINDOW, { messageId });
+    expect(outlineOf(t.specs[1]!.message)).toContain(CHANGED);
+    expect(t.specs[2]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(t.specs[2]!.message).toBe(t.specs[1]!.message);
+    await t.finishRun(complete, ["A"], SESSION);
+  });
+
+  it("session_unknown: the fallback run has the outline although the first run had none", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    await chat(t, "F2");
+    await t.send("F3");
+    await t.endRunAndWaitForNext(failed("session_unknown"));
+    await t.finishRun(complete, ["A"], SESSION);
+    expect(t.specs[2]!.message).toBe("F3");
+    expect(outlineOf(t.specs[3]!.message)).not.toBeNull();
+    expect(withoutOutline(t.specs[3]!.message)).toBe("F3");
+    await chat(t, "F4");
+    expect(t.specs[4]!.message).toBe("F4");
+  });
+
+  it("session_unknown, then the fallback run is aborted: the outline goes again", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    await t.send("F2");
+    await t.endRunAndWaitForNext(failed("session_unknown"));
+    await t.finishRun(aborted, ["A"], SESSION);
+    await chat(t, "F3");
+    expect(t.specs[3]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(outlineOf(t.specs[3]!.message)).not.toBeNull();
+  });
+
+  it("an entry without the field resumes with the outline", async () => {
+    const first = setupWithSibling();
+    await chat(first, "F1");
+    const oldEntry = { ...first.sessions[0]!.entry };
+    delete oldEntry.outlineFingerprint;
+    const t = setupWithSibling(oldEntry);
+    t.plan.chats = first.plan.chats;
+    t.files.set(first.sessions[0]!.chatId, [...first.files.values()][0]!);
+    await t.send("F2");
+    expect(t.specs[0]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(outlineOf(t.specs[0]!.message)).not.toBeNull();
   });
 });
 
@@ -611,7 +774,8 @@ describe("ChatService.resendMessage (TechSpec 2.7 \"Erneut senden\", task #116)"
     const sent = await resend(t, questionId);
     expect(sent.messageId).toBe(questionId);
     expect(t.chatLines()).toEqual(before);
-    expect(t.specs.at(-1)).toMatchObject({ message: "Welche Modelle?", session: { mode: "new" } });
+    expect(t.specs.at(-1)).toMatchObject({ session: { mode: "new" } });
+    expect(withoutOutline(t.specs.at(-1)!.message)).toBe("Welche Modelle?");
 
     await t.finishRun(complete, ["Antwort"], SESSION);
     const answerId = t.chatLines().at(-1)!.id;
@@ -691,7 +855,8 @@ describe("ChatService.resendMessage (TechSpec 2.7 \"Erneut senden\", task #116)"
     await t.finishRun(failed("usage_limit"), [], null);
     await resend(t, messageId);
     const spec = t.specs.at(-1)!;
-    expect(spec).toMatchObject({ message: "F2", session: { mode: "new" } });
+    expect(spec).toMatchObject({ session: { mode: "new" } });
+    expect(withoutOutline(spec.message)).toBe("F2");
     expect(spec.context).toContain(">F1</message>");
     expect(spec.context).not.toContain(">F2</message>");
     await t.finishRun(complete, ["A2"]);
@@ -723,6 +888,68 @@ describe("ChatService.resendMessage (TechSpec 2.7 \"Erneut senden\", task #116)"
 });
 
 describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
+  it("shows the outline and whether it goes with the next message; looking at it does not count as sending (#527)", async () => {
+    const t = setup();
+    const outline = async () => (await t.service.previewContext(PLAN_ID, NODE)).outline;
+    const first = await outline();
+    expect(first.sent).toBe(true);
+    expect(await outline()).toEqual(first);
+    expect(t.sessions).toEqual([]);
+    await t.send("F1");
+    expect(outlineOf(t.specs[0]!.message)).toBe(first.text);
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A1" }, ["A1"], SESSION);
+    expect(await outline()).toEqual({ text: first.text, sent: false });
+
+    // The first concept of a child changes only the outline.
+    const child = "01JDQ7Z8M3A6Y2W4X5V7T9R8A2";
+    t.plan.nodes.push(node(child, NODE, "Chunking"));
+    await t.send("F2");
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A2" }, ["A2"], SESSION);
+    t.plan.results.set(child, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VA", nodeId: child, status: "concept", content: "Konzept", createdAt: NOW.toISOString() }]);
+    expect(await t.service.previewContext(PLAN_ID, NODE)).toMatchObject({
+      sessionMode: "resume",
+      outline: { sent: true, text: expect.stringContaining('title="Chunking" status="concept, not fixed yet"') },
+    });
+  });
+
+  it("while a request of the node runs: the outline as after its complete end; a plan change meanwhile is sent (#527)", async () => {
+    const child = "01JDQ7Z8M3A6Y2W4X5V7T9R8A2";
+    const t = setup();
+    t.plan.nodes.push(node(child, NODE, "Chunking"));
+    const concept = (nodeId: string, content: string) =>
+      t.plan.results.set(nodeId, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VA", nodeId, status: "concept", content, createdAt: NOW.toISOString() }]);
+    concept(ROOT, "Altes Konzept");
+    const sent = async () => (await t.service.previewContext(PLAN_ID, NODE)).outline.sent;
+    const complete: AgentRunResult = { outcome: "complete", sessionId: SESSION, resultText: "" };
+    await t.send("F1");
+    expect(await sent()).toBe(false);
+    await t.finishRun(complete, ["A1"], SESSION);
+    expect(await sent()).toBe(false);
+
+    await t.send("F2");
+    expect(await sent()).toBe(false);
+    // The first concept of a child changes only the outline.
+    concept(child, "Konzept");
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A2"], SESSION);
+    expect(await sent()).toBe(true);
+
+    // After a compaction, and after a change of the context (a new session), the outline goes again.
+    await t.send("F3");
+    expect(await sent()).toBe(false);
+    t.specs.at(-1)!.onCompacted?.();
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A3"], SESSION);
+    expect(await sent()).toBe(true);
+    await t.send("F4");
+    expect(await sent()).toBe(false);
+    // The result text of an ancestor with the same status is only in the context, not in the outline.
+    concept(ROOT, "Neues Konzept");
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A4"], SESSION);
+    expect(await sent()).toBe(true);
+  });
+
   it("without messages: the context of a new session without history, byte-equal to the context of the next message", async () => {
     const t = setup();
     const preview = await t.service.previewContext(PLAN_ID, NODE);

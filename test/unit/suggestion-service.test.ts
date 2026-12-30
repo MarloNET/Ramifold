@@ -16,6 +16,7 @@ import type { TreeEditService } from "../../src/server/plan/tree-edit-service";
 import { SuggestionService } from "../../src/server/plan/suggestion-service";
 import { SuggestionStore } from "../../src/server/plan/suggestion-store";
 import type { AiRequestFinishedEvent } from "../../src/shared/sse-events";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // SuggestionService with test doubles (TechSpec 2.8, 2.9): request with fork or new one-off session, task only on
 // stdin, open suggestions discarded on acceptance, the answer checked by parseSuggestions and kept in SuggestionStore;
@@ -129,7 +130,7 @@ describe("SuggestionService.requestSuggestions", () => {
     const t = setup();
     const { requestId } = await t.request();
     expect(requestId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
-    expect(t.specs[0]!.message).toBe(
+    expect(withoutOutline(t.specs[0]!.message)).toBe(
       'Suggest sub-items for the current node 1 Retrieval. Base them on the context and the previous conversation. Reply only with a JSON object in this form, without any other text:\n{"suggestions":[{"title":"...","objective":"..."}]}\nSuggest at least one sub-item. Each title has at most 200 characters.',
     );
     expect(t.specs[0]!.context).not.toContain("Suggest sub-items");
@@ -164,7 +165,7 @@ describe("SuggestionService.requestSuggestions", () => {
     await t.endRun({ outcome: "failed", cause: "session_unknown", sessionId: null, exitCode: 1, signal: null });
     expect(t.specs).toHaveLength(2);
     expect(t.specs[1]!.session).toEqual({ mode: "new" });
-    expect(t.specs[1]!.message).toBe(t.specs[0]!.message);
+    expect(withoutOutline(t.specs[1]!.message)).toBe(withoutOutline(t.specs[0]!.message));
     expect(t.specs[1]!.context).toContain("<previous-conversation>");
     await t.endRun({ outcome: "complete", sessionId: null, resultText: THREE });
     expect(t.service.openSuggestions(PLAN_ID, NODE)).toHaveLength(3);

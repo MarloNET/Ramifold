@@ -7,6 +7,7 @@ import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
+import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 
 // "Summarize with AI" against the simulated Claude Code (TechSpec 2.6, 2.8, 2.10; task #129): AC-REQ-041-01/-02, the
 // fork of the chat session F-FORK-01, -02, -04, -07 and -08 (TechSpec 6), the AI draft in the node detail, saving and
@@ -185,6 +186,52 @@ const historyMessages = (context: string) => context.match(/<message from=/g)?.l
 
 const errorLogEntries = async () => (await fsp.readFile(paths.errorsLog, "utf8").catch(() => "")).split("\n").filter(Boolean);
 
+describe("Plan outline of a summary request (#527)", () => {
+  const TASK = /^Write the result of the current node 2 Retrieval as Markdown\. /;
+
+  it("a one-off session gets the outline before the task", async () => {
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    expect(await summary(window, ID.n2)).toMatchObject({ outcome: "complete" });
+    const [run] = await records();
+    expect(run!.resumeId).toBeNull();
+    expect(outlineOf(run!.stdin)).toContain('<node number="2" title="Retrieval" status="concept, not fixed yet" current="true">');
+    expect(withoutOutline(run!.stdin)).toMatch(TASK);
+    window.close();
+  });
+
+  it("a fork of a session that knows the outline gets only the task", async () => {
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    await chat(window, ID.n2, "Frage eins");
+    expect(await summary(window, ID.n2)).toMatchObject({ outcome: "complete" });
+    const fork = (await records())[1]!;
+    expect(fork.forked).toBe(true);
+    expect(outlineOf(fork.stdin)).toBeNull();
+    expect(fork.stdin).toMatch(TASK);
+    window.close();
+  });
+
+  it("after a change in another branch the fork gets the new outline; sessions.json stays unchanged and the next chat message gets it too", async () => {
+    t = await startTestApp({ projectFolder });
+    const window = await openWindow(t.port);
+    await chat(window, ID.n2, "Frage eins");
+    const before = await chatState();
+    const added = await request(window, "POST", `/api/plans/${PLAN_ID}/nodes`, { parentId: ID.n1, title: "Neue Quelle", objective: "" });
+    expect(added.status).toBe(201);
+    expect(await summary(window, ID.n2)).toMatchObject({ outcome: "complete" });
+    expect(await chatState()).toEqual(before);
+    await chat(window, ID.n2, "Frage zwei");
+    const [, fork, next] = await records();
+    expect(fork!.forked).toBe(true);
+    expect(outlineOf(fork!.stdin)).toContain('<node number="1.1" title="Neue Quelle"');
+    expect(withoutOutline(fork!.stdin)).toMatch(TASK);
+    expect(next).toMatchObject({ forked: false, resumeId: fork!.resumeId });
+    expect(outlineOf(next!.stdin)).toBe(outlineOf(fork!.stdin));
+    window.close();
+  });
+});
+
 describe("POST …/summary/request (TechSpec 2.10)", () => {
   it("AC-REQ-041-01/-02, F-FORK-01: the fork gets the context of the next chat message with the fixed plan of 2.2; the draft appears; result status, chat and sessions.json stay unchanged", async () => {
     t = await startTestApp({ projectFolder });
@@ -268,7 +315,8 @@ describe("POST …/summary/request (TechSpec 2.10)", () => {
     expect(runs[2]!.resumeId).not.toBeNull();
     expect(runs[3]).toMatchObject({ forked: false, resumeId: null });
     expect(historyMessages(runs[3]!.context)).toBe(4);
-    expect(runs[3]!.stdin).toBe(runs[2]!.stdin);
+    expect(withoutOutline(runs[3]!.stdin)).toBe(runs[2]!.stdin);
+    expect(outlineOf(runs[3]!.stdin)).not.toBeNull();
     expect(runs[3]!.settings).toEqual(runs[2]!.settings);
     // One request: one start and one end in the window.
     const events = window.events.filter((event) => event.data.requestId === requested.body.requestId).map((event) => event.name);

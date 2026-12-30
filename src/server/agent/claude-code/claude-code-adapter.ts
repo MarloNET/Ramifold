@@ -171,6 +171,8 @@ class ClaudeRun {
         this.spec.onSessionId?.(event.sessionId);
       } else if (event.type === "text") {
         this.spec.onText(event.text);
+      } else if (event.type === "compacted") {
+        this.spec.onCompacted?.();
       } else if (event.type === "result") {
         this.end.result = event.result;
       } else {

@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // The state after opening again in several windows (task #135, story #61): AC-REQ-071-01, AC-REQ-071-03,
 // AC-REQ-071-04, DER-61-01 (UI/UX design "Kein Live-Abgleich zwischen Fenstern", FLOW-007). Two browser contexts are
@@ -252,7 +253,7 @@ test("AC-REQ-071-04, DER-61-01: while an AI request runs in 2.2 of window A, win
   expect(posts).toEqual([]);
   const runs = await records(project.dir);
   expect(runs).toHaveLength(1);
-  expect(runs[0]!.stdin).toBe(QUESTION_22);
+  expect(withoutOutline(runs[0]!.stdin)).toBe(QUESTION_22);
   await expectNoAxeViolations(b.page);
   expect(b.consoleErrors).toEqual([]);
   await b.page.context().close();

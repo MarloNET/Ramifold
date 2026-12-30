@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { addSelectedButton, expect, nodeAction, ramifoldTest, suggestionsDialog as panel } from "./fixtures";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // Requesting, checking and showing sub-item suggestions (task #124, story #53): UI-005 default, loading, error and
 // inputs, "Suggest sub-items" below the chat input of UI-003, UI-009 before the first request.
@@ -150,7 +151,7 @@ test("AC-REQ-037-01, DER-53-01 (UI-005.default): three suggestions with title an
     const names = (await fsp.readdir(dir)).filter((name) => /^\d+\.json$/.test(name));
     return Promise.all(names.map(async (name) => JSON.parse(await fsp.readFile(path.join(dir, name), "utf8")) as { stdin: string; context: string }));
   })();
-  expect(run!.stdin).toMatch(/^Suggest sub-items for the current node 2 Retrieval\./);
+  expect(withoutOutline(run!.stdin)).toMatch(/^Suggest sub-items for the current node 2 Retrieval\./);
   expect(run!.context).not.toContain("Suggest sub-items");
 
   // A second window of the instance shows the same suggestions (REQ-071).
