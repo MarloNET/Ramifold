@@ -32,11 +32,11 @@ Fälle, die die Spezifikation nicht ausdrücklich nennt. Der Test steht jeweils 
 2. Ramifold wird zwischen zwei Nachrichten neu gestartet: Die Gliederung geht nicht erneut mit (Aufgabe 7).
 3. Zwei Knoten mit eigenem Chat: Dass Knoten A den neuen Stand kennt, gilt nicht für Knoten B (Aufgabe 7).
 4. „Show context“ öffnen zählt nicht als Senden: Danach geht die Gliederung trotzdem mit (Aufgabe 6).
-5. Vorschläge übernehmen und im selben Knoten weiterchatten: neue Sitzung, Gliederung genau einmal (Aufgabe 7).
+5. Vorschläge übernehmen und im selben Knoten weiterchatten: gleiche Sitzung (seit Aufgabe 9), Gliederung genau einmal (Aufgabe 7).
 
 ## Reihenfolge und parallele Arbeit
 
-1 → 4 → 5 → 6 → 7 → 8. Aufgabe 2 und 3 sind von 1 unabhängig, ändern aber beide den Koordinator, also nacheinander. Beide müssen vor 4 fertig sein.
+1 → 4 → 5 → 6 → 7 → 8 → 9. Aufgabe 2 und 3 sind von 1 unabhängig, ändern aber beide den Koordinator, also nacheinander. Beide müssen vor 4 fertig sein.
 
 Testläufe sind voneinander unabhängig und können gleichzeitig laufen: `npm run test:unit`, `npx vitest run --project integration <Dateien>` und `npm run test:e2e -- <Dateien>`. Vorher einmal `npm run build`, weil E2E und Teile der Integration den Build starten; während sie laufen, nicht neu bauen.
 
@@ -44,7 +44,7 @@ Testläufe sind voneinander unabhängig und können gleichzeitig laufen: `npm ru
 
 | Datei | Aufgabe |
 |---|---|
-| `src/server/context/context-builder.ts` | `buildOutline`, `messageWithOutline` |
+| `src/server/context/context-builder.ts` | `buildOutline`, `messageWithOutline`, schlankerer Startkontext (Aufgabe 9) |
 | `src/server/context/context-rules.ts` | feste Regel zur Gliederung |
 | `src/server/context/session-planner.ts` | `outlineNeeded`, bekannter Stand nach dem Lauf |
 | `src/server/area/file-schemas.ts` | `outlineFingerprint` im Sitzungseintrag |
@@ -364,7 +364,7 @@ Testplan: Wurzel; 1 mit 1.1, 1.2, 1.3; 2 mit 2.1; darunter 2.1.1 und 2.1.1.1. De
 | `the chat file has no outline` | keine Datei in `chats/` enthält `<plan-outline>`; nach einer Änderung an 2 startet eine neue Sitzung, deren `<previous-conversation>` sie auch nicht enthält |
 | `a restart of Ramifold keeps the known outline` | `t.close()`, neu starten: `resumeId` gesetzt, keine Gliederung |
 | `every node knows its own state` | Chats in 2.1 und 1.1; nach einer Änderung bekommt jeder die Gliederung einmal, mit eigenem `current="true"` |
-| `accepting suggestions in the node itself` | neue Sitzung, Gliederung einmal mit den neuen Kindern, danach nicht mehr |
+| `accepting suggestions in the node itself` | gleiche Sitzung (seit Aufgabe 9), Gliederung einmal mit den neuen Kindern, danach nicht mehr |
 
 - [x] **Step 2: Ausführen.** `npx vitest run --project integration test/integration/plan-outline.test.ts` → PASS. Die Umsetzung besteht schon; ein Fehlschlag zeigt einen Fehler in 1 bis 6 und wird dort behoben.
 - [x] **Step 3: Gegenprobe.** In `outlineNeeded` kurz fest `true` zurückgeben → `three changes, then two messages` und `a change that is undone` schlagen fehl. Danach zurücknehmen.
@@ -394,6 +394,20 @@ Antworten wie in `read-only-ai.spec.ts` als `PROTOCOL` ausgeben, damit sie von H
 - [x] **Step 2: Ohne Kosten prüfen.** `npm run typecheck`, `npm run lint` → ohne Fehler. `npx playwright test --config playwright.real-ai.config.ts --list` → drei Tests in zwei Dateien.
 - [x] **Step 3: Commit.** `Add a check of the plan outline with the real AI (#527)`
 - [x] **Step 4: Nur nach Zustimmung des Owners:** `npm run build && npm run test:real-ai -- plan-outline` → PASS, drei KI-Anfragen. Am 30.12.2026 im ersten Lauf bestanden.
+
+---
+
+### Task 9: Startkontext ohne Doppelungen (Änderung des Owners vom 30.12.2026)
+
+Regeln: Spezifikation, Abschnitt 3.5.
+
+**Files:**
+- Modify: `src/server/context/context-builder.ts`, `src/server/context/context-rules.ts`
+- Test: `test/unit/context-builder.test.ts`, `test/integration/plan-outline.test.ts`, `test/integration/chat.test.ts`, `test/e2e/show-context.spec.ts`, `test/e2e/demote-to-concept.spec.ts`
+
+- [x] **Step 1: Fehlschlagende Tests.** Wo ein Test Geschwister oder Kinder im Startkontext verlangt, den Nachweis über die Gliederung führen. Neu: Geschwister umbenannt, beschrieben, gelöscht und Kind angelegt, umbenannt, gelöscht → gleiche Sitzung, Gliederung einmal; Kind festgelegt → neue Sitzung mit seinem Plan.
+- [x] **Step 2: Umsetzen.** `buildContext` lässt Geschwister und Kinder ohne festgelegten Plan weg, Kinder mit festgelegtem Plan ohne `<objective>`. Feste Regel ergänzen.
+- [x] **Step 3: Prüfen.** Lint, Typprüfung, Build, dann Unit, Integration und E2E → PASS. Danach einmal `npm run test:real-ai -- plan-outline`. Am 30.12.2026 bestanden.
 
 ---
 

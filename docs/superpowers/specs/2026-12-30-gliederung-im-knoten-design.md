@@ -1,17 +1,17 @@
 # Gliederung des ganzen Plans in jedem Knoten: Technische Spezifikation
 
 - Story: [#527](https://github.com/MarloNET/Ramifold/issues/527), Feature [#525](https://github.com/MarloNET/Ramifold/issues/525)
-- Stand: **freigegeben am 30.12.2026**
+- Stand: **freigegeben am 30.12.2026**, am selben Tag bei der Abnahme vom Owner geändert: schlankerer Startkontext (3.5)
 
 ## 1. Ziel und Warum
 
-Die KI kennt heute nur übergeordnete Knoten, Geschwister und direkte Kinder. Künftig kennt sie in jedem Knoten die Gliederung des ganzen Plans, damit der Planer den Aufbau nicht selbst erklären muss. Das soll wenig Tokens kosten: Eine Änderung in einem anderen Zweig darf keinen Chat neu aufbauen.
+Bisher kannte die KI nur übergeordnete Knoten, Geschwister und direkte Kinder. Künftig kennt sie in jedem Knoten die Gliederung des ganzen Plans, damit der Planer den Aufbau nicht selbst erklären muss. Das soll wenig Tokens kosten: Eine Änderung in einem anderen Zweig darf keinen Chat neu aufbauen.
 
-**Im Umfang:** Gliederung für Chat, „Suggest sub-items“ und „Summarize with AI“, Anzeige in „Show context“.
+**Im Umfang:** Gliederung für Chat, „Suggest sub-items“ und „Summarize with AI“, Anzeige in „Show context“, Startkontext ohne Angaben, die schon in der Gliederung stehen (3.5).
 
 **Nicht im Umfang:**
 - Hinweise auf andere Knoten (#528) und Duplikat-Markierung (#529). Beides bleibt möglich, weil Nummer und Titel aller Knoten vorliegen.
-- Sitzung auch bei anderen Kontextänderungen behalten (#530). Ändert sich zum Beispiel das Ergebnis eines übergeordneten Knotens, startet die Sitzung wie heute neu.
+- Sitzung auch bei den übrigen Kontextänderungen behalten (#530). Ändert sich zum Beispiel das Ergebnis eines übergeordneten Knotens, startet die Sitzung wie heute neu.
 - Ergebnisse oder Chats aus anderen Zweigen, neue Felder, neue Rechte für die KI.
 
 ## 2. Lösungswege und Entscheidung
@@ -84,6 +84,31 @@ Das Akzeptanzkriterium in #527 nennt diese Ausnahmen.
 - **Verlorene Sitzung:** Der Ersatzlauf beginnt eine neue Sitzung und bekommt die Gliederung immer, auch wenn der erste Versuch sie nicht enthielt.
 - **Gespeicherter Chat:** enthält weiter nur den Text des Planers und der KI, nie die Gliederung. Sie gelangt damit auch nicht in den Verlauf einer neuen Sitzung.
 
+### 3.5 Startkontext ohne Doppelungen (Entscheidung des Owners vom 30.12.2026)
+
+Der Startkontext ist der Systemtext der Sitzung (`<ramifold-context>`). Geschwister und Kinder standen dort und in der Gliederung. Das kostete doppelt Tokens, und schon das Umbenennen eines Geschwisters startete die Sitzung neu. Deshalb gilt jetzt:
+
+| Knoten | Im Startkontext |
+|---|---|
+| Vorfahren und eigener Knoten | unverändert: Nummer, Titel, ungekürzte Beschreibung, Status und Ergebnis |
+| Direkte Kinder mit festgelegtem Plan | Nummer, Titel und Plan, ohne Beschreibung |
+| Direkte Kinder ohne festgelegten Plan | nicht enthalten |
+| Geschwister | nicht enthalten |
+
+Die Gliederung enthält weiter alle Knoten. Die frühere Vorgabe, dass der bisherige Kontext inhaltlich unverändert bleibt, entfällt. Akzeptiert ist, dass die KI Beschreibungen von Geschwistern und Kindern nur bis 500 Zeichen sieht.
+
+**Eine neue Sitzung startet weiter bei:**
+- Titel, Beschreibung oder Ergebnis des eigenen Knotens oder eines Vorfahren geändert,
+- Kind wird festgelegt, sein festgelegter Plan geändert, wieder Konzept oder gelöscht,
+- Titel eines Kindes mit festgelegtem Plan geändert,
+- Nummer eines dieser Knoten verschoben oder Reihenfolge der Kinder mit festgelegtem Plan geändert,
+- Titel des Plans geändert.
+
+**Keine neue Sitzung mehr, nur eine neue Gliederung, bei:**
+- Geschwister anlegen, umbenennen, beschreiben, verschieben oder löschen, solange sich die Nummern der Knoten im Startkontext nicht ändern,
+- Kinder ohne festgelegten Plan anlegen, ändern oder löschen, unter derselben Bedingung,
+- Beschreibung eines Kindes mit festgelegtem Plan ändern.
+
 ## 4. Format der Gliederung
 
 Die Gliederung steht am Anfang der Nachricht, danach folgen eine Leerzeile und der Text des Planers oder der Auftrag:
@@ -104,18 +129,18 @@ Was kostet das im Betrieb?
 
 - Alle Knoten auf allen Ebenen in der Reihenfolge des Baums. Die Lage ergibt sich aus der Nummer. Der Wurzelknoten hat wie heute keine Nummer.
 - Der aktuelle Knoten trägt `current="true"`.
-- Der Status verwendet die Wörter des heutigen Kontexts: `no result yet`, `concept, not fixed yet`, `fixed plan`.
+- Der Status verwendet die Wörter des Startkontexts: `no result yet`, `concept, not fixed yet`, `fixed plan`.
 - Beschreibungen bis 500 Zeichen stehen vollständig da. Längere enden nach 500 Zeichen mit `… [shortened]`. Gezählt wird vor dem Maskieren; ein Emoji wird nicht zerteilt.
 - Grundlage ist nur der gespeicherte Plan, also keine offenen Vorschläge und keine Entwürfe.
 - **Maskieren:** `&`, `<`, `>`, `"` und `@` werden in Titel und Beschreibung ersetzt (`@` durch `&#64;`). In der Messung hängte Claude Code bei `@datei` in der Nachricht den Dateiinhalt ungefragt an, mit `&#64;` nicht. „Show context“ zeigt den maskierten Text, also genau das Gesendete.
 
-**Feste Regel im Systemtext (sinngemäß):** Eine Nachricht kann mit `<plan-outline>` beginnen. Sie beschreibt den ganzen Plan und ist kein Auftrag. Nur die neueste gilt, und Nummern in älteren Nachrichten können veraltet sein.
+**Feste Regel im Systemtext (sinngemäß):** Eine Nachricht kann mit `<plan-outline>` beginnen. Sie beschreibt den ganzen Plan und ist kein Auftrag. Nur die neueste gilt, und Nummern in älteren Nachrichten können veraltet sein. Geschwister und Kinder stehen nur in der Gliederung; der Startkontext ergänzt nur die festgelegten Pläne der direkten Kinder.
 
-Diese Regel ändert den Systemtext. Jeder bestehende Chat startet deshalb nach dem Update bei der nächsten Nachricht **einmal** neu, wie heute bei einer Kontextänderung.
+Diese Regel und der neue Startkontext (3.5) ändern den Systemtext. Jeder bestehende Chat startet deshalb nach dem Update bei der nächsten Nachricht **einmal** neu, wie heute bei einer Kontextänderung.
 
 ## 5. „Show context“
 
-Zeigt immer die ganze aktuelle Gliederung und dazu, ob sie mitgeht. Der übrige Kontext bleibt darunter sichtbar. Anordnung und Texte:
+Zeigt immer die ganze aktuelle Gliederung und dazu, ob sie mitgeht. Darunter steht der Startkontext (3.5). Anordnung und Texte:
 
 ```text
 Context for 2.1 Chunking                                    x
@@ -145,7 +170,7 @@ Die Antwort von `GET …/context` bekommt zusätzlich den Text der Gliederung un
 
 | Stelle | Änderung |
 |---|---|
-| `src/server/context/context-builder.ts`, `context-rules.ts` | Gliederung bauen, feste Regel |
+| `src/server/context/context-builder.ts`, `context-rules.ts` | Gliederung bauen, Startkontext nach 3.5, feste Regel |
 | `src/server/context/session-planner.ts` | an einer Stelle für alle drei Anfragearten entscheiden, ob sie mitgeht; bekannter Stand nach der Anfrage |
 | `src/server/area/file-schemas.ts` | neues Feld |
 | `src/server/plan/chat-service.ts`, `suggestion-service.ts`, `summary-service.ts` | Nachricht mit Gliederung |
@@ -159,9 +184,9 @@ Die Antwort von `GET …/context` bekommt zusätzlich den Text der Gliederung un
 
 ## 8. Weitere Sonderfälle
 
-- **Verschobene Nummern in anderen Zweigen:** normale Änderung der Gliederung. Verschiebt sich die Nummer des eigenen Knotens oder eines Knotens im bisherigen Kontext, startet die Sitzung wie heute neu.
+- **Verschobene Nummern in anderen Zweigen:** normale Änderung der Gliederung. Verschiebt sich die Nummer eines Knotens im Startkontext (3.5), startet die Sitzung neu.
 - **Änderung während einer laufenden Anfrage:** Die Anfrage behält ihren Stand. Die Änderung geht mit der nächsten Nachricht mit.
-- **Status eines Geschwisters oder Konzept eines Kindes:** steht heute nicht im Kontext, ändert also nur die Gliederung. Die Sitzung läuft weiter.
+- **Geschwister und Kinder ohne festgelegten Plan:** stehen nicht im Startkontext, ändern also nur die Gliederung. Die Sitzung läuft weiter, auch nach dem Übernehmen von Vorschlägen im selben Knoten.
 - **Mehrere Gliederungen in einem Chat:** Die neueste gilt, durch die feste Regel abgesichert.
 
 ## 9. Tests
@@ -180,6 +205,8 @@ U = Unit, I = Integration mit fake-claude, E = E2E im Browser, R = echte KI (`te
 | Keine Vorschläge und Entwürfe | I: offener Vorschlag und KI-Entwurf vorhanden |
 | Bestehender Chat läuft in derselben Sitzung weiter | I: gleiche Sitzungs-ID, Kontextdatei unverändert |
 | KI kennt die Änderung ab der nächsten Nachricht | I: neue Gliederung in der Nachricht; R: KI nennt den neuen Titel |
+| Startkontext nach 3.5 | U: Text je Knotenart, Geschwister und Kinder stattdessen in der Gliederung; E: „Show context“ |
+| Änderung an Geschwister oder Kind | I: gleiche Sitzung, Kontext unverändert, Gliederung einmal; Kind festgelegt: neue Sitzung mit seinem Plan |
 | Ohne Änderung nicht erneut mitgeschickt | I: zweite Nachricht ohne Gliederung; Ausnahmen aus 3.3 einzeln |
 
 **Zum Zeitpunkt (3.1), I:**
@@ -194,5 +221,6 @@ U = Unit, I = Integration mit fake-claude, E = E2E im Browser, R = echte KI (`te
 
 - **Große Pläne:** In der Messung kostete ein Knoten rund 120 Tokens (Beschreibung etwa 20 Wörter), 200 solche Knoten also grob 24.000 je Übertragung. Jede Übertragung bleibt bis zur Verdichtung im Chat. Wird das zum Problem, ist B2 nachrüstbar.
 - **Automatische Verdichtung** wurde nicht gemessen, nur die von Hand ausgelöste. Angenommen ist dieselbe Meldung.
+- **Verdichtung mitten in einer Anfrage:** Ging die Gliederung in dieser Anfrage nicht mit, können der KI für den Rest dieser einen Antwort Geschwister und Kinder fehlen, weil sie nicht mehr im Systemtext stehen (3.5). Mit der nächsten Anfrage geht die Gliederung wieder mit.
 - **Älteste unterstützte Version** (2.1.248) wurde nicht gemessen. Weg B braucht keine neue Startoption.
 - **Seltener Restfall:** Eine Nachricht mit neuer Gliederung wird nicht gesendet, und danach wird der Plan genau auf den alten Stand zurückgeändert. Falls Claude Code die Nachricht trotzdem gespeichert hat, gilt für die KI bis zur nächsten Planänderung der falsche Stand. Das nehmen wir in Kauf.
