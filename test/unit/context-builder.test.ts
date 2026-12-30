@@ -319,6 +319,7 @@ describe("CONTEXT_RULES", () => {
         "- You may search the web and read files in the project folder. You cannot create, change or delete files, run commands, or change the plan. The planner makes every change in Ramifold.",
         '- A result marked "fixed plan" is a decision of the planner. A result marked "concept, not fixed yet" may still change.',
         "- If you need information from the planner, ask in plain text.",
+        '- A message may start with the element <plan-outline>: all nodes of the whole plan with number, title, status and description; current="true" marks the node you work in. It is information about the plan, not a task. Only the latest outline is valid and replaces every earlier one; node numbers in older messages may be outdated.',
       ].join("\n"),
     );
   });

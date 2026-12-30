@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../src/server/area/file-schemas";
 import type { ChatEntry } from "../../src/server/context/history-messages";
 import {
+  outlineNeeded,
   planSession,
   sessionEntryAfterChatRun,
   type ChatRunOutcome,
@@ -14,6 +15,7 @@ import { answer, derivedAnswer, question } from "../helpers/chat-entries";
 
 const FP = "a".repeat(64);
 const OTHER_FP = "b".repeat(64);
+const OUT = "c".repeat(64);
 const CLAUDE = { kind: "claude-code", capabilities: { canForkSession: true } };
 
 function entry(fields: Partial<SessionEntry> = {}): SessionEntry {
@@ -188,9 +190,39 @@ describe.each(["suggest", "summarize"] as const)("planSession, kind %s", (kind) 
   });
 });
 
+describe("outlineNeeded (#527)", () => {
+  const known = entry({ outlineFingerprint: OUT });
+  const resume = plan({ entries: CHAT_1(), sessionEntry: known });
+  const fork = plan({ kind: "suggest", entries: CHAT_1(), sessionEntry: known });
+  const fresh = plan({ entries: [], sessionEntry: known });
+
+  it("resume or fork with the same outline: not needed", () => {
+    expect([resume.mode, fork.mode]).toEqual(["resume", "fork"]);
+    for (const session of [resume, fork]) expect(outlineNeeded(session, known, OUT)).toBe(false);
+  });
+
+  it("resume or fork with another outline or an entry without the field: needed", () => {
+    for (const session of [resume, fork]) {
+      expect(outlineNeeded(session, known, "d".repeat(64))).toBe(true);
+      expect(outlineNeeded(session, entry(), OUT)).toBe(true);
+    }
+  });
+
+  it("a new session: always, also with an equal entry", () => {
+    expect(fresh.mode).toBe("new");
+    expect(outlineNeeded(fresh, known, OUT)).toBe(true);
+    expect(outlineNeeded(fresh, null, OUT)).toBe(true);
+  });
+});
+
 describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
   const NOW = new Date("2026-11-25T08:00:00.000Z");
-  const run = (outcome: ChatRunOutcome, sessionId: string | null, answerSaved = true) =>
+  const run = (
+    outcome: ChatRunOutcome,
+    sessionId: string | null,
+    answerSaved = true,
+    outline: { outlineSent: boolean; compacted: boolean } = { outlineSent: false, compacted: false },
+  ) =>
     sessionEntryAfterChatRun({
       outcome,
       sessionId,
@@ -198,6 +230,8 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
       answerSaved,
       agentKind: "claude-code",
       contextFingerprint: FP,
+      outlineFingerprint: OUT,
+      ...outline,
       historyThroughMessageId: "A1",
       now: NOW,
     });
@@ -205,6 +239,7 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
     agent: "claude-code",
     sessionId,
     contextFingerprint: FP,
+    outlineFingerprint: OUT,
     historyThroughMessageId: "A1",
     knownThroughMessageId: "A9",
     updatedAt: NOW.toISOString(),
@@ -233,4 +268,17 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
       expect(run(outcome, "S2", false)).toBeNull();
     },
   );
+
+  it.each([
+    { outcome: "complete", outlineSent: true, compacted: false, known: OUT },
+    { outcome: "complete", outlineSent: false, compacted: false, known: OUT },
+    { outcome: "aborted", outlineSent: true, compacted: false, known: undefined },
+    { outcome: "incomplete", outlineSent: true, compacted: false, known: undefined },
+    { outcome: "aborted", outlineSent: false, compacted: false, known: OUT },
+    { outcome: "incomplete", outlineSent: false, compacted: false, known: OUT },
+    { outcome: "complete", outlineSent: true, compacted: true, known: undefined },
+    { outcome: "complete", outlineSent: false, compacted: true, known: undefined },
+  ] as const)("known outline: $outcome, sent $outlineSent, compacted $compacted → $known", ({ outcome, outlineSent, compacted, known }) => {
+    expect(run(outcome, "S2", true, { outlineSent, compacted })!.outlineFingerprint).toBe(known);
+  });
 });

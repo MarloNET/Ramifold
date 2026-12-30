@@ -8,6 +8,7 @@ import { buildContext, contextFingerprint } from "../../src/server/context/conte
 import { contextNodes } from "../../src/server/plan/chat-service";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest } from "./fixtures";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // The session of a chat was lost and rebuilt from the saved chat (task #118, story #48): the system line MSG-008
 // "Session was rebuilt from the saved chat history." directly before the new answer, without symbol, as a quiet text
@@ -159,7 +160,7 @@ test("UI-003 MSG-008, UI-008.default, DER-48-01, AC-REQ-029-01/-02, AC-REQ-036-0
   const runs = await records(project.dir);
   expect(runs.map((run) => run.resumeId)).toEqual([SESSION_ID, null]);
   for (const message of CHAT_22) expect(runs[1]!.context).toContain(message.text);
-  expect(runs[1]!.stdin).toBe(QUESTION);
+  expect(withoutOutline(runs[1]!.stdin)).toBe(QUESTION);
 
   // AC-REQ-036-03: Show context displays the four messages passed into the rebuilt session.
   await page.getByRole("button", { name: "Show context" }).click();

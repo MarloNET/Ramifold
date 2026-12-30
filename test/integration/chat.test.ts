@@ -10,6 +10,7 @@ import { writeSeedArea, writeSeedPlan, type SeedChat } from "../../tools/seed/se
 import { checksums } from "../helpers/checksums";
 import { errnoError } from "../helpers/fault-fs";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
+import { withoutOutline } from "../helpers/plan-outline";
 import { startRamifold } from "../helpers/ramifold-process";
 
 // Sending a chat message against the simulated Claude Code (TechSpec 2.6, 2.7, 2.8, 2.14; task #109): AC-REQ-017-01,
@@ -162,7 +163,7 @@ describe("POST …/chat/messages (TechSpec 2.7)", () => {
     expect(await finishedEvent(window.events, requestId)).toMatchObject({ outcome: "complete", cause: null, saved: true, nodeId: ID.n22 });
 
     const [run] = await records();
-    expect(run!.stdin).toBe(QUESTION);
+    expect(withoutOutline(run!.stdin)).toBe(QUESTION);
     expect(run!.context).toContain('<current-node number="2.2" title="Embedding-Modell">');
     expect(run!.context).toContain('<sibling number="2.1" title="Chunking">');
     expect(run!.context).not.toContain("<previous-conversation>");
@@ -419,7 +420,7 @@ describe("POST …/chat/resend (TechSpec 2.7 \"Erneut senden\", task #116)", () 
     expect(lines.filter((line) => line.t === "planner_message")).toHaveLength(1);
     const sentAt = lines.findIndex((line) => line.t === "planner_status" && line.status === "sent");
     expect(lines[sentAt + 1]).toMatchObject({ t: "ai_start", replyTo: messageId });
-    expect((await records()).map((run) => run.stdin)).toEqual([QUESTION, QUESTION, QUESTION]);
+    expect((await records()).map((run) => withoutOutline(run.stdin))).toEqual([QUESTION, QUESTION, QUESTION]);
     const entries = await chatEntries(t.port, window.windowId, ID.n22);
     expect(entries.map((entry) => [entry.kind, entry.status, entry.resendable])).toEqual([
       ["planner", "sent", false],

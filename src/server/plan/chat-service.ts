@@ -14,10 +14,10 @@ import type { ChatEventLine } from "../area/file-schemas";
 import type { LoadedChat, LoadedPlan } from "../area/plan-validator";
 import { ExternalChangeError, type WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
-import { buildContext, contextFingerprint, contextWithHistory, type ContextNode } from "../context/context-builder";
+import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline, type ContextNode } from "../context/context-builder";
 import type { ChatEntry } from "../context/history-messages";
 import { renderHistory } from "../context/history-renderer";
-import { planSession, sessionEntryAfterChatRun, type ChatRunOutcome, type SessionPlan } from "../context/session-planner";
+import { outlineNeeded, planSession, sessionEntryAfterChatRun, type ChatRunOutcome, type SessionPlan } from "../context/session-planner";
 import { newId } from "../ids";
 import type { WindowHub } from "../events/window-hub";
 import type { ErrorReporter } from "../observability/error-reporter";
@@ -53,6 +53,10 @@ type ChatRun = {
   resendOf: "not_sent" | "incomplete" | null;
   chatId: string | null;
   fingerprint: string;
+  /** Fingerprint of the plan outline, whether it went with the message, and whether the chat was compacted (#527). */
+  outlineFingerprint: string;
+  outlineSent: boolean;
+  compacted: boolean;
   historyThroughMessageId: string | null;
   sessionRebuilt: boolean;
   /** Last message of the history of the one new session after `session_unknown`; null without a resumed session. */
@@ -181,6 +185,7 @@ export class ChatService {
         prepare: (requestId) => this.prepare(run, requestId),
         onText: (text) => this.receiveText(run, text),
         onSessionId: (sessionId) => (run.sessionId = sessionId),
+        onCompacted: () => (run.compacted = true),
         onFallback: () => this.rebuildSession(run),
         finish: (result) => this.finish(run, result),
       });
@@ -222,7 +227,8 @@ export class ChatService {
   /**
    * Step 7 (TechSpec 2.8): the chat before this request is the chat without the question just appended; for "Send
    * again" the whole chat, and the history of a new session ends before the resent question. The context and session
-   * come from `nextContext` like for GET …/context.
+   * come from `nextContext` like for GET …/context. The plan outline goes before the text only if the session does not
+   * know it; the one new run after `session_unknown` always gets it (#527).
    */
   private async prepare(run: ChatRun, requestId: string): Promise<AiRequestRun> {
     run.requestId = requestId;
@@ -233,16 +239,20 @@ export class ChatService {
         ? all
         : all.filter((entry) => (entry.kind === "planner" ? entry.id !== run.questionId : entry.replyTo !== run.questionId));
     const resendMessageId = run.resendOf !== null ? run.questionId : undefined;
-    const { fingerprint, session, context, rebuild } = await this.nextContext(run.planId, run.nodeId, entries, resendMessageId);
+    const { fingerprint, outline, session, context, rebuild } = await this.nextContext(run.planId, run.nodeId, entries, resendMessageId);
     run.fingerprint = fingerprint;
+    run.outlineFingerprint = outline.fingerprint;
+    run.outlineSent = outline.sent;
     run.historyThroughMessageId = session.historyThroughMessageId;
     run.sessionRebuilt = session.sessionRebuilt;
+    const withOutline = messageWithOutline(outline.text, run.text);
+    const message = outline.sent ? withOutline : run.text;
     if (session.mode === "resume" && session.sessionId !== null && rebuild !== null) {
       run.rebuildHistoryThroughMessageId = rebuild.session.historyThroughMessageId;
-      const fallback = { context: rebuild.context, message: run.text };
-      return { context, message: run.text, session: { mode: "resume", sessionId: session.sessionId }, fallback };
+      const fallback = { context: rebuild.context, message: withOutline };
+      return { context, message, session: { mode: "resume", sessionId: session.sessionId }, fallback };
     }
-    return { context, message: run.text, session: { mode: "new" } };
+    return { context, message, session: { mode: "new" } };
   }
 
   /**
@@ -252,6 +262,8 @@ export class ChatService {
   private rebuildSession(run: ChatRun): void {
     run.sessionRebuilt = true;
     run.historyThroughMessageId = run.rebuildHistoryThroughMessageId;
+    run.outlineSent = true;
+    run.compacted = false;
     run.sessionId = null;
     run.answer = "";
     run.firstTextAt = null;
@@ -276,12 +288,15 @@ export class ChatService {
    * The context of the next chat message of a node (TechSpec 2.8): base text and fingerprint from the saved plan, the
    * session entry of the chat, and planSession deciding between resume and a new session with history. The only place
    * that builds it, so the run and GET …/context never differ (AC-REQ-036-01). For a resumed session also the plan and
-   * context of the one new session after `session_unknown` (`rebuild`), else null.
+   * context of the one new session after `session_unknown` (`rebuild`), else null. `outline`: the outline of the whole
+   * plan from the same state, and whether it goes with the message (#527).
    */
   private async nextContext(planId: string, nodeId: string, entries: readonly ChatEntry[], resendMessageId?: string) {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
-    const baseText = buildContext({ title: plan.title, nodes: contextNodes(plan) }, nodeId);
+    const nodes = contextNodes(plan);
+    const baseText = buildContext({ title: plan.title, nodes }, nodeId);
     if (baseText === null) throw new NodeNotFoundError(planId, nodeId);
+    const outlineText = buildOutline(nodes, nodeId);
     const chat = plan.chats.get(nodeId) ?? null;
     const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
     const fingerprint = contextFingerprint(baseText);
@@ -290,7 +305,9 @@ export class ChatService {
     const session = planSession(input);
     const rebuildSession = session.mode === "resume" ? planSession({ ...input, sessionUnknown: true }) : null;
     const rebuild = rebuildSession === null ? null : { session: rebuildSession, context: withHistory(rebuildSession) };
-    return { fingerprint, session, context: withHistory(session), rebuild };
+    const outlineFingerprint = contextFingerprint(outlineText);
+    const outline = { text: outlineText, fingerprint: outlineFingerprint, sent: outlineNeeded(session, sessionEntry, outlineFingerprint) };
+    return { fingerprint, outline, session, context: withHistory(session), rebuild };
   }
 
   /**
@@ -419,6 +436,9 @@ export class ChatService {
       answerSaved,
       agentKind: this.deps.agent.kind,
       contextFingerprint: run.fingerprint,
+      outlineFingerprint: run.outlineFingerprint,
+      outlineSent: run.outlineSent,
+      compacted: run.compacted,
       historyThroughMessageId: run.historyThroughMessageId,
       now: this.clock.now(),
     });
@@ -482,6 +502,9 @@ function newChatRun(start: Pick<ChatRun, "planId" | "nodeId" | "windowId" | "que
     requestId: "",
     chatId: null,
     fingerprint: "",
+    outlineFingerprint: "",
+    outlineSent: false,
+    compacted: false,
     historyThroughMessageId: null,
     sessionRebuilt: false,
     rebuildHistoryThroughMessageId: null,

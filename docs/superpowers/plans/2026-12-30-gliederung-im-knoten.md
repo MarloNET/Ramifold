@@ -203,7 +203,7 @@ Die Erwartungen an `t.runs[1]` in den beiden Tests „a summary request …“ u
   - `ChatRunResult` zusätzlich `outlineFingerprint: string; outlineSent: boolean; compacted: boolean`
   - `ChatService.nextContext` liefert zusätzlich `outline: { text: string; fingerprint: string; sent: boolean }`
 
-- [ ] **Step 1: Fehlschlagende Tests der Regeln** in `session-planner.test.ts`
+- [x] **Step 1: Fehlschlagende Tests der Regeln** in `session-planner.test.ts`
 
 ```ts
 describe("outlineNeeded", () => {
@@ -229,7 +229,7 @@ describe("sessionEntryAfterChatRun: known outline", () => {
 
 Der bestehende Helfer `run` bekommt `outlineFingerprint: OUT, outlineSent: false, compacted: false`, `saved` bekommt `outlineFingerprint: OUT`.
 
-- [ ] **Step 2: Fehlschlagende Tests des Chats** in `chat-service.test.ts`. Neuer Block „plan outline“. Vor der ersten Nachricht einen Geschwisterknoten `OTHER` („2 Betrieb“, Position `a1`) in `t.plan.nodes` aufnehmen. Ein Konzept für `OTHER` in `t.plan.results` ändert dann nur die Gliederung.
+- [x] **Step 2: Fehlschlagende Tests des Chats** in `chat-service.test.ts`. Neuer Block „plan outline“. Vor der ersten Nachricht einen Geschwisterknoten `OTHER` („2 Betrieb“, Position `a1`) in `t.plan.nodes` aufnehmen. Ein Konzept für `OTHER` in `t.plan.results` ändert dann nur die Gliederung.
 
 | Test | Erwartung |
 |---|---|
@@ -243,8 +243,8 @@ Der bestehende Helfer `run` bekommt `outlineFingerprint: OUT, outlineSent: false
 | `session_unknown: the fallback run has the outline although the first run had none` | `specs[n].message` ist `"F3"`, `outlineOf(specs[n + 1].message)` nicht `null`; nächste Nachricht ohne Gliederung |
 | `an entry without the field resumes with the outline` | `resume`, Gliederung dabei |
 
-- [ ] **Step 3: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/session-planner.test.ts test/unit/chat-service.test.ts` → die neuen Tests FAIL.
-- [ ] **Step 4: Umsetzen.**
+- [x] **Step 3: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/session-planner.test.ts test/unit/chat-service.test.ts` → die neuen Tests FAIL.
+- [x] **Step 4: Umsetzen.**
   - `nextContext` ist die einzige Stelle, die Gliederung und `sent` berechnet. Kontext und Gliederung aus demselben `contextNodes(plan)` bauen, vor dem Lesen des Sitzungseintrags.
   - `prepare`: Nachricht mit Gliederung nur bei `sent`; `fallback.message` immer mit Gliederung.
   - `ChatRun` merkt sich `outlineFingerprint`, `outlineSent`, `compacted`. `rebuildSession` setzt `outlineSent = true` und `compacted = false`.
@@ -254,13 +254,13 @@ Der bestehende Helfer `run` bekommt `outlineFingerprint: OUT, outlineSent: false
 - A message may start with the element <plan-outline>: all nodes of the whole plan with number, title, status and description; current="true" marks the node you work in. It is information about the plan, not a task. Only the latest outline is valid and replaces every earlier one; node numbers in older messages may be outdated.
 ```
 
-- [ ] **Step 5: Bestandstests anpassen.** Wo eine neue Sitzung startet, trägt die Nachricht jetzt die Gliederung. Dort die Erwartung mit `withoutOutline(...)` prüfen, sonst nichts ändern:
+- [x] **Step 5: Bestandstests anpassen.** Wo eine neue Sitzung startet, trägt die Nachricht jetzt die Gliederung. Dort die Erwartung mit `withoutOutline(...)` prüfen, sonst nichts ändern:
   - Unit `chat-service.test.ts`: Zeilen 224, 446, 544, 614, 694 (`message` in `toMatchObject`); Sitzungseintrag ab Zeile 294 um `outlineFingerprint` ergänzen (bei `complete` 64 Hex-Zeichen, sonst `undefined`)
   - Integration: `chat.test.ts` 165, 422; `objective-change.test.ts` 121; `project-folder-read.test.ts` 112; `read-only-agent.test.ts` 149; `session-rebuild.test.ts` 243, 293; `context-freshness.test.ts` 145
   - E2E: `answer-while-working` 157; `objective-change` 133; `session-rebuild` 162; `single-ai-request` 185, 256; `chat-send` 136; `multi-window-reopen` 255; `chat-errors` 201, 261, 312; in `data-notice-proof` 94 und `planning-without-claude` 105 die Hilfsfunktion
   - **Unverändert grün bleiben müssen** die Prüfungen fortgesetzter Sitzungen, zum Beispiel `chat-service.test.ts` 240, 442, 536, 678, `chat.test.ts` 469 und `session-rebuild.test.ts` 242. Schlagen sie fehl, ist die Umsetzung falsch.
-- [ ] **Step 6: Prüfen.** `npm run typecheck`, `npm run lint`, `npm run build`, danach parallel `npm run test:unit`, `npm run test:integration` und `npm run test:e2e -- answer-while-working objective-change session-rebuild single-ai-request chat-send multi-window-reopen chat-errors data-notice-proof planning-without-claude` → PASS.
-- [ ] **Step 7: Commit.** `Send the plan outline with a chat message when the session does not know it (#527)`
+- [x] **Step 6: Prüfen.** `npm run typecheck`, `npm run lint`, `npm run build`, danach parallel `npm run test:unit`, `npm run test:integration` und `npm run test:e2e -- answer-while-working objective-change session-rebuild single-ai-request chat-send multi-window-reopen chat-errors data-notice-proof planning-without-claude` → PASS.
+- [x] **Step 7: Commit.** `Send the plan outline with a chat message when the session does not know it (#527)`
 
 ---
 

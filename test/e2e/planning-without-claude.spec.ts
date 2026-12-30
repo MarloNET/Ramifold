@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
+import { withoutOutline } from "../helpers/plan-outline";
 import { expect, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Planning without Claude Code and the rejection of AI requests (task #98, story #35): MSG-001 in its variants on
@@ -99,10 +100,10 @@ function nextPost(page: Page, suffix: string) {
 
 const recordDir = (projectDir: string) => path.join(projectDir, "record");
 
-/** The stdin of every run of fake-claude, in order (it records every run when RAMIFOLD_FAKE_RECORD_DIR is set). */
+/** The message of every run of fake-claude, without the plan outline, in order (it records every run when RAMIFOLD_FAKE_RECORD_DIR is set). */
 async function recordedStdins(projectDir: string): Promise<string[]> {
   const names = (await fsp.readdir(recordDir(projectDir)).catch(() => [] as string[])).filter((name) => /^\d+\.json$/.test(name)).sort();
-  return Promise.all(names.map(async (name) => (JSON.parse(await fsp.readFile(path.join(recordDir(projectDir), name), "utf8")) as { stdin: string }).stdin));
+  return Promise.all(names.map(async (name) => withoutOutline((JSON.parse(await fsp.readFile(path.join(recordDir(projectDir), name), "utf8")) as { stdin: string }).stdin)));
 }
 
 /** Checks the request is rejected before saving: the message stays in the field, nothing is saved, MSG-001 shows. */

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // The AI may read files in the project folder and its subfolders (task #100, story #37, REQ-023): a chat request
 // against the simulated Claude Code with recording shows the project folder as working directory and the read
@@ -109,7 +110,7 @@ describe("reading the project folder (REQ-023)", () => {
     const runs = await records();
     expect(runs).toHaveLength(1);
     const run = runs[0]!;
-    expect(run.stdin).toBe(QUESTION);
+    expect(withoutOutline(run.stdin)).toBe(QUESTION);
 
     // Working directory: the project folder itself, so that README.md and docs/ lie inside it.
     expect(run.cwd).toBe(projectFolder);

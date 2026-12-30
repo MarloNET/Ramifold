@@ -6,6 +6,7 @@ import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // The AI only reads (task #101, story #38, REQ-024): chat requests against the simulated Claude Code with recording
 // get no tool to write, delete or execute commands (AC-REQ-024-03). AC-REQ-024-01 and -02 themselves are proven
@@ -146,7 +147,7 @@ describe("read-only access of the AI (REQ-024)", () => {
     for (const text of MESSAGES) await send(t, text);
 
     const runs = await records();
-    expect(runs.map((run) => run.stdin)).toEqual(MESSAGES);
+    expect(runs.map((run, i) => (i === 0 ? withoutOutline(run.stdin) : run.stdin))).toEqual(MESSAGES);
     expect(runs[1]!.resumeId).not.toBeNull();
     for (const run of runs) {
       for (const option of ["--tools", "--allowedTools"]) {

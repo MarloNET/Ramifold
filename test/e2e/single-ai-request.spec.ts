@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { withoutOutline } from "../helpers/plan-outline";
 
 // One AI request at a time in the web-ui (task #106, story #41): AC-REQ-069-01 to -05, DER-41-01 to DER-41-03.
 // TechSpec 2.7 "Zustandsabbildung" UI-003.disabled (`windowStore.aiRequest`), 2.10 "Auslösen" step 1, 2.16 MSG-003 as
@@ -182,7 +183,7 @@ test("AC-REQ-069-02, DER-41-01, DER-41-03 (UI-003.disabled): in 3.1 of another w
   expect(posts).toEqual([]);
   const runs = await records(project.dir);
   expect(runs).toHaveLength(1);
-  expect(runs[0]!.stdin).toBe(QUESTION_22);
+  expect(withoutOutline(runs[0]!.stdin)).toBe(QUESTION_22);
   await expectNoAxeViolations(other);
   await other.close();
 });
@@ -253,7 +254,7 @@ for (const end of ["complete", "error"] as const) {
     await expect(chatMessages(other).first()).toContainText(QUESTION_31);
     const runs = await records(project.dir);
     expect(runs).toHaveLength(2);
-    expect(runs[1]!.stdin).toBe(QUESTION_31);
+    expect(withoutOutline(runs[1]!.stdin)).toBe(QUESTION_31);
     expect(runs[1]!.context).toContain('<current-node number="3.1" title="Metriken">');
     await other.close();
   });

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { withoutOutline } from "../helpers/plan-outline";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
 import { expect, ramifoldTest } from "./fixtures";
@@ -88,10 +89,10 @@ function recordSends(page: Page): string[] {
   return sends;
 }
 
-/** The stdin of every request fake-claude received, in order. */
+/** The message of every request fake-claude received, without the plan outline, in order. */
 async function agentRequests(recordDir: string): Promise<string[]> {
   const names = (await fsp.readdir(recordDir)).filter((name) => /^\d+\.json$/.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
-  return Promise.all(names.map(async (name) => (JSON.parse(await fsp.readFile(path.join(recordDir, name), "utf8")) as { stdin: string }).stdin));
+  return Promise.all(names.map(async (name) => withoutOutline((JSON.parse(await fsp.readFile(path.join(recordDir, name), "utf8")) as { stdin: string }).stdin)));
 }
 
 const chatFiles = (projectFolder: string) => fsp.readdir(chatsDir(projectFolder)).catch(() => [] as string[]);

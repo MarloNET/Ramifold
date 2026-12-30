@@ -16,7 +16,7 @@ export type AgentRunSpec = {
   projectFolder: string;
   /** Context text for the system prompt (TechSpec 2.8). */
   context: string;
-  /** Message of the planner or task text; written to stdin as UTF-8. */
+  /** Message of the planner or task text, after the plan outline if it goes with it; written to stdin as UTF-8. */
   message: string;
   session: AgentSession;
   /** A text part of the answer (REQ-020). */

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
+import { withoutOutline } from "../helpers/plan-outline";
 import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
 
 // A changed objective is part of the context from the next AI request on and creates no result version (task #84,
@@ -130,7 +131,7 @@ test("AC-REQ-013-01: after the objective of 2 changes to Hybrid-Retrieval planen
   // Exactly one run: the context given to it holds the new objective of the parent 2, not the old one.
   await expect.poll(async () => (await recordedRuns(project.dir)).length).toBe(1);
   const [run] = await recordedRuns(project.dir);
-  expect(run!.stdin).toBe(QUESTION);
+  expect(withoutOutline(run!.stdin)).toBe(QUESTION);
   const context = run!.context!;
   expect(context).toContain(`<ancestor number="2" title="Retrieval">\n<objective>${NEW_OBJECTIVE}</objective>`);
   // "Retrieval planen" only as part of "Hybrid-Retrieval planen".
