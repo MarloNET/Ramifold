@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, expectGreyedOutActions, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
+import { expect, expectGreyedOutActions, loadFonts, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
 
 // The state "server-down" (task #143, story #65): Ramifold ends in the terminal; the window shows MSG-013 above the
 // header in every screen, the page title starts with "Stopped – ", every action that needs Ramifold is `aria-disabled`
@@ -173,6 +173,7 @@ test("UI-006.server-down: an open dialog shows MSG-013 in its banner, the confir
   const title = dialog.getByRole("textbox", { name: "Title (required)" });
   await title.fill("Unsaved new title");
 
+  await loadFonts(page);
   await ramifold.stop();
   await expect(dialog.getByRole("alert")).toHaveText(MSG_013);
   const requests = recordRequests(page);
@@ -219,6 +220,7 @@ test("UI-004.server-down: saving is disabled, the result text stays and can be s
   const field = page.getByRole("textbox", { name: "Result (Markdown)" });
   await field.fill("An unsaved result");
 
+  await loadFonts(page);
   await ramifold.stop();
   await expect(serverDownBanner(page)).toBeVisible();
   const requests = recordRequests(page);
@@ -258,6 +260,7 @@ test("UI-001.server-down and UI-002.server-down: banner above the header, title 
   const title = dialog.getByRole("textbox", { name: "Title (required)" });
   await title.fill("Not created yet");
 
+  await loadFonts(page);
   await ramifold.stop();
   await expect(dialog.getByRole("alert")).toHaveText(MSG_013);
   const requests = recordRequests(page);
@@ -289,6 +292,7 @@ test("F-02 restart: after a restart on the same port the window stays server-dow
   await page.goto(`/plans/${PLAN.planId}`);
   await expect(heading(page)).toHaveText(PLAN.title);
 
+  await loadFonts(page);
   await ramifold.stop();
   await expect(serverDownBanner(page)).toBeVisible();
   const requests = recordRequests(page);

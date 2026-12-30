@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Page, Request } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, loadFonts, nodeAction, ramifoldTest } from "./fixtures";
 
 // The result edit survives a failed or stopped summary (task #133, story #60): UI-004.disabled while the summary runs
 // (field only readable, the four actions aria-disabled, running indicator banner with "Stop" instead of the mark of the
@@ -265,6 +265,7 @@ slowTest.describe("scenario slow_60s", () => {
     await button(page, "Stop").focus();
     await expect(button(page, "Stop")).toBeFocused();
 
+    await loadFonts(page);
     await ramifold.stop();
     await expect(serverDownBanner(page)).toBeVisible();
     await expect(runningBanner(page)).toHaveCount(0);
@@ -299,6 +300,7 @@ slowTest.describe("scenario slow_60s", () => {
     await expectDisabled(page);
     await resultField(page).focus();
 
+    await loadFonts(page);
     await ramifold.stop();
     await expect(serverDownBanner(page)).toBeVisible();
     await expect(runningBanner(page)).toHaveCount(0);

@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeAction, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, loadFonts, nodeAction, ramifoldTest } from "./fixtures";
 
 // "Discard draft" with the question and the AI draft discarded in all windows (task #351, story #350): TechSpec v0.31
 // 2.5 "Verwerfen", "Verwerfen auf dem Server", "Sperre holen nach Zweck" (`review_ai_draft`), 6 (F-DIS-01, F-DIS-03,
@@ -327,6 +327,7 @@ test.describe("with the question open when the window gets locked (CR-418-01)", 
     await discardDraft(page).click();
     await expect(question(page)).toBeVisible();
 
+    await loadFonts(page);
     await ramifold.stop();
     await expectLockedQuestion(page, /^Ramifold is no longer running\./);
   });

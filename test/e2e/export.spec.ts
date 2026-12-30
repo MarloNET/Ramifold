@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import { writeSeedArea, writeSeedPlan, type SeedChat } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, loadFonts, ramifoldTest as test } from "./fixtures";
 
 // "Export" in the header of UI-003 (docs/ux/screens/UI-003-workspace/screen.md: action Export, states success,
 // read-only, server-down; MSG-010; FLOW-006), TechSpec 2.13; task #148, story #66. AC-REQ-049-01 to -03, DER-66-01,
@@ -244,6 +244,7 @@ test.describe("server-down", () => {
     await expect(exportButton(page)).not.toHaveAttribute("aria-disabled");
     const writes = recordWrites(page);
 
+    await loadFonts(page);
     await ramifold.stop();
 
     await expect(exportButton(page)).toHaveAttribute("aria-disabled", "true");

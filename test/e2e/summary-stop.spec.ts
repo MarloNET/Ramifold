@@ -4,7 +4,7 @@ import type { Page, Request } from "@playwright/test";
 import { checksums } from "../helpers/checksums";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { areaPaths } from "../../src/server/area/area-paths";
-import { expect, expectNoAxeViolations, ramifoldTest } from "./fixtures";
+import { expect, expectNoAxeViolations, loadFonts, ramifoldTest } from "./fixtures";
 
 // "Stop" in the running indicator of a summary in UI-003 (task #259, story #46; DER-46-02, DER-60-04): the banner
 // `running` with "Stop" below the head of the section "Result", only in the requesting window and only in the node of
@@ -399,6 +399,7 @@ test.describe("server-down", () => {
     await page.keyboard.press("Shift+Tab");
     await expect(stop(page)).toBeFocused();
 
+    await loadFonts(page);
     await ramifold.stop();
     await expect(page.locator(".server-down-banner").getByRole("alert")).toBeVisible();
     await expect(banner(page)).toHaveCount(0);
