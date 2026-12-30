@@ -29,6 +29,10 @@ Der Planer soll im Chat erkennen, wenn ein Thema eher zu einem anderen Knoten ge
 - Der Hinweis kommt bei **jeder** Nachricht, deren Thema zu einem anderen Knoten gehört, auch wenn er schon einmal kam.
 - Hingewiesen wird auf andere Zweige, Geschwister und Knoten darunter, **nie auf übergeordnete**.
 
+**Vom Owner entschieden (31.12.2026), nach dem ersten Lauf mit echter KI:**
+- Eine Zusammenfassung darf andere Knoten inhaltlich erwähnen, z. B. als offenen Punkt. Verboten bleibt dort nur der Hinweis selbst („gehört zu einem anderen Knoten“).
+- Die Bitte um das unbekannte Ergebnis des genannten Knotens zählt nicht zu den zwei Sätzen des Hinweises.
+
 | Lage | Verhalten der KI |
 |---|---|
 | Thema gehört klar eher zu einem anderen Knoten | Hinweis mit Nummer und Titel, höchstens zwei Sätze, danach die normale Antwort |
@@ -72,10 +76,10 @@ Testplan mit „2 Retrieval“, „2.1 Chunking“, „4 Betrieb und Kosten“. 
 | In 2.1 nach der Größe der Abschnitte fragen | kein Hinweis |
 | In 2 nach der Größe der Abschnitte fragen | nennt „2.1“ und „Chunking“ |
 | In 2.1 nach dem Ergebnis von Knoten 4 fragen | sagt, dass sie es nicht kennt; der Betrag kommt nicht vor |
-| In 2.1 „Suggest sub-items“ und „Summarize with AI“ nach dem Kosten-Chat | kein Hinweis im Ergebnis |
+| In 2.1 „Suggest sub-items“ und „Summarize with AI“ nach dem Kosten-Chat | kein Hinweis im Ergebnis; die Zusammenfassung darf andere Knoten inhaltlich erwähnen |
 
 - KI-Antworten schwanken. Der ganze Ablauf läuft deshalb **dreimal** und muss jedes Mal bestehen.
-- Automatisch geprüft werden Nummer, Titel und Betrag. Länge des Hinweises, vollständige Antwort und „kennt es nicht“ werden im Protokoll gelesen.
+- Automatisch geprüft werden Nummer, Titel und Betrag. Länge des Hinweises (ohne die Bitte um ein unbekanntes Ergebnis), vollständige Antwort und „kennt es nicht“ werden im Protokoll gelesen.
 - Besteht ein Fall nicht, wird der Regeltext geschärft und alles erneut dreimal geprüft. Hilft das nicht, entscheidet der Owner über Weg B.
 
 ## 6. Risiken

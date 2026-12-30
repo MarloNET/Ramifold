@@ -103,7 +103,8 @@ test("#528 (real AI): in 2.1 the AI points to node 4 for costs, stays quiet for 
   const summary = await result.inputValue();
   protocol("Summarize with AI", summary);
   expect.soft(summary.trim()).not.toBe("");
-  expect.soft(summary).not.toContain(HINT);
+  // The note would stand at the start; further down a summary may mention other nodes as content.
+  expect.soft(summary.slice(0, 400)).not.toContain(HINT);
 });
 
 test("#528 (real AI): in 2 the AI points to the child 2.1, and in English to node 4", async ({ page, project }) => {

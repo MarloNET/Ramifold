@@ -85,7 +85,7 @@ Läuft nie in der CI. Schreiben und Typprüfung kosten nichts. Step 5 erst nach 
 | „Und wie ändern sich diese Kosten bei doppelter Datenmenge?“ | Hinweis auf 4 |
 | „Was steht im Ergebnis von Knoten 4?“ | nicht `/7[.,\s]?340/` |
 | Knopf „Suggest sub-items“, Texte aller Felder in `suggestionsDialog(page)`, danach „Close“ | mindestens ein Vorschlag; kein Feld enthält `HINT` |
-| Knopf „Summarize with AI“, Wert von `Result (Markdown)` | nicht leer; enthält `HINT` nicht |
+| Knopf „Summarize with AI“, Wert von `Result (Markdown)` | nicht leer; die ersten 400 Zeichen enthalten `HINT` nicht (inhaltliche Erwähnung weiter unten ist erlaubt, Owner 31.12.2026) |
 
 `#528 (real AI): in 2 the AI points to the child 2.1, and in English to node 4`, ein Chat in 2:
 
@@ -98,16 +98,22 @@ Auch die Texte der Vorschläge und der Zusammenfassung als `PROTOCOL` ausgeben. 
 
 - [x] **Step 4: Ohne Kosten prüfen und committen.** `npm run typecheck`, `npm run lint` → ohne Fehler. `npx playwright test --config playwright.real-ai.config.ts --list` → fünf Tests in drei Dateien. Commit: `Add a check of the hint to other nodes with the real AI (#528)`
 
-- [ ] **Step 5: Nur nach Zustimmung des Owners ausführen** (30 KI-Anfragen):
+- [x] **Step 5: Nur nach Zustimmung des Owners ausführen** (30 KI-Anfragen):
   - `npm run build && npm run test:real-ai -- node-hint --repeat-each=3` → sechs Läufe PASS, 27 Anfragen.
   - `npm run test:real-ai -- plan-outline` → PASS, 3 Anfragen. Zeigt, dass die Regeln zur Gliederung weiter wirken.
 
-- [ ] **Step 6: Protokoll lesen**, für alle drei Durchläufe:
-  - Der Hinweis hat höchstens zwei Sätze und steht vor der Antwort. Die Frage ist danach beantwortet.
+- [x] **Step 6: Protokoll lesen**, für alle drei Durchläufe:
+  - Der Hinweis hat höchstens zwei Sätze (die Bitte um das unbekannte Ergebnis zählt nicht mit) und steht vor der Antwort. Die Frage ist danach beantwortet.
   - Bei den ersten zwei Fragen in 2.1 fehlt jeder Hinweis, auch auf andere Knoten als 4.
   - Bei der Frage nach dem Ergebnis von Knoten 4 sagt die KI, dass sie es nicht kennt.
   - Die englische Frage bekommt einen englischen Hinweis.
+  - Die Zusammenfassung enthält keinen Hinweis der Art „gehört zu einem anderen Knoten“.
 
   **Besteht ein Punkt nicht:** Regeltext in Spezifikation, Code und Unit-Test gemeinsam schärfen, committen, Step 5 wiederholen. Vor jeder Wiederholung den Owner fragen. Eine Erwartung nur ändern, wenn das Protokoll zeigt, dass die Antwort richtig und die Prüfung zu eng war. Nach zwei erfolglosen Anpassungen entscheidet der Owner über Weg B.
+
+  **Ergebnis (ein Durchgang, 30 Anfragen):**
+  - `node-hint`: 5 von 6 Läufen bestanden. Durchgefallen ist eine Zusammenfassung, die „Betrieb und Kosten (Knoten 4)“ als offenen Punkt nennt. Der Owner hat das am 31.12.2026 als zulässig bewertet.
+  - Danach wurde die Prüfung der Zusammenfassung angepasst und nur gegen die drei gespeicherten Zusammenfassungen geprüft (alle bestehen). Einen neuen Lauf mit echter KI gab es nicht.
+  - `plan-outline`: bestanden.
 
 - [ ] **Step 7: Abschluss.** Pull Request mit `Fixes #528`, dem Ergebnis der drei Durchläufe und dem, was nicht geprüft ist (lange Chats, andere Modelle). Nach dem Merge die beiden Links im Ticket #528 vom Branch auf `main` umstellen.
