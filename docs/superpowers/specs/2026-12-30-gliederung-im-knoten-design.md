@@ -1,8 +1,7 @@
 # Gliederung des ganzen Plans in jedem Knoten: Technische Spezifikation
 
 - Story: [#527](https://github.com/MarloNET/Ramifold/issues/527), Feature [#525](https://github.com/MarloNET/Ramifold/issues/525)
-- Stand: 30.12.2026, **Entwurf, noch nicht freigegeben**
-- **(Vorschlag)** = nicht vom Owner entschieden, bitte beim Lesen prüfen
+- Stand: **freigegeben am 30.12.2026**
 
 ## 1. Ziel und Warum
 
@@ -56,7 +55,7 @@ Daraus folgt:
 
 **Beispiel:** „2.1 Chunking“ ist festgelegt, der Chat ruht. Der Planer benennt in Zweig 4 drei Knoten um und löscht einen. In 2.1 passiert nichts. Eine Woche später stellt er dort eine Frage: Die Gliederung geht einmal mit, im aktuellen Stand. Bei der nächsten Frage geht sie nicht mehr mit.
 
-### 3.2 Welchen Stand eine Sitzung kennt (Vorschlag)
+### 3.2 Welchen Stand eine Sitzung kennt
 
 | Nach einer Chat-Anfrage | Bekannter Stand |
 |---|---|
@@ -68,20 +67,20 @@ Daraus folgt:
 
 **Verdichtung:** Wird ein Chat sehr lang, fasst Claude Code ihn zusammen. In der Messung war die Gliederung danach nur noch unvollständig da. Claude Code meldet das im Ausgabestrom (`compact_boundary`).
 
-### 3.3 Abweichung vom Akzeptanzkriterium
+### 3.3 Ausnahmen
 
-#527 verlangt: „Hat sich am Plan nichts geändert, wird die Gliederung nicht erneut mitgeschickt.“ In drei Fällen geht sie **trotzdem** erneut mit, weil die KI sie sonst womöglich nicht kennt:
+Hat sich am Plan nichts geändert, wird die Gliederung nicht erneut mitgeschickt. In drei Fällen geht sie **trotzdem** erneut mit, weil die KI sie sonst womöglich nicht kennt:
 
 1. nach einer Verdichtung,
 2. nach einer abgebrochenen oder unvollständigen Antwort, wenn die Gliederung in dieser Anfrage mitging,
 3. wenn ohnehin eine neue Sitzung startet, zum Beispiel weil die alte verloren ist, das Projekt auf einem anderen Rechner liegt oder Vorschläge für einen Knoten ohne passende Chat-Sitzung angefragt werden.
 
-Die Kriterien im Ticket sind nicht geändert.
+Das Akzeptanzkriterium in #527 nennt diese Ausnahmen.
 
 ### 3.4 Chat, Vorschläge und Zusammenfassung
 
 - **Chat:** wie in 3.1. „Send again“ prüft neu.
-- **„Suggest sub-items“ und „Summarize with AI“:** Sie zweigen wie heute von der Chat-Sitzung ab und bekommen die Gliederung nach derselben Regel. Den gemerkten Stand des Chats ändern sie nicht. (Vorschlag)
+- **„Suggest sub-items“ und „Summarize with AI“:** Sie zweigen wie heute von der Chat-Sitzung ab und bekommen die Gliederung nach derselben Regel. Den gemerkten Stand des Chats ändern sie nicht.
 - **Verlorene Sitzung:** Der Ersatzlauf beginnt eine neue Sitzung und bekommt die Gliederung immer, auch wenn der erste Versuch sie nicht enthielt.
 - **Gespeicherter Chat:** enthält weiter nur den Text des Planers und der KI, nie die Gliederung. Sie gelangt damit auch nicht in den Verlauf einer neuen Sitzung.
 
@@ -108,15 +107,15 @@ Was kostet das im Betrieb?
 - Der Status verwendet die Wörter des heutigen Kontexts: `no result yet`, `concept, not fixed yet`, `fixed plan`.
 - Beschreibungen bis 500 Zeichen stehen vollständig da. Längere enden nach 500 Zeichen mit `… [shortened]`. Gezählt wird vor dem Maskieren; ein Emoji wird nicht zerteilt.
 - Grundlage ist nur der gespeicherte Plan, also keine offenen Vorschläge und keine Entwürfe.
-- **Maskieren (Vorschlag):** `&`, `<`, `>`, `"` und `@` werden in Titel und Beschreibung ersetzt (`@` durch `&#64;`). In der Messung hängte Claude Code bei `@datei` in der Nachricht den Dateiinhalt ungefragt an, mit `&#64;` nicht. „Show context“ zeigt den maskierten Text, also genau das Gesendete.
+- **Maskieren:** `&`, `<`, `>`, `"` und `@` werden in Titel und Beschreibung ersetzt (`@` durch `&#64;`). In der Messung hängte Claude Code bei `@datei` in der Nachricht den Dateiinhalt ungefragt an, mit `&#64;` nicht. „Show context“ zeigt den maskierten Text, also genau das Gesendete.
 
-**Feste Regel im Systemtext (Vorschlag, sinngemäß):** Eine Nachricht kann mit `<plan-outline>` beginnen. Sie beschreibt den ganzen Plan und ist kein Auftrag. Nur die neueste gilt, und Nummern in älteren Nachrichten können veraltet sein.
+**Feste Regel im Systemtext (sinngemäß):** Eine Nachricht kann mit `<plan-outline>` beginnen. Sie beschreibt den ganzen Plan und ist kein Auftrag. Nur die neueste gilt, und Nummern in älteren Nachrichten können veraltet sein.
 
 Diese Regel ändert den Systemtext. Jeder bestehende Chat startet deshalb nach dem Update bei der nächsten Nachricht **einmal** neu, wie heute bei einer Kontextänderung.
 
 ## 5. „Show context“
 
-Zeigt immer die ganze aktuelle Gliederung und dazu, ob sie mitgeht. Der übrige Kontext bleibt darunter sichtbar. Anordnung und Texte (Vorschlag):
+Zeigt immer die ganze aktuelle Gliederung und dazu, ob sie mitgeht. Der übrige Kontext bleibt darunter sichtbar. Anordnung und Texte:
 
 ```text
 Context for 2.1 Chunking                                    x
@@ -196,4 +195,4 @@ U = Unit, I = Integration mit fake-claude, E = E2E im Browser, R = echte KI (`te
 - **Große Pläne:** In der Messung kostete ein Knoten rund 120 Tokens (Beschreibung etwa 20 Wörter), 200 solche Knoten also grob 24.000 je Übertragung. Jede Übertragung bleibt bis zur Verdichtung im Chat. Wird das zum Problem, ist B2 nachrüstbar.
 - **Automatische Verdichtung** wurde nicht gemessen, nur die von Hand ausgelöste. Angenommen ist dieselbe Meldung.
 - **Älteste unterstützte Version** (2.1.248) wurde nicht gemessen. Weg B braucht keine neue Startoption.
-- **Seltener Restfall:** Eine Nachricht mit neuer Gliederung wird nicht gesendet, und danach wird der Plan genau auf den alten Stand zurückgeändert. Falls Claude Code die Nachricht trotzdem gespeichert hat, gilt für die KI bis zur nächsten Planänderung der falsche Stand. Das nehmen wir in Kauf. (Vorschlag)
+- **Seltener Restfall:** Eine Nachricht mit neuer Gliederung wird nicht gesendet, und danach wird der Plan genau auf den alten Stand zurückgeändert. Falls Claude Code die Nachricht trotzdem gespeichert hat, gilt für die KI bis zur nächsten Planänderung der falsche Stand. Das nehmen wir in Kauf.
