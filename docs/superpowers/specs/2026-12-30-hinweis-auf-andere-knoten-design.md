@@ -2,7 +2,7 @@
 
 - Story: [#528](https://github.com/MarloNET/Ramifold/issues/528), Feature [#525](https://github.com/MarloNET/Ramifold/issues/525)
 - Baut auf: [Gliederung im Knoten (#527)](2026-12-30-gliederung-im-knoten-design.md)
-- Stand: **Entwurf vom 30.12.2026, noch nicht freigegeben**
+- Stand: **freigegeben am 30.12.2026**
 
 ## 1. Ziel und Warum
 
@@ -36,7 +36,7 @@ Der Planer soll im Chat erkennen, wenn ein Thema eher zu einem anderen Knoten ge
 | Thema passt zum aktuellen Knoten, nur zu einem übergeordneten, oder es ist unklar | kein Hinweis |
 | Frage nach einem Ergebnis, das der KI nicht vorliegt | Sie sagt, dass sie es nicht kennt, erfindet nichts und fragt bei Bedarf nach |
 
-**Festlegungen des Entwurfs:**
+**Weitere Festlegungen:**
 - Der Hinweis steht vor der Antwort, in der Sprache des Planers.
 - Passen mehrere Knoten, nennt die KI nur den passendsten.
 - Die Regel zu unbekannten Ergebnissen gilt für alle Knoten, nicht nur für andere Zweige. Seit #527 fehlen der KI auch die Ergebnisse von Geschwistern, von Kindern ohne festgelegten Plan und von tieferen Ebenen. Hat der Planer ein Ergebnis im Chat genannt, darf sie es verwenden.
