@@ -916,6 +916,9 @@ describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
     const child = "01JDQ7Z8M3A6Y2W4X5V7T9R8A2";
     const t = setup();
     t.plan.nodes.push(node(child, NODE, "Chunking"));
+    const concept = (nodeId: string, content: string) =>
+      t.plan.results.set(nodeId, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VA", nodeId, status: "concept", content, createdAt: NOW.toISOString() }]);
+    concept(ROOT, "Altes Konzept");
     const sent = async () => (await t.service.previewContext(PLAN_ID, NODE)).outline.sent;
     const complete: AgentRunResult = { outcome: "complete", sessionId: SESSION, resultText: "" };
     await t.send("F1");
@@ -926,7 +929,7 @@ describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
     await t.send("F2");
     expect(await sent()).toBe(false);
     // The first concept of a child changes only the outline.
-    t.plan.results.set(child, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VA", nodeId: child, status: "concept", content: "Konzept", createdAt: NOW.toISOString() }]);
+    concept(child, "Konzept");
     expect(await sent()).toBe(true);
     await t.finishRun(complete, ["A2"], SESSION);
     expect(await sent()).toBe(true);
@@ -940,7 +943,8 @@ describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
     expect(await sent()).toBe(true);
     await t.send("F4");
     expect(await sent()).toBe(false);
-    t.plan.nodes[0] = { ...t.plan.nodes[0]!, objective: "Changed objective" };
+    // The result text of an ancestor with the same status is only in the context, not in the outline.
+    concept(ROOT, "Neues Konzept");
     expect(await sent()).toBe(true);
     await t.finishRun(complete, ["A4"], SESSION);
     expect(await sent()).toBe(true);
