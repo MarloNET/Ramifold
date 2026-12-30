@@ -2,7 +2,7 @@
 
 Local planning tree for software projects with an AI chat per node. Ramifold runs on your computer, keeps its data in your project folder and uses Claude Code for the AI features.
 
-Supported systems: Linux (Ubuntu 24.04 LTS) and macOS (current and previous major version).
+Supported system: Linux (Ubuntu 24.04 LTS).
 
 ## Prerequisites
 
