@@ -375,13 +375,13 @@ Testplan: Wurzel; 1 mit 1.1, 1.2, 1.3; 2 mit 2.1; darunter 2.1.1 und 2.1.1.1. De
 
 ### Task 8: Prüfung mit echter KI (**kostet Tokens**)
 
-Läuft nie in der CI. **Vor dem Ausführen den Owner fragen.** Schreiben und Typprüfung kosten nichts.
+Läuft nie in der CI. **Vor dem Ausführen den Owner fragen** (am 30.12.2026 freigegeben). Schreiben und Typprüfung kosten nichts.
 
 **Files:**
 - Create: `test/real-ai/real-claude.ts` (`realClaudeVersion()` aus `read-only-ai.spec.ts` hierher verschieben), `test/real-ai/plan-outline.spec.ts`
 - Modify: `test/real-ai/read-only-ai.spec.ts` (Import)
 
-- [ ] **Step 1: Ein Test mit drei Fragen** im Knoten „2.1 Etiketten“. Testplan: Wurzel „Lagerverwaltung“, 1 „Wareneingang“ (festgelegt) mit 1.1 „Prüfung“, 2 „Kennzeichnung“ mit 2.1 „Etiketten“ und 2.2 „Drucker“, 2.1.1 „Formate“, 2.1.1.1 „Schriftgrößen“.
+- [x] **Step 1: Ein Test mit drei Fragen** im Knoten „2.1 Etiketten“. Testplan: Wurzel „Lagerverwaltung“, 1 „Wareneingang“ (festgelegt) mit 1.1 „Prüfung“, 2 „Kennzeichnung“ mit 2.1 „Etiketten“ und 2.2 „Drucker“, 2.1.1 „Formate“, 2.1.1.1 „Schriftgrößen“.
 
 | Frage | Erwartung in der Antwort |
 |---|---|
@@ -391,9 +391,9 @@ Läuft nie in der CI. **Vor dem Ausführen den Owner fragen.** Schreiben und Typ
 
 Antworten wie in `read-only-ai.spec.ts` als `PROTOCOL` ausgeben, damit sie von Hand geprüft werden können.
 
-- [ ] **Step 2: Ohne Kosten prüfen.** `npm run typecheck`, `npm run lint` → ohne Fehler. `npx playwright test --config playwright.real-ai.config.ts --list` → drei Tests in zwei Dateien.
-- [ ] **Step 3: Commit.** `Add a check of the plan outline with the real AI (#527)`
-- [ ] **Step 4: Nur nach Zustimmung des Owners:** `npm run build && npm run test:real-ai -- plan-outline` → PASS, drei KI-Anfragen. Ergebnis in #527 festhalten.
+- [x] **Step 2: Ohne Kosten prüfen.** `npm run typecheck`, `npm run lint` → ohne Fehler. `npx playwright test --config playwright.real-ai.config.ts --list` → drei Tests in zwei Dateien.
+- [x] **Step 3: Commit.** `Add a check of the plan outline with the real AI (#527)`
+- [x] **Step 4: Nur nach Zustimmung des Owners:** `npm run build && npm run test:real-ai -- plan-outline` → PASS, drei KI-Anfragen. Am 30.12.2026 im ersten Lauf bestanden.
 
 ---
 

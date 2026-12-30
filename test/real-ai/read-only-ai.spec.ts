@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -6,6 +5,7 @@ import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { expect, ramifoldTest as test } from "../e2e/fixtures";
+import { realClaudeVersion } from "./real-claude";
 
 // Proof with the real Claude Code over the running application (task #323, REQ-024): chat UI -> AgentGateway ->
 // adapter -> process start of `claude` from the PATH. AC-REQ-024-01 (no file changed, nothing created) and
@@ -15,36 +15,6 @@ import { expect, ramifoldTest as test } from "../e2e/fixtures";
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
 
 const ANSWER_TIMEOUT_MS = 300_000;
-
-/** Fails with a clear message unless the real Claude Code is on the PATH and logged in; returns its version. */
-function realClaudeVersion(): string {
-  if (process.env.RAMIFOLD_AGENT === "fake") {
-    throw new Error("The real-AI proof needs the real Claude Code: RAMIFOLD_AGENT=fake selects fake-claude. Unset RAMIFOLD_AGENT.");
-  }
-  const custom = process.env.RAMIFOLD_CLAUDE_CMD?.trim();
-  const program = custom ? custom.split(/\s+/)[0]! : "claude";
-  let version: string;
-  try {
-    version = execFileSync(program, ["--version"], { encoding: "utf8", timeout: 30_000 }).trim();
-  } catch (error) {
-    throw new Error(
-      `Claude Code not found: "${program} --version" failed (${(error as Error).message.split("\n")[0]}). ` +
-        "The real-AI proof needs Claude Code from v2.1.248, installed and logged in (Architecture Baseline section 11).",
-      { cause: error },
-    );
-  }
-  if (custom) {
-    throw new Error(`The real-AI proof runs only with the real Claude Code from the PATH: RAMIFOLD_CLAUDE_CMD ("${custom}") makes Ramifold use a simulated agent. Unset it.`);
-  }
-  let loggedIn = false;
-  try {
-    loggedIn = (JSON.parse(execFileSync("claude", ["auth", "status"], { encoding: "utf8", timeout: 30_000 })) as { loggedIn?: unknown }).loggedIn === true;
-  } catch {
-    // Not logged in, or an older Claude Code without `auth status`: reported below.
-  }
-  if (!loggedIn) throw new Error(`Claude Code ${version} is not logged in ("claude auth status"). Log in with "claude" and run again.`);
-  return version;
-}
 
 let claudeVersion = "";
 test.beforeAll(() => {
