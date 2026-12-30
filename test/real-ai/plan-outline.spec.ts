@@ -1,18 +1,15 @@
 import fsp from "node:fs/promises";
-import path from "node:path";
 import type { Page } from "@playwright/test";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest as test } from "../e2e/fixtures";
-import { realClaudeVersion } from "./real-claude";
+import { ANSWER_TIMEOUT_MS, ask, realClaudeVersion } from "./real-claude";
 
 // Proof with the real Claude Code that the AI knows the outline of the whole plan (#527): the nodes of other branches,
 // the position of the current node over all levels, and a change in another branch in the same session. Three AI
 // requests. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
 
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
-
-const ANSWER_TIMEOUT_MS = 300_000;
 
 let claudeVersion = "";
 test.beforeAll(() => {
@@ -54,27 +51,6 @@ async function seed(projectDir: string) {
   await fsp.writeFile(consentJson, JSON.stringify({ confirmedAt: AT, noticeVersion: 1 }));
 }
 
-/** Sends the message in the open node and waits for the end of its answer; returns the saved answer text. */
-async function ask(page: Page, projectDir: string, text: string): Promise<string> {
-  const messages = page.getByRole("log").locator(".chat-message");
-  const before = await messages.count();
-  await page.getByRole("textbox", { name: "Message" }).fill(text);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(messages).toHaveCount(before + 2);
-  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: ANSWER_TIMEOUT_MS });
-  const chatsDir = path.join(areaPaths(projectDir).planDir(PLAN_ID), "chats");
-  const [chatFile] = await fsp.readdir(chatsDir);
-  const events = (await fsp.readFile(path.join(chatsDir, chatFile!), "utf8"))
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line) as { t: string; id: string; text?: string; status?: string });
-  const end = events.at(-1)!;
-  const answer = events.filter((event) => event.t === "ai_text" && event.id === end.id).map((event) => event.text).join("");
-  console.log(`PROTOCOL ${JSON.stringify({ date: new Date().toISOString(), claudeCode: claudeVersion, question: text, answer }, null, 2)}`);
-  expect(end, "the AI answer ended complete").toMatchObject({ t: "ai_end", status: "complete" });
-  return answer;
-}
-
 async function sessionId(projectDir: string): Promise<string> {
   const file = JSON.parse(await fsp.readFile(areaPaths(projectDir).sessionsJson, "utf8")) as { sessions: Record<string, { sessionId: string }> };
   return Object.values(file.sessions)[0]!.sessionId;
@@ -113,17 +89,18 @@ test("#527 (real AI): in 2.1 the AI knows all nodes of the plan, the position of
   await expect(page.getByRole("banner").getByText("Simulated AI")).toHaveCount(0);
   await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.1 Etiketten, No result yet", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.1 Etiketten");
+  const chat = { projectDir: project.dir, planId: PLAN_ID, nodeId: ID.n21, claudeVersion };
 
-  const nodes = await ask(page, project.dir, "Welche Knoten hat der ganze Plan? Nenne je Knoten Nummer, Titel und den Status wörtlich wie in der Gliederung.");
+  const nodes = await ask(page, chat, "Welche Knoten hat der ganze Plan? Nenne je Knoten Nummer, Titel und den Status wörtlich wie in der Gliederung.");
   for (const part of ["1.1", "Prüfung", "2.1.1.1", "Schriftgrößen", "fixed plan"]) expect(nodes).toContain(part);
 
-  const position = await ask(page, project.dir, "Welche Knoten liegen über, neben und unter dem aktuellen Knoten, über alle Ebenen? Nenne die Titel.");
+  const position = await ask(page, chat, "Welche Knoten liegen über, neben und unter dem aktuellen Knoten, über alle Ebenen? Nenne die Titel.");
   for (const title of ["Kennzeichnung", "Drucker", "Formate", "Schriftgrößen"]) expect(position).toContain(title);
 
   const session = await sessionId(project.dir);
   console.log(`SESSION ${session}`);
   await renameNode(page, ID.n11, "Stichproben");
-  const renamed = await ask(page, project.dir, "Wie heißt Knoten 1.1 jetzt?");
+  const renamed = await ask(page, chat, "Wie heißt Knoten 1.1 jetzt?");
   expect(renamed).toContain("Stichproben");
   expect(await sessionId(project.dir)).toBe(session);
 });

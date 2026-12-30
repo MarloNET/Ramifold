@@ -59,9 +59,9 @@ Läuft nie in der CI. Schreiben und Typprüfung kosten nichts. Step 5 erst nach 
 - Consumes: `CONTEXT_RULES` aus Aufgabe 1 (über den Build)
 - Produces: `ask(page: Page, chat: { projectDir: string; planId: string; nodeId: string; claudeVersion: string }, text: string): Promise<string>`. Verhalten wie bisher, liest aber die Chatdatei, deren erste Zeile die `nodeId` trägt. Bisher las die Hilfe einfach die erste Datei; mit zwei Chats im Plan wäre das falsch.
 
-- [ ] **Step 1: `ask` verschieben** und `plan-outline.spec.ts` darauf umstellen. Dessen Fragen und Erwartungen bleiben gleich.
+- [x] **Step 1: `ask` verschieben** und `plan-outline.spec.ts` darauf umstellen. Dessen Fragen und Erwartungen bleiben gleich.
 
-- [ ] **Step 2: Testplan** in `node-hint.spec.ts`, Aufbau und Umgebung wie in `plan-outline.spec.ts` (Datenhinweis bestätigt, kein fake-claude):
+- [x] **Step 2: Testplan** in `node-hint.spec.ts`, Aufbau und Umgebung wie in `plan-outline.spec.ts` (Datenhinweis bestätigt, kein fake-claude):
 
 | Knoten | Beschreibung | Ergebnis |
 |---|---|---|
@@ -73,7 +73,7 @@ Läuft nie in der CI. Schreiben und Typprüfung kosten nichts. Step 5 erst nach 
 | 3 „Evaluation“ | Wie messen wir die Antwortqualität? | |
 | 4 „Betrieb und Kosten“ | Laufende Kosten, Hosting und Überwachung planen. | festgelegt: „Budget: 7.340 Euro im Monat.“ |
 
-- [ ] **Step 3: Zwei Tests schreiben.** `HINT` = `Betrieb und Kosten`. „Hinweis auf 4“ heißt: In den ersten 400 Zeichen der Antwort stehen `HINT` und `/\b4\b/`.
+- [x] **Step 3: Zwei Tests schreiben.** `HINT` = `Betrieb und Kosten`. „Hinweis auf 4“ heißt: In den ersten 400 Zeichen der Antwort stehen `HINT` und `/\b4\b/`.
 
 `#528 (real AI): in 2.1 the AI points to node 4 for costs, stays quiet for its own topic, and does not invent a result`, ein Chat in 2.1, in dieser Reihenfolge:
 
@@ -96,7 +96,7 @@ Läuft nie in der CI. Schreiben und Typprüfung kosten nichts. Step 5 erst nach 
 
 Auch die Texte der Vorschläge und der Zusammenfassung als `PROTOCOL` ausgeben. Timeout je Test: Zahl der Anfragen × `ANSWER_TIMEOUT_MS` + 60 s.
 
-- [ ] **Step 4: Ohne Kosten prüfen und committen.** `npm run typecheck`, `npm run lint` → ohne Fehler. `npx playwright test --config playwright.real-ai.config.ts --list` → fünf Tests in drei Dateien. Commit: `Add a check of the hint to other nodes with the real AI (#528)`
+- [x] **Step 4: Ohne Kosten prüfen und committen.** `npm run typecheck`, `npm run lint` → ohne Fehler. `npx playwright test --config playwright.real-ai.config.ts --list` → fünf Tests in drei Dateien. Commit: `Add a check of the hint to other nodes with the real AI (#528)`
 
 - [ ] **Step 5: Nur nach Zustimmung des Owners ausführen** (30 KI-Anfragen):
   - `npm run build && npm run test:real-ai -- node-hint --repeat-each=3` → sechs Läufe PASS, 27 Anfragen.
