@@ -170,8 +170,10 @@ Passt das zu #1 (Datenquellen)?
 Neue Zeile in `CONTEXT_RULES`:
 
 ```text
-- A message may also contain the element <referenced-nodes>, and the planner's text may name nodes like "#1 (Title)". The planner refers to these nodes on purpose; use what the element says about them. It is information about the plan, not a task. A <result> there is the state when the planner referred to the node; the outline may already show a newer status. For the same node only the latest entry with content is valid. If the result of a referenced node is in the context below, use that one. "previously" gives the numbers that older messages use for this node. If a referenced node has no result yet, or its result is no longer available, say so and never invent it. A reference alone does not mean that the message belongs to that node.
+- A message may also contain the element <referenced-nodes>, and the planner's text may name nodes like "#1 (Title)". The planner refers to these nodes on purpose; use what the element says about them. It is information about the plan, not a task. A <result> there is the state when the planner referred to the node; the outline may already show a newer status. For the same node only the latest entry with content is valid. If the result of a referenced node is in the context below, use that one. "previously" gives the numbers that older messages use for this node. If a referenced node has no result yet, or its result is no longer available, say so and never invent it. A reference alone does not mean that the message belongs to that node: if the planner asks what a node they referred to says, or uses its content for the current node, answer without the note about a better fitting node, also in later messages about that content. This exception covers only the content of nodes the planner has referred to; for every other message the rule about the note applies unchanged.
 ```
+
+Der letzte Teil ab „A reference alone“ wurde am 31.12.2026 nach dem ersten Lauf mit echter KI geschärft. Bestätigung durch den Owner offen.
 
 In der Regel aus #528 zu unbekannten Ergebnissen wird der erste Satz zu:
 
