@@ -14,7 +14,7 @@ import {
 } from "../../src/server/plan/plan-errors";
 import type { TreeEditService } from "../../src/server/plan/tree-edit-service";
 import { SuggestionService } from "../../src/server/plan/suggestion-service";
-import { SuggestionStore } from "../../src/server/plan/suggestion-store";
+import { type OpenSuggestion, SuggestionStore } from "../../src/server/plan/suggestion-store";
 import type { AiRequestFinishedEvent } from "../../src/shared/sse-events";
 import { withoutOutline } from "../helpers/plan-outline";
 
@@ -131,13 +131,13 @@ describe("SuggestionService.requestSuggestions", () => {
     const { requestId } = await t.request();
     expect(requestId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(withoutOutline(t.specs[0]!.message)).toBe(
-      'Suggest sub-items for the current node 1 Retrieval. Base them on the context and the previous conversation. Reply only with a JSON object in this form, without any other text:\n{"suggestions":[{"title":"...","objective":"..."}]}\nSuggest at least one sub-item. Each title has at most 200 characters.',
+      'Suggest sub-items for the current node 1 Retrieval. Base them on the context and the previous conversation. Reply only with a JSON object in this form, without any other text:\n{"suggestions":[{"title":"...","objective":"...","similarTo":""}]}\nSuggest at least one sub-item. Each title has at most 200 characters.\nCompare each sub-item with all nodes of the latest plan outline, in every branch. If an existing node plans essentially the same topic, even in other words, set similarTo to the number of that node, for example "4"; if several fit, use the most similar one. Otherwise leave similarTo empty. A node that is only related, broader, or covers the topic in part does not count. Never leave out a sub-item because a similar node exists, and never mention the similar node in title or objective.',
     );
     expect(t.specs[0]!.context).not.toContain("Suggest sub-items");
     expect(t.specs[0]!.session).toEqual({ mode: "new" });
     await t.endRun({ outcome: "complete", sessionId: "fork-session", resultText: THREE });
     expect(t.finished).toEqual([expect.objectContaining({ requestId, kind: "suggest", outcome: "complete", cause: null })]);
-    expect(t.service.openSuggestions(PLAN_ID, NODE)!.map(({ title, objective }) => ({ title, objective }))).toEqual([
+    expect(t.service.openSuggestions(t.plan, NODE)!.map(({ title, objective }) => ({ title, objective }))).toEqual([
       { title: "Kandidaten vergleichen", objective: "Drei Modelle gegenüberstellen." },
       { title: "Lizenz prüfen", objective: "Lizenzbedingungen klären." },
       { title: "Evaluation festlegen", objective: "" },
@@ -168,7 +168,7 @@ describe("SuggestionService.requestSuggestions", () => {
     expect(withoutOutline(t.specs[1]!.message)).toBe(withoutOutline(t.specs[0]!.message));
     expect(t.specs[1]!.context).toContain("<previous-conversation>");
     await t.endRun({ outcome: "complete", sessionId: null, resultText: THREE });
-    expect(t.service.openSuggestions(PLAN_ID, NODE)).toHaveLength(3);
+    expect(t.service.openSuggestions(t.plan, NODE)).toHaveLength(3);
     expect(t.reports).toEqual([]);
   });
 
@@ -177,7 +177,7 @@ describe("SuggestionService.requestSuggestions", () => {
     await t.request();
     await t.endRun({ outcome: "complete", sessionId: null, resultText: JSON.stringify({ suggestions: [] }) });
     expect(t.finished).toEqual([expect.objectContaining({ outcome: "failed", cause: "unusable_result" })]);
-    expect(t.service.openSuggestions(PLAN_ID, NODE)).toBeNull();
+    expect(t.service.openSuggestions(t.plan, NODE)).toBeNull();
     expect(t.coordinator.running).toBeNull();
     await expect(t.request()).resolves.toMatchObject({ requestId: expect.any(String) });
   });
@@ -196,11 +196,11 @@ describe("SuggestionService.requestSuggestions", () => {
     const t = setup();
     await t.request();
     await t.endRun({ outcome: "complete", sessionId: null, resultText: THREE });
-    expect(t.service.openSuggestions(PLAN_ID, NODE)).toHaveLength(3);
+    expect(t.service.openSuggestions(t.plan, NODE)).toHaveLength(3);
     await t.request();
-    expect(t.service.openSuggestions(PLAN_ID, NODE)).toBeNull();
+    expect(t.service.openSuggestions(t.plan, NODE)).toBeNull();
     await t.endRun({ outcome: "complete", sessionId: null, resultText: JSON.stringify({ suggestions: [{ title: "Neu" }] }) });
-    expect(t.service.openSuggestions(PLAN_ID, NODE)!.map((suggestion) => suggestion.title)).toEqual(["Neu"]);
+    expect(t.service.openSuggestions(t.plan, NODE)!.map((suggestion) => suggestion.title)).toEqual(["Neu"]);
   });
 
   it("a rejected request keeps the open suggestions", async () => {
@@ -216,7 +216,7 @@ describe("SuggestionService.requestSuggestions", () => {
       prepare: async () => ({ context: "c", message: "m", session: { mode: "new" } }),
     });
     await expect(t.request()).rejects.toMatchObject({ code: "ai_request_running" });
-    expect(t.service.openSuggestions(PLAN_ID, NODE)).toHaveLength(3);
+    expect(t.service.openSuggestions(t.plan, NODE)).toHaveLength(3);
   });
 
   it("the chat of the node stays unchanged", async () => {
@@ -238,6 +238,9 @@ describe("SuggestionService.requestSuggestions", () => {
 
 // Accepting suggestions (TechSpec 2.9 "Übernehmen", REQ-038, REQ-039): all titles checked first, then the nodes in one
 // write job of TreeEditService; accepted suggestions leave the store.
+
+/** The stored suggestion as the windows get it, without a similar node. */
+const unmarked = ({ suggestionId, title, objective }: OpenSuggestion) => ({ suggestionId, title, objective, similarNode: null });
 
 function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error } = {}) {
   const plan: LoadedPlan = {
@@ -293,8 +296,52 @@ function setupAccept(options: { state?: "writable" | "read_only"; fail?: Error }
     agent: { kind: "claude-code", capabilities: { canForkSession: true } },
   });
   const [chunking, reranking, caching] = store.list(PLAN_ID, NODE);
-  return { service, store, calls, chunking: chunking!, reranking: reranking!, caching: caching! };
+  return { service, store, plan, calls, chunking: chunking!, reranking: reranking!, caching: caching! };
 }
+
+describe("SuggestionService: similar nodes (#529)", () => {
+  const COSTS = "01JDQ7Z8M3A6Y2W4X5V7T9R9A9";
+  const SIMILAR = JSON.stringify({
+    suggestions: [
+      { title: "Laufende Ausgaben", objective: "", similarTo: "2" },
+      { title: "Neu", objective: "", similarTo: "" },
+      { title: "Unbekannt", objective: "", similarTo: "9.9" },
+    ],
+  });
+  const COMPLETE: AgentRunResult = { outcome: "complete", sessionId: null, resultText: SIMILAR };
+  const setupSimilar = () => {
+    const t = setup();
+    const costs = { ...node(COSTS, ROOT, "Betrieb und Kosten"), position: "a1" };
+    t.plan.nodes.push(costs);
+    const similarNodes = () => t.service.openSuggestions(t.plan, NODE)!.map((suggestion) => suggestion.similarNode);
+    return { ...t, costs, similarNodes };
+  };
+
+  it("a similar node is named with number and title; an empty or unknown number gives no mark", async () => {
+    const t = setupSimilar();
+    await t.request();
+    await t.endRun(COMPLETE);
+    expect(t.similarNodes()).toEqual([{ number: "2", title: "Betrieb und Kosten" }, null, null]);
+  });
+
+  it("the number counts as of the start of the request", async () => {
+    const t = setupSimilar();
+    await t.request();
+    t.plan.nodes.push({ ...node("01JDQ7Z8M3A6Y2W4X5V7T9R9A8", ROOT, "Dazwischen"), position: "a0V" });
+    await t.endRun(COMPLETE);
+    expect(t.similarNodes()).toEqual([{ number: "3", title: "Betrieb und Kosten" }, null, null]);
+  });
+
+  it("the mark follows renaming and moving, and goes when the node is deleted", async () => {
+    const t = setupSimilar();
+    await t.request();
+    await t.endRun(COMPLETE);
+    Object.assign(t.costs, { title: "Betrieb", position: "Zz" });
+    expect(t.similarNodes()[0]).toEqual({ number: "1", title: "Betrieb" });
+    t.plan.nodes.splice(t.plan.nodes.indexOf(t.costs), 1);
+    expect(t.similarNodes()).toEqual([null, null, null]);
+  });
+});
 
 describe("SuggestionService.accept", () => {
   it("AC-REQ-038-01: the changed title and objective become the node; the suggestion leaves the store, the rest stays in order", async () => {
@@ -304,7 +351,7 @@ describe("SuggestionService.accept", () => {
     ]);
     expect(calls).toEqual([{ parentId: NODE, children: [{ title: "Chunking-Strategie", objective: "Chunk-Größe und Überlappung festlegen" }] }]);
     expect(accepted.created).toEqual([{ nodeId: "01JDQ7Z8M3A6Y2W4X5V7T9R9N0", number: "1.1", title: "Chunking-Strategie" }]);
-    expect(accepted.remaining).toEqual([reranking, caching]);
+    expect(accepted.remaining).toEqual([unmarked(reranking), unmarked(caching)]);
     expect(store.list(PLAN_ID, NODE)).toEqual([reranking, caching]);
   });
 
@@ -386,7 +433,7 @@ describe("SuggestionService.accept", () => {
     const t = setupAccept({ fail: new SaveFailedError("disk_full", { createdCount: 0 }) });
     const item = { suggestionId: t.chunking.suggestionId, title: "Chunking", objective: "" };
     await expect(t.service.accept(PLAN_ID, NODE, [item])).rejects.toBeInstanceOf(SaveFailedError);
-    await expect(t.service.accept(PLAN_ID, NODE, [item])).resolves.toMatchObject({ remaining: [t.reranking, t.caching] });
+    await expect(t.service.accept(PLAN_ID, NODE, [item])).resolves.toMatchObject({ remaining: [unmarked(t.reranking), unmarked(t.caching)] });
   });
 
   it("an unknown node: 404 node_not_found; a read-only plan: 409 plan_read_only; nothing created, the store unchanged", async () => {
@@ -424,16 +471,16 @@ describe("SuggestionService.discard", () => {
   it("AC-REQ-040-01: discarding B leaves A and C open in order; no write job runs, so the tree stays unchanged", async () => {
     const { service, store, calls, chunking, reranking, caching } = setupAccept();
     const discarded = await service.discard(PLAN_ID, NODE, [reranking.suggestionId]);
-    expect(discarded).toEqual({ remaining: [chunking, caching] });
+    expect(discarded).toEqual({ remaining: [unmarked(chunking), unmarked(caching)] });
     expect(store.list(PLAN_ID, NODE)).toEqual([chunking, caching]);
     expect(calls).toEqual([]);
   });
 
   it("AC-REQ-040-02: discarding all leaves no open suggestion; the tree stays unchanged", async () => {
-    const { service, calls, chunking, reranking, caching } = setupAccept();
+    const { service, plan, calls, chunking, reranking, caching } = setupAccept();
     const ids = [chunking.suggestionId, reranking.suggestionId, caching.suggestionId];
     expect(await service.discard(PLAN_ID, NODE, ids)).toEqual({ remaining: [] });
-    expect(service.openSuggestions(PLAN_ID, NODE)).toBeNull();
+    expect(service.openSuggestions(plan, NODE)).toBeNull();
     expect(calls).toEqual([]);
   });
 
@@ -441,7 +488,7 @@ describe("SuggestionService.discard", () => {
     const { service, chunking, reranking, caching } = setupAccept();
     await service.discard(PLAN_ID, NODE, [chunking.suggestionId]);
     expect(await service.discard(PLAN_ID, NODE, [chunking.suggestionId, "01JDQ7Z8M3A6Y2W4X5V7T9R9ZZ"])).toEqual({
-      remaining: [reranking, caching],
+      remaining: [unmarked(reranking), unmarked(caching)],
     });
   });
 

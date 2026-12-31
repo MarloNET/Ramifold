@@ -1,27 +1,29 @@
-import type { SuggestionDto } from "../../shared/api-schemas";
 import { newId } from "../ids";
 
 // Open suggestions per node (TechSpec 2.9, 3.3, REQ-037 to REQ-040): only in the memory of the instance, so every
 // window sees them (REQ-071). They live until they are accepted or discarded, new suggestions are requested, the node
 // is deleted or Ramifold stops.
 
+/** An open suggestion; `similarNodeId`: the existing node the AI finds similar (#529), kept as id because numbers move. */
+export type OpenSuggestion = { suggestionId: string; title: string; objective: string; similarNodeId: string | null };
+
 export class SuggestionStore {
-  private readonly byNode = new Map<string, SuggestionDto[]>();
+  private readonly byNode = new Map<string, OpenSuggestion[]>();
 
   /** The open suggestions of the node in the order of the AI; empty if there are none. */
-  list(planId: string, nodeId: string): SuggestionDto[] {
+  list(planId: string, nodeId: string): OpenSuggestion[] {
     return [...(this.byNode.get(key(planId, nodeId)) ?? [])];
   }
 
   /** Replaces all open suggestions of the node; each new one gets a `suggestionId` (ULID). Empty: discards them all. */
-  replace(planId: string, nodeId: string, suggestions: readonly { title: string; objective: string }[]): void {
+  replace(planId: string, nodeId: string, suggestions: readonly { title: string; objective: string; similarNodeId?: string | null }[]): void {
     if (suggestions.length === 0) {
       this.byNode.delete(key(planId, nodeId));
       return;
     }
     this.byNode.set(
       key(planId, nodeId),
-      suggestions.map(({ title, objective }) => ({ suggestionId: newId(), title, objective })),
+      suggestions.map(({ title, objective, similarNodeId = null }) => ({ suggestionId: newId(), title, objective, similarNodeId })),
     );
   }
 

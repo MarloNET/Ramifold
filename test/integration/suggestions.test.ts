@@ -449,7 +449,7 @@ describe("Requesting sub-item suggestions (TechSpec 2.9)", () => {
 // answers of the endpoint and `save_failed` with `createdCount`.
 
 /** A scenario of fake-claude whose suggestion answer is `suggestions`, written as scenario file of the instance. */
-async function useSuggestions(suggestions: { title: string; objective: string }[]): Promise<void> {
+async function useSuggestions(suggestions: { title: string; objective: string; similarTo?: string }[]): Promise<void> {
   const file = path.join(projectFolder, "scenario.json");
   const text = JSON.stringify({ suggestions });
   await fsp.writeFile(file, JSON.stringify({ requests: [], default: { actions: [{ type: "init" }, { type: "reply", parts: 1, partMs: 10, text }] } }));
@@ -705,5 +705,33 @@ describe("Discarding suggestions (TechSpec 2.9)", () => {
     expect(await discardSuggestions(w, { suggestionIds: [a!.suggestionId] })).toEqual({ status: 200, body: { remaining: [b, c] } });
     expect((await discardSuggestions(w, {})).status).toBe(400);
     expect((await openNode(w)).body.suggestions).toEqual([b, c]);
+  });
+});
+
+describe("Suggestions similar to a node (#529)", () => {
+  it("the open rest keeps its mark after accept and discard; the new node has nothing of it", async () => {
+    await useSuggestions([
+      { title: "A", objective: "", similarTo: "1" },
+      { title: "B", objective: "", similarTo: "1" },
+      { title: "C", objective: "" },
+    ]);
+    await seed();
+    t = await startTestApp({ projectFolder });
+    const w = await openWindow(t.port);
+    const [a, b, c] = await openSuggestionsOf22(w);
+    const similarNode = { number: "1", title: "Datenquellen und Ingestion" };
+    expect([a, b, c]).toMatchObject([{ similarNode }, { similarNode }, { similarNode: null }]);
+
+    const fileOf = async (accepted: Awaited<ReturnType<typeof acceptSuggestions>>) =>
+      (await nodeFiles())[`${(accepted.body.created as { nodeId: string }[])[0]!.nodeId}.json`]!;
+    // The whole suggestion as the window has it: the mark in the body is ignored.
+    const unmarked = await acceptSuggestions(w, [c]);
+    expect(unmarked.body.remaining).toEqual([a, b]);
+    expect((await discardSuggestions(w, { suggestionIds: [a!.suggestionId] })).body).toEqual({ remaining: [b] });
+    const marked = await acceptSuggestions(w, [b]);
+    expect(marked.status).toBe(201);
+    const file = await fileOf(marked);
+    expect(Object.keys(JSON.parse(file) as object)).toEqual(Object.keys(JSON.parse(await fileOf(unmarked)) as object));
+    expect(file).not.toMatch(/similar|Datenquellen/);
   });
 });

@@ -23,8 +23,9 @@ export const CONTEXT_RULES = [
 export function suggestSubItemsTask(node: string): string {
   return [
     `Suggest sub-items for the current node ${node}. Base them on the context and the previous conversation. Reply only with a JSON object in this form, without any other text:`,
-    '{"suggestions":[{"title":"...","objective":"..."}]}',
+    '{"suggestions":[{"title":"...","objective":"...","similarTo":""}]}',
     "Suggest at least one sub-item. Each title has at most 200 characters.",
+    'Compare each sub-item with all nodes of the latest plan outline, in every branch. If an existing node plans essentially the same topic, even in other words, set similarTo to the number of that node, for example "4"; if several fit, use the most similar one. Otherwise leave similarTo empty. A node that is only related, broader, or covers the topic in part does not count. Never leave out a sub-item because a similar node exists, and never mention the similar node in title or objective.',
   ].join("\n");
 }
 

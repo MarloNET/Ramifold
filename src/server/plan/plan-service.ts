@@ -214,7 +214,7 @@ export class PlanService {
       backflow: computeBackflow(buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)), plan.results, nodeId),
       chat: this.deps.chatService.chatView(plan, nodeId),
       aiDraft: this.deps.aiDraftStore.get(planId, nodeId),
-      suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),
+      suggestions: this.deps.suggestionService.openSuggestions(plan, nodeId),
       resultLock: this.deps.editLockRegistry.view(planId, nodeId, windowId),
       aiRequest: running?.planId === planId && running.nodeId === nodeId ? running : null,
       readOnly: readOnlyInfo(runtime),

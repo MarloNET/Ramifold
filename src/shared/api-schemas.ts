@@ -229,8 +229,16 @@ export type ResendChatMessageRequestDto = z.infer<typeof resendChatMessageReques
 
 // F-09 (sub-item suggestions, TechSpec 2.9)
 
-/** An open suggestion of a node (TechSpec 2.9, 3.3): kept by the instance and shown in every window (REQ-071). */
-export const suggestionSchema = z.object({ suggestionId: ulidSchema, title: z.string(), objective: z.string() });
+/**
+ * An open suggestion of a node (TechSpec 2.9, 3.3): kept by the instance and shown in every window (REQ-071).
+ * `similarNode`: the existing node it may duplicate, with its number and title of now (#529).
+ */
+export const suggestionSchema = z.object({
+  suggestionId: ulidSchema,
+  title: z.string(),
+  objective: z.string(),
+  similarNode: z.object({ number: z.string(), title: z.string() }).nullable(),
+});
 export type SuggestionDto = z.infer<typeof suggestionSchema>;
 
 /** POST /api/plans/:planId/nodes/:nodeId/suggestions/request: only `{}`. */

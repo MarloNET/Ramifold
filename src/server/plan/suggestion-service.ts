@@ -10,6 +10,7 @@ import { titleRule } from "../../shared/validation-rules";
 import type { AgentRunResult, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import type { KnownReferences } from "../area/file-schemas";
+import type { LoadedPlan } from "../area/plan-validator";
 import { WriteQueue } from "../area/write-queue";
 import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline } from "../context/context-builder";
 import { suggestSubItemsTask } from "../context/context-rules";
@@ -23,7 +24,7 @@ import { contextNodes } from "./chat-service";
 import { NodeNotFoundError, PlanReadOnlyError, SaveFailedError, SuggestionNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { parseSuggestions } from "./suggestion-parser";
-import type { SuggestionStore } from "./suggestion-store";
+import type { OpenSuggestion, SuggestionStore } from "./suggestion-store";
 import type { TreeEditService } from "./tree-edit-service";
 import { buildTree } from "./tree-model";
 
@@ -34,8 +35,21 @@ import { buildTree } from "./tree-model";
 // and kept in SuggestionStore. The session id of the run is discarded: `sessions.json` and the chat file stay unchanged.
 // Accepting creates the nodes with TreeEditService; discarding changes only the store.
 
-/** A suggestion request from its start to its end. */
-type SuggestRun = { planId: string; nodeId: string; ended: boolean };
+/**
+ * A suggestion request from its start to its end. `nodeIds`: node number → id as in the outline the AI gets, so a number
+ * in its answer names the right node even if the plan changes meanwhile (#529).
+ */
+type SuggestRun = { planId: string; nodeId: string; ended: boolean; nodeIds: ReadonlyMap<string, string> };
+
+/** The suggestions for the windows; a similar node that is deleted meanwhile is no longer named. */
+function suggestionDtos(plan: LoadedPlan, suggestions: readonly OpenSuggestion[]): SuggestionDto[] {
+  const byId = new Map(buildTree(plan).map((node) => [node.id, node]));
+  return suggestions.map(({ suggestionId, title, objective, similarNodeId }) => {
+    const similar = similarNodeId === null ? undefined : byId.get(similarNodeId);
+    const similarNode = similar === undefined || similar.number === null ? null : { number: similar.number, title: similar.title };
+    return { suggestionId, title, objective, similarNode };
+  });
+}
 
 export class SuggestionService {
   /**
@@ -56,9 +70,9 @@ export class SuggestionService {
   ) {}
 
   /** `NodeDetailDto.suggestions`: the open suggestions of the node in the order of the AI, null if there are none. */
-  openSuggestions(planId: string, nodeId: string): SuggestionDto[] | null {
-    const list = this.deps.suggestionStore.list(planId, nodeId);
-    return list.length === 0 ? null : list;
+  openSuggestions(plan: LoadedPlan, nodeId: string): SuggestionDto[] | null {
+    const list = this.deps.suggestionStore.list(plan.planId, nodeId);
+    return list.length === 0 ? null : suggestionDtos(plan, list);
   }
 
   /**
@@ -66,7 +80,7 @@ export class SuggestionService {
    * answers once the process runs (`202`). From then on the earlier open suggestions of the node are gone.
    */
   async requestSuggestions(planId: string, nodeId: string, windowId: string): Promise<RequestSuggestionsResponseDto> {
-    const run: SuggestRun = { planId, nodeId, ended: false };
+    const run: SuggestRun = { planId, nodeId, ended: false, nodeIds: new Map() };
     const accepted = await this.deps.aiRequestCoordinator.start({
       kind: "suggest",
       planId,
@@ -111,7 +125,7 @@ export class SuggestionService {
       try {
         const { created, tree } = await this.deps.treeEditService.addChildren(planId, nodeId, children, checkOpen);
         store.remove(planId, nodeId, suggestionIds);
-        return { created, tree, remaining: store.list(planId, nodeId) };
+        return { created, tree, remaining: suggestionDtos(runtime.plan, store.list(planId, nodeId)) };
       } catch (error) {
         const createdCount = error instanceof SaveFailedError ? error.details?.createdCount : undefined;
         if (typeof createdCount === "number") store.remove(planId, nodeId, suggestionIds.slice(0, createdCount));
@@ -132,7 +146,7 @@ export class SuggestionService {
     const store = this.deps.suggestionStore;
     return this.acceptQueue.run(planId, async () => {
       store.remove(planId, nodeId, suggestionIds);
-      return { remaining: store.list(planId, nodeId) };
+      return { remaining: suggestionDtos(runtime.plan, store.list(planId, nodeId)) };
     });
   }
 
@@ -149,6 +163,7 @@ export class SuggestionService {
     const baseText = buildContext({ title: plan.title, nodes }, run.nodeId);
     if (node === undefined || baseText === null) throw new NodeNotFoundError(run.planId, run.nodeId);
     const outline = buildOutline(nodes, run.nodeId);
+    run.nodeIds = new Map(nodes.flatMap(({ number, id }) => (number === null ? [] : [[number, id] as const])));
     const chat = plan.chats.get(run.nodeId) ?? null;
     const input: SessionPlanInput = {
       kind: "suggest",
@@ -189,7 +204,15 @@ export class SuggestionService {
       case "complete": {
         const suggestions = parseSuggestions(result.resultText);
         if (suggestions === null) return { outcome: "failed", cause: "unusable_result", saved: false, reason: null };
-        store.replace(run.planId, run.nodeId, suggestions);
+        store.replace(
+          run.planId,
+          run.nodeId,
+          suggestions.map(({ title, objective, similarTo }) => ({
+            title,
+            objective,
+            similarNodeId: similarTo === null ? null : (run.nodeIds.get(similarTo) ?? null),
+          })),
+        );
         return { outcome: "complete", cause: null, saved: false, reason: null };
       }
       case "aborted":
