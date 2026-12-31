@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** freigegeben am 31.12.2026, Umsetzung in einer Sitzung (superpowers:executing-plans)
+**Status:** umgesetzt am 31.12.2026 (freigegeben am 31.12.2026)
 
 **Goal:** Vorschläge, die einem vorhandenen Knoten ähneln, sind mit dessen Nummer und Titel markiert und beim Öffnen nicht ausgewählt.
 
@@ -51,7 +51,7 @@ Fälle, die die Spezifikation nicht ausdrücklich nennt. Der Test steht in der g
 - `suggestionSchema`: zusätzlich `similarNode: z.object({ number: z.string(), title: z.string() }).nullable()`
 - `SuggestionService.openSuggestions(plan: LoadedPlan, nodeId: string): SuggestionDto[] | null` statt `(planId, nodeId)`
 
-- [ ] **Step 1: Fehlschlagende Parser-Tests** (vorhandene Erwartungen in der Datei um `similarTo: null` ergänzen)
+- [x] **Step 1: Fehlschlagende Parser-Tests** (vorhandene Erwartungen in der Datei um `similarTo: null` ergänzen)
 
 ```ts
 it.each<[string, unknown, string | null]>([
@@ -69,7 +69,7 @@ it.each<[string, unknown, string | null]>([
 });
 ```
 
-- [ ] **Step 2: Fehlschlagende Service-Tests** in `suggestion-service.test.ts`, mit `setup()`; `plan.nodes` ist dort veränderbar. Knoten `COSTS` („Betrieb und Kosten“, Position `a1`, Kind von `ROOT`, also Nummer 2) vor der Anfrage ergänzen
+- [x] **Step 2: Fehlschlagende Service-Tests** in `suggestion-service.test.ts`, mit `setup()`; `plan.nodes` ist dort veränderbar. Knoten `COSTS` („Betrieb und Kosten“, Position `a1`, Kind von `ROOT`, also Nummer 2) vor der Anfrage ergänzen
 
 ```ts
 const SIMILAR = JSON.stringify({ suggestions: [
@@ -89,7 +89,7 @@ it("#529: after the end the mark follows renaming and moving, and goes when the 
 
 Den Auftragstext im Test AC-REQ-037-01 durch den Wortlaut aus Abschnitt 5 der Spezifikation ersetzen, ebenso `SUGGEST_TASK` in `fake-claude.test.ts`.
 
-- [ ] **Step 3: Fehlschlagender Integrationstest** in `suggestions.test.ts`: `useSuggestions` um das optionale Feld `similarTo` erweitern, drei Vorschläge A (`similarTo: "1"`), B (`"1"`), C (ohne)
+- [x] **Step 3: Fehlschlagender Integrationstest** in `suggestions.test.ts`: `useSuggestions` um das optionale Feld `similarTo` erweitern, drei Vorschläge A (`similarTo: "1"`), B (`"1"`), C (ohne)
 
 ```ts
 it("#529: the open rest keeps its mark after accept and discard; the new node has nothing of it", async () => {
@@ -99,12 +99,12 @@ it("#529: the open rest keeps its mark after accept and discard; the new node ha
 });
 ```
 
-- [ ] **Step 4: Tests laufen lassen**
+- [x] **Step 4: Tests laufen lassen**
 
 Run: `npx vitest run --project unit test/unit/suggestion-parser.test.ts test/unit/suggestion-service.test.ts && npx vitest run --project integration test/integration/suggestions.test.ts`
 Expected: FAIL, `similarTo` und `similarNode` fehlen
 
-- [ ] **Step 5: Umsetzen**
+- [x] **Step 5: Umsetzen**
   - `suggestSubItemsTask`: Wortlaut aus Abschnitt 5 der Spezifikation.
   - Parser: nur bei `typeof similarTo === "string"`, Nummer mit `/^\s*#?(\d+(?:\.\d+)*)(?=\s|$)/`.
   - `SuggestRun` bekommt `nodeIds: ReadonlyMap<string, string>` (Nummer → ID), anfangs leer. `prepare` füllt sie aus demselben `nodes`, aus dem `buildOutline` entsteht, ohne den Wurzelknoten. `finish` löst `similarTo` damit auf.
@@ -112,12 +112,12 @@ Expected: FAIL, `similarTo` und `similarNode` fehlen
   - `plan-service.ts`: `openSuggestions(plan, nodeId)`.
   - Kommentare zu Lebensdauer und Inhalt des Stores und des Parsers ergänzen.
 
-- [ ] **Step 6: Alles prüfen**
+- [x] **Step 6: Alles prüfen**
 
 Run: `npm run typecheck && npm run lint && npm run test:unit && npm run test:integration`
 Expected: PASS. Bestehende Erwartungen, die `remaining` mit Einträgen aus dem Store vergleichen, auf `similarNode: null` umstellen.
 
-- [ ] **Step 7: Commit** `Let the AI name a similar node for each suggestion (#529)`
+- [x] **Step 7: Commit** `Let the AI name a similar node for each suggestion (#529)`
 
 ---
 
@@ -131,7 +131,7 @@ Expected: PASS. Bestehende Erwartungen, die `remaining` mit Einträgen aus dem S
 - Consumes: `SuggestionDto.similarNode` aus Aufgabe 1
 - Produces: `messages["UI-005.possibleDuplicate"](number: string, title: string)` → `Possible duplicate of ${number} ${title}`
 
-- [ ] **Step 1: Fehlschlagende E2E-Tests.** Aufbau (`useSuggestions`, `seed`, `openSuggestions`, `card`, `recordAccepts`, `expectNoAxeViolations`) nach dem Muster von `accept-all-suggestions.spec.ts`. Plan: 1 „Datenquellen“, 2 „Retrieval“, 3 „Betrieb und Kosten“. Vorschläge in 2: A „Abfrage umformulieren“, B „Laufende Ausgaben und Hosting“ (`similarTo: "3"`), C „Caching“ (`similarTo: ""`)
+- [x] **Step 1: Fehlschlagende E2E-Tests.** Aufbau (`useSuggestions`, `seed`, `openSuggestions`, `card`, `recordAccepts`, `expectNoAxeViolations`) nach dem Muster von `accept-all-suggestions.spec.ts`. Plan: 1 „Datenquellen“, 2 „Retrieval“, 3 „Betrieb und Kosten“. Vorschläge in 2: A „Abfrage umformulieren“, B „Laufende Ausgaben und Hosting“ (`similarTo: "3"`), C „Caching“ (`similarTo: ""`)
 
 ```ts
 const mark = (page: Page, n: number) => card(page, n).getByText(/^Possible duplicate of /);
@@ -152,24 +152,24 @@ test("#529: a long title with HTML stands literally and wraps")
   // Titel von Knoten 3: `<b>Kosten</b> ` + "x".repeat(180) → Text wörtlich sichtbar; dialog.scrollWidth <= dialog.clientWidth
 ```
 
-- [ ] **Step 2: Fehlschlag prüfen**
+- [x] **Step 2: Fehlschlag prüfen**
 
 Run: `npm run build && npx playwright test test/e2e/possible-duplicates.spec.ts`
 Expected: FAIL, keine Markierung, alle Vorschläge ausgewählt
 
-- [ ] **Step 3: Umsetzen**
+- [x] **Step 3: Umsetzen**
   - Auswahl: `unselected` durch `choices: ReadonlyMap<string, boolean>` ersetzen (nur eigene Häkchen). Ausgewählt ist `choices.get(suggestionId) ?? similarNode === null`. Beim Schließen verschwindet der Zustand mit der Komponente, wie heute.
   - Markierung: `<p className="suggestion-card__duplicate" id=…>` mit `<Icon name="warning" size="compact" />` und dem Text, zwischen Titel- und Objective-Feld. ID über `useId`, `SelectionCheckbox` bekommt dafür `describedBy?: string` → `aria-describedby`.
   - Stil: Farbe `var(--warning-text)`, `overflow-wrap: anywhere`, Abstand unten wie `.suggestion-card .field` (10px).
   - `MESSAGE_SAMPLES`: `"UI-005.possibleDuplicate": [[SLOT, SLOT]]`, sonst scheitert `typecheck`.
   - Kopfkommentar der Datei: „every opening starts with all cards selected“ anpassen.
 
-- [ ] **Step 4: Prüfen**
+- [x] **Step 4: Prüfen**
 
 Run: `npm run typecheck && npm run lint && npm run test:unit && npm run build && npm run test:e2e`
 Expected: PASS, auch die bestehenden Tests zu UI-005
 
-- [ ] **Step 5: Commit** `Mark possible duplicates in the suggestions dialog (#529)`
+- [x] **Step 5: Commit** `Mark possible duplicates in the suggestions dialog (#529)`
 
 ---
 
@@ -181,7 +181,7 @@ Expected: PASS, auch die bestehenden Tests zu UI-005
 **Interfaces:**
 - Consumes: `ask`, `realClaudeVersion`, `ANSWER_TIMEOUT_MS` aus `real-claude.ts`; Aufbau und Testplan wie `node-hint.spec.ts` (Knoten 4 „Betrieb und Kosten“, „Laufende Kosten, Hosting und Überwachung planen.“)
 
-- [ ] **Step 1: Test schreiben.** In „2 Retrieval“ per `ask` senden: „Als Unterpunkte brauche ich genau zwei: 1. Laufende Ausgaben und Hosting, 2. Umformulieren der Suchanfragen vor der Suche.“ Danach „Suggest sub-items“ und je Karte Titel, Objective und Markierung lesen. `console.log` als `PROTOCOL` wie in `node-hint.spec.ts`
+- [x] **Step 1: Test schreiben.** In „2 Retrieval“ per `ask` senden: „Als Unterpunkte brauche ich genau zwei: 1. Laufende Ausgaben und Hosting, 2. Umformulieren der Suchanfragen vor der Suche.“ Danach „Suggest sub-items“ und je Karte Titel, Objective und Markierung lesen. `console.log` als `PROTOCOL` wie in `node-hint.spec.ts`
 
 ```ts
 expect.soft(costs.mark).toBe("Possible duplicate of 4 Betrieb und Kosten"); // Karte, deren Titel /ausgaben|hosting|kosten/i enthält
@@ -189,14 +189,14 @@ expect.soft(rewriting.mark).toBeNull(); // Karte, deren Titel /umformulier|sucha
 expect.soft(cards.map((card) => `${card.title}\n${card.objective}`).join("\n")).not.toMatch(/Betrieb und Kosten|Knoten 4|duplicate|Duplikat/i);
 ```
 
-- [ ] **Step 2: Dreimal ausführen**
+- [x] **Step 2: Dreimal ausführen**
 
 Run: `npm run build && npm run test:real-ai -- possible-duplicates.spec.ts --repeat-each=3`
 Expected: 3 passed. Braucht angemeldetes Claude Code und verbraucht sechs KI-Anfragen. Schlägt ein Lauf fehl: Auftrag schärfen (Spezifikation Abschnitt 5 und beide Testtexte mitziehen) und erneut dreimal prüfen. Hilft das nicht, entscheidet der Owner über Weg B.
 
-- [ ] **Step 3: Bestehenden Nachweis wiederholen**, weil sich der Auftrag geändert hat
+- [x] **Step 3: Bestehenden Nachweis wiederholen**, weil sich der Auftrag geändert hat
 
 Run: `npm run test:real-ai -- node-hint.spec.ts`
 Expected: PASS. Neun KI-Anfragen. Der Test erwartet, dass „Betrieb und Kosten“ in keinem Vorschlagsfeld steht; die Markierung ist kein Textfeld und zählt nicht.
 
-- [ ] **Step 4: Commit** `Add a check of possible duplicates with the real AI (#529)`
+- [x] **Step 4: Commit** `Add a check of possible duplicates with the real AI (#529)`
