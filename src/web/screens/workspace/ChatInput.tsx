@@ -13,7 +13,7 @@ import { usePlanViewState } from "../../state/plan-view-store";
 import { messages } from "../../text/messages";
 import { chatSchema, readDraft, writeDraft } from "./chat-draft";
 import { NodeReferenceText, referenceName } from "./NodeReferenceLink";
-import { closeSearch, convertNumbers, moveSelection, nodeOptions, pickNode, referenceSearch, rejectReference, searchIn, type ReferenceSearch } from "./reference-search";
+import { closeSearch, convertNumbers, moveSelection, nodeOptions, pickNode, referenceSearch, rejectReference, searchAgain, searchIn, type ReferenceSearch } from "./reference-search";
 import { ReferenceOptions } from "./ReferenceOptions";
 
 // The field "Message" (#536, ADR-008): a multi-line text field in which a typed `#1` becomes a link to the node. It is a
@@ -202,13 +202,13 @@ export function ChatInput({
           }
           const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : null;
           if (step !== null && options.length > 0 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-            view.dispatch(moveSelection(view.state, step, options.length));
+            view.dispatch(moveSelection(view.state, step, options));
             return true;
           }
           if (event.key !== "Enter" || event.shiftKey) return false;
           // As in a <textarea>, Enter with another key adds no line, nor does the Enter that ends an IME composition.
           if (!isSubmitKey(event, "enter")) return true;
-          const chosen = search && options[search.index];
+          const chosen = search && options.find((node) => node.id === search.selected);
           if (chosen) {
             pick(chosen);
             return true;
@@ -253,6 +253,12 @@ export function ChatInput({
     showSearch();
   }, [props.draft]);
 
+  // The tree changed, e.g. loaded anew after `409 reference_outdated`: the open list may have other options.
+  useLayoutEffect(() => {
+    const view = viewRef.current!;
+    if (searchIn(view.state)) view.dispatch(searchAgain(view.state));
+  }, [props.nodes]);
+
   useEffect(() => {
     const timer = setTimeout(() => setAnnouncement(news.text), ANNOUNCEMENT_DELAY_MS);
     return () => {
@@ -265,7 +271,7 @@ export function ChatInput({
   useImperativeHandle(ref, () => ({ convertNumbers: () => convert(), focus: () => viewRef.current!.focus() }), []);
 
   const options = open ? nodeOptions(open.search.query, props.nodes).options : [];
-  const active = open ? options[open.search.index] : undefined;
+  const index = options.findIndex((node) => node.id === open?.search.selected);
   return (
     <>
       <div
@@ -277,9 +283,9 @@ export function ChatInput({
         aria-describedby={props.hintId}
         aria-autocomplete="list"
         aria-controls={options.length > 0 ? listId : undefined}
-        aria-activedescendant={active && `${listId}-${active.id}`}
+        aria-activedescendant={options[index] && `${listId}-${options[index].id}`}
       />
-      {open && <ReferenceOptions id={listId} options={options} index={open.search.index} anchor={open.anchor} onPick={pick} />}
+      {open && <ReferenceOptions id={listId} options={options} index={index} anchor={open.anchor} onPick={pick} />}
       {/* Orca stays silent on atomic regions, and "status" is atomic by default (ADR-008). */}
       <p className="visually-hidden" role="status" aria-atomic="false">
         {announcement}

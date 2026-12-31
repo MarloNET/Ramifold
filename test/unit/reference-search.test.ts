@@ -82,8 +82,8 @@ describe("reference search (#536)", () => {
   });
 
   it("knows where the `#` is and preselects the first option", () => {
-    expect(searchIn(type(start(), "a #2"))).toEqual({ from: 3, query: "2", index: 0 });
-    expect(searchIn(type(start(), "#xyz"))).toEqual({ from: 1, query: "xyz", index: -1 });
+    expect(searchIn(type(start(), "a #2"))).toEqual({ from: 3, query: "2", selected: TWO.id });
+    expect(searchIn(type(start(), "#xyz"))).toEqual({ from: 1, query: "xyz", selected: null });
   });
 
   it("opens again when the dot of `#1.` is deleted", () => {
@@ -132,25 +132,42 @@ describe("reference search (#536)", () => {
   });
 
   it("moves the selection round the options", () => {
-    const move = (state: EditorState, step: 1 | -1) => state.apply(moveSelection(state, step, 2));
+    const two = [TWO, CHUNKING];
+    const move = (state: EditorState, step: 1 | -1, options = two) => state.apply(moveSelection(state, step, options));
     const state = type(start(), "#2");
-    expect(searchIn(move(state, 1))!.index).toBe(1);
-    expect(searchIn(move(move(state, 1), 1))!.index).toBe(0);
-    expect(searchIn(move(state, -1))!.index).toBe(1);
-    const none = type(start(() => [ONE, node("3", "Phase 12"), node("4", "Test 12")]), "#12");
-    expect(searchIn(none)!.index).toBe(-1);
-    expect(searchIn(move(none, 1))!.index).toBe(0);
-    expect(searchIn(move(none, -1))!.index).toBe(1);
+    expect(searchIn(move(state, 1))!.selected).toBe(CHUNKING.id);
+    expect(searchIn(move(move(state, 1), 1))!.selected).toBe(TWO.id);
+    expect(searchIn(move(state, -1))!.selected).toBe(CHUNKING.id);
+    const twelve = [node("3", "Phase 12"), node("4", "Test 12")];
+    const none = type(start(() => [ONE, ...twelve]), "#12");
+    expect(searchIn(none)!.selected).toBeNull();
+    expect(searchIn(move(none, 1, twelve))!.selected).toBe("id-3");
+    expect(searchIn(move(none, -1, twelve))!.selected).toBe("id-4");
   });
 
-  it("a node gone from the tree is no option any more", () => {
-    let tree = nodes;
-    const state = type(start(() => tree), "#2");
-    const second = state.apply(moveSelection(state, 1, 2));
-    tree = [ONE, TWO];
-    const after = second.apply(second.tr);
-    expect(nodeOptions(searchIn(after)!.query, tree).options).toEqual([TWO]);
-    expect(searchIn(after)!.index).toBe(0);
+  describe("the tree changes while it is open", () => {
+    /** Types `text`, moves down `steps` times, then searches again in the tree `after`. */
+    const searchAfter = (text: string, steps: number, after: NumberedNode[]) => {
+      let tree = nodes;
+      let state = type(start(() => tree), text);
+      for (let i = 0; i < steps; i++) state = state.apply(moveSelection(state, 1, nodeOptions(text.slice(1), tree).options));
+      tree = after;
+      return searchIn(state.apply(searchAgain(state)))!;
+    };
+
+    it("a number that only fits a title now has nothing selected", () => {
+      expect(searchAfter("#3", 0, nodes).selected).toBe(THREE.id);
+      expect(searchAfter("#3", 0, [ONE, TWO, CHUNKING]).selected).toBeNull();
+    });
+
+    it("the selected node stays selected when nodes before it come or go", () => {
+      expect(searchAfter("#", 2, [ONE, CHUNKING, THREE]).selected).toBe(CHUNKING.id);
+      expect(searchAfter("#", 2, [ONE, node("1.1", "Neu"), TWO, CHUNKING, THREE]).selected).toBe(CHUNKING.id);
+    });
+
+    it("if the selected node is gone, the first option is selected", () => {
+      expect(searchAfter("#2", 1, [ONE, TWO]).selected).toBe(TWO.id);
+    });
   });
 });
 

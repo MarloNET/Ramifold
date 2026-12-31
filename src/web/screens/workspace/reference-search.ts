@@ -6,8 +6,9 @@ import { halfWidth, isReferencePlace } from "./mark-references";
 // The search behind a typed `#` (#536): which nodes match, whether the dropdown is open, and the transactions that
 // turn the typed text into a link or keep it plain text.
 
-export type ReferenceSearch = { from: number; query: string; index: number };
-type Action = { index: number } | { close: true } | { search: true };
+/** `selected` is the id of a node, so the selection stays with it when the tree changes. */
+export type ReferenceSearch = { from: number; query: string; selected: string | null };
+type Action = { selected: string | null } | { close: true } | { search: true };
 
 // A number, maybe followed by punctuation (`2.`, `1?`).
 const NUMBERED = /^(\d+(?:\.\d+)*)([.,;:!?)]*)$/;
@@ -43,7 +44,7 @@ function find(state: EditorState, nodes: readonly NumberedNode[]): ReferenceSear
   // `#1?` is a written-out number, not a search.
   const [, number, punctuation] = NUMBERED.exec(query) ?? [];
   if (punctuation && nodes.some((node) => node.number === number) && options.every((node) => node.number === number)) return null;
-  return { from, query, index: preselected ? 0 : -1 };
+  return { from, query, selected: preselected ? options[0]!.id : null };
 }
 
 const key = new PluginKey<ReferenceSearch | null>("referenceSearch");
@@ -55,7 +56,7 @@ export function referenceSearch(nodes: () => readonly NumberedNode[]): Plugin {
       init: () => null,
       apply(tr, old, _before, state) {
         const action = tr.getMeta(key) as Action | undefined;
-        if (action && "index" in action) return old && { ...old, index: action.index };
+        if (action && "selected" in action) return old && { ...old, selected: action.selected };
         if (action && "close" in action) return null;
         // Only typing and deleting open the dropdown, not moving the cursor, pasting, dropping or undoing.
         const typed =
@@ -66,9 +67,9 @@ export function referenceSearch(nodes: () => readonly NumberedNode[]): Plugin {
         if (!found) return null;
         const same = old !== null && tr.mapping.map(old.from) === found.from;
         if (!typed && !same) return null;
-        // The selection stays as long as the query does and the tree still has that many options.
-        const keep = same && old.query === found.query && old.index < nodeOptions(found.query, nodes()).options.length;
-        return keep ? { ...found, index: old.index } : found;
+        // The selection stays as long as the query does and the node is still an option.
+        const keep = same && old.query === found.query && nodeOptions(found.query, nodes()).options.some((node) => node.id === old.selected);
+        return keep ? { ...found, selected: old.selected } : found;
       },
     },
   });
@@ -80,10 +81,10 @@ export function searchIn(state: EditorState): ReferenceSearch | null {
 
 const act = (state: EditorState, action: Action) => state.tr.setMeta(key, action);
 
-export function moveSelection(state: EditorState, step: 1 | -1, count: number): Transaction {
-  const index = searchIn(state)?.index ?? -1;
-  const next = index < 0 && step < 0 ? count - 1 : (index + step + count) % count;
-  return act(state, { index: count === 0 ? -1 : next });
+export function moveSelection(state: EditorState, step: 1 | -1, options: readonly NumberedNode[]): Transaction {
+  const index = options.findIndex((node) => node.id === searchIn(state)?.selected);
+  const next = index < 0 && step < 0 ? -1 : (index + step) % options.length;
+  return act(state, { selected: options.at(next)?.id ?? null });
 }
 
 export function closeSearch(state: EditorState): Transaction {

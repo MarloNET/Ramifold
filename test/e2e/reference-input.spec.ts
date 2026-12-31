@@ -539,3 +539,39 @@ test("names, active entry, announcements and axe", async ({ page }) => {
   await field(page).press("Delete");
   await expect(announcement(page)).toHaveText("Reference Deleted, #1 Datenquellen removed");
 });
+
+test.describe("the tree changes while the list is open", () => {
+  test.use({ expectedConsoleErrors: [/409 \(Conflict\)/] });
+
+  test("a number whose node is gone selects no title match, Enter sends it as text", async ({ page, project }) => {
+    await writePlan(project.dir, [{ id: ID.n12, parentId: ID.n1, title: "Phase 3", position: "a1" }]);
+    const sends = recordSends(page);
+    await openNode(page);
+    const other = await page.context().newPage();
+    await openNode(other);
+    await deleteNode(other, "3 <b>*A*</b>, Fixed plan");
+    await other.close();
+
+    // The answer 409 loads the tree anew; it arrives only after the list is open.
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/api/plans/${PLAN_ID}`, async (route) => {
+      await released;
+      await route.fallback();
+    });
+    await field(page).pressSequentially("#3 ");
+    await field(page).press("Enter");
+    await expect(page.getByRole("alert")).toContainText("Your message was not sent.");
+    await field(page).fill("");
+    await field(page).pressSequentially("#3");
+    await expect(options(page)).toHaveText(["#3 <b>*A*</b>", "#1.2 Phase 3"]);
+    await expect(activeOption(page)).toHaveText("#3 <b>*A*</b>");
+
+    release();
+    await expect(options(page)).toHaveText(["#1.2 Phase 3"]);
+    await expect(activeOption(page)).toHaveCount(0);
+    await field(page).press("Enter");
+    await answered(page);
+    expect(sends.at(-1)).toEqual({ text: "#3", references: [] });
+  });
+});
