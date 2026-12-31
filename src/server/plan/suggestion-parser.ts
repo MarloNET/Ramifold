@@ -5,8 +5,8 @@
 export type ParsedSuggestion = { title: string; objective: string; similarTo: string | null };
 
 const CODE_BLOCK = /^\s*```(?:json)?\s*\n([\s\S]*?)\n?\s*```\s*$/;
-/** The node number at the start, also as "#4" or "4 Title". */
-const NODE_NUMBER = /^\s*#?(\d+(?:\.\d+)*)(?=\s|$)/;
+/** The node number at the start, also as "#4", "4 Title", "4." or "4: Title". */
+const NODE_NUMBER = /^\s*#?(\d+(?:\.\d+)*)[.:,)]?(?=\s|$)/;
 
 /**
  * `result` of the run → suggestions in the order of the AI, or null (`unusable_result`): an enclosing ```json code
