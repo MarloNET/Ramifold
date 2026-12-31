@@ -53,6 +53,9 @@ export const messages = {
     "This result is being edited in another window. If you closed that window just now, it can take a moment (up to about 15 seconds) until you can edit here.",
   // MSG-017 (TechSpec v0.31 2.5, 2.17): the AI draft was discarded in another window before this window used it.
   "MSG-017": "This draft was discarded in another window. The node was reloaded. Your text stays here so you can copy it.",
+  // MSG-018 (#534): `409 reference_outdated` on "Send".
+  "MSG-018":
+    "Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the numbers in your message and send it again.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
   // "Try again." (H-01, AC-REQ-004-03). The short texts `MSG-015.<code>` are also the causes of MSG-007 and of the marks
@@ -281,6 +284,7 @@ export const messages = {
   "UI-008.outline": "Plan outline",
   "UI-008.outlineSent": "Sent with the next AI request of this node.",
   "UI-008.outlineKnown": "Already known to the AI. Not sent again with the next request.",
+  "UI-008.references": "Referenced nodes",
   "UI-008.context": "Context",
   "UI-008.loading": "Loading context…",
   "UI-008.error": "The context could not be loaded. Close this panel and try again.",

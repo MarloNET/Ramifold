@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ChatEntryDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import type { ApiClient } from "../../api/api-client";
@@ -7,6 +8,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { isAdoptableAnswer } from "../../state/result-adoption";
 import { useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { NodeReferenceLink } from "./NodeReferenceLink";
 import { UseInResultAction } from "./UseInResultAction";
 
 // One chat message of UI-003 (TechSpec 2.7, 2.16): sender ("You", or the bot symbol with "AI"), time in local time
@@ -29,6 +31,7 @@ import { UseInResultAction } from "./UseInResultAction";
 // that ended with `external_change` (`notSaved`), carry the mark "not saved"; the latter with the cause.
 // "Use in result" (UseInResultAction, TechSpec 2.17) hangs only at an answer that can be used (`isAdoptableAnswer`);
 // other messages have no such element (AC-REQ-075-06).
+// A reference of the planner to another node is a link to it (NodeReferenceLink, #534).
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -65,6 +68,10 @@ export function ChatMessageView(props: {
   const sendAgainDisabled = serverDown || readOnly;
   const ownLive = isRunning && live?.requestId === running.requestId ? live : null;
   const text = !isRunning ? entry.text : (ownLive?.text ?? "");
+  const references =
+    entry.kind === "planner"
+      ? { nodeIds: entry.references, render: (nodeId: string, label: ReactNode) => <NodeReferenceLink nodeId={nodeId} label={label} /> }
+      : undefined;
   return (
     <>
       {entry.kind === "ai" && entry.sessionRebuilt && <p className="chat-system-line">{messages["MSG-008"]}</p>}
@@ -76,7 +83,7 @@ export function ChatMessageView(props: {
           </span>
           {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
         </div>
-        {text !== "" && <MarkdownView text={text} />}
+        {text !== "" && <MarkdownView text={text} references={references} />}
         {entry.kind === "planner" && entry.status === "not_sent" && (
           <p className="chat-message__mark">
             <StatusBadge kind="not_sent" cause={entry.cause === null ? null : messages[`MSG-015.${entry.cause}`]} />

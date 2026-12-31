@@ -145,6 +145,30 @@ describe("plan view store deleted node state (DER-61-02, DER-61-03)", () => {
   });
 });
 
+describe("plan view store reveal (#534)", () => {
+  it("reveal expands the ancestors and selects the node; on the open node it keeps the loaded detail", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 1), treeNode(GRANDCHILD, CHILD, 2, 0)]);
+    store.setExpanded(new Set([ROOT]));
+    store.reveal(GRANDCHILD);
+    expect(store.getState().selectedNodeId).toBe(GRANDCHILD);
+    expect([...store.getState().expandedIds].sort()).toEqual([ROOT, CHILD].sort());
+    store.setNode(PLAN, detail(GRANDCHILD, GRANDCHILD));
+    store.reveal(GRANDCHILD);
+    expect(store.getState().node).toEqual(detail(GRANDCHILD, GRANDCHILD));
+  });
+
+  it("the revealed node waits for the focus until it has it or another node is selected", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.reveal(CHILD);
+    expect(store.getState().revealedNodeId).toBe(CHILD);
+    store.revealFocused();
+    expect(store.getState().revealedNodeId).toBeNull();
+    store.reveal(CHILD);
+    store.select(ROOT);
+    expect(store.getState().revealedNodeId).toBeNull();
+  });
+});
+
 describe("plan view store AI draft state (DER-58-01)", () => {
   it("sets the row mark from loaded node detail without changing selection or expansion", () => {
     const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);

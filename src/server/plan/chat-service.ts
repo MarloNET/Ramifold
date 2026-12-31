@@ -6,24 +6,34 @@ import type {
   SendChatMessageResponseDto,
 } from "../../shared/api-schemas";
 import { errnoCodeOf, writeCauseOf, type CauseCode } from "../../shared/codes";
+import { referencesIn } from "../../shared/node-references";
 import { nonEmptyTextRule } from "../../shared/validation-rules";
 import type { AgentRunResult } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { ChatFileWithoutNewlineError } from "../area/chat-file";
-import type { ChatEventLine } from "../area/file-schemas";
+import type { ChatEventLine, KnownReferences, NodeReference } from "../area/file-schemas";
 import type { LoadedChat, LoadedPlan } from "../area/plan-validator";
 import { ExternalChangeError, type WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline, type ContextNode } from "../context/context-builder";
 import type { ChatEntry } from "../context/history-messages";
 import { renderHistory } from "../context/history-renderer";
+import {
+  buildReferences,
+  knownReferencesAfterRun,
+  messageWithReferences,
+  withoutKnownContent,
+  withReadableReferences,
+  type ToldReference,
+} from "../context/node-references";
 import { outlineNeeded, planSession, sessionEntryAfterChatRun, type ChatRunOutcome, type SessionPlan } from "../context/session-planner";
 import { newId } from "../ids";
 import type { WindowHub } from "../events/window-hub";
 import type { ErrorReporter } from "../observability/error-reporter";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat, type RunningChat } from "./chat-projection";
-import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, SaveFailedError, ValidationFailedError } from "./plan-errors";
+import { chatReferences, currentVersions } from "./chat-references";
+import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, ReferenceOutdatedError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
@@ -36,6 +46,8 @@ import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 // rebuilt once with the whole chat (TechSpec 2.7, 2.8, REQ-029). "Send again" sends the same question once more
 // without a copy: nothing is appended before the run, a `not_sent` question gets `planner_status sent` before the
 // `ai_start` of its answer, and after an `incomplete` answer the new answer is a further one with the same `replyTo`.
+// References to other nodes (#534): checked and saved with their result version in the write job of the question; what
+// the session does not know of them goes with the message (`buildReferences`), never into the chat or the context text.
 
 /** The collected text parts are written at the latest this long after the oldest unwritten part (TechSpec 2.7). */
 export const CHAT_TEXT_WRITE_INTERVAL_MS = 1000;
@@ -49,6 +61,15 @@ type ChatRun = {
   windowId: string;
   requestId: string;
   text: string;
+  /** Ids of the nodes whose markers in `text` are references (#534). */
+  referenceIds: readonly string[];
+  /** "Send again" of a message with references: their versions of now, saved with `ai_start`; else undefined. */
+  resentVersions: NodeReference[] | undefined;
+  /** What the resumed session knew of the referenced nodes (null: a new session), and what this request told it. */
+  knownReferences: KnownReferences | null;
+  toldReferences: readonly ToldReference[];
+  /** `toldReferences` of the one new session after `session_unknown`. */
+  rebuildToldReferences: readonly ToldReference[];
   /** "Send again": the status of the resent question when it was sent again; null when sending a new question. */
   resendOf: "not_sent" | "incomplete" | null;
   chatId: string | null;
@@ -130,7 +151,7 @@ export class ChatService {
    * only is `422 {field: "text", rule: "required"}` and nothing is saved (AC-REQ-017-02).
    */
   async sendMessage(planId: string, nodeId: string, windowId: string, input: SendChatMessageRequestDto): Promise<SendChatMessageResponseDto> {
-    const run = newChatRun({ planId, nodeId, windowId, questionId: newId(), text: input.text, resendOf: null });
+    const run = newChatRun({ planId, nodeId, windowId, questionId: newId(), text: input.text, referenceIds: input.references, resendOf: null });
     return this.start(run, {
       check: () => {
         const text = nonEmptyTextRule(input.text);
@@ -148,18 +169,19 @@ export class ChatService {
    */
   async resendMessage(planId: string, nodeId: string, windowId: string, input: ResendChatMessageRequestDto): Promise<SendChatMessageResponseDto> {
     // Text, chat and kind of the resend come from the check.
-    const run = newChatRun({ planId, nodeId, windowId, questionId: input.messageId, text: "", resendOf: null });
+    const run = newChatRun({ planId, nodeId, windowId, questionId: input.messageId, text: "", referenceIds: [], resendOf: null });
     const check = async () => {
       const { plan } = await this.deps.planRegistry.getLoaded(planId);
       const chat = plan.chats.get(nodeId) ?? null;
       const entries = projectChat(chat, this.runningChat(planId, nodeId)).entries;
-      const question = entries.find((entry) => entry.kind === "planner" && entry.id === input.messageId);
+      const question = entries.filter((entry) => entry.kind === "planner").find((entry) => entry.id === input.messageId);
       const latest = entries.at(-1);
       const ofQuestion = latest !== undefined && (latest.kind === "planner" ? latest.id : latest.replyTo) === input.messageId;
       if (chat === null || question === undefined || !ofQuestion || !latest.resendable) {
         throw new NotResendableError(planId, nodeId, input.messageId);
       }
       run.text = question.text;
+      run.referenceIds = question.references;
       run.chatId = chat.chatId;
       run.resendOf = latest.kind === "planner" ? "not_sent" : "incomplete";
     };
@@ -198,13 +220,25 @@ export class ChatService {
     }
   }
 
-  /** Step 6: `planner_message`; the first question of a node creates the chat file with its header. */
+  /**
+   * Step 6: `planner_message`; the first question of a node creates the chat file with its header. In the same write job
+   * every referenced node must still have the number of its marker, else `409 reference_outdated` and nothing is saved.
+   */
   private async appendQuestion(run: ChatRun): Promise<void> {
-    const line: ChatEventLine = { t: "planner_message", id: run.questionId, text: run.text, at: isoNow(this.clock) };
+    const at = isoNow(this.clock);
+    const question = (plan: LoadedPlan): ChatEventLine => {
+      const markers = referencesIn(run.text, run.referenceIds);
+      const tree = buildTree(plan);
+      const outdated = markers.find(({ number, nodeId }) => tree.find((node) => node.id === nodeId)?.number !== number);
+      if (outdated !== undefined) throw new ReferenceOutdatedError(run.planId, outdated.nodeId);
+      run.referenceIds = [...new Set(markers.map(({ nodeId }) => nodeId))];
+      const references = run.referenceIds.length === 0 ? {} : { references: currentVersions(plan, run.referenceIds) };
+      return { t: "planner_message", id: run.questionId, text: run.text, ...references, at };
+    };
     this.current = run;
     let written: string | null;
     try {
-      written = await this.writeChat(run, () => [line]);
+      written = await this.writeChat(run, (plan) => [question(plan)]);
     } catch (error) {
       throw this.saveFailed(error);
     }
@@ -216,7 +250,8 @@ export class ChatService {
    * GET …/context (TechSpec 2.8, REQ-036): the context file the next chat message of the node would get, built anew from
    * the saved plan with the same session planning as the run (`nextContext`), and the plan outline; no stamp check.
    * `NodeNotFoundError` (404) for an unknown node. While a request of the node runs, its session does not know the chat
-   * yet; whether the outline goes with the next message is then shown as after the complete end of the run (#527).
+   * yet; whether the outline and the referenced nodes go with the next message is then shown as after the complete end of
+   * the run (#527, #534).
    */
   async previewContext(planId: string, nodeId: string): Promise<ContextPreviewDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
@@ -227,11 +262,22 @@ export class ChatService {
       run === null
         ? next.outline.sent
         : run.compacted || run.fingerprint !== next.fingerprint || run.outlineFingerprint !== next.outline.fingerprint;
+    let { references } = next;
+    if (run !== null) {
+      const resent = run.resentVersions === undefined ? undefined : { messageId: run.questionId, versions: run.resentVersions };
+      references = buildReferences({
+        references: chatReferences(plan, nodeId, resent).map((reference) => ({ ...reference, inMessage: false })),
+        nodes: next.nodes,
+        nodeId,
+        known: run.fingerprint === next.fingerprint ? knownReferencesOf(run, true) : null,
+      });
+    }
     return {
       text: next.context,
       sessionMode: next.session.mode === "resume" ? "resume" : "new",
       includesHistory: next.session.history.length > 0,
       outline: { text: next.outline.text, sent },
+      references: references.text,
     };
   }
 
@@ -239,7 +285,8 @@ export class ChatService {
    * Step 7 (TechSpec 2.8): the chat before this request is the chat without the question just appended; for "Send
    * again" the whole chat, and the history of a new session ends before the resent question. The context and session
    * come from `nextContext` like for GET …/context. The plan outline goes before the text only if the session does not
-   * know it; the one new run after `session_unknown` always gets it (#527).
+   * know it; the one new run after `session_unknown` always gets it (#527). The referenced nodes go between the outline
+   * and the text (#534); "Send again" of a message with references takes their versions of now.
    */
   private async prepare(run: ChatRun, requestId: string): Promise<AiRequestRun> {
     run.requestId = requestId;
@@ -249,18 +296,23 @@ export class ChatService {
       run.resendOf !== null
         ? all
         : all.filter((entry) => (entry.kind === "planner" ? entry.id !== run.questionId : entry.replyTo !== run.questionId));
-    const resendMessageId = run.resendOf !== null ? run.questionId : undefined;
-    const { fingerprint, outline, session, context, rebuild } = await this.nextContext(run.planId, run.nodeId, entries, resendMessageId);
+    if (run.resendOf !== null && run.referenceIds.length > 0) run.resentVersions = currentVersions(plan, run.referenceIds);
+    const current = { messageId: run.questionId, versions: run.resentVersions };
+    const { fingerprint, outline, references, nodes, session, context, rebuild, known } = await this.nextContext(run.planId, run.nodeId, entries, current);
     run.fingerprint = fingerprint;
     run.outlineFingerprint = outline.fingerprint;
     run.outlineSent = outline.sent;
     run.historyThroughMessageId = session.historyThroughMessageId;
     run.sessionRebuilt = session.sessionRebuilt;
-    const withOutline = messageWithOutline(outline.text, run.text);
-    const message = outline.sent ? withOutline : run.text;
+    run.knownReferences = known;
+    run.toldReferences = references.told;
+    const text = withReadableReferences(run.text, run.referenceIds, nodes);
+    const withReferences = messageWithReferences(references.text, text);
+    const message = outline.sent ? messageWithOutline(outline.text, withReferences) : withReferences;
     if (session.mode === "resume" && session.sessionId !== null && rebuild !== null) {
       run.rebuildHistoryThroughMessageId = rebuild.session.historyThroughMessageId;
-      const fallback = { context: rebuild.context, message: withOutline };
+      run.rebuildToldReferences = rebuild.references.told;
+      const fallback = { context: rebuild.context, message: messageWithOutline(outline.text, messageWithReferences(rebuild.references.text, text)) };
       return { context, message, session: { mode: "resume", sessionId: session.sessionId }, fallback };
     }
     return { context, message, session: { mode: "new" } };
@@ -274,6 +326,8 @@ export class ChatService {
     run.sessionRebuilt = true;
     run.historyThroughMessageId = run.rebuildHistoryThroughMessageId;
     run.outlineSent = true;
+    run.knownReferences = null;
+    run.toldReferences = run.rebuildToldReferences;
     run.compacted = false;
     run.sessionId = null;
     run.answer = "";
@@ -300,9 +354,11 @@ export class ChatService {
    * session entry of the chat, and planSession deciding between resume and a new session with history. The only place
    * that builds it, so the run and GET …/context never differ (AC-REQ-036-01). For a resumed session also the plan and
    * context of the one new session after `session_unknown` (`rebuild`), else null. `outline`: the outline of the whole
-   * plan from the same state, and whether it goes with the message (#527).
+   * plan from the same state, and whether it goes with the message (#527). `references`: the referenced nodes that go
+   * with it, and `known`, what the resumed session knows of them (#534). `current`: the question of the request; the
+   * history of a new session ends before it.
    */
-  private async nextContext(planId: string, nodeId: string, entries: readonly ChatEntry[], resendMessageId?: string) {
+  private async nextContext(planId: string, nodeId: string, entries: readonly ChatEntry[], current?: { messageId: string; versions?: readonly NodeReference[] }) {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
     const nodes = contextNodes(plan);
     const baseText = buildContext({ title: plan.title, nodes }, nodeId);
@@ -311,14 +367,18 @@ export class ChatService {
     const chat = plan.chats.get(nodeId) ?? null;
     const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
     const fingerprint = contextFingerprint(baseText);
-    const input = { kind: "chat" as const, fingerprint, entries, resendMessageId, sessionEntry, agent: this.deps.agent };
-    const withHistory = (plan: SessionPlan) => contextWithHistory(baseText, renderHistory(plan.history));
+    const input = { kind: "chat" as const, fingerprint, entries, resendMessageId: current?.messageId, sessionEntry, agent: this.deps.agent };
+    const withHistory = (plan: SessionPlan) => contextWithHistory(baseText, renderHistory(plan.history, nodes));
     const session = planSession(input);
     const rebuildSession = session.mode === "resume" ? planSession({ ...input, sessionUnknown: true }) : null;
-    const rebuild = rebuildSession === null ? null : { session: rebuildSession, context: withHistory(rebuildSession) };
+    const known = session.mode === "resume" ? (sessionEntry?.knownReferences ?? {}) : null;
+    const allReferences = chatReferences(plan, nodeId, current);
+    const referencesFor = (knownBefore: KnownReferences | null) => buildReferences({ references: allReferences, nodes, nodeId, known: knownBefore });
+    const rebuild =
+      rebuildSession === null ? null : { session: rebuildSession, context: withHistory(rebuildSession), references: referencesFor(null) };
     const outlineFingerprint = contextFingerprint(outlineText);
     const outline = { text: outlineText, fingerprint: outlineFingerprint, sent: outlineNeeded(session, sessionEntry, outlineFingerprint) };
-    return { fingerprint, outline, session, context: withHistory(session), rebuild };
+    return { fingerprint, outline, references: referencesFor(known), known, nodes, session, context: withHistory(session), rebuild };
   }
 
   /**
@@ -371,7 +431,8 @@ export class ChatService {
     if (!run.startWritten) {
       const at = run.firstTextAt ?? isoNow(this.clock);
       if (run.resendOf === "not_sent") lines.push({ t: "planner_status", id: run.questionId, status: "sent", at });
-      lines.push({ t: "ai_start", id, replyTo: run.questionId, sessionRebuilt: run.sessionRebuilt, at });
+      const references = run.resentVersions === undefined ? {} : { references: run.resentVersions };
+      lines.push({ t: "ai_start", id, replyTo: run.questionId, sessionRebuilt: run.sessionRebuilt, ...references, at });
       run.startWritten = true;
     }
     if (run.unwritten !== "") lines.push({ t: "ai_text", id, text: run.unwritten });
@@ -440,7 +501,8 @@ export class ChatService {
 
   /**
    * Writing `sessions.json` may fail; then the previous entry stays and the outcome of the run is unchanged. A compaction
-   * in a run that stores no entry of its own only takes the known plan outline from the previous one (#527).
+   * in a run that stores no entry of its own only takes the known plan outline (#527) and the known content of the
+   * referenced nodes (#534) from the previous one.
    */
   private async saveSessionEntry(run: ChatRun, outcome: ChatRunOutcome, answerSaved: boolean, result: AgentRunResult): Promise<void> {
     const { areaStore } = this.deps;
@@ -454,12 +516,14 @@ export class ChatService {
       outlineFingerprint: run.outlineFingerprint,
       outlineSent: run.outlineSent,
       compacted: run.compacted,
+      knownReferences: knownReferencesOf(run, outcome === "complete"),
       historyThroughMessageId: run.historyThroughMessageId,
       now: this.clock.now(),
     });
     if (run.chatId === null) return;
     const previous = newEntry === null && run.compacted ? await areaStore.readSessionEntry(run.chatId) : null;
-    const entry = previous === null ? newEntry : { ...previous, outlineFingerprint: undefined };
+    const knownReferences = previous?.knownReferences && withoutKnownContent(previous.knownReferences);
+    const entry = previous === null ? newEntry : { ...previous, outlineFingerprint: undefined, knownReferences };
     if (entry === null) return;
     await areaStore.writeSessionEntry(run.chatId, entry).catch(() => undefined);
   }
@@ -471,7 +535,7 @@ export class ChatService {
    * and a stamp deviating from the files (the plan becomes read-only) are `PlanReadOnlyError` with nothing written
    * (TechSpec 2.12).
    */
-  private async writeChat(run: ChatRun, build: () => ChatEventLine[]): Promise<string | null> {
+  private async writeChat(run: ChatRun, build: (plan: LoadedPlan) => ChatEventLine[]): Promise<string | null> {
     const runtime = await this.deps.planRegistry.getLoaded(run.planId);
     const { plan } = runtime;
     const readOnly = () => new PlanReadOnlyError(run.planId, plan.title);
@@ -479,7 +543,7 @@ export class ChatService {
     const written = this.deps.writeQueue.write(run.planId, runtime.stamp, () => nodeRefOf(plan, run.nodeId), async (touch) => {
       if (runtime.state === "read_only") throw readOnly();
       if (!plan.nodes.some((node) => node.id === run.nodeId)) return null;
-      const lines = build();
+      const lines = build(plan);
       const chat = plan.chats.get(run.nodeId);
       if (chat === undefined) {
         const header = { t: "chat" as const, id: newId(), nodeId: run.nodeId, createdAt: isoNow(this.clock) };
@@ -513,11 +577,15 @@ export class ChatService {
 }
 
 /** A chat request before its start; `requestId`, context and session follow in step 7. */
-function newChatRun(start: Pick<ChatRun, "planId" | "nodeId" | "windowId" | "questionId" | "text" | "resendOf">): ChatRun {
+function newChatRun(start: Pick<ChatRun, "planId" | "nodeId" | "windowId" | "questionId" | "text" | "referenceIds" | "resendOf">): ChatRun {
   return {
     ...start,
     answerId: newId(),
     requestId: "",
+    resentVersions: undefined,
+    knownReferences: null,
+    toldReferences: [],
+    rebuildToldReferences: [],
     chatId: null,
     fingerprint: "",
     outlineFingerprint: "",
@@ -536,6 +604,11 @@ function newChatRun(start: Pick<ChatRun, "planId" | "nodeId" | "windowId" | "que
     writes: Promise.resolve(),
     stopped: null,
   };
+}
+
+/** What the session knows of the referenced nodes after the run (#534). */
+function knownReferencesOf(run: ChatRun, complete: boolean): KnownReferences {
+  return knownReferencesAfterRun({ known: run.knownReferences, told: run.toldReferences, complete, compacted: run.compacted });
 }
 
 /** Outcome and cause of a chat run by the table "Ende des Laufs (Chat)" (TechSpec 2.7). */

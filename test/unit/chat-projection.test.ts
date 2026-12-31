@@ -45,7 +45,7 @@ describe("projectChat", () => {
     expect(view).toEqual({
       chatId: CHAT,
       entries: [
-        { kind: "planner", id: Q1, text: "Welche Modelle?", at: at(1), status: "sent", cause: null, resendable: false },
+        { kind: "planner", id: Q1, text: "Welche Modelle?", at: at(1), status: "sent", cause: null, resendable: false, references: [] },
         {
           kind: "ai",
           id: A1,
@@ -60,6 +60,14 @@ describe("projectChat", () => {
         },
       ],
     });
+  });
+
+  it("a question carries the ids of its references; an old line has none", () => {
+    const references = [{ nodeId: NODE, resultVersionId: null }];
+    const { entries } = project(chat({ t: "planner_message", id: Q1, text: `[#1](node:${NODE})`, references, at: at(1) }, question(Q2, 2)));
+    const planner = entries.filter((entry) => entry.kind === "planner");
+    expect(planner[0]).toMatchObject({ id: Q1, references: [NODE] });
+    expect(planner[1]).toMatchObject({ id: Q2, references: [] });
   });
 
   it.each([
@@ -144,7 +152,7 @@ describe("projectChat", () => {
       chat(question(Q1, 1), { t: "planner_status", id: Q1, status: "not_sent", cause: "not_authenticated", at: at(2) }),
     );
     expect(notSent.entries).toEqual([
-      { kind: "planner", id: Q1, text: `question ${Q1}`, at: at(1), status: "not_sent", cause: "not_authenticated", resendable: true },
+      { kind: "planner", id: Q1, text: `question ${Q1}`, at: at(1), status: "not_sent", cause: "not_authenticated", resendable: true, references: [] },
     ]);
 
     const sentAgain = project(

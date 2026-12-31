@@ -208,7 +208,7 @@ test("AC-REQ-017-02, DER-42-01, DER-360-01, DER-360-02, F-KEY-01, UI-003.empty: 
   // Enter sends like "Send".
   await field.press("Enter");
   await expect(chatMessages(page).first()).toContainText("Zeile 1");
-  expect(sends).toEqual([JSON.stringify({ text: "Zeile 1\nZeile 2" })]);
+  expect(sends).toEqual([JSON.stringify({ text: "Zeile 1\nZeile 2", references: [] })]);
   await expect(chatMessages(page)).toHaveCount(2);
 });
 

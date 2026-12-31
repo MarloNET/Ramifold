@@ -8,7 +8,8 @@ import { TOOLTIP_DELAY_MS } from "./IconButton";
 
 // Markdown of objective, result and chat (REQ-048; TechSpec 4.3, 5; UI-003 "Markdown"): GFM via react-markdown and
 // remark-gfm. Never executable (REQ-060): HTML becomes visible text, addresses only http:, https:, mailto:, no
-// dangerouslySetInnerHTML. Nothing is fetched (REQ-061): an image is a link with the image symbol and a tooltip.
+// dangerouslySetInnerHTML; `node:` only for listed nodes of a caller that shows references (#534). Nothing is
+// fetched (REQ-061): an image is a link with the image symbol and a tooltip.
 // Tables and code blocks scroll horizontally in an area of their own. Rendering never throws to the screen: on an
 // error the raw text is shown (DER-34-02).
 
@@ -63,6 +64,23 @@ function remarkOpenDestinationAsText() {
 const MARK_ELEMENT = "block-mark";
 const MarkContext = createContext<ReactNode>(null);
 
+/** Addresses `node:<id>` of the listed nodes (#534) and what a link to one shows; `label` is the text of the link. */
+type NodeReferences = { nodeIds: readonly string[]; render: (nodeId: string, label: ReactNode) => ReactNode };
+const NODE_URL = "node:";
+const NodeReferencesContext = createContext<NodeReferences | undefined>(undefined);
+
+function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const references = useContext(NodeReferencesContext);
+  if (!href) return <>{children}</>;
+  // Only addresses of listed nodes pass `urlTransform`.
+  if (references !== undefined && href.startsWith(NODE_URL)) return <>{references.render(href.slice(NODE_URL.length), children)}</>;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
+
 /** Remark plugin: puts the mark before the top-level block that starts in `line`; without such a block there is none. */
 function remarkMarkBeforeLine({ line }: { line: number | undefined }) {
   return (tree: MdNode) => {
@@ -113,14 +131,7 @@ function ImageLink({ src, alt }: { src: string; alt: string }) {
 const components = {
   // Through a context, so that the element stays mounted and keeps the focus when the view renders again.
   [MARK_ELEMENT]: () => <>{useContext(MarkContext)}</>,
-  a: ({ href, children }) =>
-    href ? (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    ) : (
-      <>{children}</>
-    ),
+  a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ src, alt = "" }) =>
     typeof src === "string" && src !== "" ? <ImageLink src={src} alt={alt} /> : <>{alt === "" ? messages["MarkdownView.image"] : alt}</>,
   table: ({ children }) => (
@@ -155,24 +166,31 @@ export class RawTextFallback extends Component<{ text: string; children: ReactNo
 export function MarkdownView({
   text,
   markBeforeLine = null,
+  references,
 }: {
   text: string;
   /** The marker "New" (TechSpec 2.17) before the top-level block that starts in this line of `text` (1-based). */
   markBeforeLine?: { line: number; mark: ReactNode } | null;
+  /** Without it `node:` addresses stay blocked like every other unknown address. */
+  references?: NodeReferences;
 }) {
+  const urlTransform = (url: string, key: string) =>
+    key === "href" && references?.nodeIds.some((nodeId) => url === `${NODE_URL}${nodeId}`) ? url : safeUrl(url);
   return (
     <RawTextFallback text={text}>
       <div className="markdown">
         <MarkContext value={markBeforeLine?.mark}>
-          <Markdown
-            remarkPlugins={[remarkGfm, remarkHtmlAsText, remarkOpenDestinationAsText, [remarkMarkBeforeLine, { line: markBeforeLine?.line }]]}
-            rehypePlugins={[rehypeLabelTaskCheckboxes]}
-            remarkRehypeOptions={remarkRehypeOptions}
-            urlTransform={safeUrl}
-            components={components}
-          >
-            {text}
-          </Markdown>
+          <NodeReferencesContext value={references}>
+            <Markdown
+              remarkPlugins={[remarkGfm, remarkHtmlAsText, remarkOpenDestinationAsText, [remarkMarkBeforeLine, { line: markBeforeLine?.line }]]}
+              rehypePlugins={[rehypeLabelTaskCheckboxes]}
+              remarkRehypeOptions={remarkRehypeOptions}
+              urlTransform={urlTransform}
+              components={components}
+            >
+              {text}
+            </Markdown>
+          </NodeReferencesContext>
         </MarkContext>
       </div>
     </RawTextFallback>

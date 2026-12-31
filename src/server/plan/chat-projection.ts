@@ -36,6 +36,7 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
           status: "sent",
           cause: null,
           resendable: false,
+          references: (line.references ?? []).map((reference) => reference.nodeId),
         };
         questions.set(line.id, entry);
         order.push(entry);

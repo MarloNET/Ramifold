@@ -1,4 +1,4 @@
-import { SESSION_ID_PATTERN, type SessionEntry } from "../area/file-schemas";
+import { SESSION_ID_PATTERN, type KnownReferences, type SessionEntry } from "../area/file-schemas";
 import { selectHistoryMessages, type ChatEntry, type HistoryMessage } from "./history-messages";
 
 // Session planning (TechSpec 2.8, REQ-029, -035, -037, -041, ADR-003) and the rule for the session entry after a
@@ -105,6 +105,8 @@ export type ChatRunResult = {
   outlineSent: boolean;
   /** The agent has compacted the chat during the run, so the outline may be lost. */
   compacted: boolean;
+  /** What the session knows about the referenced nodes after this run (`knownReferencesAfterRun`). */
+  knownReferences: KnownReferences;
   historyThroughMessageId: string | null;
   now: Date;
 };
@@ -125,6 +127,7 @@ export function sessionEntryAfterChatRun(run: ChatRunResult): SessionEntry | nul
     sessionId: run.sessionId,
     contextFingerprint: run.contextFingerprint,
     outlineFingerprint: outlineKnown ? run.outlineFingerprint : undefined,
+    knownReferences: run.knownReferences,
     historyThroughMessageId: run.historyThroughMessageId,
     knownThroughMessageId: run.answerId,
     updatedAt: run.now.toISOString(),

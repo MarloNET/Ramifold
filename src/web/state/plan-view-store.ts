@@ -13,9 +13,11 @@ export type PlanViewState = {
   /** Selected node rejected by the server because it was deleted in another window (MSG-004). */
   goneNodeId: string | null;
   expandedIds: ReadonlySet<string>;
+  /** The node opened through a reference in the chat that still gets the focus (#534); null once it has it. */
+  revealedNodeId: string | null;
   /** Detail of the selected node; null while "Loading node…" (TechSpec 2.4). */
   node: NodeDetailDto | null;
-  /** MSG-003 of the last AI action on the selected node that was not sent; null without one or after a node change. */
+  /** MSG-003 or MSG-018 of the last AI action on the selected node that was not sent; null without one or after a node change. */
   aiRequestRejection: AiRequestRejectionNotice | null;
   /**
    * The selected node whose AI draft was discarded in another window before this window used it (`409 ai_draft_gone`,
@@ -39,8 +41,11 @@ export type NewSection = { versionId: string; firstLine: string };
 
 export type ResultDialog = { nodeId: string; mode: "read" | "edit" };
 
-/** What MSG-003 names: the variant of the rejected action and number and title of the node of the running request. */
-export type AiRequestRejection = { variant: "message" | "request"; nodeNumber: string | null; nodeTitle: string };
+/**
+ * What MSG-003 names: the variant of the rejected action and number and title of the node of the running request.
+ * `references`: MSG-018, a node the message refers to was moved or deleted (#534).
+ */
+export type AiRequestRejection = { variant: "message" | "request"; nodeNumber: string | null; nodeTitle: string } | { variant: "references" };
 
 /**
  * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send",
@@ -54,6 +59,7 @@ const noPlan = (): PlanViewState => ({
   selectedNodeId: null,
   goneNodeId: null,
   expandedIds: new Set(),
+  revealedNodeId: null,
   node: null,
   aiRequestRejection: null,
   draftGoneNodeId: null,
@@ -73,6 +79,10 @@ export function createPlanViewStore() {
     for (const listener of listeners) listener();
   };
   const showsNode = (planId: string, nodeId: string) => state.planId === planId && state.selectedNodeId === nodeId;
+  const select = (nodeId: string) => {
+    if (nodeId === state.selectedNodeId) return;
+    set({ selectedNodeId: nodeId, goneNodeId: null, revealedNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
+  };
   /** Numbers of the node requests of this window: the last one started, and the one whose answer is shown (#435, #493). */
   const nodeLoads = { started: 0, shown: 0 };
   return {
@@ -99,9 +109,20 @@ export function createPlanViewStore() {
       set({ view, selectedNodeId: root?.id ?? null, goneNodeId: null, expandedIds, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
     },
     /** Selecting a node opens it: the node area shows "Loading node…" until its detail is set. */
-    select(nodeId: string) {
-      if (nodeId === state.selectedNodeId) return;
-      set({ selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
+    select,
+    /**
+     * A link to a node in the chat (#534): like `select`, and its ancestors are expanded so that its row is visible and
+     * can take the focus, because the link goes with the old chat.
+     */
+    reveal(nodeId: string) {
+      if (state.view === null) return;
+      set({ expandedIds: withAncestors(state.expandedIds, state.view.nodes, nodeId) });
+      select(nodeId);
+      set({ revealedNodeId: nodeId });
+    },
+    /** The focus after `reveal` is set. */
+    revealFocused() {
+      set({ revealedNodeId: null });
     },
     /** A 404 for the selected node keeps its stale detail while MSG-004 is shown. */
     nodeGone(planId: string, nodeId: string) {

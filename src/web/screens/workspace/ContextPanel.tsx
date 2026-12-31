@@ -9,9 +9,10 @@ import { messages } from "../../text/messages";
 // UI-008 show context (docs/ux/screens/UI-008-context/screen.md, TechSpec 2.8): side panel as a modal dialog with the
 // title "Context for <Nr> <Titel>", the hint, and the context text in a read-only, keyboard-focusable, scrollable area
 // (monospace, `tabindex="0"`, named by the title). Above it the outline of the whole plan in an area of the same kind,
-// with whether it goes with the next request (#527). Every opening loads GET …/context anew (the text is built on every
-// call): "Loading context…" while it runs (UI-008.loading), the text (UI-008.default), or on any failure the error text
-// with the symbol `error` in the colour `error` in the area, no banner (UI-008.error, AL-07). "Close", "x" and ESC
+// with whether it goes with the next request (#527); between them the referenced nodes, only if they go with it (#534).
+// Every opening loads GET …/context anew (the text is built on every call): "Loading
+// context…" while it runs (UI-008.loading), the text (UI-008.default), or on any failure the error text with the symbol
+// `error` in the colour `error` in the area, no banner (UI-008.error, AL-07). "Close", "x" and ESC
 // close; the focus returns to "Show context" (ModalDialog). No copy button.
 
 type ContextState = { kind: "loading" } | { kind: "default"; preview: ContextPreviewDto } | { kind: "error" };
@@ -62,6 +63,15 @@ export function ContextPanel(props: {
           <pre className="context-panel__outline" tabIndex={0} role="region" aria-label={messages["UI-008.outline"]}>
             {state.preview.outline.text}
           </pre>
+          {state.preview.references !== null && (
+            <>
+              <h3 className="context-panel__heading">{messages["UI-008.references"]}</h3>
+              <p className="context-panel__hint">{messages["UI-008.outlineSent"]}</p>
+              <pre className="context-panel__outline" tabIndex={0} role="region" aria-label={messages["UI-008.references"]}>
+                {state.preview.references}
+              </pre>
+            </>
+          )}
           <h3 className="context-panel__heading">{messages["UI-008.context"]}</h3>
         </>
       )}

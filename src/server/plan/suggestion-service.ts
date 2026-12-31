@@ -9,13 +9,16 @@ import type { CauseCode } from "../../shared/codes";
 import { titleRule } from "../../shared/validation-rules";
 import type { AgentRunResult, AgentSession } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
+import type { KnownReferences } from "../area/file-schemas";
 import { WriteQueue } from "../area/write-queue";
 import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline } from "../context/context-builder";
 import { suggestSubItemsTask } from "../context/context-rules";
 import { renderHistory } from "../context/history-renderer";
+import { buildReferences, messageWithReferences } from "../context/node-references";
 import { outlineNeeded, planSession, type SessionPlanInput } from "../context/session-planner";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat } from "./chat-projection";
+import { chatReferences } from "./chat-references";
 import { contextNodes } from "./chat-service";
 import { NodeNotFoundError, PlanReadOnlyError, SaveFailedError, SuggestionNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
@@ -136,7 +139,8 @@ export class SuggestionService {
   /**
    * Step 7 (TechSpec 2.8): base text and fingerprint from the saved plan, the whole chat and its session entry. A fork
    * gets the context file of the next chat message; the one new run after `session_unknown` and a one-off session get
-   * all messages of the chat. The plan outline goes before the task like for a chat message (#527).
+   * all messages of the chat. The plan outline goes before the task like for a chat message (#527), and between them
+   * the nodes the chat refers to (#534).
    */
   private async prepare(run: SuggestRun): Promise<AiRequestRun> {
     const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
@@ -154,13 +158,16 @@ export class SuggestionService {
       agent: this.deps.agent,
     };
     const session = planSession(input);
-    const context = contextWithHistory(baseText, renderHistory(session.history));
+    const context = contextWithHistory(baseText, renderHistory(session.history, nodes));
     const task = suggestSubItemsTask(node.number === null ? node.title : `${node.number} ${node.title}`);
-    const withOutline = messageWithOutline(outline, task);
-    const message = outlineNeeded(session, input.sessionEntry, contextFingerprint(outline)) ? withOutline : task;
+    const references = chatReferences(plan, run.nodeId);
+    const withReferences = (known: KnownReferences | null) =>
+      messageWithReferences(buildReferences({ references, nodes, nodeId: run.nodeId, known }).text, task);
+    const ofSession = withReferences(session.mode === "fork" ? (input.sessionEntry?.knownReferences ?? {}) : null);
+    const message = outlineNeeded(session, input.sessionEntry, contextFingerprint(outline)) ? messageWithOutline(outline, ofSession) : ofSession;
     if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
     const wholeChat = planSession({ ...input, sessionUnknown: true });
-    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history)), message: withOutline };
+    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history, nodes)), message: messageWithOutline(outline, withReferences(null)) };
     const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
     return { context, message, session: agentSession, fallback };
   }

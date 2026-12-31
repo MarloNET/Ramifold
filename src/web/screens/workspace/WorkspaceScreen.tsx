@@ -53,7 +53,8 @@ import { WorkspaceLayout } from "./WorkspaceLayout";
 // GET /api/plans/:planId: "Loading plan…" in the tree, chat column empty; then the root is selected and all nodes are
 // expanded. `409 plan_unreadable` leads to UI-011 over UI-001 (v0.15, N-10).
 // Selecting a node opens it (TechSpec 2.4): "Loading node…" in the chat column until
-// GET /api/plans/:planId/nodes/:nodeId, then node header, chat and result.
+// GET /api/plans/:planId/nodes/:nodeId, then node header, chat and result. A reference in the chat (#534) opens it the same
+// way and moves the focus to its tree row, below 1024 px with the plan closed to "Result".
 // Banner strip (TechSpec 2.19 "Aufbau", K-01) over all three columns: the messages about the whole node or plan
 // (MSG-001, MSG-004, MSG-005, MSG-011 from ResultSection through `bannerStrip`, MSG-017) and those of actions without an area of
 // their own (export: MSG-010, MSG-002; MSG-002 of "Move up"/"Move down"). Messages of single actions stand at their
@@ -177,6 +178,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const draftGoneNodeId = usePlanViewState((s) => s.draftGoneNodeId);
   const resultDialog = usePlanViewState((s) => s.resultDialog);
   const expandedIds = usePlanViewState((s) => s.expandedIds);
+  const revealedNodeId = usePlanViewState((s) => s.revealedNodeId);
   const node = usePlanViewState((s) => s.node);
   useSyncExternalStore(inputStore.subscribe, inputStore.getVersion, inputStore.getVersion);
   const agentStatus = useWindowState((s) => s.connected?.agent.status ?? null);
@@ -223,6 +225,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const nodeGone = (nodeId: string) => {
     planViewStore.nodeGone(planId, nodeId);
     windowStore.setSaveFailure(null);
+    reloadTree();
+  };
+  const reloadTree = () => {
     void api.get(`/api/plans/${planId}`, planViewSchema).then(
       (fresh) => planViewStore.treeReloaded(planId, fresh),
       () => undefined,
@@ -288,6 +293,22 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
     windowStore.setSaveFailure(null);
     setMoveFailure(null);
   }, [selectedNodeId]);
+
+  // A reference in the chat opened the node (#534): its tree row takes the focus, which also scrolls it into view.
+  useEffect(() => {
+    if (revealedNodeId === null) return;
+    const row = document.querySelector<HTMLElement>(`.plan-tree [role="row"][data-key="${revealedNodeId}"]`);
+    row?.focus();
+    if (row === null || document.activeElement !== row) {
+      // The plan is closed below 1024 px: "Result" of the opened node, once it is loaded and unless the focus is elsewhere.
+      if (node === null) return;
+      const focused = document.activeElement;
+      if (focused === null || focused === document.body || focused.matches(".node-reference")) {
+        document.querySelector<HTMLElement>(".node-header__result")?.focus();
+      }
+    }
+    planViewStore.revealFocused();
+  }, [revealedNodeId, node]);
 
   // Without open suggestions UI-005 is closed for good; later ones do not open it by themselves.
   useEffect(() => {
@@ -580,6 +601,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           nodeTitle={node.node.title}
           onOwnRequestSubmitting={onOwnRequestSubmitting}
           onSent={() => reloadNode(node.node.id)}
+          onReferenceOutdated={() => {
+            reloadTree();
+            reloadNode(node.node.id);
+          }}
           onSuggested={() => reloadNode(node.node.id)}
           suggestionCount={suggestionCount}
           suggestionsOpen={suggestionsShown}

@@ -181,6 +181,8 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     status: z.enum(["sent", "not_sent"]),
     cause: z.enum(CAUSE_CODES).nullable(),
     resendable: z.boolean(),
+    /** Ids of the nodes whose markers in `text` are references (#534). */
+    references: z.array(ulidSchema),
   }),
   z.object({
     kind: z.literal("ai"),
@@ -202,8 +204,11 @@ export type ChatViewDto = z.infer<typeof chatViewSchema>;
 
 // F-07 (send a chat message and send it again, TechSpec 2.7)
 
-/** POST /api/plans/:planId/nodes/:nodeId/chat/messages: the text is checked with `nonEmptyTextRule` and saved unchanged. */
-export const sendChatMessageRequestSchema = z.object({ text: z.string() });
+/**
+ * POST /api/plans/:planId/nodes/:nodeId/chat/messages: the text is checked with `nonEmptyTextRule` and saved unchanged;
+ * `references` are the ids of the nodes whose markers in the text are references (#534).
+ */
+export const sendChatMessageRequestSchema = z.object({ text: z.string(), references: z.array(ulidSchema).default([]) });
 export type SendChatMessageRequestDto = z.infer<typeof sendChatMessageRequestSchema>;
 
 /** `202` of POST …/chat/messages: the started AI request and the id of the saved question. */
@@ -257,13 +262,15 @@ export type DiscardSuggestionsResponseDto = z.infer<typeof discardSuggestionsRes
 
 /**
  * GET /api/plans/:planId/nodes/:nodeId/context: the context file of the next chat message of the node (REQ-036), and the
- * outline of the whole plan with whether it goes with that message (#527).
+ * outline of the whole plan with whether it goes with that message (#527). `references`: the referenced nodes that go with
+ * it because of earlier messages, null if none do (#534).
  */
 export const contextPreviewSchema = z.object({
   text: z.string(),
   sessionMode: z.enum(["resume", "new"]),
   includesHistory: z.boolean(),
   outline: z.object({ text: z.string(), sent: z.boolean() }),
+  references: z.string().nullable(),
 });
 export type ContextPreviewDto = z.infer<typeof contextPreviewSchema>;
 

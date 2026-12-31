@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { MarkdownView, RawTextFallback, safeUrl } from "../../src/web/components/MarkdownView";
@@ -52,6 +53,18 @@ describe("MarkdownView", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("&lt;img src=x onerror=&quot;alert(2)&quot;&gt;");
     expect(html).toContain("&lt;div onclick=&quot;alert(3)&quot;&gt;block&lt;/div&gt;");
+  });
+
+  it("a node: address renders through references only for listed ids; without references it stays blocked (#534)", () => {
+    const listed = "01JDQ7Z8M3A6Y2W4X5V7T9R5A1";
+    const text = `[#1](node:${listed}) [#2](node:01JDQ7Z8M3A6Y2W4X5V7T9R5B1) [x](https://example.org) ![y](node:${listed})`;
+    const references = { nodeIds: [listed], render: (nodeId: string, label: ReactNode) => <b id={nodeId}>{label}</b> };
+    expect(renderToStaticMarkup(<MarkdownView text={text} references={references} />)).toBe(
+      `<div class="markdown"><p><b id="${listed}">#1</b> #2 <a href="https://example.org" target="_blank" rel="noopener noreferrer">x</a> y</p></div>`,
+    );
+    expect(render(text)).toBe(
+      '<div class="markdown"><p>#1 #2 <a href="https://example.org" target="_blank" rel="noopener noreferrer">x</a> y</p></div>',
+    );
   });
 
   it.each(["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,<script>alert(1)</script>", "vbscript:x", "file:///etc/passwd", "/api/plans", "#top"])(
