@@ -250,7 +250,7 @@ it("names nodes readably", ...)
 
 **Regeln für `chatReferences`:** Es zählen Fragen mit Status `sent` und die Frage `current`. Die Version kommt aus `current.versions`, sonst aus dem letzten `ai_start.references` zu dieser Frage, sonst aus der Frage. Je Knoten gilt der letzte Verweis. Hat `ai_start.references` für einen Knoten der Frage keinen Eintrag, gilt für diese Frage „missing“. `writtenNumbers` stammt aus den Markierungen der gesendeten Fragen vor `current`.
 
-- [ ] **Step 1: Fehlschlagende Unit-Tests**
+- [x] **Step 1: Fehlschlagende Unit-Tests**
 
 ```ts
 // chat-references.test.ts
@@ -268,7 +268,7 @@ it("ignores listed ids without a marker, and markers that are not listed", ...)
 it("stores what the session knows after a complete, an aborted and a compacted run", ...)
 ```
 
-- [ ] **Step 2: Fehlschlagende Integrationstests** in `node-references.test.ts`; Aufbau wie `plan-outline.test.ts` (Plan, `call`, `records`, `aiRequest`, `scenario`). Knoten 1 hat das Konzept `V1-MARKER`, 1.1 einen festgelegten Plan `CHILD-MARKER`; gesendet wird aus 2.1.
+- [x] **Step 2: Fehlschlagende Integrationstests** in `node-references.test.ts`; Aufbau wie `plan-outline.test.ts` (Plan, `call`, `records`, `aiRequest`, `scenario`). Knoten 1 hat das Konzept `V1-MARKER`, 1.1 einen festgelegten Plan `CHILD-MARKER`; gesendet wird aus 2.1.
 
 | Test | Erwartung |
 |---|---|
@@ -291,19 +291,19 @@ it("stores what the session knows after a complete, an aborted and a compacted r
 | Knoten gelöscht oder verschoben vor dem Senden | 409, Chatdatei unverändert, kein neuer Lauf |
 | `GET …/context` nach einem Verweis | `references: null`; nach neuem eigenem Konzept der Block, gleich dem dann gesendeten |
 
-- [ ] **Step 3: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/chat-references.test.ts test/unit/chat-service.test.ts` und `npx vitest run --project integration test/integration/node-references.test.ts` → FAIL
-- [ ] **Step 4: Senden umsetzen** in `chat-service.ts`
+- [x] **Step 3: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/chat-references.test.ts test/unit/chat-service.test.ts` und `npx vitest run --project integration test/integration/node-references.test.ts` → FAIL
+- [x] **Step 4: Senden umsetzen** in `chat-service.ts`
   - `appendQuestion`: Prüfung und Versionen in der `build`-Funktion von `writeChat`, also im Schreibauftrag und vor jedem Schreiben. Maßstab ist `buildTree(plan)`; bei Abweichung `ReferenceOutdatedError`. `references` nur schreiben, wenn es Verweise gibt.
   - `prepare` bei „Send again“: aktuelle Versionen der noch vorhandenen Knoten lesen, als `current.versions` verwenden und in `answerTextLines` an `ai_start` schreiben. Bei neuen Fragen bleibt `ai_start` ohne Feld.
-- [ ] **Step 5: Mitschicken umsetzen**
+- [x] **Step 5: Mitschicken umsetzen**
   - `nextContext` liefert zusätzlich `references: { text, told }`, für `rebuild` eigens mit `known: null`. `known` ist bei `resume` `sessionEntry.knownReferences ?? {}`, sonst `null`.
   - Planertexte laufen für die gesendete Nachricht und für `renderHistory` durch `withReadableReferences`.
   - Nachricht: `messageWithOutline(outline, messageWithReferences(references, text))`, ohne fällige Gliederung nur der innere Teil.
   - `rebuildSession` übernimmt `told` und `known: null` des Ersatzlaufs.
   - `saveSessionEntry` speichert `knownReferencesAfterRun(...)`. Der vorhandene Sonderfall „verdichtet, aber kein eigener Eintrag“ entfernt auch alle Fingerabdrücke.
   - `previewContext`: Läuft eine Anfrage des Knotens und ist ihr `fingerprint` gleich dem nächsten, wird mit dem Stand nach ihrem vollständigen Ende gerechnet, sonst mit einer neuen Sitzung.
-- [ ] **Step 6:** Befehle aus Step 3 → PASS; `npm run test:unit`, `npx vitest run --project integration`, `npm run typecheck`, `npm run lint` → ohne Fehler
-- [ ] **Step 7: Commit.** `Send the result of a referenced node with a chat message (#534)`
+- [x] **Step 6:** Befehle aus Step 3 → PASS; `npm run test:unit`, `npx vitest run --project integration`, `npm run typecheck`, `npm run lint` → ohne Fehler
+- [x] **Step 7: Commit.** `Send the result of a referenced node with a chat message (#534)`
 
 ---
 

@@ -97,13 +97,13 @@ export class SummaryService {
       agent: this.deps.agent,
     };
     const session = planSession(input);
-    const context = contextWithHistory(baseText, renderHistory(session.history));
+    const context = contextWithHistory(baseText, renderHistory(session.history, nodes));
     const task = summarizeTask(node.number === null ? node.title : `${node.number} ${node.title}`);
     const withOutline = messageWithOutline(outline, task);
     const message = outlineNeeded(session, input.sessionEntry, contextFingerprint(outline)) ? withOutline : task;
     if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
     const wholeChat = planSession({ ...input, sessionUnknown: true });
-    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history)), message: withOutline };
+    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history, nodes)), message: withOutline };
     const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
     return { context, message, session: agentSession, fallback };
   }

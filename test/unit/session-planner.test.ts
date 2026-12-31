@@ -217,6 +217,7 @@ describe("outlineNeeded (#527)", () => {
 
 describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
   const NOW = new Date("2026-11-25T08:00:00.000Z");
+  const KNOWN = { "01JDQ7Z8M3A6Y2W4X5V7T9R1PS": { number: "1" } };
   const run = (
     outcome: ChatRunOutcome,
     sessionId: string | null,
@@ -232,6 +233,7 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
       contextFingerprint: FP,
       outlineFingerprint: OUT,
       ...outline,
+      knownReferences: KNOWN,
       historyThroughMessageId: "A1",
       now: NOW,
     });
@@ -240,6 +242,7 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
     sessionId,
     contextFingerprint: FP,
     outlineFingerprint: OUT,
+    knownReferences: KNOWN,
     historyThroughMessageId: "A1",
     knownThroughMessageId: "A9",
     updatedAt: NOW.toISOString(),

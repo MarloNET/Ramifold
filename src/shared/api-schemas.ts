@@ -262,13 +262,15 @@ export type DiscardSuggestionsResponseDto = z.infer<typeof discardSuggestionsRes
 
 /**
  * GET /api/plans/:planId/nodes/:nodeId/context: the context file of the next chat message of the node (REQ-036), and the
- * outline of the whole plan with whether it goes with that message (#527).
+ * outline of the whole plan with whether it goes with that message (#527). `references`: the referenced nodes that go with
+ * it because of earlier messages, null if none do (#534).
  */
 export const contextPreviewSchema = z.object({
   text: z.string(),
   sessionMode: z.enum(["resume", "new"]),
   includesHistory: z.boolean(),
   outline: z.object({ text: z.string(), sent: z.boolean() }),
+  references: z.string().nullable(),
 });
 export type ContextPreviewDto = z.infer<typeof contextPreviewSchema>;
 

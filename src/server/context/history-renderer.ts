@@ -1,15 +1,19 @@
+import type { ContextNode } from "./context-builder";
 import type { HistoryMessage } from "./history-messages";
+import { withReadableReferences } from "./node-references";
 
 /**
  * Element `<previous-conversation>` of the context text (TechSpec 2.8). AI answers carry their status; attribute
- * values are escaped, contents stay unchanged. Without messages the element is left out (empty string).
+ * values are escaped, contents stay unchanged except references of the planner, which name the nodes of today (#534).
+ * Without messages the element is left out (empty string).
  */
-export function renderHistory(messages: readonly HistoryMessage[]): string {
+export function renderHistory(messages: readonly HistoryMessage[], nodes: readonly ContextNode[]): string {
   if (messages.length === 0) return "";
   const lines = messages.map((message) => {
     const at = message.at === null ? "" : ` at="${escapeAttribute(message.at)}"`;
     const status = message.from === "ai" ? ` status="${escapeAttribute(message.status)}"` : "";
-    return `<message from="${message.from}"${at}${status}>${message.text}</message>`;
+    const text = message.from === "planner" ? withReadableReferences(message.text, message.references ?? [], nodes) : message.text;
+    return `<message from="${message.from}"${at}${status}>${text}</message>`;
   });
   return ["<previous-conversation>", ...lines, "</previous-conversation>"].join("\n");
 }

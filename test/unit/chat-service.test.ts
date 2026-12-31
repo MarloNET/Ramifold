@@ -6,8 +6,10 @@ import { WriteQueue } from "../../src/server/area/write-queue";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
 import { CHAT_TEXT_WRITE_INTERVAL_MS, ChatService } from "../../src/server/plan/chat-service";
+import { referenceMarker } from "../../src/shared/node-references";
 import type { AiChunkEvent, AiRequestFinishedEvent } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
+import { referencesOf } from "../helpers/node-references";
 import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 
 // ChatService with test doubles (TechSpec 2.7, 2.8, FIND-039): sending appends the question before the run, plans
@@ -85,7 +87,8 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
     errorReporter,
     clock: { now: () => NOW },
   });
-  const send = (text = "Welche Embedding-Modelle kommen in Frage?") => service.sendMessage(PLAN_ID, NODE, WINDOW, { text, references: [] });
+  const send = (text = "Welche Embedding-Modelle kommen in Frage?", references: string[] = []) =>
+    service.sendMessage(PLAN_ID, NODE, WINDOW, { text, references });
   /** Lets the run report a session id and text parts, ends it and waits for the end of the request. */
   const finishRun = async (result: AgentRunResult, parts: string[] = [], sessionId: string | null = null) => {
     const spec = specs.at(-1)!;
@@ -302,6 +305,7 @@ describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)'
               sessionId,
               contextFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
               outlineFingerprint: row.outcome === "complete" ? expect.stringMatching(/^[0-9a-f]{64}$/) : undefined,
+              knownReferences: {},
               historyThroughMessageId: null,
               knownThroughMessageId: answerId,
               updatedAt: NOW.toISOString(),
@@ -717,6 +721,97 @@ describe("ChatService: plan outline (#527)", () => {
     await t.send("F2");
     expect(t.specs[0]!.session).toEqual({ mode: "resume", sessionId: SESSION });
     expect(outlineOf(t.specs[0]!.message)).not.toBeNull();
+  });
+});
+
+describe("ChatService: references to other nodes (#534)", () => {
+  const OTHER = "01JDQ7Z8M3A6Y2W4X5V7T9R8A2";
+  const V1 = "01JDQ7Z8M3A6Y2W4X5V7T9R8VA";
+  const MARKER = referenceMarker("2", OTHER);
+  const complete: AgentRunResult = { outcome: "complete", sessionId: null, resultText: "" };
+
+  /** A plan with the sibling "2 Betrieb" and its concept. */
+  function setupWithReference() {
+    const t = setup();
+    t.plan.nodes.push({ ...node(OTHER, ROOT, "Betrieb"), position: "a1" });
+    t.plan.results.set(OTHER, [{ id: V1, nodeId: OTHER, status: "concept", content: "Konzept", createdAt: NOW.toISOString() }]);
+    return t;
+  }
+
+  it("stores the referenced node with its current version in the question", async () => {
+    const t = setupWithReference();
+    await t.send(`Passt ${MARKER}?`, [OTHER]);
+    expect(t.chatLines()[0]).toMatchObject({ t: "planner_message", text: `Passt ${MARKER}?`, references: [{ nodeId: OTHER, resultVersionId: V1 }] });
+    expect(referencesOf(t.specs[0]!.message)).toContain("<result>Konzept</result>");
+    await t.finishRun(complete, ["A"], SESSION);
+    // Only "Send again" stores versions with the answer.
+    expect(t.chatLines().find((line) => line.t === "ai_start")).not.toHaveProperty("references");
+  });
+
+  it.each(["deleted", "moved"])("a referenced node was %s: 409 reference_outdated, nothing saved, no run", async (change) => {
+    const t = setupWithReference();
+    if (change === "deleted") t.plan.nodes = t.plan.nodes.filter((other) => other.id !== OTHER);
+    else t.plan.nodes = t.plan.nodes.map((other) => (other.id === OTHER ? { ...other, position: "Zz" } : other));
+    await expect(t.send(`Passt ${MARKER}?`, [OTHER])).rejects.toMatchObject({ code: "reference_outdated" });
+    expect(t.files.size).toBe(0);
+    expect(t.specs).toEqual([]);
+    expect(t.reports).toEqual([]);
+    expect(t.service.runningChat(PLAN_ID, NODE)).toBeNull();
+    await t.send("F2");
+    expect(t.specs).toHaveLength(1);
+  });
+
+  it("ignores listed ids without a marker, and markers that are not listed", async () => {
+    const t = setupWithReference();
+    const text = `Passt ${MARKER}?`;
+    await t.send(text, [ROOT]);
+    expect(t.chatLines()[0]).toEqual({ t: "planner_message", id: expect.any(String), text, at: NOW.toISOString() });
+    expect(withoutOutline(t.specs[0]!.message)).toBe(text);
+  });
+
+  it("stores what the session knows after a complete, an aborted and a compacted run", async () => {
+    const t = setupWithReference();
+    const known = () => t.sessions.at(-1)!.entry.knownReferences;
+    await t.send(MARKER, [OTHER]);
+    await t.finishRun(complete, ["A"], SESSION);
+    expect(known()).toEqual({ [OTHER]: { number: "2", fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) } });
+
+    t.plan.results.set(OTHER, [{ id: V1, nodeId: OTHER, status: "concept", content: "Neu", createdAt: NOW.toISOString() }]);
+    await t.send(MARKER, [OTHER]);
+    await t.finishRun({ outcome: "aborted", cause: "aborted_by_planner", sessionId: null }, ["A"], SESSION);
+    expect(known()).toEqual({ [OTHER]: { number: "2" } });
+
+    await t.send("F3");
+    await t.finishRun(complete, ["A"], SESSION);
+    expect(known()![OTHER]!.fingerprint).toBeDefined();
+    await t.send("F4");
+    t.specs.at(-1)!.onCompacted?.();
+    await t.finishRun(complete, ["A"], SESSION);
+    expect(known()).toEqual({ [OTHER]: { number: "2" } });
+  });
+
+  it("compacted, then not sent: the content is unknown, the number stays", async () => {
+    const t = setupWithReference();
+    await t.send(MARKER, [OTHER]);
+    await t.finishRun(complete, ["A"], SESSION);
+    await t.send("F2");
+    t.specs.at(-1)!.onCompacted?.();
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent" });
+    expect(t.sessions.at(-1)!.entry.knownReferences).toEqual({ [OTHER]: { number: "2" } });
+  });
+
+  it("the preview while a request runs: the references as after its complete end", async () => {
+    const t = setupWithReference();
+    const preview = async () => (await t.service.previewContext(PLAN_ID, NODE)).references;
+    expect(await preview()).toBeNull();
+    await t.send(MARKER, [OTHER]);
+    expect(await preview()).toBeNull();
+    // Another context: the next message starts a new session, which gets the state of the reference.
+    t.plan.nodes = t.plan.nodes.map((other) => (other.id === NODE ? { ...other, objective: "Neu" } : other));
+    expect(await preview()).toContain("<result>Konzept</result>");
+    await t.finishRun(complete, ["A"], SESSION);
+    expect(await preview()).toBe(referencesOf(t.specs[0]!.message));
   });
 });
 
