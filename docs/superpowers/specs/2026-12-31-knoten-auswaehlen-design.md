@@ -57,17 +57,18 @@ Es gelten die Regeln aus #534, 3.1, unverändert: Davor kein Wortzeichen und kei
 
 ### 3.2 Dropdown
 
-- Es öffnet sich beim Tippen von `#`, nicht beim Bewegen des Cursors, Einfügen oder Rückgängigmachen. Es steht am `#`, über der Zeile, und bleibt im Fenster.
+- Es öffnet sich beim Tippen von `#` und wieder, wenn der Planer hinter einem nicht abgelehnten `#` weitertippt oder löscht, z. B. von `#1.` zurück zu `#1`. **[Festlegung]** Cursor bewegen, Klicken, Einfügen und Rückgängigmachen öffnen es nicht. Es steht am `#`, über der Zeile, und bleibt im Fenster.
 - Es zeigt Statussymbol, Nummer und Titel aller Knoten mit Nummer, auch des eigenen. Der Wurzelknoten hat keine Nummer und fehlt. Lange Listen scrollen.
 - **Filter:** Die Nummer beginnt mit der Eingabe, oder der Titel enthält sie. Groß- und Kleinschreibung zählt nicht.
 - **Reihenfolge:** erst Treffer nach Nummer, dann Treffer nach Titel, jeweils wie im Baum. Sonst stünde bei `#3` ein Knoten „1 Phase 3“ oben. **[Owner]** Der erste Eintrag ist vorausgewählt.
+- **Ausnahme:** Ist die Eingabe nur eine Nummer und passt sie nur zu Titeln, ist nichts vorausgewählt. Beispiel: `#12` meint ein GitHub-Issue, Knoten 12 gibt es nicht, aber Knoten 3 heißt „Phase 12“. Enter sendet dann `#12` als Text, mit Pfeil runter oder Klick bleibt der Titel wählbar. **[Festlegung]**
 - **Kein Treffer:** Das Dropdown zeigt „No matching node“. **[Owner]**
 
 | Taste bei offenem Dropdown | Wirkung |
 |---|---|
 | Pfeil hoch/runter | Auswahl bewegen, am Ende von vorn |
 | Enter, Klick auf einen Eintrag | übernehmen, sendet nicht |
-| Enter ohne Treffer | sendet normal **[Owner]** |
+| Enter ohne Treffer oder ohne ausgewählten Eintrag | sendet normal, ohne Treffer **[Owner]** |
 | Escape | abbrechen (3.4); schließt sonst nichts |
 | Shift+Enter | Zeilenumbruch, Dropdown zu |
 | Tab | Dropdown zu, Fokus geht weiter |
@@ -105,7 +106,8 @@ Beim Senden wandelt das Feld auch alle übrigen passenden Nummern um, z. B. wenn
 ### 3.6 Kopieren und Einfügen
 
 - Innerhalb des Chatfelds bleiben Links beim Kopieren und Ausschneiden Links, auch in den Chat eines anderen Knotens. **[Owner]**
-- Gibt es den Knoten im aktuellen Plan nicht, z. B. nach dem Einfügen in ein anderes Vorhaben, wird der Link zu Text. **[Festlegung]**
+- Gibt es den Knoten im aktuellen Plan nicht, z. B. nach dem Einfügen in ein anderes Vorhaben, wird der Link zu Text. Dieser gilt wie nach Escape abgelehnt, sonst würde `#1` dort auf einen fremden Knoten zeigen. **[Festlegung]**
+- Mit Escape abgelehnte Stellen bleiben beim Kopieren innerhalb des Chatfelds abgelehnt. **[Festlegung]**
 - In andere Programme geht lesbarer Text: `#1 Datenquellen`. **[Owner]**
 - Fremder Inhalt kommt als reiner Text herein, Umbrüche und Leerzeichen bleiben. **[Owner]**
 
@@ -117,7 +119,7 @@ Anfrage und Server bleiben wie in #534: Text mit `[#1](node:<ID>)` und die Liste
 
 - Eine mit Escape abgelehnte Stelle geht als `#1` ohne Verweis mit.
 - Steht vor einem Link `!` oder `\`, wird dazwischen ein Leerzeichen gesendet. Markdown würde den Link sonst als Bild oder Text lesen. **[Festlegung]**
-- Steht ein Link beim Senden in Code, z. B. weil der Planer nachträglich Backticks setzt, geht er als Text `#1` ohne Verweis mit. **[Festlegung]**
+- Steht ein Link beim Senden in Code, in einem getippten Markdown-Link oder in HTML, z. B. weil der Planer nachträglich Backticks setzt, geht er als Text `#1` ohne Verweis mit. **[Festlegung]**
 - Nach `202` leert sich das Feld nur, wenn sich der Entwurf seit dem Senden nicht geändert hat, wie heute.
 
 ### 4.2 Gelöschter Knoten im Entwurf [Owner]
@@ -177,7 +179,7 @@ U = Unit, E = E2E im Browser, H = von Hand
 | Akzeptanzkriterium aus #536 | Nachweis |
 |---|---|
 | `#` öffnet das Dropdown mit Symbol, Nummer, Titel | E |
-| Filtern nach Nummer oder Titel | U: Filter und Reihenfolge, auch `3` bei „1 Phase 3“; E |
+| Filtern nach Nummer oder Titel | U: Filter und Reihenfolge, auch `3` bei „1 Phase 3“; E: `#12` und Enter bei „3 Phase 12“ sendet Text |
 | Auswahl steht als Link im Text | E: Maus und Tastatur |
 | Gleiche Farbe wie im Baum | E: berechnete Farbe in Baum, Dropdown und Link, je Status |
 | Nummer und Leerzeichen wird zum Link | E |
@@ -192,7 +194,7 @@ U = Unit, E = E2E im Browser, H = von Hand
 
 **Dazu**
 - U: Dokument in Anfragetext und zurück aus JSON; wörtlich getipptes `[#1](node:…)`; `!` und `\` vor einem Link; Link in Code; leeres Feld ergibt `""`
-- E: Rückgängig und Wiederholen, danach senden; Kopieren, Ausschneiden, Einfügen, fremdes HTML; `# Überschrift` und Enter; simulierte japanische Eingabe; Text, der während des Sendens getippt wird; Knotenwechsel, bevor `202` kommt; keine CSP-Meldung in der Konsole
+- E: Rückgängig und Wiederholen, danach senden; Kopieren, Ausschneiden, Einfügen, auch mit abgelehnten Stellen, gelöschten Knoten und in ein anderes Vorhaben; fremdes HTML; `# Überschrift` und Enter; simulierte japanische Eingabe; Text, der während des Sendens getippt wird; Knotenwechsel, bevor `202` kommt; keine CSP-Meldung in der Konsole
 - H: Mozc
 
 ## 9. Risiken
