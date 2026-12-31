@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Entwurf, wartet auf Freigabe
+**Status:** freigegeben am 31.12.2026, Umsetzung in einer Sitzung (superpowers:executing-plans)
 
 **Goal:** Vorschläge, die einem vorhandenen Knoten ähneln, sind mit dessen Nummer und Titel markiert und beim Öffnen nicht ausgewählt.
 
