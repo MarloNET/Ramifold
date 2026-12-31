@@ -18,6 +18,7 @@ const ID = {
   n3: "01JDQ7Z8M3A6Y2W4X5V7T9RN30",
   n4: "01JDQ7Z8M3A6Y2W4X5V7T9RN40",
 };
+const OTHER_PLAN = { id: "01JDQ7Z8M3A6Y2W4X5V7T9RNP2", root: "01JDQ7Z8M3A6Y2W4X5V7T9RNB0", n1: "01JDQ7Z8M3A6Y2W4X5V7T9RNB1" };
 const AT = "2026-12-01T09:00:00.000Z";
 const ONE = referenceMarker("1", ID.n1);
 const NODE_DELETED = "Your message was not sent. It refers to a deleted node. Remove the reference and send it again.";
@@ -93,6 +94,20 @@ async function deleteNode(page: Page, name: string) {
   await (await nodeAction(page, "Delete node …")).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
   await expect(row(page, name)).toHaveCount(0);
+}
+
+/** Puts what another program would copy into the clipboard. */
+async function copyElsewhere(page: Page, text: string, html?: string) {
+  await page.evaluate(
+    ([text, html]) =>
+      navigator.clipboard.write([
+        new ClipboardItem({
+          "text/plain": new Blob([text!], { type: "text/plain" }),
+          ...(html !== undefined && { "text/html": new Blob([html], { type: "text/html" }) }),
+        }),
+      ]),
+    [text, html],
+  );
 }
 
 test("a typed number and a space become a link with symbol, number and title", async ({ page }) => {
@@ -538,6 +553,242 @@ test("names, active entry, announcements and axe", async ({ page }) => {
   await expect(announcement(page)).toHaveText("Reference Deleted, #1 Datenquellen selected. Delete removes it.");
   await field(page).press("Delete");
   await expect(announcement(page)).toHaveText("Reference Deleted, #1 Datenquellen removed");
+});
+
+test("Shift+Enter replaces the whole selected text with a line break", async ({ page }) => {
+  await openNode(page);
+  await field(page).pressSequentially("a #1 b");
+  await field(page).press("Control+a");
+  await field(page).press("Shift+Enter");
+  await expectMessage(field(page), "\n");
+  await field(page).pressSequentially("c");
+  await expectMessage(field(page), "\nc");
+});
+
+test("a double click selects the link, not the space before it", async ({ page }) => {
+  await openNode(page);
+  await field(page).pressSequentially("a #1 b");
+  await link(page, "Concept, #1 Datenquellen").dblclick();
+  await expect(field(page).locator(".ProseMirror-selectednode")).toHaveCount(1);
+  await field(page).press("Backspace");
+  await expectMessage(field(page), "a  b");
+});
+
+test.describe("clipboard", () => {
+  test.beforeEach(({ context }) => context.grantPermissions(["clipboard-read", "clipboard-write"]));
+
+  test("copy and cut keep links and rejected places, also into the chat of another node", async ({ page }) => {
+    const sends = recordSends(page);
+    await openNode(page);
+    await field(page).pressSequentially("a  #1 b #2");
+    await field(page).press("Escape");
+    await field(page).press("Shift+Enter");
+    await field(page).press("Shift+Enter");
+    await field(page).pressSequentially("c");
+    const text = "a  #1 Datenquellen b #2\n\nc";
+    await field(page).press("Control+a");
+    await field(page).press("Control+c");
+    await field(page).press("Control+End");
+    await field(page).press("Control+v");
+    await expectMessage(field(page), text + text);
+    await field(page).press("Control+a");
+    await field(page).press("Control+v");
+    await expectMessage(field(page), text);
+    await field(page).press("Control+a");
+    await field(page).press("Control+x");
+    await expectMessage(field(page), "");
+
+    await selectNode(page, "2 Retrieval, No result yet");
+    await field(page).press("Control+v");
+    await expectMessage(field(page), text);
+    await expect(link(page, "Concept, #1 Datenquellen")).toBeVisible();
+    await expect(listbox(page)).toHaveCount(0);
+    await field(page).press("Enter");
+    await answered(page);
+    expect(sends).toEqual([{ text: `a  ${ONE} b #2\n\nc`, references: [ID.n1] }]);
+  });
+
+  test("a selected link alone is copied and pasted", async ({ page }) => {
+    await openNode(page);
+    await field(page).pressSequentially("a #1");
+    await field(page).press("Enter");
+    await field(page).press("ArrowLeft");
+    await field(page).press("Control+c");
+    await field(page).press("Control+End");
+    await field(page).press("Control+v");
+    await field(page).pressSequentially("!");
+    await expectMessage(field(page), "a #1 Datenquellen#1 Datenquellen!");
+    await expect(link(page, "Concept, #1 Datenquellen")).toHaveCount(2);
+  });
+
+  test("other programs get readable text", async ({ page }) => {
+    await openNode(page);
+    await field(page).pressSequentially("x #1 y");
+    await field(page).press("Shift+Enter");
+    await field(page).pressSequentially("z");
+    await field(page).press("Control+a");
+    await field(page).press("Control+c");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("x #1 Datenquellen y\nz");
+
+    // The formatted content has the number of today, too.
+    await selectNode(page, "1 Datenquellen, Concept");
+    await (await nodeAction(page, "Move down")).click();
+    await selectNode(page, "1.1 Chunking, No result yet");
+    await field(page).press("Control+a");
+    await field(page).press("Control+c");
+    const lines = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const html = await (await item!.getType("text/html")).text();
+      return [...new DOMParser().parseFromString(html, "text/html").querySelectorAll("p")].map((line) => line.textContent);
+    });
+    expect(lines).toEqual(["x #2 Datenquellen y", "z"]);
+  });
+
+  test("a link to a deleted node, or into another plan, is pasted as plain text", async ({ page, project }) => {
+    await writeSeedPlan(project.dir, {
+      planId: OTHER_PLAN.id,
+      createdAt: AT,
+      nodes: [
+        { id: OTHER_PLAN.root, parentId: null, title: "Anderes", position: "a0" },
+        { id: OTHER_PLAN.n1, parentId: OTHER_PLAN.root, title: "Fremd", position: "a0" },
+      ],
+    });
+    const sends = recordSends(page);
+    await openNode(page);
+    await field(page).pressSequentially("Zu #1 ja");
+    await field(page).press("Control+a");
+    await field(page).press("Control+c");
+    await deleteNode(page, "1 Datenquellen, Concept");
+    // Now "Retrieval" is number 1.
+    await selectNode(page, "1 Retrieval, No result yet");
+    await field(page).press("Control+v");
+    await expectMessage(field(page), "Zu #1 Datenquellen ja");
+    await expect(field(page).getByRole("link")).toHaveCount(0);
+    await field(page).press("Enter");
+    await answered(page);
+
+    await page.goto(`/plans/${OTHER_PLAN.id}`);
+    await selectNode(page, "1 Fremd, No result yet");
+    await field(page).press("Control+v");
+    await expectMessage(field(page), "Zu #1 Datenquellen ja");
+    await field(page).press("Enter");
+    await answered(page);
+    const plain = { text: "Zu #1 Datenquellen ja", references: [] };
+    expect(sends).toEqual([plain, plain]);
+  });
+
+  test("pasted text with #1 becomes a link at once; one undo makes it text", async ({ page }) => {
+    const sends = recordSends(page);
+    await openNode(page);
+    // Only pasted numbers change, not one that already stands there.
+    await field(page).pressSequentially("#2");
+    await field(page).press("Tab");
+    await field(page).focus();
+    await field(page).press("Control+End");
+    await copyElsewhere(page, " a #1, `#1`\n\n  #99");
+    await field(page).press("Control+v");
+    await expectMessage(field(page), "#2 a #1 Datenquellen, `#1`\n\n  #99");
+    await expect(listbox(page)).toHaveCount(0);
+    await field(page).press("Control+z");
+    await expectMessage(field(page), "#2 a #1, `#1`\n\n  #99");
+    await field(page).press("Enter");
+    await answered(page);
+    expect(sends).toEqual([{ text: `${referenceMarker("2", ID.n2)} a #1, \`#1\`\n\n  #99`, references: [ID.n2] }]);
+  });
+
+  test("foreign HTML comes in as plain text with its lines", async ({ page }) => {
+    await openNode(page);
+    await copyElsewhere(page, "eins  <b>\n\nzwei #1", '<ul style="color: red"><li><b>eins</b></li><li><img src="x">zwei</li></ul>');
+    await field(page).press("Control+v");
+    await expectMessage(field(page), "eins  <b>\n\nzwei #1 Datenquellen");
+    await expect(field(page).locator("b, li")).toHaveCount(0);
+  });
+
+  test("pasting a picture keeps the selected text", async ({ page }) => {
+    await openNode(page);
+    await field(page).pressSequentially("bleibt");
+    await field(page).press("Control+a");
+    await field(page).evaluate((element) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/html", '<img src="x">');
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await expectMessage(field(page), "bleibt");
+  });
+});
+
+test("undo and redo of a link; the undone text is sent without a reference", async ({ page }) => {
+  const sends = recordSends(page);
+  await openNode(page);
+  await field(page).pressSequentially("x #1 ");
+  await expectMessage(field(page), "x #1 Datenquellen ");
+  await field(page).press("Control+z");
+  await expectMessage(field(page), "x #1 ");
+  await field(page).press("Control+Shift+z");
+  await expectMessage(field(page), "x #1 Datenquellen ");
+  await field(page).press("Control+z");
+  await expectMessage(field(page), "x #1 ");
+  await expect(listbox(page)).toHaveCount(0);
+  await field(page).press("Enter");
+  await answered(page);
+  expect(sends).toEqual([{ text: "x #1 ", references: [] }]);
+});
+
+test("simulated Japanese input", async ({ page, project }) => {
+  await writePlan(project.dir, [{ id: ID.n4, parentId: ID.root, title: "日本語", position: "a3" }]);
+  const sends = recordSends(page);
+  await openNode(page);
+  await field(page).focus();
+  const ime = await page.context().newCDPSession(page);
+  const compose = (text: string) => ime.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  const commit = (text: string) => ime.send("Input.insertText", { text });
+  // The input method marks its keys with keyCode 229, also the Enter that confirms.
+  const imeKey = (key: string) => field(page).dispatchEvent("keydown", { key, keyCode: 229, isComposing: true, bubbles: true, cancelable: true });
+
+  await field(page).pressSequentially("#1 ");
+  await compose("に");
+  await compose("にほん");
+  await imeKey("Enter");
+  await compose("日本");
+  await commit("日本");
+  await expectMessage(field(page), "#1 Datenquellen 日本");
+
+  // Full-width characters, and a search by a Japanese title.
+  await field(page).press("Shift+Enter");
+  await compose("＃日本");
+  // Mozc selects the text it converts, which closes the list; the commit then changes only the selection.
+  await ime.send("Input.imeSetComposition", { text: "＃日本", selectionStart: 0, selectionEnd: 3 });
+  await expect(listbox(page)).toHaveCount(0);
+  for (const key of ["ArrowDown", "Escape", "Tab", "Enter"]) await imeKey(key);
+  await commit("＃日本");
+  await expect(options(page)).toHaveText(["#4 日本語"]);
+  await field(page).press("Enter");
+  await expectMessage(field(page), "#1 Datenquellen 日本\n#4 日本語");
+
+  await field(page).press("Shift+Enter");
+  await commit("＃１");
+  await commit("　");
+  await expectMessage(field(page), "#1 Datenquellen 日本\n#4 日本語\n#1 Datenquellen　");
+
+  // A space inside the composition changes nothing before the composition ends.
+  await commit("＃２");
+  await compose("　");
+  await expectMessage(field(page), "#1 Datenquellen 日本\n#4 日本語\n#1 Datenquellen　＃２　");
+  await commit("　");
+  await expectMessage(field(page), "#1 Datenquellen 日本\n#4 日本語\n#1 Datenquellen　#2 Retrieval　");
+  expect(sends).toEqual([]);
+});
+
+test("the end of a composition does not open the list in a field that was left", async ({ page }) => {
+  await openNode(page);
+  await field(page).focus();
+  const ime = await page.context().newCDPSession(page);
+  await ime.send("Input.imeSetComposition", { text: "＃１", selectionStart: 2, selectionEnd: 2 });
+  await heading(page).click();
+  await expectMessage(field(page), "＃１");
+  // Longer than the search waits.
+  await page.waitForTimeout(200);
+  await expect(listbox(page)).toHaveCount(0);
 });
 
 test.describe("the tree changes while the list is open", () => {

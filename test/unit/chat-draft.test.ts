@@ -1,7 +1,7 @@
 import type { Node } from "prosemirror-model";
 import { describe, expect, it } from "vitest";
 import { referenceMarker } from "../../src/shared/node-references";
-import { chatSchema, hasDeletedReference, isBlank, readableText, readDraft, toMessage, typedNumbers, writeDraft } from "../../src/web/screens/workspace/chat-draft";
+import { chatSchema, copiedContent, hasDeletedReference, isBlank, pastedContent, readableText, readDraft, readText, toMessage, typedNumbers, writeDraft } from "../../src/web/screens/workspace/chat-draft";
 
 const A = { id: "01JDQ7Z8M3A6Y2W4X5V7T9R5A1", number: "1", title: "Datenquellen" };
 const nodes = [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R5R0", number: null, title: "Plan" }, A];
@@ -62,6 +62,22 @@ describe("chat draft (#536)", () => {
     expect(readableText(doc(["Passt ", ref(A), "?"], ["x"]).content, nodes)).toBe("Passt #1 Datenquellen?\nx");
     expect(readableText(doc([ref(A)], [""]).content, [{ ...A, number: "4", title: "Quellen" }])).toBe("#4 Quellen\n");
     expect(readableText(doc([ref(A)]).firstChild!.content, [])).toBe("#1 Datenquellen");
+  });
+
+  it("copiedContent has number and title of today", () => {
+    const today = { ...A, number: "4", title: "Quellen" };
+    expect(copiedContent(doc(["x ", ref(A)]).content, [today]).eq(doc(["x ", ref(today)]).content)).toBe(true);
+    expect(copiedContent(doc([ref(A)]).content, []).eq(doc([ref(A)]).content)).toBe(true);
+  });
+
+  it("pastedContent keeps links to nodes of the plan, others become rejected text", () => {
+    const other = { id: "01JDQ7Z8M3A6Y2W4X5V7T9R5A2", number: "2", title: "Wie #1" };
+    const pasted = pastedContent(doc(["a ", ref(A), ref(other), "!"], [""]).content, nodes);
+    expect(pasted.eq(doc(["a ", ref(A), rejected("#"), "2 Wie ", rejected("#"), "1!"], [""]).content)).toBe(true);
+  });
+
+  it("readText keeps lines and spaces", () => {
+    expect(readText("a  b\r\n\n #1\n").eq(doc(["a  b"], [""], [" #1"], [""]).content)).toBe(true);
   });
 
   it("typedNumbers skips rejected places and links and respects the range", () => {

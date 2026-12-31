@@ -1,7 +1,7 @@
-import { baseKeymap, splitBlock } from "prosemirror-commands";
+import { baseKeymap } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
-import type { Node } from "prosemirror-model";
+import { Slice, type Node } from "prosemirror-model";
 import { EditorState, NodeSelection, Selection } from "prosemirror-state";
 import { EditorView, type NodeView } from "prosemirror-view";
 import "prosemirror-view/style/prosemirror.css";
@@ -11,7 +11,7 @@ import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { isSubmitKey } from "../../components/keyboard-submit";
 import { usePlanViewState } from "../../state/plan-view-store";
 import { messages } from "../../text/messages";
-import { chatSchema, readDraft, writeDraft } from "./chat-draft";
+import { chatSchema, copiedContent, pastedContent, readableText, readDraft, readText, writeDraft } from "./chat-draft";
 import { NodeReferenceText, referenceName } from "./NodeReferenceLink";
 import { closeSearch, convertNumbers, moveSelection, nodeOptions, pickNode, referenceSearch, rejectReference, searchAgain, searchIn, type ReferenceSearch } from "./reference-search";
 import { ReferenceOptions } from "./ReferenceOptions";
@@ -22,6 +22,12 @@ import { ReferenceOptions } from "./ReferenceOptions";
 
 /** Later than the change: screen readers drop a message that comes together with the closing list (ADR-008). */
 const ANNOUNCEMENT_DELAY_MS = 300;
+
+/** ProseMirror takes over the text of an input method shortly after `compositionend`. */
+const COMPOSITION_DELAY_MS = 50;
+
+/** HTML copied from this field with a link or a rejected `#` (`toDOM` of the schema); without them its plain text says it all. */
+const OWN_HTML = /<span data-(node-ref|no-reference)=/;
 
 export type ChatInputHandle = {
   /** Turns all typed numbers that name a node into links; reports the changed draft with `onChange` before it returns. */
@@ -58,7 +64,6 @@ class ReferenceView implements NodeView {
   constructor(reference: Node) {
     this.#root.render(<Reference reference={reference} />);
   }
-  ignoreMutation = () => true;
   destroy() {
     // React forbids unmounting while it renders.
     queueMicrotask(() => this.#root.unmount());
@@ -153,7 +158,8 @@ export function ChatInput({
           "Shift-Mod-z": redo,
           "Shift-Enter": (state, dispatch) => {
             const word = wordBefore(state.doc, state.selection.from);
-            splitBlock(state, dispatch);
+            const tr = state.tr.deleteSelection();
+            dispatch?.(tr.split(tr.selection.from).scrollIntoView());
             convert(word);
             return true;
           },
@@ -217,13 +223,49 @@ export function ChatInput({
           latest.current.onSubmit();
           return true;
         },
+        // The double click has selected the word or space at the link.
+        handleDoubleClickOn(view, _pos, node, nodePos) {
+          if (node.type !== chatSchema.nodes.reference) return false;
+          view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, nodePos)));
+          return true;
+        },
+        transformCopied: (slice) => new Slice(copiedContent(slice.content, latest.current.nodes), slice.openStart, slice.openEnd),
+        clipboardTextSerializer: (slice) => readableText(slice.content, latest.current.nodes),
+        clipboardTextParser: (text) => new Slice(readText(text), 1, 1),
+        // Open at both ends, so the first and last line join the text at the cursor, also after Ctrl+A.
+        transformPasted: (slice) => Slice.maxOpen(pastedContent(slice.content, latest.current.nodes)),
+        handlePaste(view, _event, slice) {
+          // Nothing to paste, e.g. a picture: the selected text stays.
+          if (slice.size === 0) return true;
+          const { from } = view.state.selection;
+          view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta("paste", true));
+          convert({ from, to: view.state.selection.to });
+          return true;
+        },
         handleDOMEvents: {
+          paste: (view, event) => {
+            const html = event.clipboardData?.getData("text/html") ?? "";
+            if (html === "" || OWN_HTML.test(html) || view.composing) return false;
+            // Before ProseMirror parses it: styles in foreign HTML violate the Content-Security-Policy.
+            event.preventDefault();
+            view.pasteText(event.clipboardData!.getData("text/plain"));
+            return true;
+          },
+          compositionend: (view) => {
+            setTimeout(() => {
+              if (view.isDestroyed || view.composing || !view.hasFocus()) return;
+              view.dispatch(searchAgain(view.state));
+              // A space that belonged to the composition.
+              const { $from } = view.state.selection;
+              if (/[ \u3000]$/.test($from.nodeBefore?.text ?? "")) convert(wordBefore(view.state.doc, $from.pos - 1));
+            }, COMPOSITION_DELAY_MS);
+          },
           blur: (view) => {
             if (searchIn(view.state)) view.dispatch(closeSearch(view.state));
           },
         },
         handleTextInput(view, from, _to, text, insertText) {
-          if (!/^[ \u3000]$/.test(text)) return false;
+          if (view.composing || !/^[ \u3000]$/.test(text)) return false;
           const word = wordBefore(view.state.doc, from);
           // First the space, then the link: undo gives back the text with its space.
           view.dispatch(insertText());

@@ -1,4 +1,4 @@
-import { type Fragment, type Node, Schema } from "prosemirror-model";
+import { Fragment, type Node, Schema } from "prosemirror-model";
 import { referenceMarker } from "../../../shared/node-references";
 import { findReferences, linkedMarkers } from "./mark-references";
 
@@ -20,10 +20,22 @@ export const chatSchema = new Schema({
       atom: true,
       selectable: true,
       attrs: { nodeId: {}, number: {}, title: {} },
-      toDOM: (reference) => ["span", { "data-node-ref": reference.attrs.nodeId as string }],
+      // Only for the clipboard: the text is for other programs, the attributes are for this field.
+      toDOM: (reference) => {
+        const { nodeId, number, title } = reference.attrs as { nodeId: string; number: string; title: string };
+        return ["span", { "data-node-ref": nodeId, "data-number": number, "data-title": title }, `#${number} ${title}`];
+      },
+      parseDOM: [
+        {
+          tag: "span[data-node-ref]",
+          getAttrs: ({ dataset }) => ({ nodeId: dataset.nodeRef, number: dataset.number ?? "", title: dataset.title ?? "" }),
+        },
+      ],
     },
   },
-  marks: { noReference: { inclusive: false, toDOM: () => ["span", { "data-no-reference": "" }, 0] } },
+  marks: {
+    noReference: { inclusive: false, parseDOM: [{ tag: "span[data-no-reference]" }], toDOM: () => ["span", { "data-no-reference": "" }, 0] },
+  },
 });
 
 export function readDraft(draft: string): Node {
@@ -105,6 +117,35 @@ export function readableText(content: Fragment, nodes: readonly NumberedNode[]):
     const { number, title } = current(reference, nodes);
     return `#${number} ${title}`;
   });
+}
+
+function replaceReferences(content: Fragment, replace: (reference: Node) => Node[]): Fragment {
+  const parts: Node[] = [];
+  content.forEach((part) => {
+    if (part.type === chatSchema.nodes.reference) parts.push(...replace(part));
+    else parts.push(part.isText ? part : part.copy(replaceReferences(part.content, replace)));
+  });
+  return Fragment.fromArray(parts);
+}
+
+/** The content for the clipboard: links with number and title of today. */
+export function copiedContent(content: Fragment, nodes: readonly NumberedNode[]): Fragment {
+  return replaceReferences(content, (reference) => [reference.type.create({ ...reference.attrs, ...current(reference, nodes) })]);
+}
+
+/** Links to nodes that this plan does not have become text that stays text: here its number may be that of another node. */
+export function pastedContent(content: Fragment, nodes: readonly NumberedNode[]): Fragment {
+  return replaceReferences(content, (reference) => {
+    if (nodes.some((node) => node.id === reference.attrs.nodeId)) return [reference];
+    // The title can contain a `#`, too.
+    const parts = `#${reference.attrs.number} ${reference.attrs.title}`.split(/([#＃])/).filter((part) => part !== "");
+    return parts.map((part) => chatSchema.text(part, /[#＃]/.test(part) ? [chatSchema.mark("noReference")] : []));
+  });
+}
+
+/** Text from other programs, one paragraph per line. */
+export function readText(text: string): Fragment {
+  return Fragment.fromArray(text.split(/\r\n?|\n/).map((line) => chatSchema.node("paragraph", null, line === "" ? [] : [chatSchema.text(line)])));
 }
 
 /** The typed numbers that may become a link, as document positions; with `range` only those that overlap it. */
