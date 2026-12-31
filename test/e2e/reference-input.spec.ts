@@ -235,8 +235,10 @@ test.describe("a request that does not end", () => {
   test("while an AI request runs, Send keeps text and link", async ({ page }) => {
     const sends = recordSends(page);
     await openNode(page);
-    await page.getByRole("button", { name: "Suggest sub-items" }).click();
-    await expect(sendButton(page)).toHaveAttribute("aria-disabled", "true");
+    const suggest = page.getByRole("button", { name: "Suggest sub-items" });
+    await suggest.click();
+    // Not "Send": with an empty field it is disabled anyway.
+    await expect(suggest).toHaveAttribute("aria-disabled", "true");
     await field(page).pressSequentially("Passt #1?");
     await field(page).press("Enter");
     await expect(page.getByRole("alert")).toHaveText("AI request running in 2.1 Chunking. Your message was not sent.");
