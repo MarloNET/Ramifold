@@ -107,7 +107,7 @@ it("a session entry with and without knownReferences is valid; an entry with a w
 - Consumes: `referenceMarker`
 - Produces: `markReferences(text: string, nodes: readonly { id: string; number: string | null }[]): { text: string; references: string[] }` (jede ID einmal)
 
-- [ ] **Step 1: Fehlschlagende Tests.** Knoten: 1 (`A`), 2.3.1 (`B`), Wurzel ohne Nummer. `[1]` steht unten für `referenceMarker("1", A)`.
+- [x] **Step 1: Fehlschlagende Tests.** Knoten: 1 (`A`), 2.3.1 (`B`), Wurzel ohne Nummer. `[1]` steht unten für `referenceMarker("1", A)`.
 
 ```ts
 it.each([
@@ -121,15 +121,15 @@ it.each(["#99", "#1.9", "#12", "abc#1", "#1a", "/#1", "&#1", "##1", "!#1", "\\#1
   ("leaves %s as it is", (text) => expect(markReferences(text, nodes)).toEqual({ text, references: [] }));
 ```
 
-- [ ] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/mark-references.test.ts` → FAIL
-- [ ] **Step 3: Umsetzen.** `npm install --save-dev unified@^11.0.5 remark-parse@^11.0.0`; im Lockfile dürfen sich nur die beiden Einträge der obersten Ebene ändern. Mit `unified().use(remarkParse).use(remarkGfm).parse(text)` die Bereiche der `text`-Knoten sammeln, die nicht in `link`, `linkReference` oder `image` liegen (`position.offset`). Treffer im Originaltext zählen nur innerhalb dieser Bereiche:
+- [x] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/mark-references.test.ts` → FAIL
+- [x] **Step 3: Umsetzen.** `npm install --save-dev unified@^11.0.5 remark-parse@^11.0.0`; im Lockfile dürfen sich nur die beiden Einträge der obersten Ebene ändern. Mit `unified().use(remarkParse).use(remarkGfm).parse(text)` die Bereiche der `text`-Knoten sammeln, die nicht in `link`, `linkReference` oder `image` liegen (`position.offset`). Treffer im Originaltext zählen nur innerhalb dieser Bereiche:
 
 ```ts
 /(?<![\p{L}\p{N}_/&#!\\])#(\d+(?:\.\d+)*)(?![\p{L}\p{N}_]|\.\d)/gu
 ```
 
-- [ ] **Step 4:** Befehl aus Step 2 → PASS, `npm run typecheck`, `npm run lint`
-- [ ] **Step 5: Commit.** `Recognize references to nodes in a typed message (#534)`
+- [x] **Step 4:** Befehl aus Step 2 → PASS, `npm run typecheck`, `npm run lint`
+- [x] **Step 5: Commit.** `Recognize references to nodes in a typed message (#534)`
 
 ---
 
