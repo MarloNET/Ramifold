@@ -92,6 +92,18 @@ test("#529: a similar suggestion names the node and is not selected on opening, 
   await expectNoAxeViolations(page);
 });
 
+test("#529: after adding the others the marked suggestion stays open, marked and not selected", async ({ page, project }) => {
+  await seed(project.dir, THREE);
+  await openSuggestions(page, 3);
+  await addSelectedButton(page).click();
+
+  await expect(panel(page).getByRole("group")).toHaveCount(1);
+  await expect(titleField(page, 1)).toHaveValue("Laufende Ausgaben und Hosting");
+  await expect(mark(page, 1)).toHaveText(MARK);
+  await expect(checkbox(page, 1)).not.toBeChecked();
+  await expect(panel(page).getByText("0 of 1 selected")).toBeVisible();
+});
+
 test("#529: closing and opening again starts with the same selection", async ({ page, project }) => {
   await seed(project.dir, THREE);
   await openSuggestions(page, 3);

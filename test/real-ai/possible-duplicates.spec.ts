@@ -1,11 +1,12 @@
 import fsp from "node:fs/promises";
+import type { Page } from "@playwright/test";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { expect, ramifoldTest as test, suggestionsDialog } from "../e2e/fixtures";
 import { ANSWER_TIMEOUT_MS, ask, realClaudeVersion } from "./real-claude";
 
 // Proof with the real Claude Code that the AI still suggests a sub-item similar to an existing node and names that node
-// (#529). Two AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the
+// (#529), also without a chat that mentions it before. Three AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the
 // environment.
 
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
@@ -23,10 +24,20 @@ const ID = {
   n21: "01JDQ7Z8M3A6Y2W4X5V7T9H121",
   n3: "01JDQ7Z8M3A6Y2W4X5V7T9H130",
   n4: "01JDQ7Z8M3A6Y2W4X5V7T9H140",
+  n5: "01JDQ7Z8M3A6Y2W4X5V7T9H150",
 };
 const AT = "2026-12-30T09:00:00.000Z";
 
-async function seed(projectDir: string) {
+/** Its objective covers the topic of node 4 in other words, without a hint to that node. */
+const LAUNCH = {
+  id: ID.n5,
+  parentId: ID.root,
+  title: "Produktivstart",
+  objective: "Vor dem Start brauchen wir genau zwei Unterpunkte: laufende Ausgaben und Hosting klären, Nutzer schulen.",
+  position: "a4",
+};
+
+async function seed(projectDir: string, more: (typeof LAUNCH)[] = []) {
   await writeSeedArea(projectDir);
   await writeSeedPlan(projectDir, {
     planId: PLAN_ID,
@@ -38,6 +49,7 @@ async function seed(projectDir: string) {
       { id: ID.n21, parentId: ID.n2, title: "Chunking", objective: "Größe und Überlappung der Textabschnitte festlegen.", position: "a0" },
       { id: ID.n3, parentId: ID.root, title: "Evaluation", objective: "Wie messen wir die Antwortqualität?", position: "a2" },
       { id: ID.n4, parentId: ID.root, title: "Betrieb und Kosten", objective: "Laufende Kosten, Hosting und Überwachung planen.", position: "a3" },
+      ...more,
     ],
   });
   const { local, consentJson } = areaPaths(projectDir);
@@ -45,20 +57,16 @@ async function seed(projectDir: string) {
   await fsp.writeFile(consentJson, JSON.stringify({ confirmedAt: AT, noticeVersion: 1 }));
 }
 
-test("#529 (real AI): a sub-item similar to node 4 is suggested and marked, a new topic is not marked", async ({ page, project }) => {
-  test.setTimeout(2 * ANSWER_TIMEOUT_MS + 60_000);
-  await seed(project.dir);
+async function openNode(page: Page, node: string) {
   await page.goto(`/plans/${PLAN_ID}`);
   // The instance runs the real Claude Code, not a simulated agent.
   await expect(page.getByRole("banner").getByText("Simulated AI")).toHaveCount(0);
-  await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2 Retrieval, No result yet", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Retrieval");
-  await ask(
-    page,
-    { projectDir: project.dir, planId: PLAN_ID, nodeId: ID.n2, claudeVersion },
-    "Als Unterpunkte brauche ich genau zwei: 1. Laufende Ausgaben und Hosting, 2. Umformulieren der Suchanfragen vor der Suche.",
-  );
+  await page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: `${node}, No result yet`, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(node);
+}
 
+/** Requests suggestions and checks that the one about costs names node 4 and the one with a title like `other` nothing. */
+async function expectOnlyCostsMarked(page: Page, other: RegExp) {
   await page.getByRole("button", { name: "Suggest sub-items" }).click();
   const dialog = suggestionsDialog(page);
   await expect(dialog).toBeVisible({ timeout: ANSWER_TIMEOUT_MS });
@@ -72,10 +80,29 @@ test("#529 (real AI): a sub-item similar to node 4 is suggested and marked, a ne
   console.log(`PROTOCOL ${JSON.stringify({ date: new Date().toISOString(), claudeCode: claudeVersion, question: "Suggest sub-items", answer: cards }, null, 2)}`);
 
   const costs = cards.find((card) => /ausgaben|hosting|kosten/i.test(card.title));
-  const rewriting = cards.find((card) => /umformulier|suchanfrage/i.test(card.title));
+  const unmarked = cards.find((card) => other.test(card.title));
   expect.soft(costs?.mark).toBe("Possible duplicate of 4 Betrieb und Kosten");
-  expect.soft(rewriting).toBeDefined();
-  expect.soft(rewriting?.mark).toBeNull();
+  expect.soft(unmarked).toBeDefined();
+  expect.soft(unmarked?.mark).toBeNull();
   const texts = cards.map((card) => `${card.title}\n${card.objective}`).join("\n");
   expect.soft(texts).not.toMatch(/Betrieb und Kosten|Knoten 4|duplicate|Duplikat/i);
+}
+
+test("#529 (real AI): a sub-item similar to node 4 is suggested and marked, a new topic is not marked", async ({ page, project }) => {
+  test.setTimeout(2 * ANSWER_TIMEOUT_MS + 60_000);
+  await seed(project.dir);
+  await openNode(page, "2 Retrieval");
+  await ask(
+    page,
+    { projectDir: project.dir, planId: PLAN_ID, nodeId: ID.n2, claudeVersion },
+    "Als Unterpunkte brauche ich genau zwei: 1. Laufende Ausgaben und Hosting, 2. Umformulieren der Suchanfragen vor der Suche.",
+  );
+  await expectOnlyCostsMarked(page, /umformulier|suchanfrage/i);
+});
+
+test("#529 (real AI): without a chat before, the AI finds the similar node by itself", async ({ page, project }) => {
+  test.setTimeout(ANSWER_TIMEOUT_MS + 60_000);
+  await seed(project.dir, [LAUNCH]);
+  await openNode(page, "5 Produktivstart");
+  await expectOnlyCostsMarked(page, /schul/i);
 });
