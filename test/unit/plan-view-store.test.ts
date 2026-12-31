@@ -156,6 +156,17 @@ describe("plan view store reveal (#534)", () => {
     store.reveal(GRANDCHILD);
     expect(store.getState().node).toEqual(detail(GRANDCHILD, GRANDCHILD));
   });
+
+  it("the revealed node waits for the focus until it has it or another node is selected", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.reveal(CHILD);
+    expect(store.getState().revealedNodeId).toBe(CHILD);
+    store.revealFocused();
+    expect(store.getState().revealedNodeId).toBeNull();
+    store.reveal(CHILD);
+    store.select(ROOT);
+    expect(store.getState().revealedNodeId).toBeNull();
+  });
 });
 
 describe("plan view store AI draft state (DER-58-01)", () => {

@@ -13,6 +13,8 @@ export type PlanViewState = {
   /** Selected node rejected by the server because it was deleted in another window (MSG-004). */
   goneNodeId: string | null;
   expandedIds: ReadonlySet<string>;
+  /** The node opened through a reference in the chat that still gets the focus (#534); null once it has it. */
+  revealedNodeId: string | null;
   /** Detail of the selected node; null while "Loading node…" (TechSpec 2.4). */
   node: NodeDetailDto | null;
   /** MSG-003 or MSG-018 of the last AI action on the selected node that was not sent; null without one or after a node change. */
@@ -57,6 +59,7 @@ const noPlan = (): PlanViewState => ({
   selectedNodeId: null,
   goneNodeId: null,
   expandedIds: new Set(),
+  revealedNodeId: null,
   node: null,
   aiRequestRejection: null,
   draftGoneNodeId: null,
@@ -78,7 +81,7 @@ export function createPlanViewStore() {
   const showsNode = (planId: string, nodeId: string) => state.planId === planId && state.selectedNodeId === nodeId;
   const select = (nodeId: string) => {
     if (nodeId === state.selectedNodeId) return;
-    set({ selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
+    set({ selectedNodeId: nodeId, goneNodeId: null, revealedNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
   };
   /** Numbers of the node requests of this window: the last one started, and the one whose answer is shown (#435, #493). */
   const nodeLoads = { started: 0, shown: 0 };
@@ -107,11 +110,19 @@ export function createPlanViewStore() {
     },
     /** Selecting a node opens it: the node area shows "Loading node…" until its detail is set. */
     select,
-    /** A link to a node in the chat (#534): like `select`, and its ancestors are expanded so that its row is visible. */
+    /**
+     * A link to a node in the chat (#534): like `select`, and its ancestors are expanded so that its row is visible and
+     * can take the focus, because the link goes with the old chat.
+     */
     reveal(nodeId: string) {
       if (state.view === null) return;
       set({ expandedIds: withAncestors(state.expandedIds, state.view.nodes, nodeId) });
       select(nodeId);
+      set({ revealedNodeId: nodeId });
+    },
+    /** The focus after `reveal` is set. */
+    revealFocused() {
+      set({ revealedNodeId: null });
     },
     /** A 404 for the selected node keeps its stale detail while MSG-004 is shown. */
     nodeGone(planId: string, nodeId: string) {

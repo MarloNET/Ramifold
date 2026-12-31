@@ -17,6 +17,13 @@ const ID = {
   n21: "01JDQ7Z8M3A6Y2W4X5V7T9RN21",
 };
 const AT = "2026-12-01T09:00:00.000Z";
+const NODES = [
+  { id: ID.root, parentId: null, title: "RAG", position: "a0" },
+  { id: ID.n1, parentId: ID.root, title: "Datenquellen", position: "a0" },
+  { id: ID.n11, parentId: ID.n1, title: "Wiki", position: "a0" },
+  { id: ID.n2, parentId: ID.root, title: "Retrieval", position: "a1" },
+  { id: ID.n21, parentId: ID.n2, title: "Chunking", position: "a0" },
+];
 const OUTDATED =
   "Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the numbers in your message and send it again.";
 
@@ -25,13 +32,7 @@ test.beforeEach(async ({ project }) => {
   await writeSeedPlan(project.dir, {
     planId: PLAN_ID,
     createdAt: AT,
-    nodes: [
-      { id: ID.root, parentId: null, title: "RAG", position: "a0" },
-      { id: ID.n1, parentId: ID.root, title: "Datenquellen", position: "a0" },
-      { id: ID.n11, parentId: ID.n1, title: "Wiki", position: "a0" },
-      { id: ID.n2, parentId: ID.root, title: "Retrieval", position: "a1" },
-      { id: ID.n21, parentId: ID.n2, title: "Chunking", position: "a0" },
-    ],
+    nodes: NODES,
     results: [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9RNV1", nodeId: ID.n1, status: "concept", content: "V1-MARKER", createdAt: AT }],
   });
   await fsp.mkdir(path.join(project.dir, ".ramifold", "local"), { recursive: true });
@@ -222,6 +223,98 @@ test.describe("the link in the chat", () => {
       await expect(page.getByRole("alert")).toContainText("This node no longer exists. It was deleted in another window.");
       await expect(row(page, "1 Retrieval, No result yet")).toBeVisible();
     });
+  });
+});
+
+test.describe("the focus after opening a node through a reference", () => {
+  const TARGET = "3.40 Schritt 40, No result yet";
+  const reference = (page: Page) => page.getByRole("link", { name: "No result yet, #3.40 Schritt 40", exact: true });
+
+  test.beforeEach(async ({ project }) => {
+    // Node 3 with 40 children: longer than the tree area.
+    const n3 = "01JDQ7Z8M3A6Y2W4X5V7T9RN30";
+    const steps = Array.from({ length: 40 }, (_, i) => ({ id: `01JDQ7Z8M3A6Y2W4X5V7T9R3${i + 10}`, parentId: n3, title: `Schritt ${i + 1}`, position: `a${10 + i}V` }));
+    await writeSeedPlan(project.dir, { planId: PLAN_ID, createdAt: AT, nodes: [...NODES, { id: n3, parentId: ID.root, title: "Betrieb", position: "a2" }, ...steps] });
+  });
+
+  async function collapseNode3(page: Page) {
+    await row(page, "3 Betrieb, No result yet").focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(row(page, TARGET)).toHaveCount(0);
+  }
+
+  async function expectFocusOnTarget(page: Page) {
+    await expect(row(page, TARGET)).toBeFocused();
+    await expect(row(page, TARGET)).toBeInViewport({ ratio: 1 });
+  }
+
+  for (const width of [1280, 1100]) {
+    test(`${width} px: Enter and click move it to the row, scrolled into view, also in a collapsed branch`, async ({ page }) => {
+      await openNode(page);
+      await send(page, "Passt das zu #3.40?");
+      await page.setViewportSize({ width, height: 800 });
+      for (const open of ["Enter", "click"]) {
+        await collapseNode3(page);
+        if (open === "click") await reference(page).click();
+        else await reference(page).press("Enter");
+        await expect(heading(page)).toHaveText("3.40 Schritt 40");
+        await expectFocusOnTarget(page);
+        // The arrow keys go on from this row.
+        await page.keyboard.press("ArrowUp");
+        await expect(row(page, "3.39 Schritt 39, No result yet")).toBeFocused();
+        await row(page, "2.1 Chunking, No result yet").click();
+        await expect(heading(page)).toHaveText("2.1 Chunking");
+      }
+    });
+  }
+
+  test("the node is already open: the same, without loading it again", async ({ page }) => {
+    await openNode(page, TARGET);
+    await send(page, "Hier in #3.40 geht es um Betrieb.");
+    const loads: string[] = [];
+    page.on("request", (request) => loads.push(request.url()));
+    for (const open of ["Enter", "click"]) {
+      await collapseNode3(page);
+      if (open === "click") await reference(page).click();
+      else await reference(page).press("Enter");
+      await expectFocusOnTarget(page);
+    }
+    expect(loads).toEqual([]);
+  });
+
+  test("below 1024 px the plan stays closed and the focus goes to Result of the opened node; with the plan open to the row", async ({ page }) => {
+    const result = page.getByRole("button", { name: "Result, No result yet", exact: true });
+    const showPlan = page.getByRole("button", { name: /^Show plan/ });
+    await openNode(page);
+    await send(page, "Passt das zu #3.40?");
+    await page.setViewportSize({ width: 800, height: 800 });
+    await reference(page).press("Enter");
+    await expect(heading(page)).toHaveText("3.40 Schritt 40");
+    await expect(result).toBeFocused();
+    await expect(showPlan).toBeVisible();
+
+    // Already open.
+    await send(page, "Hier in #3.40 geht es um Betrieb.");
+    await reference(page).press("Enter");
+    await expect(result).toBeFocused();
+
+    await showPlan.click();
+    await row(page, "2.1 Chunking, No result yet").click();
+    await reference(page).press("Enter");
+    await expect(heading(page)).toHaveText("3.40 Schritt 40");
+    await expectFocusOnTarget(page);
+  });
+
+  test("it moves once: a later answer in the opened node leaves it in the message field", async ({ page }) => {
+    await openNode(page);
+    await send(page, "Passt das zu #3.40?");
+    await reference(page).press("Enter");
+    await expectFocusOnTarget(page);
+    await field(page).fill("Und jetzt?");
+    await page.keyboard.press("Enter");
+    await expect(chatMessages(page)).toHaveCount(2);
+    await expect(page.getByText(/^AI request running/)).toHaveCount(0, { timeout: 15_000 });
+    await expect(field(page)).toBeFocused();
   });
 });
 
