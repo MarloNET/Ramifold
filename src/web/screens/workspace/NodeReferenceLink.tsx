@@ -1,12 +1,29 @@
 import type { ReactNode } from "react";
 import { Link } from "react-aria-components";
-import type { OutdatedReferenceDto } from "../../../shared/api-schemas";
+import type { OutdatedReferenceDto, TreeNodeDto } from "../../../shared/api-schemas";
 import { Icon } from "../../components/Icon";
 import { STATUS_BADGE_ICON } from "../../components/StatusBadge";
 import { planViewStore, usePlanViewState } from "../../state/plan-view-store";
 import { useServerDown } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { STATUS_WORD } from "./tree-row-text";
+
+/** Status symbol, number and title of a referenced node, in the chat and in the message field (#536). */
+export function NodeReferenceText({ node }: { node: TreeNodeDto }) {
+  return (
+    <>
+      <span className="tree-row__status" data-status={node.resultStatus}>
+        <Icon name={STATUS_BADGE_ICON[node.resultStatus]} size="compact" />
+      </span>
+      #{node.number} {node.title}
+    </>
+  );
+}
+
+/** The accessible name of a reference, e.g. "Concept, #1 Datenquellen". */
+export function referenceName(node: TreeNodeDto): string {
+  return `${STATUS_WORD[node.resultStatus]}, #${node.number} ${node.title}`;
+}
 
 /**
  * A reference to a node in the chat (#534): status symbol, number and title from the loaded tree, so always of today.
@@ -27,14 +44,11 @@ export function NodeReferenceLink({ nodeId, label, outdated }: { nodeId: string;
     );
   }
   if (node === undefined) return <>{label}</>;
-  const name = `${STATUS_WORD[node.resultStatus]}, #${node.number} ${node.title}`;
+  const name = referenceName(node);
   const changed = messages["UI-003.referenceChanged"];
   return (
     <Link className="node-reference" aria-label={outdated === undefined ? name : `${name}, ${changed}`} isDisabled={serverDown} onPress={() => planViewStore.reveal(nodeId)}>
-      <span className="tree-row__status" data-status={node.resultStatus}>
-        <Icon name={STATUS_BADGE_ICON[node.resultStatus]} size="compact" />
-      </span>
-      #{node.number} {node.title}
+      <NodeReferenceText node={node} />
       {outdated !== undefined && <span className="node-reference__mark"> · {changed}</span>}
     </Link>
   );

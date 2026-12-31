@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, expectGreyedOutActions, loadFonts, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
+import { expect, expectGreyedOutActions, expectMessage, loadFonts, nodeAction, openNodeMenu, ramifoldTest } from "./fixtures";
 
 // The state "server-down" (task #143, story #65): Ramifold ends in the terminal; the window shows MSG-013 above the
 // header in every screen, the page title starts with "Stopped – ", every action that needs Ramifold is `aria-disabled`
@@ -147,7 +147,7 @@ test("UI-003.server-down (UIP-12-03): MSG-013, title 'Stopped – ', actions dis
   await expect(heading(page)).toHaveText("1 Ingestion");
   await expect(page.getByRole("alert")).toHaveCount(1);
   // The loaded state stays readable, the typed text stays and can be copied.
-  await expect(message).toHaveValue("Keep this text");
+  await expectMessage(message, "Keep this text");
   expect(await copyField(page, message)).toBe("Keep this text");
   // UI polish at 1280 px (task #449, UIP-12-03; mockup docs/ux/redesign/UI-003-server-down.png): the actions that need
   // Ramifold are visibly greyed out.

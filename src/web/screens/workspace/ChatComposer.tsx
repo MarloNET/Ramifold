@@ -7,13 +7,13 @@ import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient } from "..
 import { AiRequestRunningBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
-import { isSubmitKey } from "../../components/keyboard-submit";
 import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
 import { planViewStore, usePlanViewState, type AiRequestRejection } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
+import { hasDeletedReference, isBlank, readDraft, toMessage } from "./chat-draft";
+import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { ContextPanel } from "./ContextPanel";
-import { markReferences } from "./mark-references";
 
 // Chat input of UI-003 (TechSpec 2.7, 2.11, screen.md "Eingaben (Message)", "Send"): multi-line field without
 // placeholder, then "Suggest sub-items", "Show context" and "Send" (tab order; "Send" stands inside the field). Enter sends, Shift+Enter is a line
@@ -39,8 +39,10 @@ import { markReferences } from "./mark-references";
 // before; read-only and server-down go first (nothing shown). A `409 ai_request_running` (the request started before the
 // event arrived) shows the same. One MSG-003 per window (`planViewStore.aiRequestRejection`): it goes with the next AI
 // action of the node or another node.
-// `#1` in the typed text is sent as a reference to the node (`markReferences`, #534). `409 reference_outdated` (the node
-// was moved or deleted in another window) shows MSG-018 like MSG-003 and loads the tree anew; the text stays.
+// The field is a ChatInput: `#1` becomes a link to the node while writing, at the latest on "Send" (#536); the inputStore
+// keeps the draft as JSON (chat-draft.ts). `409 reference_outdated` (the node was moved or deleted in another window)
+// shows MSG-018 like MSG-003 and loads the tree anew; the text stays. A link to a node that the loaded tree no longer has
+// sends nothing and shows MSG-019.
 // Banner slot of the chat column (TechSpec 2.19 "Aufbau", K-02): MSG-003 and the banners of the chat actions that
 // WorkspaceScreen passes as `banners` (MSG-002, MSG-009, MSG-015, banner of MSG-007) stand directly above the row
 // "Suggest sub-items" / "Show suggestions (n)" / "Show context", which stands above the field (CSS grid); the tab order
@@ -79,7 +81,9 @@ export function ChatComposer(props: {
   const readOnly = (props.readOnly ?? false) || serverDown;
   const key = chatInputKey(planId, nodeId);
   // Derived from the store, so the field follows changes by an earlier instance of this node (CR-214-05).
-  const text = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
+  const draft = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
+  const inputRef = useRef<ChatInputHandle>(null);
+  const nodes = usePlanViewState((s) => s.view?.nodes) ?? [];
   const [dataNotice, setDataNotice] = useState<PendingAction | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
   const rejection = usePlanViewState((s) =>
@@ -89,9 +93,9 @@ export function ChatComposer(props: {
   // Guards against a second request before the answer to the first (double click, Enter twice).
   const sendingRef = useRef(false);
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
-  const fieldId = useId();
+  const labelId = useId();
   const hintId = useId();
-  const empty = text.trim() === "";
+  const empty = isBlank(draft);
 
   // React Aria returns the focus to the element focused before the dialog; that can be another one or be gone (UI-005).
   const suggestRef = useRef<HTMLButtonElement>(null);
@@ -105,8 +109,16 @@ export function ChatComposer(props: {
   const update = (value: string) => inputStore.set(key, value);
 
   const send = async (confirmed = consentConfirmed !== false) => {
-    const message = inputStore.get(key);
-    if (message.trim() === "" || sendingRef.current || readOnly || rejectedByRunningRequest(planId, nodeId, "message")) return;
+    if (isBlank(inputStore.get(key)) || sendingRef.current || readOnly) return;
+    inputRef.current?.convertNumbers();
+    const sent = inputStore.get(key);
+    const doc = readDraft(sent);
+    const tree = planViewStore.getState().view?.nodes ?? [];
+    if (rejectedByRunningRequest(planId, nodeId, "message")) return;
+    if (hasDeletedReference(doc, tree)) {
+      planViewStore.aiRequestRejected(planId, nodeId, "composer", { variant: "deletedReference" });
+      return;
+    }
     if (!confirmed) {
       setDataNotice("send");
       return;
@@ -118,10 +130,10 @@ export function ChatComposer(props: {
       const { requestId } = await api.post(
         `/api/plans/${planId}/nodes/${nodeId}/chat/messages`,
         sendChatMessageResponseSchema,
-        markReferences(message, planViewStore.getState().view?.nodes ?? []),
+        toMessage(doc, tree),
       );
       // Only what was sent is removed; text typed meanwhile stays.
-      if (inputStore.get(key) === message) update("");
+      if (inputStore.get(key) === sent) update("");
       onSent();
       windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId });
     } catch (error) {
@@ -167,19 +179,10 @@ export function ChatComposer(props: {
         {props.banners}
         {rejection !== null && <AiRequestRunningBanner {...rejection} />}
       </div>
-      <label htmlFor={fieldId}>{messages["UI-003.message"]}</label>
-      <textarea
-        id={fieldId}
-        value={text}
-        aria-describedby={hintId}
-        onChange={(event) => update(event.target.value)}
-        onKeyDown={(event) => {
-          if (isSubmitKey(event.nativeEvent, "enter")) {
-            event.preventDefault();
-            void send();
-          }
-        }}
-      />
+      <label id={labelId} onClick={() => inputRef.current?.focus()}>
+        {messages["UI-003.message"]}
+      </label>
+      <ChatInput ref={inputRef} labelId={labelId} hintId={hintId} draft={draft} nodes={nodes} onChange={update} onSubmit={() => void send()} />
       <div className="chat-composer__tools">
         <button ref={suggestRef} type="button" className="button" aria-disabled={readOnly || aiRunning || undefined} onClick={() => void suggest()}>
           <Icon name="suggest" />

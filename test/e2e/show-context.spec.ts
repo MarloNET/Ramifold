@@ -130,9 +130,9 @@ for (const viewport of [
         expect(box.x).toBeLessThanOrEqual(result.x);
         expect(box.x).toBeGreaterThan(chat.x);
         // A click on the chat field reaches the overlay, not the field.
-        const field = (await page.locator(".chat-composer textarea").boundingBox())!;
+        const field = (await page.getByRole("textbox", { name: "Message", includeHidden: true }).boundingBox())!;
         await page.mouse.click(field.x + 10, field.y + 10);
-        await expect(page.locator(".chat-composer textarea")).not.toBeFocused();
+        await expect(page.getByRole("textbox", { name: "Message", includeHidden: true })).not.toBeFocused();
         await expect(panel(page)).toBeVisible();
       }
       // The page behind is inert (not focusable, hidden from assistive technology), and the focus stays in the panel.
@@ -180,7 +180,7 @@ test("#527: Show context shows the outline of the whole plan and whether it goes
   await expectNoAxeViolations(page);
   await page.keyboard.press("Escape");
 
-  await page.locator(".chat-composer textarea").fill("Welche Modelle kommen in Frage?");
+  await page.getByRole("textbox", { name: "Message" }).fill("Welche Modelle kommen in Frage?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   // The last part of the answer; Stop goes once the request has ended and the session entry is saved.
   await expect(page.getByRole("log").locator(".chat-message").nth(1)).toContainText("More in the");

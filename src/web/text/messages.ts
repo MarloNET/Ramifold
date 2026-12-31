@@ -55,7 +55,9 @@ export const messages = {
   "MSG-017": "This draft was discarded in another window. The node was reloaded. Your text stays here so you can copy it.",
   // MSG-018 (#534): `409 reference_outdated` on "Send".
   "MSG-018":
-    "Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the numbers in your message and send it again.",
+    "Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the references in your message and send it again.",
+  // MSG-019 (#536): "Send" with a reference to a node that the loaded tree no longer has.
+  "MSG-019": "Your message was not sent. It refers to a deleted node. Remove the reference and send it again.",
   // MSG-015 with the short text of its cause (uiux-design.md "Ursachen (CC-12)", 14 AI codes). Every short text ends with
   // its own full stop, which is the one after "<cause>". For `not_authenticated` the step to sign in replaces
   // "Try again." (H-01, AC-REQ-004-03). The short texts `MSG-015.<code>` are also the causes of MSG-007 and of the marks
@@ -164,10 +166,16 @@ export const messages = {
   "UI-003.senderAi": "AI",
   "UI-003.message": "Message",
   "UI-003.send": "Send",
-  "UI-003.sendHint": "Enter sends, Shift+Enter adds a line.",
+  "UI-003.sendHint": "Enter sends, Shift+Enter adds a line, # refers to a node.",
   "UI-003.sendAgain": "Send again",
   "UI-003.referenceChanged": "changed since",
   "UI-003.referenceDeleted": "deleted",
+  "UI-003.deletedReference": (number: string, title: string) => `Deleted, #${number} ${title}`,
+  "UI-003.nodeOptions": "Nodes",
+  "UI-003.noMatchingNode": "No matching node",
+  "UI-003.referenceAdded": (name: string) => `Reference ${name} added`,
+  "UI-003.referenceRemoved": (name: string) => `Reference ${name} removed`,
+  "UI-003.referenceSelected": (name: string) => `Reference ${name} selected. Delete removes it.`,
   "UI-003.useInResult": "Use in result",
   "UI-003.appendAsSection": "Append as section",
   "UI-003.appendAsSectionDescription": "Opens the result editor with this answer added at the end",

@@ -30,6 +30,7 @@ describe("web build", () => {
       "https://json-schema.org/",
       "https://react.dev/errors/",
       "https://github.com/syntax-tree/",
+      "https://prosemirror.net/docs/guide/#generatable",
     ];
     const web = path.join(root, "dist/web");
     const found: string[] = [];

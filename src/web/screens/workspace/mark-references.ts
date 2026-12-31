@@ -1,19 +1,23 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { referenceMarker } from "../../../shared/node-references";
 
-// `#1` in the typed message becomes a reference when sending (#534), if the tree has a node with exactly this number.
+// Where `#1` in the typed message is a reference (#534, #536): if the tree has a node with exactly this number.
 // Code, links and HTML are found with the Markdown parser that also shows the chat.
 
-const NUMBER = /(?<![\p{L}\p{N}_/&#!\\])#(\d+(?:\.\d+)*)(?![\p{L}\p{N}_]|\.\d)/gu;
+// What may not stand before the `#`.
+const PLACE = String.raw`(?<![\p{L}\p{N}_/&#!\\])#`;
+const NUMBER = new RegExp(String.raw`${PLACE}(\d+(?:\.\d+)*)(?![\p{L}\p{N}_]|\.\d)`, "gu");
 const NO_TEXT = new Set(["link", "linkReference", "image"]);
 
 type MdNode = { type: string; children?: MdNode[]; position?: { start: { offset?: number }; end: { offset?: number } } };
 const parser = unified().use(remarkParse).use(remarkGfm);
 
-/** The text to send, with a marker for each reference, and the ids of the referenced nodes, each once. */
-export function markReferences(text: string, nodes: readonly { id: string; number: string | null }[]): { text: string; references: string[] } {
+// `＃１` counts like `#1` (#536); every character is replaced by one, so positions stay.
+export const halfWidth = (text: string) => text.replace(/[＃０-９．]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+
+/** Whether the range is plain Markdown text, not code, a link or HTML. */
+export function plainText(markdown: string): (start: number, end: number) => boolean {
   const ranges: { start: number; end: number }[] = [];
   const visit = (node: MdNode) => {
     if (NO_TEXT.has(node.type)) return;
@@ -21,13 +25,26 @@ export function markReferences(text: string, nodes: readonly { id: string; numbe
     if (node.type === "text") ranges.push({ start: node.position?.start.offset ?? 0, end: node.position?.end.offset ?? 0 });
     node.children?.forEach(visit);
   };
-  visit(parser.parse(text));
-  const references = new Set<string>();
-  const marked = text.replace(NUMBER, (typed, number: string, offset: number) => {
+  visit(parser.parse(markdown));
+  return (start, end) => ranges.some((range) => range.start <= start && end <= range.end);
+}
+
+/** The typed numbers that name a node. */
+export function findReferences(text: string, nodes: readonly { id: string; number: string | null }[]): { start: number; end: number; nodeId: string }[] {
+  const typed = halfWidth(text);
+  const isText = plainText(typed);
+  return [...typed.matchAll(NUMBER)].flatMap(({ 0: match, 1: number, index }) => {
     const node = nodes.find((candidate) => candidate.number === number);
-    if (node === undefined || !ranges.some(({ start, end }) => start <= offset && offset + typed.length <= end)) return typed;
-    references.add(node.id);
-    return referenceMarker(number, node.id);
+    const end = index + match.length;
+    return node !== undefined && isText(index, end) ? [{ start: index, end, nodeId: node.id }] : [];
   });
-  return { text: marked, references: [...references] };
+}
+
+/** Whether the `#` at `offset` may begin a reference. */
+export function isReferencePlace(text: string, offset: number): boolean {
+  const typed = halfWidth(text);
+  const place = new RegExp(PLACE, "uy");
+  place.lastIndex = offset;
+  // Parsed with `#x`: a lone `#` at the start of a line would be an empty heading without text.
+  return place.test(typed) && plainText(`${typed.slice(0, offset)}#x${typed.slice(offset + 1)}`)(offset, offset + 2);
 }

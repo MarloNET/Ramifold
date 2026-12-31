@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, loadFonts, nodeAction, ramifoldTest } from "./fixtures";
+import { expect, expectMessage, expectNoAxeViolations, loadFonts, nodeAction, ramifoldTest } from "./fixtures";
 
 // "Discard draft" with the question and the AI draft discarded in all windows (task #351, story #350): TechSpec v0.31
 // 2.5 "Verwerfen", "Verwerfen auf dem Server", "Sperre holen nach Zweck" (`review_ai_draft`), 6 (F-DIS-01, F-DIS-03,
@@ -244,7 +244,7 @@ test.describe("with a stale view of the AI draft", () => {
     await expect(draftNotice(page)).toHaveCount(0);
     await expect(treeRow(page, "2 Retrieval, Concept")).toBeVisible();
     await expect(resultContent(page)).toHaveText(CONCEPT_A);
-    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("Noch eine Frage");
+    await expectMessage(page.getByRole("textbox", { name: "Message" }), "Noch eine Frage");
     await expectNoAxeViolations(page);
     await attachScreenshot(page, "UI-003.draft-no-longer-available");
 

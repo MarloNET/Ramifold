@@ -58,10 +58,12 @@ export function AgentFindingBanner({ status, problem = null }: { status: AgentFi
 /**
  * MSG-003 after an AI action while an AI request of the instance runs (TechSpec 2.7 UI-003.disabled, 2.16): warning
  * banner (`role="alert"`, `triangle-alert`) "AI request running in <Nr> <Titel>. Your message|request was not sent."
- * In its place MSG-018 after a message with an outdated reference (#534).
+ * In its place MSG-018 after a message with an outdated reference (#534), MSG-019 after one with a
+ * reference to a deleted node (#536).
  */
 export function AiRequestRunningBanner(rejection: AiRequestRejection) {
   if (rejection.variant === "references") return <Banner variant="warn">{messages["MSG-018"]}</Banner>;
+  if (rejection.variant === "deletedReference") return <Banner variant="warn">{messages["MSG-019"]}</Banner>;
   return <Banner variant="warn">{messages[`MSG-003.${rejection.variant}`](rejection.nodeNumber, rejection.nodeTitle)}</Banner>;
 }
 

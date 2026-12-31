@@ -6,7 +6,7 @@ import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import type { TempProject } from "../helpers/temp-project";
-import { expect, ramifoldTest as test } from "./fixtures";
+import { expect, expectMessage, ramifoldTest as test } from "./fixtures";
 
 // The chat at a change from outside (task #142, story #64): sending after a change by hand reaches no agent, shows
 // MSG-005 and keeps the message in the field; a change by hand during a running answer shows the answer with the mark
@@ -112,7 +112,7 @@ test("AC-REQ-074-04, DER-64-01 (UI-003 Send, read-only): after a change by hand,
   expect((await answer).status()).toBe(409);
 
   await expectMsg005(page, "2.2 Embedding-Modell");
-  await expect(message(page)).toHaveValue(QUESTION);
+  await expectMessage(message(page), QUESTION);
   await expect(button(page, "Send")).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByText("No messages yet.")).toBeVisible();
   await expectNoAxeViolations(page);

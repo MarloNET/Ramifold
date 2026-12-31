@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { expect, expectMessage, nodeAction, ramifoldTest, suggestionsDialog } from "./fixtures";
 import { withoutOutline } from "../helpers/plan-outline";
 
 // One AI request at a time in the web-ui (task #106, story #41): AC-REQ-069-01 to -05, DER-41-01 to DER-41-03.
@@ -150,7 +150,7 @@ test("AC-REQ-069-01, DER-41-01 (UI-003.disabled, MSG-003 Chat): a second message
   await sendButton(page).click({ force: true });
 
   await expectWarningBanner(page, MSG_003_MESSAGE);
-  await expect(message(page)).toHaveValue("Und welche Dimension?");
+  await expectMessage(message(page), "Und welche Dimension?");
   expect(posts).toEqual([]);
   expect(await records(project.dir)).toHaveLength(1);
   await expectNoAxeViolations(page);
@@ -179,7 +179,7 @@ test("AC-REQ-069-02, DER-41-01, DER-41-03 (UI-003.disabled): in 3.1 of another w
   await sendButton(other).focus();
   await other.keyboard.press("Enter");
   await expectWarningBanner(other, MSG_003_MESSAGE);
-  await expect(message(other)).toHaveValue(QUESTION_31);
+  await expectMessage(message(other), QUESTION_31);
   expect(posts).toEqual([]);
   const runs = await records(project.dir);
   expect(runs).toHaveLength(1);
@@ -248,7 +248,7 @@ for (const end of ["complete", "error"] as const) {
     await sendButton(other).click();
     expect((await accepted).status()).toBe(202);
     await expect(msg003(other)).toHaveCount(0);
-    await expect(message(other)).toHaveValue("");
+    await expectMessage(message(other), "");
 
     await expect(chatMessages(other).nth(1)).toContainText(DEMO_LINE);
     await expect(chatMessages(other).first()).toContainText(QUESTION_31);
@@ -318,7 +318,7 @@ test.describe("409 ai_request_running before the event arrived (TechSpec 2.0, 2.
     await message(page).fill(QUESTION_31);
     await sendButton(page).click();
     await expectWarningBanner(page, MSG_003_MESSAGE);
-    await expect(message(page)).toHaveValue(QUESTION_31);
+    await expectMessage(message(page), QUESTION_31);
 
     await suggestButton(page).click();
     await expectWarningBanner(page, MSG_003_REQUEST);

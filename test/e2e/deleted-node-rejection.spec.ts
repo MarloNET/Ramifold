@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
-import { expect, nodeAction, ramifoldTest as test } from "./fixtures";
+import { expect, expectMessage, nodeAction, ramifoldTest as test } from "./fixtures";
 
 const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9P1";
 const NODE_ID = "01JDQ7Z8M3A6Y2W4X5V7T9R9A5";
@@ -173,7 +173,7 @@ test("UI-003.error (DER-61-02): sending to a deleted node shows MSG-004 and keep
     const banner = other.locator(".banner-strip > .banner").filter({ hasText: MESSAGE });
     await expect(banner).toBeVisible();
     await expect(banner).toHaveAttribute("role", "alert");
-    await expect(message).toHaveValue("Cross-Encoder verwenden");
+    await expectMessage(message, "Cross-Encoder verwenden");
     await expect(other.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.3 Reranking, No result yet" })).toBeVisible();
     expect(await checksums(project.dir)).toEqual(before);
     expect(ramifold.stdout()).toBe(stdout);

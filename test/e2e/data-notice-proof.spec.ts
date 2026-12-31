@@ -9,7 +9,7 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { withoutOutline } from "../helpers/plan-outline";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, expectMessage, ramifoldTest } from "./fixtures";
 
 // Proof of the data notice before the first AI request (task #104, story #40): AC-REQ-030-01 to -04, -06 and -07.
 // UI-009 (docs/ux/screens/UI-009-data-notice/screen.md) opens before the first "Send" of a project folder; the message
@@ -109,7 +109,7 @@ async function sendAndExpectNotice(page: Page, text: string) {
   await expect(dataNotice(page)).toBeVisible();
   await expect(checkbox(page)).not.toBeChecked();
   await expect(dataNotice(page).getByText(CONFIRMED_TEXT)).toHaveCount(0);
-  await expect(message(page)).toHaveValue(text);
+  await expectMessage(message(page), text);
 }
 
 /** Confirms the open UI-009; the remembered message is then sent and answered by fake-claude. */
@@ -118,7 +118,7 @@ async function confirmAndExpectSent(page: Page, text: string) {
   await dataNotice(page).getByRole("button", { name: "Continue" }).click();
   await expect(dataNotice(page)).toBeHidden();
   await expect(chatMessages(page).first()).toContainText(text);
-  await expect(message(page)).toHaveValue("");
+  await expectMessage(message(page), "");
   await expect(chatMessages(page)).toHaveCount(2);
 }
 
@@ -152,13 +152,13 @@ test("AC-REQ-030-01, AC-REQ-030-02: the first message opens UI-009; unconfirmed 
   // Cancel and ESC do not confirm either; the message stays in the field.
   await dataNotice(page).getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dataNotice(page)).toBeHidden();
-  await expect(message(page)).toHaveValue(QUESTION);
+  await expectMessage(message(page), QUESTION);
   await sendButton(page).click();
   await expect(dataNotice(page)).toBeVisible();
   await checkbox(page).check();
   await page.keyboard.press("Escape");
   await expect(dataNotice(page)).toBeHidden();
-  await expect(message(page)).toHaveValue(QUESTION);
+  await expectMessage(message(page), QUESTION);
   await expect(page.getByText("No messages yet.")).toBeVisible();
   await page.waitForTimeout(500);
   expect(sends).toEqual([]);

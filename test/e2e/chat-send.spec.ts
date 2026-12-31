@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, expectMessage, ramifoldTest } from "./fixtures";
 import { withoutOutline } from "../helpers/plan-outline";
 
 // Sending a chat message and showing the answer (task #109, story #42): UI-003 "Message", "Send", chat history, and
@@ -122,7 +122,7 @@ test("AC-REQ-017-01, DER-42-02: the message appears at once as 'You' with time, 
   await expect(question).toContainText("You");
   await expect(question).toContainText(QUESTION);
   await expect(question.locator("time")).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}$/);
-  await expect(message(page)).toHaveValue("");
+  await expectMessage(message(page), "");
   await expectNoAxeViolations(page);
 
   // The answer of the simulated agent follows as "AI".
@@ -153,7 +153,7 @@ test("AC-REQ-017-02, DER-42-01, DER-360-01, DER-360-02, F-KEY-01, UI-003.empty: 
   await openEmbedding(page);
 
   const field = message(page);
-  await expect(field).toHaveJSProperty("tagName", "TEXTAREA");
+  await expect(field).toHaveAttribute("aria-multiline", "true");
   await expect(field).not.toHaveAttribute("placeholder");
   // Suggest sub-items and Show context above the field, Send at the bottom right inside it (mockup UI-003-default.png,
   // UIP-4-04); the tab order is Message, Suggest sub-items, Show context, Send.
@@ -181,13 +181,13 @@ test("AC-REQ-017-02, DER-42-01, DER-360-01, DER-360-02, F-KEY-01, UI-003.empty: 
   await expect(sendButton(page)).toHaveAttribute("aria-disabled", "true");
   await sendButton(page).click({ force: true });
   await field.press("Enter");
-  await expect(field).toHaveValue("   \n  ");
+  await expectMessage(field, "   \n  ");
   await expect(page.getByRole("alert")).toHaveCount(0);
   // The hint line below the field describes it (DER-360-01, screen.md UI-003 "Message").
-  const hint = page.getByText("Enter sends, Shift+Enter adds a line.", { exact: true });
+  const hint = page.getByText("Enter sends, Shift+Enter adds a line, # refers to a node.", { exact: true });
   await expect(hint).toBeVisible();
   expect((await hint.boundingBox())!.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
-  await expect(field).toHaveAccessibleDescription("Enter sends, Shift+Enter adds a line.");
+  await expect(field).toHaveAccessibleDescription("Enter sends, Shift+Enter adds a line, # refers to a node.");
   await expectNoAxeViolations(page);
 
   // Shift+Enter makes a line break; Ctrl/Cmd+Enter no longer sends (A-UX-24).
@@ -195,14 +195,14 @@ test("AC-REQ-017-02, DER-42-01, DER-360-01, DER-360-02, F-KEY-01, UI-003.empty: 
   await field.pressSequentially("Zeile 1");
   await field.press("Shift+Enter");
   await field.pressSequentially("Zeile 2");
-  await expect(field).toHaveValue("Zeile 1\nZeile 2");
+  await expectMessage(field, "Zeile 1\nZeile 2");
   await expect(sendButton(page)).not.toHaveAttribute("aria-disabled");
   await field.press("ControlOrMeta+Enter");
   await field.press("Alt+Enter");
   // Enter that ends an IME composition (isComposing, or keyCode 229 with isComposing false as in Safari) sends nothing.
   await pressImeEnter(field, { isComposing: true, keyCode: 13 });
   await pressImeEnter(field, { isComposing: false, keyCode: 229 });
-  await expect(field).toHaveValue("Zeile 1\nZeile 2");
+  await expectMessage(field, "Zeile 1\nZeile 2");
   expect(sends).toEqual([]);
 
   // Enter sends like "Send".
@@ -226,7 +226,7 @@ test("DER-42-03: without confirmed data notice Send opens UI-009, the message st
   await expectNoAxeViolations(page);
   await dataNotice(page).getByRole("button", { name: "Cancel" }).click();
   await expect(dataNotice(page)).toBeHidden();
-  await expect(message(page)).toHaveValue(QUESTION);
+  await expectMessage(message(page), QUESTION);
   expect(sends).toEqual([]);
 
   await sendButton(page).click();
@@ -234,7 +234,7 @@ test("DER-42-03: without confirmed data notice Send opens UI-009, the message st
   await dataNotice(page).getByRole("button", { name: "Continue" }).click();
   await expect(dataNotice(page)).toBeHidden();
   await expect(chatMessages(page).first()).toContainText(QUESTION);
-  await expect(message(page)).toHaveValue("");
+  await expectMessage(message(page), "");
   expect(sends).toHaveLength(1);
   await expect(chatMessages(page)).toHaveCount(2);
   await expectNoAxeViolations(page);
@@ -258,7 +258,7 @@ test.describe("409 consent_required", () => {
     await sendButton(page).click();
     await rejected;
     await expect(dataNotice(page)).toBeVisible();
-    await expect(message(page)).toHaveValue(QUESTION);
+    await expectMessage(message(page), QUESTION);
     await expect(page.getByText("No messages yet.")).toBeVisible();
     await expectNoAxeViolations(page);
 
@@ -266,7 +266,7 @@ test.describe("409 consent_required", () => {
     await dataNotice(page).getByRole("button", { name: "Continue" }).click();
     await expect(dataNotice(page)).toBeHidden();
     await expect(chatMessages(page).first()).toContainText(QUESTION);
-    await expect(message(page)).toHaveValue("");
+    await expectMessage(message(page), "");
     expect(sends).toHaveLength(2);
     await expect(chatMessages(page)).toHaveCount(2);
   });
@@ -288,12 +288,12 @@ test("DER-42-06: changing the node and back while sending, the field follows the
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.1 Chunking");
   await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, No result yet", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.2 Embedding-Modell");
-  await expect(message(page)).toHaveValue(QUESTION);
+  await expectMessage(message(page), QUESTION);
 
   const accepted = page.waitForResponse((response) => response.url().endsWith("/chat/messages"));
   release();
   expect((await accepted).status()).toBe(202);
-  await expect(message(page)).toHaveValue("");
+  await expectMessage(message(page), "");
   await expect(sendButton(page)).toHaveAttribute("aria-disabled", "true");
 });
 
@@ -310,7 +310,7 @@ test.describe("errors keep the text", () => {
     const answered = page.waitForResponse((response) => response.url().endsWith("/chat/messages"));
     await sendButton(page).click();
     await answered;
-    await expect(message(page)).toHaveValue(QUESTION);
+    await expectMessage(message(page), QUESTION);
     await expect(page.getByText("No messages yet.")).toBeVisible();
   });
 });
@@ -325,18 +325,18 @@ test("DER-42-06: unsent text stays per node across node changes and the project 
 
   await tree(page).getByRole("row", { name: "2.1 Chunking, No result yet", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("2.1 Chunking");
-  await expect(message(page)).toHaveValue("");
+  await expectMessage(message(page), "");
   await message(page).fill("Entwurf für 2.1");
   await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, No result yet", exact: true }).click();
-  await expect(message(page)).toHaveValue("Entwurf für 2.2");
+  await expectMessage(message(page), "Entwurf für 2.2");
 
   await page.getByRole("banner").getByRole("link", { name: "Projects" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Eigenes produktives RAG" }).click();
   await tree(page).getByRole("row", { name: "2.2 Embedding-Modell, No result yet", exact: true }).click();
-  await expect(message(page)).toHaveValue("Entwurf für 2.2");
+  await expectMessage(message(page), "Entwurf für 2.2");
   await tree(page).getByRole("row", { name: "2.1 Chunking, No result yet", exact: true }).click();
-  await expect(message(page)).toHaveValue("Entwurf für 2.1");
+  await expectMessage(message(page), "Entwurf für 2.1");
 
   // Reload with a non-empty input: the browser asks (beforeunload); after the reload the input is gone.
   const dialogs: string[] = [];
@@ -348,7 +348,7 @@ test("DER-42-06: unsent text stays per node across node changes and the project 
   await expect.poll(() => dialogs).toEqual(["beforeunload"]);
   await expect(tree(page)).toBeVisible();
   await tree(page).getByRole("row", { name: "2.1 Chunking, No result yet", exact: true }).click();
-  await expect(message(page)).toHaveValue("");
+  await expectMessage(message(page), "");
 
   // With an empty inputStore no question.
   await message(page).fill("x");

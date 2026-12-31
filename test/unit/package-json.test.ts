@@ -36,6 +36,17 @@ describe("package.json and .gitignore (TechSpec 4.7)", () => {
     expect(notices).toContain(lucide);
   });
 
+  it("THIRD_PARTY_NOTICES.md contains the licenses of the ProseMirror packages and their dependencies (#536)", async () => {
+    const notices = await fsp.readFile(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8");
+    const prosemirror = ["commands", "history", "keymap", "model", "state", "transform", "view"].map((name) => `prosemirror-${name}`);
+    for (const name of [...prosemirror, "orderedmap", "rope-sequence", "w3c-keyname"]) {
+      const folder = path.join(root, "node_modules", name);
+      const { version } = JSON.parse(await fsp.readFile(path.join(folder, "package.json"), "utf8"));
+      expect(notices).toContain(`### ${name} ${version} (MIT)`);
+      expect(notices, name).toContain((await fsp.readFile(path.join(folder, "LICENSE"), "utf8")).trimEnd());
+    }
+  });
+
   it("README.md names the prerequisites, the one install command and the start command (REQ-066)", async () => {
     const readme = await fsp.readFile(path.join(root, "README.md"), "utf8");
     expect(readme).toContain("Node.js 24 or newer");
