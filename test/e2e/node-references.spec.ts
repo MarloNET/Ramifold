@@ -224,3 +224,36 @@ test.describe("the link in the chat", () => {
     });
   });
 });
+
+test("Show context lists referenced nodes only when they go with the next request", async ({ page }) => {
+  const panel = page.getByRole("dialog", { name: "Context for 2.1 Chunking" });
+  const area = panel.getByRole("region", { name: "Referenced nodes" });
+  await openNode(page);
+  await send(page, "Passt das zu #1?");
+  await page.getByRole("button", { name: "Show context" }).click();
+  await expect(panel.getByRole("region", { name: "Plan outline" })).toBeVisible();
+  await expect(area).toHaveCount(0);
+  await panel.locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
+
+  // An own concept changes the context of the node, so the next message starts a new session.
+  await page.getByRole("button", { name: "Edit result" }).click();
+  await page.getByRole("textbox", { name: "Result (Markdown)" }).fill("Eigenes Konzept");
+  await page.getByRole("button", { name: "Save as concept" }).click();
+  await expect(row(page, "2.1 Chunking, Concept")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.getByRole("button", { name: "Show context" }).click();
+  await expect(area).toContainText("<result>V1-MARKER</result>");
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Plan outline", "Referenced nodes", "Context"]);
+  await expect(panel.getByText("Sent with the next AI request of this node.")).toHaveCount(2);
+  await expectNoAxeViolations(page);
+
+  // On a low window every area stays readable and is reached by keyboard.
+  await panel.getByRole("region", { name: "Plan outline" }).focus();
+  for (const region of [area, panel.getByRole("region", { name: "Context for 2.1 Chunking" })]) {
+    await page.keyboard.press("Tab");
+    await expect(region).toBeFocused();
+    await expect(region).toBeInViewport({ ratio: 0.95 });
+    expect(await region.evaluate((element) => element.clientHeight)).toBeGreaterThanOrEqual(150);
+  }
+  await test.info().attach("referenced-nodes@600.png", { body: await page.screenshot(), contentType: "image/png" });
+});

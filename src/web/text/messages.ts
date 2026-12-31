@@ -284,6 +284,7 @@ export const messages = {
   "UI-008.outline": "Plan outline",
   "UI-008.outlineSent": "Sent with the next AI request of this node.",
   "UI-008.outlineKnown": "Already known to the AI. Not sent again with the next request.",
+  "UI-008.references": "Referenced nodes",
   "UI-008.context": "Context",
   "UI-008.loading": "Loading context…",
   "UI-008.error": "The context could not be loaded. Close this panel and try again.",

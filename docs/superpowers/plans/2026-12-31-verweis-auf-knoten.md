@@ -419,7 +419,7 @@ test("the node was deleted in another window: the click shows MSG-004", ...)
 
 **Interfaces:** Consumes: `ContextPreviewDto.references`. Texte: `"UI-008.references": "Referenced nodes"`; der Hinweis verwendet `UI-008.outlineSent`.
 
-- [ ] **Step 1: Fehlschlagender Test**
+- [x] **Step 1: Fehlschlagender Test**
 
 ```ts
 test("Show context lists referenced nodes only when they go with the next request", ...)
@@ -427,10 +427,10 @@ test("Show context lists referenced nodes only when they go with the next reques
   // nach Speichern eines eigenen Konzepts (neue Sitzung): Region zwischen "Plan outline" und "Context", enthält V1-MARKER; axe ohne Fund
 ```
 
-- [ ] **Step 2:** E2E-Datei → FAIL
-- [ ] **Step 3: Umsetzen** im Muster des Bereichs „Plan outline“. Bei niedrigem Fenster (Höhe 600 px) bleiben alle drei Bereiche lesbar und scrollbar.
-- [ ] **Step 4:** `npm run build`, dann E2E-Datei und `show-context.spec.ts` → PASS
-- [ ] **Step 5: Commit.** `Show the referenced nodes in "Show context" (#534)`
+- [x] **Step 2:** E2E-Datei → FAIL
+- [x] **Step 3: Umsetzen** im Muster des Bereichs „Plan outline“. Bei niedrigem Fenster (Höhe 600 px) bleiben alle drei Bereiche lesbar und scrollbar.
+- [x] **Step 4:** `npm run build`, dann E2E-Datei und `show-context.spec.ts` → PASS
+- [x] **Step 5: Commit.** `Show the referenced nodes in "Show context" (#534)`
 
 ---
 
