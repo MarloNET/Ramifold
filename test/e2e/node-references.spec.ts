@@ -1,9 +1,9 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { referenceMarker } from "../../src/shared/node-references";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, nodeAction, ramifoldTest as test } from "./fixtures";
+import { expect, expectNoAxeViolations, nodeAction, ramifoldTest as test } from "./fixtures";
 
 // References to other nodes in the chat (#534): `#1` in the message field, the link in the chat, a node changed in
 // another window, and "Referenced nodes" in "Show context".
@@ -59,6 +59,21 @@ async function send(page: Page, text: string, n = 1) {
   await expect(page.getByText(/^AI request running/)).toHaveCount(0, { timeout: 15_000 });
 }
 
+/** Deletes or moves node 1 in a second window of the plan. */
+async function changeInOtherWindow(page: Page, change: "deleted" | "moved") {
+  const other = await page.context().newPage();
+  await openNode(other, "1 Datenquellen, Concept");
+  if (change === "deleted") {
+    await (await nodeAction(other, "Delete node …")).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+    await expect(row(other, "1 Retrieval, No result yet")).toBeVisible();
+  } else {
+    await (await nodeAction(other, "Move down")).click();
+    await expect(row(other, "2 Datenquellen, Concept")).toBeVisible();
+  }
+  await other.close();
+}
+
 test.describe("sending", () => {
   test("sends #1 as a reference; the field shows the typed text until then", async ({ page }) => {
     await openNode(page);
@@ -98,21 +113,6 @@ test.describe("sending", () => {
 test.describe("changed in another window", () => {
   test.use({ expectedConsoleErrors: [/409 \(Conflict\)/] });
 
-  /** Deletes or moves node 1 in a second window of the plan. */
-  async function changeInOtherWindow(page: Page, change: "deleted" | "moved") {
-    const other = await page.context().newPage();
-    await openNode(other, "1 Datenquellen, Concept");
-    if (change === "deleted") {
-      await (await nodeAction(other, "Delete node …")).click();
-      await other.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
-      await expect(row(other, "1 Retrieval, No result yet")).toBeVisible();
-    } else {
-      await (await nodeAction(other, "Move down")).click();
-      await expect(row(other, "2 Datenquellen, Concept")).toBeVisible();
-    }
-    await other.close();
-  }
-
   for (const change of ["deleted", "moved"] as const) {
     test(`the node was ${change} in another window: nothing is sent, the text stays, banner and new tree`, async ({ page }) => {
       await openNode(page);
@@ -136,5 +136,91 @@ test.describe("changed in another window", () => {
     await expect(page.getByRole("alert")).toHaveText(OUTDATED);
     await send(page, "Passt das zu #2?");
     await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+});
+
+test.describe("the link in the chat", () => {
+  const link = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
+
+  test('the chat shows symbol, number and title; the link has the name "Concept, #1 Datenquellen"', async ({ page }) => {
+    await openNode(page);
+    await send(page, "Passt das zu #1?");
+    const reference = link(page, "Concept, #1 Datenquellen");
+    await expect(reference).toBeVisible();
+    await expect(chatMessages(page).first()).toContainText(/Passt das zu .*#1 Datenquellen\?/);
+    const color = (scope: Locator) => scope.locator(".tree-row__status").evaluate((element) => getComputedStyle(element).color);
+    expect(await color(reference)).toBe(await color(row(page, "1 Datenquellen, Concept")));
+    await expect(reference.locator('[data-icon="status-concept"]')).toHaveCount(1);
+    await expectNoAxeViolations(page);
+  });
+
+  test("status, title and number in the link are today's", async ({ page }) => {
+    await openNode(page);
+    await send(page, "Passt das zu #1?");
+    await link(page, "Concept, #1 Datenquellen").click();
+    await expect(heading(page)).toHaveText("1 Datenquellen");
+    await page.getByRole("button", { name: "Edit result" }).click();
+    await page.getByRole("button", { name: "Save as fixed plan" }).click();
+    await expect(row(page, "1 Datenquellen, Fixed plan")).toBeVisible();
+    await (await nodeAction(page, "Rename")).click();
+    await page.getByRole("textbox", { name: "Title (required)" }).fill("Quellen");
+    await page.getByRole("button", { name: "Save title" }).click();
+    await expect(row(page, "1 Quellen, Fixed plan")).toBeVisible();
+    await (await nodeAction(page, "Move down")).click();
+    await row(page, "1.1 Chunking, No result yet").click();
+    await expect(link(page, "Fixed plan, #2 Quellen")).toBeVisible();
+  });
+
+  test("click and Enter open the node, also in a collapsed branch", async ({ page }) => {
+    await openNode(page);
+    await send(page, "Passt das zu #1.1?");
+    for (const open of ["click", "Enter"]) {
+      await row(page, "1 Datenquellen, Concept").focus();
+      await page.keyboard.press("ArrowLeft");
+      await expect(row(page, "1.1 Wiki, No result yet")).toHaveCount(0);
+      const reference = link(page, "No result yet, #1.1 Wiki");
+      if (open === "click") await reference.click();
+      else await reference.press("Enter");
+      await expect(heading(page)).toHaveText("1.1 Wiki");
+      await expect(row(page, "1.1 Wiki, No result yet")).toBeVisible();
+      await expect(row(page, "1.1 Wiki, No result yet")).toHaveAttribute("aria-selected", "true");
+      await row(page, "2.1 Chunking, No result yet").click();
+      await expect(heading(page)).toHaveText("2.1 Chunking");
+    }
+  });
+
+  test("a link to the open node changes nothing", async ({ page }) => {
+    await openNode(page);
+    await send(page, "Hier in #2.1 geht es um Text.");
+    const loads: string[] = [];
+    page.on("request", (request) => loads.push(request.url()));
+    await link(page, "No result yet, #2.1 Chunking").click();
+    await expect(heading(page)).toHaveText("2.1 Chunking");
+    await expect(chatMessages(page)).toHaveCount(2);
+    expect(loads).toEqual([]);
+  });
+
+  test("a deleted node is plain text #1", async ({ page }) => {
+    await openNode(page);
+    await send(page, "Passt das zu #1?");
+    await row(page, "1 Datenquellen, Concept").click();
+    await (await nodeAction(page, "Delete node …")).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
+    await row(page, "1.1 Chunking, No result yet").click();
+    await expect(chatMessages(page).first()).toContainText("Passt das zu #1?");
+    await expect(chatMessages(page).first().getByRole("link")).toHaveCount(0);
+  });
+
+  test.describe("deleted in another window", () => {
+    test.use({ expectedConsoleErrors: [/404 \(Not Found\)/] });
+
+    test("the node was deleted in another window: the click shows MSG-004", async ({ page }) => {
+      await openNode(page);
+      await send(page, "Passt das zu #1?");
+      await changeInOtherWindow(page, "deleted");
+      await link(page, "Concept, #1 Datenquellen").click();
+      await expect(page.getByRole("alert")).toContainText("This node no longer exists. It was deleted in another window.");
+      await expect(row(page, "1 Retrieval, No result yet")).toBeVisible();
+    });
   });
 });

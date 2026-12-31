@@ -76,6 +76,10 @@ export function createPlanViewStore() {
     for (const listener of listeners) listener();
   };
   const showsNode = (planId: string, nodeId: string) => state.planId === planId && state.selectedNodeId === nodeId;
+  const select = (nodeId: string) => {
+    if (nodeId === state.selectedNodeId) return;
+    set({ selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
+  };
   /** Numbers of the node requests of this window: the last one started, and the one whose answer is shown (#435, #493). */
   const nodeLoads = { started: 0, shown: 0 };
   return {
@@ -102,9 +106,12 @@ export function createPlanViewStore() {
       set({ view, selectedNodeId: root?.id ?? null, goneNodeId: null, expandedIds, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
     },
     /** Selecting a node opens it: the node area shows "Loading node…" until its detail is set. */
-    select(nodeId: string) {
-      if (nodeId === state.selectedNodeId) return;
-      set({ selectedNodeId: nodeId, goneNodeId: null, node: null, aiRequestRejection: null, draftGoneNodeId: null, resultDialog: null, newSection: null });
+    select,
+    /** A link to a node in the chat (#534): like `select`, and its ancestors are expanded so that its row is visible. */
+    reveal(nodeId: string) {
+      if (state.view === null) return;
+      set({ expandedIds: withAncestors(state.expandedIds, state.view.nodes, nodeId) });
+      select(nodeId);
     },
     /** A 404 for the selected node keeps its stale detail while MSG-004 is shown. */
     nodeGone(planId: string, nodeId: string) {

@@ -1275,6 +1275,18 @@ code {
   color: var(--primary);
 }
 
+/* Reference to a node in the chat (#534); the symbol keeps the colors of the tree. */
+.node-reference {
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.node-reference .tree-row__status {
+  margin-inline-end: 4px;
+  vertical-align: text-bottom;
+}
+
 .markdown__image-link {
   display: inline-flex;
   align-items: center;

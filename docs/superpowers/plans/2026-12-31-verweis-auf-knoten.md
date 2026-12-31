@@ -385,7 +385,7 @@ test("the banner goes with the next AI action", ...)
 - `planViewStore.reveal(nodeId: string): void`: klappt alle Vorfahren auf und wählt den Knoten wie `select`
 - `NodeReferenceLink({ nodeId, label }: { nodeId: string; label: ReactNode })`: liest den Knoten aus dem geladenen Baum; ohne Knoten nur `label`
 
-- [ ] **Step 1: Fehlschlagende Tests**
+- [x] **Step 1: Fehlschlagende Tests**
 
 ```ts
 // markdown-view.test.tsx
@@ -402,12 +402,12 @@ test("a deleted node is plain text #1", ...)
 test("the node was deleted in another window: the click shows MSG-004", ...)
 ```
 
-- [ ] **Step 2:** `npx vitest run --project unit test/unit/markdown-view.test.tsx test/unit/plan-view-store.test.ts` und die E2E-Datei → FAIL
-- [ ] **Step 3: Umsetzen**
+- [x] **Step 2:** `npx vitest run --project unit test/unit/markdown-view.test.tsx test/unit/plan-view-store.test.ts` und die E2E-Datei → FAIL
+- [x] **Step 3: Umsetzen**
   - `Link` aus react-aria-components mit `onPress`, ohne `href`. Symbol über `STATUS_BADGE_ICON` und die vorhandene Klasse `tree-row__status` mit `data-status`. Das Statuswort aus `StatusBadge.*` steht als `visually-hidden` davor.
   - `urlTransform` lässt `node:<ID>` nur für IDs aus `references` durch. Die Übergabe an die Komponente `a` läuft über einen Context wie bei `MarkContext`.
-- [ ] **Step 4:** `npm run build`, Befehle aus Step 2 → PASS; dazu `npm run test:e2e -- markdown-view.spec.ts no-execution.spec.ts accessibility.spec.ts tree-collapse.spec.ts` → PASS
-- [ ] **Step 5: Commit.** `Show references to nodes as links in the chat (#534)`
+- [x] **Step 4:** `npm run build`, Befehle aus Step 2 → PASS; dazu `npm run test:e2e -- markdown-view.spec.ts no-execution.spec.ts accessibility.spec.ts tree-collapse.spec.ts` → PASS
+- [x] **Step 5: Commit.** `Show references to nodes as links in the chat (#534)`
 
 ---
 
