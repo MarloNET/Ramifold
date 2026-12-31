@@ -2061,6 +2061,8 @@ code {
 
 .chat-composer__send {
   grid-area: field;
+  /* Above the field, which ProseMirror positions. */
+  position: relative;
   align-self: end;
   justify-self: end;
   margin: 0 8px 8px 0;
@@ -2075,12 +2077,12 @@ code {
 }
 
 /* Grows with its text up to 6 lines, then scrolls (TechSpec 2.19 "Höhe"; no measuring by script). */
-.chat-composer textarea {
+.chat-composer__field {
   grid-area: field;
-  width: 100%;
-  field-sizing: content;
+  min-width: 0;
   min-height: calc(2lh + 22px);
   max-height: calc(6lh + 22px);
+  overflow-y: auto;
   line-height: 1.5;
   padding: 10px 12px;
   /* Room for "Send" at the bottom right, so the text never runs below it. */
@@ -2088,14 +2090,19 @@ code {
   border: 1px solid var(--border);
   border-radius: var(--r-m);
   background: var(--bg);
-  resize: none;
 }
 
-/* Without `field-sizing` (older Firefox and Safari) the field cannot grow by itself: it can be resized by hand. */
-@supports not (field-sizing: content) {
-  .chat-composer textarea {
-    resize: vertical;
-  }
+.chat-composer__field p {
+  margin: 0;
+}
+
+/* A click only selects the link. */
+.chat-composer__field .node-reference {
+  cursor: default;
+}
+
+.chat-composer__field .ProseMirror-selectednode {
+  outline-color: var(--focus);
 }
 
 .chat-composer__send[aria-disabled="true"] {

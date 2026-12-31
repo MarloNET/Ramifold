@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { withoutOutline } from "../helpers/plan-outline";
-import { expect, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { expect, expectMessage, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Planning without Claude Code and the rejection of AI requests (task #98, story #35): MSG-001 in its variants on
 // request ("not installed", "too old", "not signed in") in the chat and for suggestions, the mark "not sent" with its
@@ -113,7 +113,7 @@ async function expectChatRejected(page: Page, projectDir: string, banner: string
   await send(page, QUESTION);
   expect((await answer).status()).toBe(409);
   await expectOnlyBanner(page, banner);
-  await expect(message(page)).toHaveValue(QUESTION);
+  await expectMessage(message(page), QUESTION);
   await expect(page.getByText("No messages yet.")).toBeVisible();
   await expect(sendAgain(page)).toHaveCount(0);
   expect(await checksums(planFolder(projectDir))).toEqual(before);
@@ -231,7 +231,7 @@ notSignedIn.describe("Claude Code not signed in (scenario not_authenticated)", (
       await expect(chatMessages(page)).toHaveCount(1);
       await expect(chatMessages(page).first()).toContainText(QUESTION);
       await expectOnlyBanner(page, NOT_SIGNED_IN);
-      await expect(message(page)).toHaveValue("");
+      await expectMessage(message(page), "");
       await expect(chatMessages(page).first().getByRole("button", { name: "Send again" })).toBeVisible();
       await expectNoAxeViolations(page);
 
@@ -322,7 +322,7 @@ vanishing(
 
     await expect(notSentMark(page)).toHaveText("not sent – Claude Code was not found or could not be started.");
     await expectOnlyBanner(page, NOT_INSTALLED);
-    await expect(message(page)).toHaveValue("");
+    await expectMessage(message(page), "");
     await expect(sendAgain(page)).toBeVisible();
     await expectNoAxeViolations(page);
 

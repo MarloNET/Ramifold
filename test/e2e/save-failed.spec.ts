@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
-import { expect, nodeAction, ramifoldTest as test } from "./fixtures";
+import { expect, expectMessage, nodeAction, ramifoldTest as test } from "./fixtures";
 
 // MSG-002 after a failed write (docs/ux/uiux-design.md MSG-002, "Ursachen beim Speichern", KL-01, KL-04; TechSpec 2.0,
 // 2.14) in the dialogs UI-002, UI-006, UI-007, at the top of UI-004 and at its place in UI-003 (TechSpec 2.19): the input stays,
@@ -357,13 +357,13 @@ test("UI-003.error (DER-67-01, DER-67-06): Send with 500 save_failed and Suggest
   await expectMsg002(banner, DISK_FULL);
   const shown = (await banner.boundingBox())!;
   expect(shown.y + shown.height).toBeLessThanOrEqual((await page.locator(".chat-composer__tools").boundingBox())!.y);
-  await expect(message).toHaveValue("Hybride Suche mit BM25?");
+  await expectMessage(message, "Hybride Suche mit BM25?");
   await expectNoAxeViolations(page);
 
   await failOnce(page, "**/suggestions/request", "POST", 500, { code: "internal_error" });
   await page.getByRole("button", { name: "Suggest sub-items" }).click();
   await expectMsg002(banner, UNKNOWN);
-  await expect(message).toHaveValue("Hybride Suche mit BM25?");
+  await expectMessage(message, "Hybride Suche mit BM25?");
 
   await treeRow(page, "1 Datenquellen und Ingestion, No result yet").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 Datenquellen und Ingestion");

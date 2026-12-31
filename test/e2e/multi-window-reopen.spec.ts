@@ -3,7 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, ramifoldTest } from "./fixtures";
+import { expect, expectMessage, ramifoldTest } from "./fixtures";
 import { withoutOutline } from "../helpers/plan-outline";
 
 // The state after opening again in several windows (task #135, story #61): AC-REQ-071-01, AC-REQ-071-03,
@@ -249,7 +249,7 @@ test("AC-REQ-071-04, DER-61-01: while an AI request runs in 2.2 of window A, win
   await sendButton(b.page).click({ force: true });
 
   await expect(msg003(b.page)).toHaveText(MSG_003_MESSAGE);
-  await expect(message(b.page)).toHaveValue(QUESTION_31);
+  await expectMessage(message(b.page), QUESTION_31);
   expect(posts).toEqual([]);
   const runs = await records(project.dir);
   expect(runs).toHaveLength(1);

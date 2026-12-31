@@ -63,6 +63,15 @@ export async function expectNoAxeViolations(page: Page, message?: string) {
   expect(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(" ")) })), message).toEqual([]);
 }
 
+/** The text of the chat field "Message", its lines joined with `\n`; `toHaveValue` only works for native fields (#536). */
+export async function messageText(field: Locator): Promise<string> {
+  return (await field.locator("p").allTextContents()).join("\n");
+}
+
+export async function expectMessage(field: Locator, text: string): Promise<void> {
+  await expect.poll(() => messageText(field)).toBe(text);
+}
+
 /**
  * Loads all font faces; call it before Ramifold stops while the page stays open. The browser loads each face when text
  * first needs it. A face still loading when Ramifold ends breaks off with ERR_CONNECTION_RESET, one requested afterwards

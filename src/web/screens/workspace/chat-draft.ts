@@ -10,12 +10,20 @@ export type NumberedNode = { id: string; number: string | null; title: string };
 export const chatSchema = new Schema({
   nodes: {
     doc: { content: "paragraph+" },
-    paragraph: { content: "inline*" },
+    // The rule is for lines the browser makes; without it those of only spaces get lost.
+    paragraph: { content: "inline*", parseDOM: [{ tag: "p" }], toDOM: () => ["p", 0] },
     text: { group: "inline" },
     // `number` and `title` are those of the node when the link was made, for a node deleted since.
-    reference: { group: "inline", inline: true, atom: true, selectable: true, attrs: { nodeId: {}, number: {}, title: {} } },
+    reference: {
+      group: "inline",
+      inline: true,
+      atom: true,
+      selectable: true,
+      attrs: { nodeId: {}, number: {}, title: {} },
+      toDOM: (reference) => ["span", { "data-node-ref": reference.attrs.nodeId as string }],
+    },
   },
-  marks: { noReference: { inclusive: false } },
+  marks: { noReference: { inclusive: false, toDOM: () => ["span", { "data-no-reference": "" }, 0] } },
 });
 
 export function readDraft(draft: string): Node {

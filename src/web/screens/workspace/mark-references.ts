@@ -1,9 +1,8 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { referenceMarker } from "../../../shared/node-references";
 
-// `#1` in the typed message becomes a reference (#534, #536), if the tree has a node with exactly this number.
+// Where `#1` in the typed message is a reference (#534, #536): if the tree has a node with exactly this number.
 // Code, links and HTML are found with the Markdown parser that also shows the chat.
 
 // What may not stand before the `#`.
@@ -59,15 +58,4 @@ export function linkedMarkers(text: string): Set<number> {
   };
   visit(parser.parse(text));
   return starts;
-}
-
-/** The text to send, with a marker for each reference, and the ids of the referenced nodes, each once. */
-export function markReferences(text: string, nodes: readonly { id: string; number: string | null }[]): { text: string; references: string[] } {
-  const found = findReferences(text, nodes);
-  // From the end, so the positions before stay valid.
-  const marked = found.reduceRight(
-    (rest, { start, end, nodeId }) => rest.slice(0, start) + referenceMarker(halfWidth(text.slice(start + 1, end)), nodeId) + rest.slice(end),
-    text,
-  );
-  return { text: marked, references: [...new Set(found.map(({ nodeId }) => nodeId))] };
 }

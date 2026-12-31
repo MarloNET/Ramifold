@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { referenceMarker } from "../../src/shared/node-references";
-import { findReferences, isReferencePlace, linkedMarkers, markReferences } from "../../src/web/screens/workspace/mark-references";
+import { findReferences, isReferencePlace, linkedMarkers } from "../../src/web/screens/workspace/mark-references";
 
 const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R5R0";
 const A = "01JDQ7Z8M3A6Y2W4X5V7T9R5A1";
@@ -12,22 +12,25 @@ const nodes = [
 ];
 const ONE = referenceMarker("1", A);
 
-describe("markReferences (#534)", () => {
+describe("findReferences (#534)", () => {
   it.each([
-    ["#1", ONE],
-    ["Passt das zu #1?", `Passt das zu ${ONE}?`],
-    ["Siehe #1.", `Siehe ${ONE}.`],
-    ["(#1)", `(${ONE})`],
-    ["**#1** und #1", `**${ONE}** und ${ONE}`],
-    ["- #1\n- x", `- ${ONE}\n- x`],
-    ["Siehe a@example.org, https://example.org/#1 und #1", `Siehe a@example.org, https://example.org/#1 und ${ONE}`],
-    ["x_www.example.org und (b.c@example.org) zu #1", `x_www.example.org und (b.c@example.org) zu ${ONE}`],
-  ])("marks %s", (text, marked) => {
-    expect(markReferences(text, nodes)).toEqual({ text: marked, references: [A] });
+    ["#1", [0]],
+    ["Passt das zu #1?", [13]],
+    ["Siehe #1.", [6]],
+    ["(#1)", [1]],
+    ["**#1** und #1", [2, 11]],
+    ["- #1\n- x", [2]],
+    ["Siehe a@example.org, https://example.org/#1 und #1", [48]],
+    ["x_www.example.org und (b.c@example.org) zu #1", [43]],
+  ])("finds #1 in %s", (text, starts) => {
+    expect(findReferences(text, nodes)).toEqual(starts.map((start) => ({ start, end: start + 2, nodeId: A })));
   });
 
-  it("marks a deep number", () => {
-    expect(markReferences("#2.3.1 und #1", nodes)).toEqual({ text: `${referenceMarker("2.3.1", B)} und ${ONE}`, references: [B, A] });
+  it("finds a deep number", () => {
+    expect(findReferences("#2.3.1 und #1", nodes)).toEqual([
+      { start: 0, end: 6, nodeId: B },
+      { start: 11, end: 13, nodeId: A },
+    ]);
   });
 
   it.each([
@@ -47,8 +50,8 @@ describe("markReferences (#534)", () => {
     "https://example.org/#1",
     '<b title="#1">x</b>',
     `[#1](node:${A})`,
-  ])("leaves %s as it is", (text) => {
-    expect(markReferences(text, nodes)).toEqual({ text, references: [] });
+  ])("finds nothing in %s", (text) => {
+    expect(findReferences(text, nodes)).toEqual([]);
   });
 });
 
@@ -57,8 +60,8 @@ describe("recognition while writing (#536)", () => {
     expect(findReferences(text, nodes)).toEqual([{ start: 0, end: 2, nodeId: A }]),
   );
 
-  it("marks a full-width number with the number of the node", () => {
-    expect(markReferences("＃２．３．１?", nodes)).toEqual({ text: `${referenceMarker("2.3.1", B)}?`, references: [B] });
+  it("finds a deep full-width number", () => {
+    expect(findReferences("＃２．３．１?", nodes)).toEqual([{ start: 0, end: 6, nodeId: B }]);
   });
 
   it.each([

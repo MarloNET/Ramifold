@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { referenceMarker } from "../../src/shared/node-references";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
-import { expect, expectNoAxeViolations, nodeAction, ramifoldTest as test } from "./fixtures";
+import { expect, expectMessage, expectNoAxeViolations, nodeAction, ramifoldTest as test } from "./fixtures";
 
 // References to other nodes in the chat (#534): `#1` in the message field, the link in the chat, a node changed in
 // another window, and "Referenced nodes" in "Show context".
@@ -25,7 +25,7 @@ const NODES = [
   { id: ID.n21, parentId: ID.n2, title: "Chunking", position: "a0" },
 ];
 const OUTDATED =
-  "Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the numbers in your message and send it again.";
+  "Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the references in your message and send it again.";
 
 test.beforeEach(async ({ project }) => {
   await writeSeedArea(project.dir);
@@ -79,11 +79,11 @@ test.describe("sending", () => {
   test("sends #1 as a reference; the field shows the typed text until then", async ({ page }) => {
     await openNode(page);
     await field(page).fill("Passt das zu #1?");
-    await expect(field(page)).toHaveValue("Passt das zu #1?");
+    await expectMessage(field(page), "Passt das zu #1?");
     const request = page.waitForRequest((candidate) => candidate.url().endsWith("/chat/messages"));
     await sendButton(page).click();
     expect((await request).postDataJSON()).toEqual({ text: `Passt das zu ${referenceMarker("1", ID.n1)}?`, references: [ID.n1] });
-    await expect(field(page)).toHaveValue("");
+    await expectMessage(field(page), "");
   });
 
   test("an unknown number stays text", async ({ page }) => {
@@ -107,7 +107,7 @@ test.describe("sending", () => {
     await field(page).fill("Passt #1? Und noch etwas");
     release();
     await expect(chatMessages(page).first()).toContainText("Passt");
-    await expect(field(page)).toHaveValue("Passt #1? Und noch etwas");
+    await expectMessage(field(page), "Passt #1? Und noch etwas");
   });
 });
 
@@ -121,7 +121,7 @@ test.describe("changed in another window", () => {
       await changeInOtherWindow(page, change);
       await sendButton(page).click();
       await expect(page.getByRole("alert")).toHaveText(OUTDATED);
-      await expect(field(page)).toHaveValue("Passt das zu #1?");
+      await expectMessage(field(page), change === "moved" ? "Passt das zu #2 Datenquellen?" : "Passt das zu #1 Datenquellen · deleted?");
       await expect(row(page, "1 Retrieval, No result yet")).toBeVisible();
       await expect(row(page, "2 Datenquellen, Concept")).toHaveCount(change === "deleted" ? 0 : 1);
       await expect(heading(page)).toHaveText("1.1 Chunking");

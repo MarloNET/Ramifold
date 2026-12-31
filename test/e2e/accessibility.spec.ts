@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { DEFAULT_SEED, UNREADABLE_SEED } from "../../tools/seed/seed-scenarios";
-import { buttonTooltip, expect, expectNoAxeViolations, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { buttonTooltip, expect, expectMessage, expectNoAxeViolations, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // Proof of the selected WCAG 2.2 AA criteria of REQ-062 (task #162, TechSpec 2.16 and 5): every flow of Requirements
 // 5.2 driven only with the keyboard (2.1.1), with visible focus at every stop (2.4.7) in reading order (2.4.3), an axe
@@ -566,7 +566,7 @@ test.describe("symbols of messages and marks via data-icon (TechSpec 2.16)", () 
       await message(page).fill("Und welche Größen?");
       await button(page, "Send").click();
       // The field is emptied on the `202`: until then "Send" would do nothing (one request at a time).
-      await expect(message(page)).toHaveValue("");
+      await expectMessage(message(page), "");
       // The line of run 3 is the second one; it is written while run 3 runs, so "Send" is disabled until run 3 ends.
       const systemLines = page.getByRole("log").getByText(MSG_008, { exact: true });
       await expect(systemLines).toHaveCount(2);

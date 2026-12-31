@@ -7,7 +7,7 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
-import { addSelectedButton, expect, expectGreyedOutActions, nodeAction, openNodeMenu, ramifoldTest, suggestionsDialog } from "./fixtures";
+import { addSelectedButton, expect, expectGreyedOutActions, expectMessage, nodeAction, openNodeMenu, ramifoldTest, suggestionsDialog } from "./fixtures";
 
 // The state "read-only" in the window (task #140, story #63): MSG-005 in the banner strip with "Affected: <number>
 // <title>", the mark "Read-only" in the header, all changing actions `aria-disabled`, reading and navigating stay
@@ -302,7 +302,7 @@ test("UI-003.read-only (DER-63-01, DER-63-02, UIP-12-02): found on opening a nod
   await message.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(message).toHaveValue("Welche Modelle sind lokal nutzbar?");
+  await expectMessage(message, "Welche Modelle sind lokal nutzbar?");
   expect(writes).toEqual([]);
 
   // Navigating with the keyboard opens 2.1; the banner and the mark stay.

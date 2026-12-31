@@ -302,7 +302,13 @@ describe("AiRequestRunningBanner (MSG-003, TechSpec 2.7 UI-003.disabled)", () =>
     const html = renderToStaticMarkup(<AiRequestRunningBanner variant="references" />);
     expect(html).toContain('data-variant="warn" role="alert"');
     expect(html).toContain(
-      "Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the numbers in your message and send it again.",
+      "Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the references in your message and send it again.",
     );
+  });
+
+  it("variant deletedReference: MSG-019 as a warning alert (#536)", () => {
+    const html = renderToStaticMarkup(<AiRequestRunningBanner variant="deletedReference" />);
+    expect(html).toContain('data-variant="warn" role="alert"');
+    expect(html).toContain("Your message was not sent. It refers to a deleted node. Remove the reference and send it again.");
   });
 });
