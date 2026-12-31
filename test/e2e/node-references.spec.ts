@@ -160,16 +160,20 @@ test.describe("the link in the chat", () => {
     await send(page, "Passt das zu #1?");
     await link(page, "Concept, #1 Datenquellen").click();
     await expect(heading(page)).toHaveText("1 Datenquellen");
-    await page.getByRole("button", { name: "Edit result" }).click();
-    await page.getByRole("button", { name: "Save as fixed plan" }).click();
-    await expect(row(page, "1 Datenquellen, Fixed plan")).toBeVisible();
     await (await nodeAction(page, "Rename")).click();
     await page.getByRole("textbox", { name: "Title (required)" }).fill("Quellen");
     await page.getByRole("button", { name: "Save title" }).click();
-    await expect(row(page, "1 Quellen, Fixed plan")).toBeVisible();
+    await expect(row(page, "1 Quellen, Concept")).toBeVisible();
     await (await nodeAction(page, "Move down")).click();
     await row(page, "1.1 Chunking, No result yet").click();
-    await expect(link(page, "Fixed plan, #2 Quellen")).toBeVisible();
+    // Another number and title are no change of the result (#537), another status is.
+    await link(page, "Concept, #2 Quellen").click();
+    await expect(heading(page)).toHaveText("2 Quellen");
+    await page.getByRole("button", { name: "Edit result" }).click();
+    await page.getByRole("button", { name: "Save as fixed plan" }).click();
+    await expect(row(page, "2 Quellen, Fixed plan")).toBeVisible();
+    await row(page, "1.1 Chunking, No result yet").click();
+    await expect(link(page, "Fixed plan, #2 Quellen, changed since")).toBeVisible();
   });
 
   test("click and Enter open the node, also in a collapsed branch", async ({ page }) => {
@@ -201,15 +205,54 @@ test.describe("the link in the chat", () => {
     expect(loads).toEqual([]);
   });
 
-  test("a deleted node is plain text #1", async ({ page }) => {
+  /** Saves a concept of the open node. */
+  async function saveConcept(page: Page, text: string) {
+    await page.getByRole("button", { name: "Edit result" }).click();
+    await page.getByRole("textbox", { name: "Result (Markdown)" }).fill(text);
+    await page.getByRole("button", { name: "Save as concept" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+
+  test("a changed node is marked, a new reference is not (#537)", async ({ page }) => {
+    await openNode(page);
+    await send(page, "Passt das zu #1?");
+    await link(page, "Concept, #1 Datenquellen").click();
+    await expect(heading(page)).toHaveText("1 Datenquellen");
+    await saveConcept(page, "V2-MARKER");
+    await row(page, "2.1 Chunking, No result yet").click();
+    const changed = link(page, "Concept, #1 Datenquellen, changed since");
+    await expect(changed).toBeVisible();
+    await expectNoAxeViolations(page);
+    await test.info().attach("changed-since.png", { body: await page.screenshot(), contentType: "image/png" });
+    await changed.press("Enter");
+    await expect(heading(page)).toHaveText("1 Datenquellen");
+    await row(page, "2.1 Chunking, No result yet").click();
+    await expect(changed).toBeVisible();
+    await send(page, "Und jetzt zu #1?", 2);
+    await expect(link(page, "Concept, #1 Datenquellen")).toHaveCount(1);
+    await expect(changed).toHaveCount(1);
+  });
+
+  test("the first concept of a node counts as a change (#537)", async ({ page }) => {
+    await openNode(page);
+    await send(page, "Passt das zu #1.1?");
+    await link(page, "No result yet, #1.1 Wiki").click();
+    await expect(heading(page)).toHaveText("1.1 Wiki");
+    await saveConcept(page, "Erstes Konzept");
+    await row(page, "2.1 Chunking, No result yet").click();
+    await expect(link(page, "Concept, #1.1 Wiki, changed since")).toBeVisible();
+  });
+
+  test("a deleted node is marked and opens nothing (#537)", async ({ page }) => {
     await openNode(page);
     await send(page, "Passt das zu #1?");
     await row(page, "1 Datenquellen, Concept").click();
     await (await nodeAction(page, "Delete node …")).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete permanently" }).click();
     await row(page, "1.1 Chunking, No result yet").click();
-    await expect(chatMessages(page).first()).toContainText("Passt das zu #1?");
+    await expect(chatMessages(page).first()).toContainText("Passt das zu #1 Datenquellen · deleted?");
     await expect(chatMessages(page).first().getByRole("link")).toHaveCount(0);
+    await expectNoAxeViolations(page);
   });
 
   test.describe("deleted in another window", () => {
