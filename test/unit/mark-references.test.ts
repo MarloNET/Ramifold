@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { referenceMarker } from "../../src/shared/node-references";
-import { markReferences } from "../../src/web/screens/workspace/mark-references";
+import { findReferences, isReferencePlace, linkedMarkers, markReferences } from "../../src/web/screens/workspace/mark-references";
 
 const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R5R0";
 const A = "01JDQ7Z8M3A6Y2W4X5V7T9R5A1";
@@ -49,5 +49,33 @@ describe("markReferences (#534)", () => {
     `[#1](node:${A})`,
   ])("leaves %s as it is", (text) => {
     expect(markReferences(text, nodes)).toEqual({ text, references: [] });
+  });
+});
+
+describe("recognition while writing (#536)", () => {
+  it.each(["＃１", "＃1", "#１"])("finds full-width %s", (text) =>
+    expect(findReferences(text, nodes)).toEqual([{ start: 0, end: 2, nodeId: A }]),
+  );
+
+  it("marks a full-width number with the number of the node", () => {
+    expect(markReferences("＃２．３．１?", nodes)).toEqual({ text: `${referenceMarker("2.3.1", B)}?`, references: [B] });
+  });
+
+  it.each([
+    ["#", 0, true],
+    ["a #", 2, true],
+    ["a\n#", 2, true],
+    ["(#", 1, true],
+    ["＃", 0, true],
+    ["a#", 1, false],
+    ["`#`", 1, false],
+    ["```\n#", 4, false],
+    ["\\#", 1, false],
+    ["##", 1, false],
+  ])("isReferencePlace %j at %i", (text, offset, expected) => expect(isReferencePlace(text, offset)).toBe(expected));
+
+  it("linkedMarkers names only the markers Markdown reads as links", () => {
+    const text = `${ONE} \`${ONE}\` !${ONE} <b title="${ONE}">x</b> ${ONE}`;
+    expect([...linkedMarkers(text)]).toEqual([0, text.lastIndexOf(ONE)]);
   });
 });
