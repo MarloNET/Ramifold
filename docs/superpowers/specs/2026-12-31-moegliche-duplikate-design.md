@@ -2,9 +2,9 @@
 
 - Story: [#529](https://github.com/MarloNET/Ramifold/issues/529), Feature [#525](https://github.com/MarloNET/Ramifold/issues/525)
 - Baut auf: [Gliederung im Knoten (#527)](2026-12-30-gliederung-im-knoten-design.md)
-- Stand: **Entwurf vom 31.12.2026, wartet auf Freigabe**
+- Stand: **freigegeben am 31.12.2026**
 
-**[Owner]** = vom Owner entschieden (im Gespräch oder im Ticket). **[Festlegung]** = Vorschlag dieser Spezifikation, wird mit ihr freigegeben.
+**[Owner]** = vom Owner entschieden (im Gespräch oder im Ticket). **[Festlegung]** = Vorschlag dieser Spezifikation, mit ihr freigegeben.
 
 ## 1. Ziel und Warum
 
