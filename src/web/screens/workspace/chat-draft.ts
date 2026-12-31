@@ -40,7 +40,7 @@ function current(reference: Node, nodes: readonly NumberedNode[]): { number: str
 }
 
 /** The document as one text with a marker for each link, and the document position of every character outside one. */
-function flatten(doc: Node, nodes: readonly NumberedNode[]) {
+export function flatten(doc: Node, nodes: readonly NumberedNode[]) {
   let text = "";
   const positions: (number | undefined)[] = [];
   const links: { start: number; marker: string; number: string; nodeId: string }[] = [];

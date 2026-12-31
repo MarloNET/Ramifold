@@ -15,7 +15,7 @@ type MdNode = { type: string; children?: MdNode[]; position?: { start: { offset?
 const parser = unified().use(remarkParse).use(remarkGfm);
 
 // `＃１` counts like `#1` (#536); every character is replaced by one, so positions stay.
-const halfWidth = (text: string) => text.replace(/[＃０-９．]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+export const halfWidth = (text: string) => text.replace(/[＃０-９．]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
 
 /** Whether the range is plain Markdown text, not code, a link or HTML. */
 function plainText(markdown: string): (start: number, end: number) => boolean {
