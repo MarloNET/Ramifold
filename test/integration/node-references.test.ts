@@ -137,6 +137,8 @@ const chatFile = async () => {
   const files = await fsp.readdir(dir).catch(() => [] as string[]);
   return (await Promise.all(files.sort().map((file) => fsp.readFile(path.join(dir, file), "utf8")))).join("");
 };
+/** What the AI gets about node 1, changed since the reference, in a session that knows the state of the reference (#537). */
+const HINT = '<referenced-nodes>\n<node number="1" title="Datenquellen" changed-since-reference="true"/>\n</referenced-nodes>';
 const chatLines = async () => (await chatFile()).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
 
 describe("a reference in a chat message (#534)", () => {
@@ -159,7 +161,7 @@ describe("a reference in a chat message (#534)", () => {
     expect((await send(M1)).stdin).toBe("#1 (Datenquellen)");
     await saveResult(ID.n1, "V2-MARKER");
     const changed = await send("F4");
-    expect(referencesOf(changed.stdin)).toBeNull();
+    expect(referencesOf(changed.stdin)).toBe(HINT);
     expect(changed.stdin).not.toContain("V2-MARKER");
     const again = await send(M1);
     expect(referencesOf(again.stdin)).toContain("V2-MARKER");
@@ -175,7 +177,7 @@ describe("a reference in a chat message (#534)", () => {
     expect(referencesOf(run.stdin)).toContain("V1-MARKER");
     expect(run.stdin).not.toContain("V2-MARKER");
     expect(historyOf(run)).toContain(">#1 (Datenquellen)</message>");
-    expect((await send("F3")).stdin).toBe("F3");
+    expect((await send("F3")).stdin).toBe(`${HINT}\n\nF3`);
   });
 
   it("nodes whose result is in the context: no content; the rest of a node without a result", async () => {
@@ -218,11 +220,11 @@ describe("a reference in a chat message (#534)", () => {
     await saveResult(ID.n1, "V2-MARKER");
     const run = await send("F3");
     const [failed] = (await records()).slice(-2);
-    expect(referencesOf(failed!.stdin)).toBeNull();
+    expect(referencesOf(failed!.stdin)).toBe(HINT);
     expect(run.resumeId).toBeNull();
     expect(referencesOf(run.stdin)).toContain("V1-MARKER");
     expect(referencesOf(run.stdin)).toContain('title="Reranking" status="no result yet"');
-    expect((await send("F4")).stdin).toBe("F4");
+    expect((await send("F4")).stdin).toBe(`${HINT}\n\nF4`);
   });
 
   it("session_unknown and the answer of the fallback run broke off: the content goes again", async () => {
@@ -272,7 +274,7 @@ describe("a reference in a chat message (#534)", () => {
     await fsp.rm(path.join(paths.planDir(PLAN_ID), "results", ID.n1, "01JDQ7Z8M3A6Y2W4X5V7T9P1V1.json"));
     t = await startTestApp({ projectFolder });
     await startNewSession();
-    expect(referencesOf((await send("F2")).stdin)).toContain('<node number="1" title="Datenquellen" status="result no longer available">\n</node>');
+    expect(referencesOf((await send("F2")).stdin)).toContain('<node number="1" title="Datenquellen" status="result no longer available" changed-since-reference="true">\n</node>');
   });
 });
 
@@ -422,12 +424,15 @@ describe.each([
   const run = () => aiRequest(`${nodeUrl(ID.n21)}/${route}`, body);
   const sessions = () => fsp.readFile(paths.sessionsJson, "utf8");
 
-  it("a fork of a session that knows the node gets no block", async () => {
+  it("a fork of a session that knows the node gets no block, after a change only the hint (#537)", async () => {
     await send(M1);
-    await saveResult(ID.n1, "V2-MARKER");
     const forked = await run();
     expect(forked.forked).toBe(true);
     expect(referencesOf(forked.stdin)).toBeNull();
+    await saveResult(ID.n1, "V2-MARKER");
+    const changed = await aiRequest(`${nodeUrl(ID.n21)}/${route}`, route.startsWith("summary") ? { replaceConfirmed: true } : body);
+    expect(changed.forked).toBe(true);
+    expect(referencesOf(changed.stdin)).toBe(HINT);
   });
 
   it("a fork after an aborted answer gets the content and does not change sessions.json", async () => {
@@ -516,5 +521,45 @@ describe("a referenced node changed since (#537)", () => {
     await outdated();
     expect(t.aiRequestCoordinator.running).toBeNull();
     expect(await records()).toHaveLength(before);
+  });
+
+  it("every message carries the hint until the planner refers to the node again; the session stays", async () => {
+    const { resumeId } = (await send(M1), await send("F1"));
+    await saveResult(ID.n1, "V2-MARKER");
+    for (const text of ["F2", "F3"]) {
+      const run = await send(text);
+      expect(run.stdin).toContain(`${HINT}\n\n${text}`);
+      expect(run.stdin).not.toContain("V2-MARKER");
+      expect(run.resumeId).toBe(resumeId);
+    }
+    const again = await send(M1);
+    expect(referencesOf(again.stdin)).toContain("V2-MARKER");
+    expect(again.stdin).not.toContain("changed-since-reference");
+    expect((await send("F5")).stdin).toBe("F5");
+  });
+
+  it("the hint goes again after an answer that broke off", async () => {
+    await scenario(OK, BROKEN_OFF);
+    await send(M1);
+    await saveResult(ID.n1, "V2-MARKER");
+    expect(referencesOf((await send("F2")).stdin)).toBe(HINT);
+    expect(referencesOf((await send("F3")).stdin)).toBe(HINT);
+  });
+
+  it('"Send again" after a change takes the new state without the hint', async () => {
+    await scenario(NOT_SENT);
+    const { messageId } = await send(M1);
+    await saveResult(ID.n1, "V2-MARKER");
+    const again = await sendAgain(messageId);
+    expect(referencesOf(again.stdin)).toContain("V2-MARKER");
+    expect(again.stdin).not.toContain("changed-since-reference");
+    expect(await outdated()).toEqual([[]]);
+  });
+
+  it("GET …/context shows the hint exactly as it is sent", async () => {
+    await send(M1);
+    await saveResult(ID.n1, "V2-MARKER");
+    expect((await call("GET", `${nodeUrl(ID.n21)}/context`)).references).toBe(HINT);
+    expect(referencesOf((await send("F2")).stdin)).toBe(HINT);
   });
 });

@@ -73,12 +73,12 @@ describe("buildReferences (#534)", () => {
 
   it("version gone", () => {
     const { text } = build([reference(N1, { result: "missing" })]);
-    expect(text).toContain('<node number="1" title="Datenquellen" status="result no longer available">\n</node>');
+    expect(text).toContain('<node number="1" title="Datenquellen" status="result no longer available" changed-since-reference="true">\n</node>');
   });
 
   it("status and result of the version of the reference, number and title of today", () => {
     const { text } = build([reference(N1, { result: { status: "fixed", content: "V1" } })], null, withNode(N1, { title: "Quellen" }));
-    expect(text).toContain('<node number="1" title="Quellen" status="fixed plan">\n<result>V1</result>');
+    expect(text).toContain('<node number="1" title="Quellen" status="fixed plan" changed-since-reference="true">\n<result>V1</result>');
   });
 
   it.each([
@@ -173,6 +173,41 @@ describe("buildReferences (#534)", () => {
     expect(told).toEqual([{ nodeId: GONE, number: null, previously: ["2"], fingerprint: null }]);
     expect(build([gone]).text).toContain('<node previously="#5, #2" status="deleted"/>');
     expect(build([gone], {})).toEqual({ text: null, told: [] });
+  });
+
+  describe("a changed node (#537)", () => {
+    const old = reference(N1, { result: { status: "concept", content: "alt" }, inMessage: false });
+    const knownAs = (number: string) => ({ [N1]: { number, fingerprint: fingerprintOf(old) } });
+
+    it("only the hint in a session that knows the old result", () => {
+      const { text, told } = build([old], knownAs("1"));
+      expect(text).toBe('<referenced-nodes>\n<node number="1" title="Datenquellen" changed-since-reference="true"/>\n</referenced-nodes>');
+      expect(told).toEqual([{ nodeId: N1, number: "1", previously: [], fingerprint: null }]);
+    });
+
+    it("a new session gets the old result with the hint, never the new one", () => {
+      const { text } = build([old]);
+      expect(text).toContain('status="concept, not fixed yet" changed-since-reference="true">\n<result>alt</result>');
+      expect(text).not.toContain("Confluence");
+    });
+
+    it("moved too: one entry with both", () => {
+      const { text } = build([old], knownAs("4"));
+      expect(text).toBe('<referenced-nodes>\n<node number="1" title="Datenquellen" previously="#4" changed-since-reference="true"/>\n</referenced-nodes>');
+    });
+
+    it("no hint if the context has the result of today: own node, ancestor, child with a fixed plan", () => {
+      const olds = [N21, N2, N211].map((nodeId) => ({ ...old, nodeId }));
+      expect(build(olds).text).toBeNull();
+      const { text } = build(olds, null, withNode(N211, { objective: "y".repeat(501) }));
+      expect(text).toContain("<description>");
+      expect(text).not.toContain("changed-since-reference");
+    });
+
+    it("changed back: no hint", () => {
+      const one = reference(N1, { inMessage: false });
+      expect(build([one], { [N1]: { number: "1", fingerprint: fingerprintOf(one) } }).text).toBeNull();
+    });
   });
 
   it("nothing to say: null, but the number is told", () => {

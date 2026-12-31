@@ -40,8 +40,9 @@ export type ToldReference = {
 /**
  * The element for a request in node `nodeId`, null if there is nothing to say. Content goes along if the message refers
  * to the node and the session does not know exactly this content, or if an earlier message did and the session knows
- * none. Older numbers and deleted nodes are named, so that the AI understands older messages. `told` also has the nodes
- * without an entry in the text, so that their number is remembered.
+ * none. Older numbers and deleted nodes are named, so that the AI understands older messages. A node whose result has
+ * changed since its latest reference is marked in every request, without the new result, unless the context text has
+ * that anyway (#537). `told` also has the nodes without an entry in the text, so that their number is remembered.
  */
 export function buildReferences(input: {
   references: readonly ChatReference[];
@@ -68,18 +69,20 @@ export function buildReferences(input: {
     const fingerprint = content === null ? null : createHash("sha256").update(JSON.stringify(content), "utf8").digest("hex");
     const knownFingerprint = known?.[node.id]?.fingerprint;
     const sent = reference.inMessage ? knownFingerprint !== fingerprint : knownFingerprint === undefined;
+    const changed = !resultInContext(nodes, nodeId, node) && resultChanged(reference.result, node.result);
     const attributes = `number="${number}" title="${escapeOutline(node.title)}"`;
+    const marks = `${attributeOf(previously)}${changed ? ' changed-since-reference="true"' : ""}`;
     if (content !== null && sent) {
       entries.push(
         [
-          `<node ${attributes} status="${content.status}"${attributeOf(previously)}>`,
+          `<node ${attributes} status="${content.status}"${marks}>`,
           ...(content.description === null ? [] : [`<description>${escapeOutline(content.description)}</description>`]),
           ...(content.result === null ? [] : [`<result>${escapeOutline(content.result)}</result>`]),
           "</node>",
         ].join("\n"),
       );
-    } else if (previously.length > 0) {
-      entries.push(`<node ${attributes}${attributeOf(previously)}/>`);
+    } else if (marks !== "") {
+      entries.push(`<node ${attributes}${marks}/>`);
     }
     told.push({ nodeId: node.id, number, previously, fingerprint: sent ? fingerprint : null });
   }
@@ -98,15 +101,21 @@ export function buildReferences(input: {
  * request and its ancestors completely, a direct child with a fixed plan except a description shortened in the outline.
  */
 function contentOf(reference: ChatReference, nodes: readonly ContextNode[], nodeId: string, node: ContextNode) {
-  for (let own = nodes.find((candidate) => candidate.id === nodeId); own !== undefined; own = nodes.find((candidate) => candidate.id === own?.parentId)) {
-    if (own.id === node.id) return null;
-  }
   const description = shortened(node.objective) === node.objective ? null : node.objective;
-  if (node.parentId === nodeId && node.result?.status === "fixed") {
-    return description === null ? null : { status: statusOf(node.result), description, result: null };
+  if (resultInContext(nodes, nodeId, node)) {
+    const isChild = node.parentId === nodeId;
+    return !isChild || description === null ? null : { status: statusOf(node.result), description, result: null };
   }
   if (reference.result === "missing") return { status: "result no longer available", description, result: null };
   return { status: statusOf(reference.result), description, result: reference.result?.content ?? null };
+}
+
+/** Whether the context text of `nodeId` has the result of `node` of today: its own, an ancestor's, a child's fixed plan. */
+function resultInContext(nodes: readonly ContextNode[], nodeId: string, node: ContextNode): boolean {
+  for (let own = nodes.find((candidate) => candidate.id === nodeId); own !== undefined; own = nodes.find((candidate) => candidate.id === own?.parentId)) {
+    if (own.id === node.id) return true;
+  }
+  return node.parentId === nodeId && node.result?.status === "fixed";
 }
 
 /**
