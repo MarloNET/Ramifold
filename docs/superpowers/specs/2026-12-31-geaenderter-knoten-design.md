@@ -2,9 +2,9 @@
 
 - Story: [#537](https://github.com/MarloNET/Ramifold/issues/537), Feature [#533](https://github.com/MarloNET/Ramifold/issues/533)
 - Baut auf: [Verweis auf Knoten (#534)](2026-12-31-verweis-auf-knoten-design.md)
-- Stand: **Entwurf, noch nicht freigegeben**
+- Stand: **freigegeben am 31.12.2026**
 
-**[Owner]** = vom Owner entschieden (im Gespräch oder im Ticket). **[Festlegung]** = Vorschlag dieser Spezifikation, wird mit ihr freigegeben.
+**[Owner]** = vom Owner entschieden (im Gespräch oder im Ticket). **[Festlegung]** = Vorschlag dieser Spezifikation, mit ihr freigegeben.
 
 ## 1. Ziel und Warum
 
