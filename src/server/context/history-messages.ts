@@ -3,7 +3,7 @@
 
 /** The fields of a projected chat entry (`ChatEntryDto`, TechSpec 2.7) that the history needs. */
 export type ChatEntry =
-  | { kind: "planner"; id: string; text: string; at: string; status: "sent" | "not_sent" }
+  | { kind: "planner"; id: string; text: string; at: string; status: "sent" | "not_sent"; references?: readonly string[] }
   | {
       kind: "ai";
       id: string | null;
@@ -14,7 +14,7 @@ export type ChatEntry =
     };
 
 export type HistoryMessage =
-  | { from: "planner"; id: string; text: string; at: string }
+  | { from: "planner"; id: string; text: string; at: string; references?: readonly string[] }
   | { from: "ai"; id: string; text: string; at: string | null; status: "running" | "complete" | "incomplete" | "aborted" };
 
 /**
@@ -25,7 +25,7 @@ export function selectHistoryMessages(entries: readonly ChatEntry[]): HistoryMes
   const messages: HistoryMessage[] = [];
   for (const entry of entries) {
     if (entry.kind === "planner") {
-      if (entry.status === "sent") messages.push({ from: "planner", id: entry.id, text: entry.text, at: entry.at });
+      if (entry.status === "sent") messages.push({ from: "planner", id: entry.id, text: entry.text, at: entry.at, references: entry.references });
     } else if (!entry.derived && entry.id !== null) {
       messages.push({ from: "ai", id: entry.id, text: entry.text, at: entry.at, status: entry.status });
     }

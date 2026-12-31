@@ -295,14 +295,21 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
     expect(outcome.elapsedMs).toBe(expected.ms);
   });
 
-  it.each([
-    ["Suggest sub-items for the current node 1 A.", demoAnswers.suggest],
-    ["Write the result of the current node 1 A as Markdown.", demoAnswers.summarize],
-    ["Hello", demoAnswers.chat],
-  ])("recognizes the task after a plan outline: %s", async (task, answer) => {
-    const outline = '<plan-outline>\n<node number="" title="A" status="no result yet"></node>\n</plan-outline>';
-    const outcome = await simulate(RUN_ARGS, scenarioEnv("demo"), `${outline}\n\n${task}`);
-    expect(outcome.events.at(-1)).toMatchObject({ type: "result", result: answer });
+  const OUTLINE = '<plan-outline>\n<node number="" title="A" status="no result yet"></node>\n</plan-outline>\n\n';
+  const REFERENCES = '<referenced-nodes>\n<node number="1" title="B" status="no result yet">\n</node>\n</referenced-nodes>\n\n';
+  describe.each([
+    ["a plan outline", OUTLINE],
+    ["a plan outline and referenced nodes", OUTLINE + REFERENCES],
+    ["referenced nodes", REFERENCES],
+  ])("recognizes the task after %s", (_label, before) => {
+    it.each([
+      ["Suggest sub-items for the current node 1 A.", demoAnswers.suggest],
+      ["Write the result of the current node 1 A as Markdown.", demoAnswers.summarize],
+      ["Hello", demoAnswers.chat],
+    ])("%s", async (task, answer) => {
+      const outcome = await simulate(RUN_ARGS, scenarioEnv("demo"), before + task);
+      expect(outcome.events.at(-1)).toMatchObject({ type: "result", result: answer });
+    });
   });
 
   it("covers every shipped scenario with its event sequence, exit code and duration", () => {

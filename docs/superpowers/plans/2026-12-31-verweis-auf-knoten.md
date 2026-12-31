@@ -192,8 +192,8 @@ export function messageWithReferences(references: string | null, text: string): 
 | nicht vollständig | vorhandene bleibt; ohne Eintrag `previously.at(-1) ?? number` | entfernt, falls Inhalt mitging |
 | verdichtet, zusätzlich | – | alle entfernt |
 
-- [ ] **Step 1: Testhilfe** `referencesOf(message): string | null` und `withoutReferences(message): string` in `test/helpers/node-references.ts`, nach dem Muster von `plan-outline.ts`; beide erkennen den Block auch hinter der Gliederung.
-- [ ] **Step 2: Fehlschlagende Tests** in `context-node-references.test.ts`
+- [x] **Step 1: Testhilfe** `referencesOf(message): string | null` und `withoutReferences(message): string` in `test/helpers/node-references.ts`, nach dem Muster von `plan-outline.ts`; beide erkennen den Block auch hinter der Gliederung.
+- [x] **Step 2: Fehlschlagende Tests** in `context-node-references.test.ts`
 
 ```ts
 it("content of a node of another branch", ...)
@@ -225,15 +225,15 @@ it("names nodes readably", ...)
 //   hinter der Gliederung und mit <referenced-nodes> allein wiederholen
 ```
 
-- [ ] **Step 3: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/context-node-references.test.ts test/unit/fake-claude.test.ts test/unit/context-builder.test.ts` → FAIL
-- [ ] **Step 4: Umsetzen.** `CONTEXT_RULES` bekommt die neue Zeile aus Spezifikation 4.7 wörtlich als letzte Zeile. Die letzte Regel aus #528 lautet danach:
+- [x] **Step 3: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/context-node-references.test.ts test/unit/fake-claude.test.ts test/unit/context-builder.test.ts` → FAIL
+- [x] **Step 4: Umsetzen.** `CONTEXT_RULES` bekommt die neue Zeile aus Spezifikation 4.7 wörtlich als letzte Zeile. Die letzte Regel aus #528 lautet danach:
 
 ```text
 - You know the result of another node only if it is in the context below, in <referenced-nodes>, or the planner gave it in the conversation. The outline shows only the status and description of a node, not its result. If the planner asks for a result you do not know, or you need it, say that you do not know it and ask the planner for it, for example with a reference like #1. Never invent it.
 ```
 
-- [ ] **Step 5:** Befehl aus Step 3 → PASS, `npm run typecheck`, `npm run lint`
-- [ ] **Step 6: Commit.** `Build the referenced nodes for a message to the AI (#534)`
+- [x] **Step 5:** Befehl aus Step 3 → PASS, `npm run typecheck`, `npm run lint`
+- [x] **Step 6: Commit.** `Build the referenced nodes for a message to the AI (#534)`
 
 ---
 

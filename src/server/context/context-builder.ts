@@ -81,7 +81,7 @@ export function buildOutline(nodes: readonly ContextNode[], nodeId: string): str
     "<plan-outline>",
     ...nodes.map((node) => {
       const current = node.id === nodeId ? ' current="true"' : "";
-      const attributes = `number="${node.number ?? ""}" title="${escapeOutline(node.title)}" status="${statusOf(node)}"${current}`;
+      const attributes = `number="${node.number ?? ""}" title="${escapeOutline(node.title)}" status="${statusOf(node.result)}"${current}`;
       return `<node ${attributes}>${escapeOutline(shortened(node.objective))}</node>`;
     }),
     "</plan-outline>",
@@ -94,7 +94,7 @@ export function messageWithOutline(outline: string, text: string): string {
 }
 
 /** The first 500 characters as the planner sees them: an emoji of several code points counts as one and stays whole. */
-function shortened(description: string): string {
+export function shortened(description: string): string {
   let characters = 0;
   for (const { index } of new Intl.Segmenter().segment(description)) {
     if (characters === OUTLINE_DESCRIPTION_CHARACTERS) return `${description.slice(0, index)}… [shortened]`;
@@ -104,7 +104,7 @@ function shortened(description: string): string {
 }
 
 /** Also escapes `@`: Claude Code attaches the content of a file named as `@file` in a message. */
-function escapeOutline(value: string): string {
+export function escapeOutline(value: string): string {
   return escapeAttribute(value).replace(/@/g, "&#64;");
 }
 
@@ -112,14 +112,14 @@ function element(name: string, node: ContextNode, withObjective: boolean): strin
   return [
     `<${name} number="${escapeAttribute(node.number ?? "")}" title="${escapeAttribute(node.title)}">`,
     ...(withObjective ? [`<objective>${node.objective}</objective>`] : []),
-    `<result status="${statusOf(node)}">${node.result?.content ?? ""}</result>`,
+    `<result status="${statusOf(node.result)}">${node.result?.content ?? ""}</result>`,
     `</${name}>`,
   ].join("\n");
 }
 
-function statusOf(node: ContextNode): string {
-  if (node.result === null) return "no result yet";
-  return node.result.status === "fixed" ? "fixed plan" : "concept, not fixed yet";
+export function statusOf(result: ContextNode["result"]): string {
+  if (result === null) return "no result yet";
+  return result.status === "fixed" ? "fixed plan" : "concept, not fixed yet";
 }
 
 function escapeAttribute(value: string): string {
