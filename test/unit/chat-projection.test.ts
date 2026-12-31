@@ -45,7 +45,7 @@ describe("projectChat", () => {
     expect(view).toEqual({
       chatId: CHAT,
       entries: [
-        { kind: "planner", id: Q1, text: "Welche Modelle?", at: at(1), status: "sent", cause: null, resendable: false, references: [] },
+        { kind: "planner", id: Q1, text: "Welche Modelle?", at: at(1), status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [] },
         {
           kind: "ai",
           id: A1,
@@ -152,7 +152,7 @@ describe("projectChat", () => {
       chat(question(Q1, 1), { t: "planner_status", id: Q1, status: "not_sent", cause: "not_authenticated", at: at(2) }),
     );
     expect(notSent.entries).toEqual([
-      { kind: "planner", id: Q1, text: `question ${Q1}`, at: at(1), status: "not_sent", cause: "not_authenticated", resendable: true, references: [] },
+      { kind: "planner", id: Q1, text: `question ${Q1}`, at: at(1), status: "not_sent", cause: "not_authenticated", resendable: true, references: [], outdatedReferences: [] },
     ]);
 
     const sentAgain = project(

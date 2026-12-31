@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
 import { WriteQueue } from "../../src/server/area/write-queue";
+import type { ChatViewDto } from "../../src/shared/api-schemas";
 import { referenceMarker } from "../../src/shared/node-references";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
@@ -385,7 +386,7 @@ describe('"Send again" of a message with a reference (#534)', () => {
     const lines = await chatLines();
     const question = lines.find((line) => line.id === messageId)!;
     const start = lines.filter((line) => line.t === "ai_start" && line.replyTo === messageId).at(-1)!;
-    expect(question.references).toEqual([{ nodeId: ID.n1, resultVersionId: "01JDQ7Z8M3A6Y2W4X5V7T9P1V1" }]);
+    expect(question.references).toEqual([{ nodeId: ID.n1, resultVersionId: "01JDQ7Z8M3A6Y2W4X5V7T9P1V1", title: "Datenquellen" }]);
     expect(start.references).toEqual([{ nodeId: ID.n1, resultVersionId: expect.not.stringMatching("01JDQ7Z8M3A6Y2W4X5V7T9P1V1") }]);
 
     await saveResult(ID.n1, "V3-MARKER");
@@ -477,5 +478,43 @@ describe("GET …/context (#534)", () => {
     expect(shown).toContain("V1-MARKER");
     expect(referencesOf((await send("F2")).stdin)).toBe(shown);
     expect(await preview()).toBeNull();
+  });
+});
+
+describe("a referenced node changed since (#537)", () => {
+  /** What the chat of 2.1 shows as outdated, per question. */
+  const outdated = async () =>
+    ((await call("GET", nodeUrl(ID.n21))).chat as ChatViewDto).entries.flatMap((entry) => (entry.kind === "planner" ? [entry.outdatedReferences] : []));
+
+  it("the chat marks a changed node; a new reference is not marked", async () => {
+    await send(M1);
+    expect(await outdated()).toEqual([[]]);
+    await saveResult(ID.n1, "V2-MARKER");
+    await send(M1);
+    expect(await outdated()).toEqual([[{ nodeId: ID.n1, state: "changed", title: "Datenquellen" }], []]);
+  });
+
+  it("number, title, description and saving without a change do not count", async () => {
+    await send(M1);
+    await move(ID.n1, "down");
+    await call("PATCH", nodeUrl(ID.n1), { title: "Quellen" });
+    await call("PATCH", nodeUrl(ID.n1), { objective: "Neue Beschreibung" });
+    await saveResult(ID.n1, "V1-MARKER");
+    expect(await outdated()).toEqual([[]]);
+  });
+
+  it("a deleted node is named with its title at the time of the reference", async () => {
+    await send(M1);
+    await call("DELETE", nodeUrl(ID.n1), {});
+    expect(await outdated()).toEqual([[{ nodeId: ID.n1, state: "deleted", title: "Datenquellen" }]]);
+  });
+
+  it("a change starts no AI request", async () => {
+    await send(M1);
+    const before = (await records()).length;
+    await saveResult(ID.n1, "V2-MARKER");
+    await outdated();
+    expect(t.aiRequestCoordinator.running).toBeNull();
+    expect(await records()).toHaveLength(before);
   });
 });

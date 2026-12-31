@@ -73,8 +73,11 @@ export const chatHeaderLineSchema = z.looseObject({
 });
 export type ChatHeaderLine = z.infer<typeof chatHeaderLineSchema>;
 
-/** A node a question refers to, with its result version at that time; null without a result (#534). */
-export const nodeReferenceSchema = z.looseObject({ nodeId: ulidSchema, resultVersionId: ulidSchema.nullable() });
+/**
+ * A node a question refers to, with its result version at that time; null without a result (#534). A question also has
+ * the title at that time, which names the node after it was deleted (#537).
+ */
+export const nodeReferenceSchema = z.looseObject({ nodeId: ulidSchema, resultVersionId: ulidSchema.nullable(), title: z.string().optional() });
 export type NodeReference = z.infer<typeof nodeReferenceSchema>;
 
 /** The event lines after the header; lines with an unknown `t` are ignored when read (REQ-065). */

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEventLine, NodeFile, NodeReference } from "../../src/server/area/file-schemas";
 import type { LoadedPlan } from "../../src/server/area/plan-validator";
-import { chatReferences } from "../../src/server/plan/chat-references";
+import type { ContextNode } from "../../src/server/context/context-builder";
+import { resultChanged, type ChatReference } from "../../src/server/context/node-references";
+import { projectChat } from "../../src/server/plan/chat-projection";
+import { chatReferences, outdatedReferences } from "../../src/server/plan/chat-references";
 import { referenceMarker } from "../../src/shared/node-references";
 
 // Which state of the referenced nodes counts in a chat (#534): the version of the latest sent reference.
@@ -86,5 +89,56 @@ describe("chatReferences (#534)", () => {
   it("a chat without the field has no references", () => {
     expect(chatReferences(planWith(question(Q1, M1), ...answer(A1, Q1)), N2)).toEqual([]);
     expect(chatReferences(planWith(), N1)).toEqual([]);
+  });
+});
+
+describe("resultChanged (#537)", () => {
+  it.each<[string, ChatReference["result"], ContextNode["result"], boolean]>([
+    ["other content", { status: "concept", content: "a" }, { status: "concept", content: "b" }, true],
+    ["other status", { status: "concept", content: "a" }, { status: "fixed", content: "a" }, true],
+    ["first result", null, { status: "concept", content: "a" }, true],
+    ["still no result", null, null, false],
+    ["saved again without a change", { status: "concept", content: "a" }, { status: "concept", content: "a" }, false],
+    ["version gone", "missing", { status: "concept", content: "a" }, true],
+  ])("%s", (_name, before, today, changed) => expect(resultChanged(before, today)).toBe(changed));
+});
+
+describe("outdatedReferences (#537)", () => {
+  /** What each question of the chat of node 2 says about its references; node 1 has the state V2 today. */
+  const outdatedIn = (plan: LoadedPlan, current?: Parameters<typeof outdatedReferences>[3]) =>
+    outdatedReferences(plan, N2, projectChat(plan.chats.get(N2)!).entries, current).flatMap((entry) => (entry.kind === "planner" ? [entry.outdatedReferences] : []));
+  const CHANGED = { nodeId: N1, state: "changed", title: null };
+  const GONE = id("009");
+
+  it("every reference is compared on its own", () => {
+    expect(outdatedIn(planWith(question(Q1, M1, [ref(N1, V1)]), ...answer(A1, Q1), question(Q2, M1, [ref(N1, V2)]), ...answer(A2, Q2)))).toEqual([[CHANGED], []]);
+  });
+
+  it("changed back to the first state: only the second reference is outdated", () => {
+    const plan = planWith(question(Q1, M1, [ref(N1, V1)]), ...answer(A1, Q1), question(Q2, M1, [ref(N1, V2)]), ...answer(A2, Q2));
+    plan.results.get(N1)!.push({ id: id("0V3"), nodeId: N1, status: "concept", content: "old", createdAt: "2026-12-31T11:00:00.000Z" });
+    expect(outdatedIn(plan)).toEqual([[], [CHANGED]]);
+  });
+
+  it("of two referenced nodes only the changed one is outdated", () => {
+    expect(outdatedIn(planWith(question(Q1, `${M1} ${referenceMarker("2", N2)}`, [ref(N1, V1), ref(N2, null)]), ...answer(A1, Q1)))).toEqual([[CHANGED]]);
+  });
+
+  it("sent again: the versions of the latest ai_start count", () => {
+    expect(outdatedIn(planWith(question(Q1, M1, [ref(N1, V1)]), ...answer(A1, Q1), ...answer(A2, Q1, [ref(N1, V2)])))).toEqual([[]]);
+  });
+
+  it("while it is sent again, the versions of the request count", () => {
+    expect(outdatedIn(planWith(question(Q1, M1, [ref(N1, V1)]), ...answer(A1, Q1)), { messageId: Q1, versions: [ref(N1, V2)] })).toEqual([[]]);
+  });
+
+  it("a question not sent is never changed, but names a deleted node", () => {
+    expect(outdatedIn(planWith(question(Q1, M1, [ref(N1, V1)]), notSent(Q1)))).toEqual([[]]);
+    expect(outdatedIn(planWith(question(Q1, referenceMarker("3", GONE), [ref(GONE, null)]), notSent(Q1)))).toEqual([[{ nodeId: GONE, state: "deleted", title: null }]]);
+  });
+
+  it('a deleted node keeps the title of the question, also after "Send again"', () => {
+    const asked = question(Q1, referenceMarker("3", GONE), [{ ...ref(GONE, V1), title: "Hosting" }]);
+    expect(outdatedIn(planWith(asked, ...answer(A1, Q1), ...answer(A2, Q1, [])))).toEqual([[{ nodeId: GONE, state: "deleted", title: "Hosting" }]]);
   });
 });

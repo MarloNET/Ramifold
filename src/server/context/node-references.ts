@@ -18,6 +18,15 @@ export type ChatReference = {
   inMessage: boolean;
 };
 
+/**
+ * Whether a node has another result today than at its reference (#537): status and content count, not the version, so
+ * saving without a change is none. A version that is gone counts as changed, because nothing shows that it is the same.
+ */
+export function resultChanged(before: ChatReference["result"], today: ContextNode["result"]): boolean {
+  if (before === "missing") return true;
+  return before?.status !== today?.status || before?.content !== today?.content;
+}
+
 /** What the request tells the AI about one node. */
 export type ToldReference = {
   nodeId: string;
