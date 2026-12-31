@@ -274,7 +274,7 @@ export function ChatInput({
               view.dispatch(searchAgain(view.state));
               // A space that belonged to the composition.
               const { $from } = view.state.selection;
-              if (/[ \u3000]$/.test($from.nodeBefore?.text ?? "")) convert(wordBefore(view.state.doc, $from.pos - 1));
+              if (/[ \u3000\u00a0]$/.test($from.nodeBefore?.text ?? "")) convert(wordBefore(view.state.doc, $from.pos - 1));
             }, COMPOSITION_DELAY_MS);
           },
           blur: (view) => {
@@ -282,7 +282,7 @@ export function ChatInput({
           },
         },
         handleTextInput(view, from, _to, text, insertText) {
-          if (view.composing || !/^[ \u3000]$/.test(text)) return false;
+          if (view.composing || !/^[ \u3000\u00a0]$/.test(text)) return false;
           const word = wordBefore(view.state.doc, from);
           // First the space, then the link: undo gives back the text with its space.
           view.dispatch(insertText());

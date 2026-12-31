@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { referenceMarker } from "../../src/shared/node-references";
-import { findReferences, isReferencePlace, linkedMarkers } from "../../src/web/screens/workspace/mark-references";
+import { findReferences, isReferencePlace } from "../../src/web/screens/workspace/mark-references";
 
 const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9R5R0";
 const A = "01JDQ7Z8M3A6Y2W4X5V7T9R5A1";
@@ -10,7 +9,6 @@ const nodes = [
   { id: A, number: "1" },
   { id: B, number: "2.3.1" },
 ];
-const ONE = referenceMarker("1", A);
 
 describe("findReferences (#534)", () => {
   it.each([
@@ -76,9 +74,4 @@ describe("recognition while writing (#536)", () => {
     ["\\#", 1, false],
     ["##", 1, false],
   ])("isReferencePlace %j at %i", (text, offset, expected) => expect(isReferencePlace(text, offset)).toBe(expected));
-
-  it("linkedMarkers names only the markers Markdown reads as links", () => {
-    const text = `${ONE} \`${ONE}\` !${ONE} <b title="${ONE}">x</b> ${ONE}`;
-    expect([...linkedMarkers(text)]).toEqual([0, text.lastIndexOf(ONE)]);
-  });
 });

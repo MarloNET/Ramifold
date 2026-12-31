@@ -300,6 +300,25 @@ test("the colors in the field are those of the tree", async ({ page }) => {
   ] as const) {
     expect(await color(link(page, name))).toBe(await color(row(page, treeRow)));
   }
+
+  await field(page).pressSequentially("#");
+  for (const [name, icon, treeRow] of [
+    ["#1.1 Wiki", "status-none", "1.1 Wiki, No result yet"],
+    ["#1 Datenquellen", "status-concept", "1 Datenquellen, Concept"],
+    ["#3 <b>*A*</b>", "status-fixed", "3 <b>*A*</b>, Fixed plan"],
+  ] as const) {
+    const option = listbox(page).getByRole("option", { name, exact: true });
+    await expect(option.locator(`[data-icon="${icon}"]`)).toBeVisible();
+    expect(await color(option)).toBe(await color(row(page, treeRow)));
+  }
+});
+
+test("a non-breaking space after a number counts as a space", async ({ page }) => {
+  await openNode(page);
+  await field(page).pressSequentially("#1\u00a0");
+  await expect(link(page, "Concept, #1 Datenquellen")).toBeVisible();
+  await expect(page.locator(".reference-options")).toHaveCount(0);
+  await expectMessage(field(page), "#1 Datenquellen\u00a0");
 });
 
 test("# opens the nodes at the cursor, Enter picks and does not send", async ({ page }) => {

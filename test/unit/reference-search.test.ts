@@ -57,6 +57,12 @@ describe("node options (#536)", () => {
     const phase = node("3", "Phase 12");
     expect(nodeOptions("12", [ONE, phase])).toEqual({ options: [phase], preselected: false });
   });
+
+  it("nor does a number with a space whose title goes on after it", () => {
+    const phase = node("4", "Phase 12 abnehmen");
+    expect(nodeOptions("12 ", [ONE, phase])).toEqual({ options: [phase], preselected: false });
+    expect(searchIn(type(start(() => [ONE, phase]), "Siehe #12 "))).toMatchObject({ query: "12 ", selected: null });
+  });
 });
 
 describe("reference search (#536)", () => {
@@ -67,11 +73,12 @@ describe("reference search (#536)", () => {
     ["#xyz", "xyz"],
     ["＃１", "1"],
     ["#daten　q", "daten q"],
+    ["#daten\u00a0q", "daten q"],
   ])("%j opens it", (text, query) => {
     expect(searchIn(type(start(), text))).toMatchObject({ query });
   });
 
-  it.each(["a#", "# ", "＃　", "#xyz weiter", "`# `", "#1.", "#1?", "#1.,"])("%j leaves it closed", (text) => {
+  it.each(["a#", "# ", "＃　", "#\u00a0", "#xyz weiter", "#1\u00a0", "`# `", "#1.", "#1?", "#1.,", '"#1"', "„#1“", "“#1”", "'#1'", "*#1*", "#1/", "#1…"])("%j leaves it closed", (text) => {
     expect(searchIn(type(start(), text))).toBeNull();
   });
 
@@ -94,6 +101,27 @@ describe("reference search (#536)", () => {
     const away = cursor(type(start(), "#1"), 1);
     expect(searchIn(away)).toBeNull();
     expect(searchIn(cursor(away, 3))).toBeNull();
+  });
+
+  it.each([
+    ["Issue #12", 1],
+    ["Issue #12", 2],
+    ["Siehe #2.1", 1],
+    ["Siehe #2.1", 2],
+    ["＃１２", 1],
+    ["＃２．１", 2],
+  ])("in %j, %i back, the number goes on behind the cursor, so it closes", (text, back) => {
+    const state = type(start(), text);
+    const moved = cursor(state, state.selection.from - back);
+    expect(searchIn(moved)).toBeNull();
+    expect(pickNode(moved, TWO)).toEqual([]);
+  });
+
+  it("stays open before text that does not continue the number", () => {
+    const state = type(start(), "x. 5");
+    expect(searchIn(type(cursor(state, 2), " #2"))).toMatchObject({ query: "2", selected: TWO.id });
+    const title = type(start(), "#Phase 3");
+    expect(searchIn(cursor(title, title.selection.from - 1))).toMatchObject({ query: "Phase " });
   });
 
   it("a rejected place stays closed, a new `#` opens", () => {

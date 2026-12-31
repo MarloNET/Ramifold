@@ -17,7 +17,7 @@ const parser = unified().use(remarkParse).use(remarkGfm);
 export const halfWidth = (text: string) => text.replace(/[＃０-９．]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
 
 /** Whether the range is plain Markdown text, not code, a link or HTML. */
-function plainText(markdown: string): (start: number, end: number) => boolean {
+export function plainText(markdown: string): (start: number, end: number) => boolean {
   const ranges: { start: number; end: number }[] = [];
   const visit = (node: MdNode) => {
     if (NO_TEXT.has(node.type)) return;
@@ -47,15 +47,4 @@ export function isReferencePlace(text: string, offset: number): boolean {
   place.lastIndex = offset;
   // Parsed with `#x`: a lone `#` at the start of a line would be an empty heading without text.
   return place.test(typed) && plainText(`${typed.slice(0, offset)}#x${typed.slice(offset + 1)}`)(offset, offset + 2);
-}
-
-/** The starts of the markers that Markdown really reads as links. */
-export function linkedMarkers(text: string): Set<number> {
-  const starts = new Set<number>();
-  const visit = (node: MdNode) => {
-    if (node.type === "link" && node.position?.start.offset !== undefined) starts.add(node.position.start.offset);
-    node.children?.forEach(visit);
-  };
-  visit(parser.parse(text));
-  return starts;
 }

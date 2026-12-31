@@ -11,7 +11,7 @@ export type ReferenceSearch = { from: number; query: string; selected: string | 
 type Action = { selected: string | null } | { close: true } | { search: true };
 
 // A number, maybe followed by punctuation (`2.`, `1?`).
-const NUMBERED = /^(\d+(?:\.\d+)*)([.,;:!?)]*)$/;
+const NUMBERED = /^(\d+(?:\.\d+)*)([.,;:!?)"“”'*/…]*)$/;
 
 /** The nodes that fit by number, then those that fit by title, each in tree order. */
 export function nodeOptions<T extends NumberedNode>(query: string, nodes: readonly T[]): { options: T[]; preselected: boolean } {
@@ -20,7 +20,7 @@ export function nodeOptions<T extends NumberedNode>(query: string, nodes: readon
   const lower = query.toLowerCase();
   const options = [...byNumber, ...numbered.filter((node) => !byNumber.includes(node) && node.title.toLowerCase().includes(lower))];
   // A number that only fits titles may mean something else, e.g. a GitHub issue.
-  return { options, preselected: options.length > 0 && (byNumber.length > 0 || !NUMBERED.test(query)) };
+  return { options, preselected: options.length > 0 && (byNumber.length > 0 || !NUMBERED.test(query.trimEnd())) };
 }
 
 /** The search that the text before the cursor asks for. */
@@ -31,8 +31,12 @@ function find(state: EditorState, nodes: readonly NumberedNode[]): ReferenceSear
   // A link counts as one character, so positions stay.
   const before = halfWidth($from.parent.textBetween(0, $from.parentOffset, "", "\ufffc"));
   const hash = before.lastIndexOf("#");
-  const query = before.slice(hash + 1).replaceAll("\u3000", " ");
+  const query = before.slice(hash + 1).replace(/[\u3000\u00a0]/g, " ");
   if (hash < 0 || query.startsWith(" ") || query.includes("\ufffc")) return null;
+  // The cursor is inside a number: its beginning can be that of another node.
+  const after = halfWidth($from.parent.textBetween($from.parentOffset, $from.parent.content.size, "", "\ufffc"));
+  const [written] = /^\d+(?:\.\d+)*/.exec(query + after) ?? [""];
+  if (written.length > query.length) return null;
   const from = $from.start() + hash;
   if (doc.nodeAt(from)!.marks.some((mark) => mark.type === chatSchema.marks.noReference)) return null;
   const { text, positions } = flatten(doc, nodes);

@@ -109,12 +109,12 @@ export function ChatComposer(props: {
   const update = (value: string) => inputStore.set(key, value);
 
   const send = async (confirmed = consentConfirmed !== false) => {
-    if (isBlank(inputStore.get(key))) return;
+    if (isBlank(inputStore.get(key)) || sendingRef.current || readOnly) return;
     inputRef.current?.convertNumbers();
     const sent = inputStore.get(key);
     const doc = readDraft(sent);
     const tree = planViewStore.getState().view?.nodes ?? [];
-    if (sendingRef.current || readOnly || rejectedByRunningRequest(planId, nodeId, "message")) return;
+    if (rejectedByRunningRequest(planId, nodeId, "message")) return;
     if (hasDeletedReference(doc, tree)) {
       planViewStore.aiRequestRejected(planId, nodeId, "composer", { variant: "deletedReference" });
       return;

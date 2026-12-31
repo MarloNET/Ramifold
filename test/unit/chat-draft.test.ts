@@ -42,6 +42,10 @@ describe("chat draft (#536)", () => {
     ["a typed marker", doc([`[#1](node:${A.id})`]), `[#1](node:${A.id})`, []],
     ["a link in code", doc(["`", ref(A), "`"]), "`#1`", []],
     ["a link in code beside one outside", doc(["`", ref(A), "` ", ref(A)]), `\`#1\` ${ONE}`, [A.id]],
+    ["a link in a typed Markdown link", doc(["[siehe ", ref(A), " dort](https://example.org)"]), "[siehe #1 dort](https://example.org)", []],
+    ["a link in a typed Markdown link beside one outside", doc([ref(A), " [", ref(A), "](https://example.org) ", ref(A)]), `${ONE} [#1](https://example.org) ${ONE}`, [A.id]],
+    ["a link in an HTML attribute", doc(['<b title="', ref(A), '">x</b> ', ref(A)]), `<b title="#1">x</b> ${ONE}`, [A.id]],
+    ["a link after a letter", doc(["siehe", ref(A), "a"]), `siehe${ONE}a`, [A.id]],
     ["a link after !", doc(["Ja!", ref(A)]), `Ja! ${ONE}`, [A.id]],
     ["a link after a backslash", doc(["\\", ref(A)]), `\\ ${ONE}`, [A.id]],
   ])("toMessage with %s", (_case, written, text, references) => {

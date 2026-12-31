@@ -1,6 +1,6 @@
 import { Fragment, type Node, Schema } from "prosemirror-model";
 import { referenceMarker } from "../../../shared/node-references";
-import { findReferences, linkedMarkers } from "./mark-references";
+import { findReferences, plainText } from "./mark-references";
 
 // The draft of a chat message as a ProseMirror document (#536): one paragraph is one line, a reference is a node of
 // its own. The mark `noReference` on a `#` keeps a rejected place plain text.
@@ -59,8 +59,8 @@ function current(reference: Node, nodes: readonly NumberedNode[]): { number: str
   return { number: node?.number ?? number, title: node?.title ?? title };
 }
 
-/** The document as one text with a marker for each link, and the document position of every character outside one. */
-export function flatten(doc: Node, nodes: readonly NumberedNode[]) {
+/** The document as one text with `write` for each link, and the document position of every character outside one. */
+export function flatten(doc: Node, nodes: readonly NumberedNode[], write = referenceMarker) {
   let text = "";
   const positions: (number | undefined)[] = [];
   const links: { start: number; marker: string; number: string; nodeId: string }[] = [];
@@ -82,7 +82,7 @@ export function flatten(doc: Node, nodes: readonly NumberedNode[]) {
       }
       const { number } = current(part, nodes);
       const nodeId = part.attrs.nodeId as string;
-      const marker = referenceMarker(number, nodeId);
+      const marker = write(number, nodeId);
       links.push({ start: text.length, marker, number, nodeId });
       for (let i = 0; i < marker.length; i++) positions.push(undefined);
       text += marker;
@@ -91,16 +91,15 @@ export function flatten(doc: Node, nodes: readonly NumberedNode[]) {
   return { text, positions, links };
 }
 
-/** The text to send and the ids of the referenced nodes, each once. A link in code or HTML is sent as `#1`. */
+/** The text to send and the ids of the referenced nodes, each once. A link in code, a typed Markdown link or HTML is sent as `#1`. */
 export function toMessage(doc: Node, nodes: readonly NumberedNode[]): { text: string; references: string[] } {
-  const { text, links } = flatten(doc, nodes);
-  const linked = linkedMarkers(text);
-  // From the end, so the positions before stay valid.
-  const sent = links.reduceRight(
-    (rest, { start, marker, number }) => (linked.has(start) ? rest : `${rest.slice(0, start)}#${number}${rest.slice(start + marker.length)}`),
-    text,
-  );
-  return { text: sent, references: [...new Set(links.filter(({ start }) => linked.has(start)).map(({ nodeId }) => nodeId))] };
+  // Judged as `#1`: with the markers in it, Markdown would not read the typed link around one.
+  const plain = flatten(doc, nodes, (number) => `#${number}`);
+  const isText = plainText(plain.text);
+  const linked = plain.links.map(({ start, marker }) => isText(start, start + marker.length));
+  let index = 0;
+  const { text, links } = flatten(doc, nodes, (number, nodeId) => (linked[index++] ? referenceMarker(number, nodeId) : `#${number}`));
+  return { text, references: [...new Set(links.filter((_link, i) => linked[i]).map(({ nodeId }) => nodeId))] };
 }
 
 export function hasDeletedReference(doc: Node, nodes: readonly NumberedNode[]): boolean {
