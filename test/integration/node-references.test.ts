@@ -374,6 +374,58 @@ describe('"Send again" of a message with a reference (#534)', () => {
   });
 });
 
+describe.each([
+  ["suggest", "suggestions/request", {}],
+  ["summarize", "summary/request", { replaceConfirmed: false }],
+])("%s after a reference in the chat (#534)", (_kind, route, body) => {
+  const run = () => aiRequest(`${nodeUrl(ID.n21)}/${route}`, body);
+  const sessions = () => fsp.readFile(paths.sessionsJson, "utf8");
+
+  it("a fork of a session that knows the node gets no block", async () => {
+    await send(M1);
+    await saveResult(ID.n1, "V2-MARKER");
+    const forked = await run();
+    expect(forked.forked).toBe(true);
+    expect(referencesOf(forked.stdin)).toBeNull();
+  });
+
+  it("a fork after an aborted answer gets the content and does not change sessions.json", async () => {
+    await scenario(OK, BROKEN_OFF);
+    await send("F0");
+    await send(M1);
+    const before = await sessions();
+    for (let i = 0; i < 2; i += 1) {
+      const forked = await aiRequest(`${nodeUrl(ID.n21)}/${route}`, route.startsWith("summary") ? { replaceConfirmed: true } : body);
+      expect(forked.forked).toBe(true);
+      expect(referencesOf(forked.stdin)).toContain("V1-MARKER");
+    }
+    expect(await sessions()).toBe(before);
+  });
+
+  it("a new session gets the state of the latest reference", async () => {
+    await send(`Siehe ${M1}`);
+    await saveResult(ID.n1, "V2-MARKER");
+    await startNewSession();
+    const fresh = await run();
+    expect(fresh).toMatchObject({ resumeId: null, forked: false });
+    expect(referencesOf(fresh.stdin)).toContain("V1-MARKER");
+    expect(fresh.stdin).not.toContain("V2-MARKER");
+    expect(historyOf(fresh)).toContain(">Siehe #1 (Datenquellen)</message>");
+  });
+
+  it("the fallback run after session_unknown gets all states", async () => {
+    await scenario(OK, OK, SESSION_UNKNOWN);
+    await send(M1);
+    await send(referenceMarker("2.2", ID.n22));
+    const rebuilt = await run();
+    const [failed] = (await records()).slice(-2);
+    expect(referencesOf(failed!.stdin)).toBeNull();
+    expect(rebuilt).toMatchObject({ resumeId: null, forked: false });
+    expect(referencesOf(rebuilt.stdin)).toContain("V1-MARKER");
+    expect(referencesOf(rebuilt.stdin)).toContain('title="Reranking" status="no result yet"');
+  });
+});
+
 describe("GET …/context (#534)", () => {
   it("shows the referenced nodes only if they go with the next request, exactly as they are sent then", async () => {
     const preview = async () => (await call("GET", `${nodeUrl(ID.n21)}/context`)).references;

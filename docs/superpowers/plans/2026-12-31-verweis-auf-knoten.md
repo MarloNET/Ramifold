@@ -315,7 +315,7 @@ it("stores what the session knows after a complete, an aborted and a compacted r
 
 **Interfaces:** Consumes: `chatReferences` ohne `current`, `buildReferences`, `messageWithReferences`, `withReadableReferences`
 
-- [ ] **Step 1: Fehlschlagende Tests**, je für `suggest` und `summarize`
+- [x] **Step 1: Fehlschlagende Tests**, je für `suggest` und `summarize`
 
 ```ts
 describe.each(["suggest", "summarize"])("%s after a reference in the chat", () => {
@@ -326,10 +326,10 @@ describe.each(["suggest", "summarize"])("%s after a reference in the chat", () =
 });
 ```
 
-- [ ] **Step 2:** `npx vitest run --project integration test/integration/node-references.test.ts` → die neuen Tests FAIL
-- [ ] **Step 3: Umsetzen.** `known` ist bei `fork` `sessionEntry.knownReferences ?? {}`, sonst `null`; der Ersatzlauf rechnet immer mit `null`.
-- [ ] **Step 4:** Befehl aus Step 2 → PASS; dazu `suggestions.test.ts` und `summary.test.ts` → PASS
-- [ ] **Step 5: Commit.** `Give suggestions and summaries the referenced nodes (#534)`
+- [x] **Step 2:** `npx vitest run --project integration test/integration/node-references.test.ts` → die neuen Tests FAIL
+- [x] **Step 3: Umsetzen.** `known` ist bei `fork` `sessionEntry.knownReferences ?? {}`, sonst `null`; der Ersatzlauf rechnet immer mit `null`.
+- [x] **Step 4:** Befehl aus Step 2 → PASS; dazu `suggestions.test.ts` und `summary.test.ts` → PASS
+- [x] **Step 5: Commit.** `Give suggestions and summaries the referenced nodes (#534)`
 
 ---
 
