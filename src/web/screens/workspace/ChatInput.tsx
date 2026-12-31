@@ -2,21 +2,26 @@ import { baseKeymap, splitBlock } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import type { Node } from "prosemirror-model";
-import { EditorState, Selection } from "prosemirror-state";
+import { EditorState, NodeSelection, Selection } from "prosemirror-state";
 import { EditorView, type NodeView } from "prosemirror-view";
 import "prosemirror-view/style/prosemirror.css";
-import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { TreeNodeDto } from "../../../shared/api-schemas";
 import { isSubmitKey } from "../../components/keyboard-submit";
 import { usePlanViewState } from "../../state/plan-view-store";
 import { messages } from "../../text/messages";
-import { readDraft, writeDraft } from "./chat-draft";
+import { chatSchema, readDraft, writeDraft } from "./chat-draft";
 import { NodeReferenceText, referenceName } from "./NodeReferenceLink";
-import { convertNumbers } from "./reference-search";
+import { closeSearch, convertNumbers, moveSelection, nodeOptions, pickNode, referenceSearch, rejectReference, searchIn, type ReferenceSearch } from "./reference-search";
+import { ReferenceOptions } from "./ReferenceOptions";
 
 // The field "Message" (#536, ADR-008): a multi-line text field in which a typed `#1` becomes a link to the node. It is a
 // ProseMirror editor, so React renders only the empty element. Enter submits, Shift+Enter adds a line (`isSubmitKey`).
+// A typed `#` opens the nodes to choose from (ReferenceOptions); then the arrow keys, Enter and Escape belong to them.
+
+/** Later than the change: screen readers drop a message that comes together with the closing list (ADR-008). */
+const ANNOUNCEMENT_DELAY_MS = 300;
 
 export type ChatInputHandle = {
   /** Turns all typed numbers that name a node into links; reports the changed draft with `onChange` before it returns. */
@@ -68,6 +73,31 @@ function wordBefore(doc: Node, pos: number): { from: number; to: number } {
   return { from: pos - word.length, to: pos };
 }
 
+function referencesOf(doc: Node): Node[] {
+  const references: Node[] = [];
+  doc.descendants((part) => void (part.type === chatSchema.nodes.reference && references.push(part)));
+  return references;
+}
+
+/** What a screen reader hears about the links after a change: added, removed or selected; else "". */
+function referenceNews(before: EditorState, after: EditorState, nodes: readonly TreeNodeDto[]): string {
+  const name = (reference: Node) => {
+    const { nodeId, number, title } = reference.attrs as { nodeId: string; number: string; title: string };
+    const node = nodes.find((candidate) => candidate.id === nodeId);
+    return node ? referenceName(node) : messages["UI-003.deletedReference"](number, title);
+  };
+  const [old, now] = [referencesOf(before.doc), referencesOf(after.doc)];
+  const news = [
+    ...old.filter((reference) => !now.includes(reference)).map((reference) => messages["UI-003.referenceRemoved"](name(reference))),
+    ...now.filter((reference) => !old.includes(reference)).map((reference) => messages["UI-003.referenceAdded"](name(reference))),
+  ];
+  const { selection } = after;
+  if (news.length === 0 && selection instanceof NodeSelection && !selection.eq(before.selection)) {
+    return messages["UI-003.referenceSelected"](name(selection.node));
+  }
+  return news.join(". ");
+}
+
 export function ChatInput({
   ref,
   ...props
@@ -85,6 +115,24 @@ export function ChatInput({
   // The editor lives longer than one render.
   const latest = useRef(props);
   const reported = useRef(props.draft);
+  const listId = useId();
+  const [open, setOpen] = useState<{ search: ReferenceSearch; anchor: { left: number; top: number } } | null>(null);
+  const [news, setNews] = useState({ text: "" });
+  const [announcement, setAnnouncement] = useState("");
+
+  /** Shows the list as the editor has it now, at the `#`. */
+  const showSearch = () => {
+    const view = viewRef.current!;
+    const search = searchIn(view.state);
+    setOpen(search && { search, anchor: view.coordsAtPos(search.from) });
+  };
+
+  const pick = (node: TreeNodeDto) => {
+    const view = viewRef.current!;
+    for (const tr of pickNode(view.state, node)) view.dispatch(tr);
+    // The title can move the cursor to a line further down.
+    view.dispatch(view.state.tr.scrollIntoView());
+  };
 
   const convert = (range?: { from: number; to: number }) => {
     const view = viewRef.current!;
@@ -98,6 +146,7 @@ export function ChatInput({
       selection: Selection.atEnd(doc),
       plugins: [
         history(),
+        referenceSearch(() => latest.current.nodes),
         keymap({
           "Mod-z": undo,
           "Mod-y": redo,
@@ -125,16 +174,53 @@ export function ChatInput({
         state: createState(latest.current.draft),
         nodeViews: { reference: (node) => new ReferenceView(node) },
         dispatchTransaction(tr) {
-          view.updateState(view.state.apply(tr));
+          const before = view.state;
+          view.updateState(before.apply(tr));
+          showSearch();
+          const { nodes } = latest.current;
+          const noMatch = (search: ReferenceSearch | null) => search !== null && nodeOptions(search.query, nodes).options.length === 0;
+          const noMatchNow = noMatch(searchIn(view.state));
+          const text = referenceNews(before, view.state, nodes);
+          if (text !== "") setNews({ text });
+          else if (noMatchNow !== noMatch(searchIn(before))) setNews({ text: noMatchNow ? messages["UI-003.noMatchingNode"] : "" });
           if (!tr.docChanged) return;
           reported.current = writeDraft(view.state.doc);
           latest.current.onChange(reported.current);
         },
-        handleKeyDown(_view, event) {
+        handleKeyDown(view, event) {
+          const search = searchIn(view.state);
+          const options = search ? nodeOptions(search.query, latest.current.nodes).options : [];
+          if (search && event.key === "Escape") {
+            // Closes only the list, nothing behind it.
+            event.stopPropagation();
+            view.dispatch(rejectReference(view.state));
+            return true;
+          }
+          if (search && event.key === "Tab") {
+            view.dispatch(closeSearch(view.state));
+            return false;
+          }
+          const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : null;
+          if (step !== null && options.length > 0 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+            view.dispatch(moveSelection(view.state, step, options.length));
+            return true;
+          }
           if (event.key !== "Enter" || event.shiftKey) return false;
           // As in a <textarea>, Enter with another key adds no line, nor does the Enter that ends an IME composition.
-          if (isSubmitKey(event, "enter")) latest.current.onSubmit();
+          if (!isSubmitKey(event, "enter")) return true;
+          const chosen = search && options[search.index];
+          if (chosen) {
+            pick(chosen);
+            return true;
+          }
+          if (search) view.dispatch(closeSearch(view.state));
+          latest.current.onSubmit();
           return true;
+        },
+        handleDOMEvents: {
+          blur: (view) => {
+            if (searchIn(view.state)) view.dispatch(closeSearch(view.state));
+          },
         },
         handleTextInput(view, from, _to, text, insertText) {
           if (!/^[ \u3000]$/.test(text)) return false;
@@ -147,7 +233,16 @@ export function ChatInput({
       },
     );
     viewRef.current = view;
-    return () => view.destroy();
+    const follow = () => {
+      if (searchIn(view.state)) showSearch();
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+      view.destroy();
+    };
   }, []);
 
   // A change of the draft from elsewhere, e.g. emptied by the answer to a message sent before the node was changed.
@@ -155,18 +250,40 @@ export function ChatInput({
     if (props.draft === reported.current) return;
     reported.current = props.draft;
     viewRef.current!.updateState(createState(props.draft));
+    showSearch();
   }, [props.draft]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setAnnouncement(news.text), ANNOUNCEMENT_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      // Emptied in between, so the same message is read again.
+      setAnnouncement("");
+    };
+  }, [news]);
 
   useImperativeHandle(ref, () => ({ convertNumbers: () => convert(), focus: () => viewRef.current!.focus() }), []);
 
+  const options = open ? nodeOptions(open.search.query, props.nodes).options : [];
+  const active = open ? options[open.search.index] : undefined;
   return (
-    <div
-      ref={host}
-      className="chat-composer__field"
-      role="textbox"
-      aria-multiline="true"
-      aria-labelledby={props.labelId}
-      aria-describedby={props.hintId}
-    />
+    <>
+      <div
+        ref={host}
+        className="chat-composer__field"
+        role="textbox"
+        aria-multiline="true"
+        aria-labelledby={props.labelId}
+        aria-describedby={props.hintId}
+        aria-autocomplete="list"
+        aria-controls={options.length > 0 ? listId : undefined}
+        aria-activedescendant={active && `${listId}-${active.id}`}
+      />
+      {open && <ReferenceOptions id={listId} options={options} index={open.search.index} anchor={open.anchor} onPick={pick} />}
+      {/* Orca stays silent on atomic regions, and "status" is atomic by default (ADR-008). */}
+      <p className="visually-hidden" role="status" aria-atomic="false">
+        {announcement}
+      </p>
+    </>
   );
 }

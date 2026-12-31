@@ -12,17 +12,20 @@ const ID = {
   root: "01JDQ7Z8M3A6Y2W4X5V7T9RN00",
   n1: "01JDQ7Z8M3A6Y2W4X5V7T9RN10",
   n11: "01JDQ7Z8M3A6Y2W4X5V7T9RN11",
+  n12: "01JDQ7Z8M3A6Y2W4X5V7T9RN12",
   n2: "01JDQ7Z8M3A6Y2W4X5V7T9RN20",
   n21: "01JDQ7Z8M3A6Y2W4X5V7T9RN21",
   n3: "01JDQ7Z8M3A6Y2W4X5V7T9RN30",
+  n4: "01JDQ7Z8M3A6Y2W4X5V7T9RN40",
 };
 const AT = "2026-12-01T09:00:00.000Z";
 const ONE = referenceMarker("1", ID.n1);
 const NODE_DELETED = "Your message was not sent. It refers to a deleted node. Remove the reference and send it again.";
 
-test.beforeEach(async ({ project }) => {
-  await writeSeedArea(project.dir);
-  await writeSeedPlan(project.dir, {
+type SeedNodes = Parameters<typeof writeSeedPlan>[1]["nodes"];
+
+const writePlan = (dir: string, moreNodes: SeedNodes = []) =>
+  writeSeedPlan(dir, {
     planId: PLAN_ID,
     createdAt: AT,
     nodes: [
@@ -32,12 +35,17 @@ test.beforeEach(async ({ project }) => {
       { id: ID.n2, parentId: ID.root, title: "Retrieval", position: "a1" },
       { id: ID.n21, parentId: ID.n2, title: "Chunking", position: "a0" },
       { id: ID.n3, parentId: ID.root, title: "<b>*A*</b>", position: "a2" },
+      ...moreNodes,
     ],
     results: [
       { id: "01JDQ7Z8M3A6Y2W4X5V7T9RNV1", nodeId: ID.n1, status: "concept", content: "Konzept", createdAt: AT },
       { id: "01JDQ7Z8M3A6Y2W4X5V7T9RNV3", nodeId: ID.n3, status: "fixed", content: "Fester Plan", createdAt: AT },
     ],
   });
+
+test.beforeEach(async ({ project }) => {
+  await writeSeedArea(project.dir);
+  await writePlan(project.dir);
   await fsp.mkdir(path.join(project.dir, ".ramifold", "local"), { recursive: true });
   await fsp.writeFile(path.join(project.dir, ".ramifold", "local", "consent.json"), JSON.stringify({ confirmedAt: AT, noticeVersion: 1 }));
 });
@@ -47,6 +55,11 @@ const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 const field = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const link = (page: Page, name: string) => field(page).getByRole("link", { name, exact: true });
 const sendButton = (page: Page) => page.getByRole("button", { name: "Send", exact: true });
+const listbox = (page: Page) => page.getByRole("listbox", { name: "Nodes" });
+const options = (page: Page) => listbox(page).getByRole("option");
+const activeOption = (page: Page) => listbox(page).getByRole("option", { selected: true });
+const noMatch = (page: Page) => page.locator(".reference-options").getByText("No matching node", { exact: true });
+const announcement = (page: Page) => page.locator(".chat-composer").getByRole("status");
 const chatMessages = (page: Page) => page.getByRole("log").locator(".chat-message");
 
 /** Selects a node of the opened plan by its tree row. */
@@ -101,14 +114,15 @@ test("a typed number and a space become a link with symbol, number and title", a
 test("a typed number with punctuation goes along when sent at once", async ({ page }) => {
   const sends = recordSends(page);
   await openNode(page);
-  for (const [i, end] of ["?", "."].entries()) {
-    await field(page).pressSequentially(`#1${end}`);
+  // Behind `#1.` the list would still offer 1.1, so the dot stands behind a node without children.
+  for (const [i, text] of ["#1?", "#3."].entries()) {
+    await field(page).pressSequentially(text);
     await field(page).press("Enter");
     await answered(page, i + 1);
   }
   expect(sends).toEqual([
     { text: `${ONE}?`, references: [ID.n1] },
-    { text: `${ONE}.`, references: [ID.n1] },
+    { text: `${referenceMarker("3", ID.n3)}.`, references: [ID.n3] },
   ]);
 });
 
@@ -271,4 +285,257 @@ test("the colors in the field are those of the tree", async ({ page }) => {
   ] as const) {
     expect(await color(link(page, name))).toBe(await color(row(page, treeRow)));
   }
+});
+
+test("# opens the nodes at the cursor, Enter picks and does not send", async ({ page }) => {
+  const sends = recordSends(page);
+  await openNode(page);
+  await field(page).pressSequentially("Passt das zu #");
+  await expect(options(page)).toHaveText(["#1 Datenquellen", "#1.1 Wiki", "#2 Retrieval", "#2.1 Chunking", "#3 <b>*A*</b>"]);
+  const list = (await listbox(page).boundingBox())!;
+  const line = (await field(page).locator("p").boundingBox())!;
+  // Above the line and right of its text.
+  expect(list.y + list.height).toBeLessThanOrEqual(line.y + 1);
+  expect(list.y + list.height).toBeGreaterThan(line.y - 20);
+  expect(list.x).toBeGreaterThan(line.x + 50);
+
+  await field(page).pressSequentially("Daten");
+  await expect(options(page)).toHaveText(["#1 Datenquellen"]);
+  await field(page).press("Enter");
+  await expect(listbox(page)).toHaveCount(0);
+  await expect(link(page, "Concept, #1 Datenquellen")).toBeVisible();
+  // The cursor is right behind the link.
+  await field(page).pressSequentially("?");
+  await expectMessage(field(page), "Passt das zu #1 Datenquellen?");
+  expect(sends).toEqual([]);
+  await field(page).press("Enter");
+  await expect(chatMessages(page).first()).toContainText("Passt das zu");
+  expect(sends).toEqual([{ text: `Passt das zu ${ONE}?`, references: [ID.n1] }]);
+});
+
+test("arrow keys and mouse pick; the last entry is followed by the first", async ({ page }) => {
+  await openNode(page);
+  await field(page).pressSequentially("#");
+  await expect(activeOption(page)).toHaveText("#1 Datenquellen");
+  await field(page).press("ArrowUp");
+  await expect(activeOption(page)).toHaveText("#3 <b>*A*</b>");
+  await field(page).press("ArrowDown");
+  await expect(activeOption(page)).toHaveText("#1 Datenquellen");
+  await field(page).press("ArrowDown");
+  await field(page).press("Enter");
+  await expectMessage(field(page), "#1.1 Wiki");
+
+  await field(page).pressSequentially(" #");
+  await options(page).filter({ hasText: "Retrieval" }).click();
+  await expect(listbox(page)).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+  await field(page).pressSequentially("!");
+  await expectMessage(field(page), "#1.1 Wiki #2 Retrieval!");
+});
+
+test("a number match comes before a title match", async ({ page, project }) => {
+  await writePlan(project.dir, [{ id: ID.n12, parentId: ID.n1, title: "Phase 2", position: "a1" }]);
+  await openNode(page);
+  await field(page).pressSequentially("#2");
+  await expect(options(page)).toHaveText(["#2 Retrieval", "#2.1 Chunking", "#1.2 Phase 2"]);
+  await expect(activeOption(page)).toHaveText("#2 Retrieval");
+});
+
+test("#12 without node 12 is sent as text although a title contains 12", async ({ page, project }) => {
+  await writePlan(project.dir, [{ id: ID.n4, parentId: ID.root, title: "Phase 12", position: "a3" }]);
+  const sends = recordSends(page);
+  await openNode(page);
+  await field(page).pressSequentially("#12");
+  await expect(options(page)).toHaveText(["#4 Phase 12"]);
+  await expect(activeOption(page)).toHaveCount(0);
+  await field(page).press("Enter");
+  await answered(page);
+  await expect(listbox(page)).toHaveCount(0);
+  expect(sends).toEqual([{ text: "#12", references: [] }]);
+
+  await field(page).pressSequentially("#12");
+  await field(page).press("ArrowDown");
+  await expect(activeOption(page)).toHaveText("#4 Phase 12");
+  await field(page).press("Enter");
+  await expectMessage(field(page), "#4 Phase 12");
+  expect(sends).toHaveLength(1);
+});
+
+test("#2. with 2.1: the first Enter makes the link, the second sends it", async ({ page }) => {
+  const sends = recordSends(page);
+  await openNode(page);
+  await field(page).pressSequentially("#2.");
+  await expect(options(page)).toHaveText(["#2 Retrieval", "#2.1 Chunking"]);
+  await field(page).press("Enter");
+  await expectMessage(field(page), "#2 Retrieval.");
+  expect(sends).toEqual([]);
+  await field(page).press("Enter");
+  await expect(chatMessages(page).first()).toContainText("Retrieval");
+  expect(sends).toEqual([{ text: `${referenceMarker("2", ID.n2)}.`, references: [ID.n2] }]);
+});
+
+test("Escape keeps plain text, also after another node; a later #1 is a link", async ({ page }) => {
+  const sends = recordSends(page);
+  await openNode(page);
+  // Escape with an open list reaches nothing behind the field, without one it does.
+  await page.evaluate(() => document.addEventListener("keydown", (event) => event.key === "Escape" && document.body.setAttribute("data-escape", "")));
+  await field(page).pressSequentially("Issue #1");
+  await expect(listbox(page)).toBeVisible();
+  await field(page).press("Escape");
+  await expect(listbox(page)).toHaveCount(0);
+  await expect(page.locator("body[data-escape]")).toHaveCount(0);
+  await field(page).press("Escape");
+  await expect(page.locator("body[data-escape]")).toHaveCount(1);
+  await expect(field(page)).toBeFocused();
+  await field(page).pressSequentially(" und ");
+  await expectMessage(field(page), "Issue #1 und ");
+  await selectNode(page, "2 Retrieval, No result yet");
+  await selectNode(page, "2.1 Chunking, No result yet");
+  await expectMessage(field(page), "Issue #1 und ");
+  await field(page).press("Control+End");
+  await field(page).pressSequentially("#1");
+  await expect(listbox(page)).toBeVisible();
+  await field(page).press("Enter");
+  await field(page).press("Enter");
+  await expect(chatMessages(page).first()).toContainText("Issue #1 und");
+  expect(sends).toEqual([{ text: `Issue #1 und ${ONE}`, references: [ID.n1] }]);
+});
+
+test("no match is shown, writing goes on, Enter sends", async ({ page }) => {
+  const sends = recordSends(page);
+  await openNode(page);
+  await field(page).pressSequentially("#xyz");
+  await expect(noMatch(page)).toBeVisible();
+  await field(page).press("Enter");
+  await expect(noMatch(page)).toHaveCount(0);
+  await answered(page);
+  await field(page).pressSequentially("#xyz");
+  await expect(noMatch(page)).toBeVisible();
+  await field(page).pressSequentially(" weiter");
+  await expect(noMatch(page)).toHaveCount(0);
+  await field(page).press("Enter");
+  await answered(page, 2);
+  expect(sends).toEqual([
+    { text: "#xyz", references: [] },
+    { text: "#xyz weiter", references: [] },
+  ]);
+});
+
+test("a heading is no search", async ({ page }) => {
+  const sends = recordSends(page);
+  await openNode(page);
+  await field(page).pressSequentially("#");
+  await expect(listbox(page)).toBeVisible();
+  await field(page).pressSequentially(" Titel");
+  await expect(listbox(page)).toHaveCount(0);
+  await field(page).press("Enter");
+  await expect(chatMessages(page).first()).toContainText("Titel");
+  expect(sends).toEqual([{ text: "# Titel", references: [] }]);
+});
+
+test("Shift+Enter adds a line and closes the list", async ({ page }) => {
+  await openNode(page);
+  await field(page).pressSequentially("#Daten");
+  await expect(listbox(page)).toBeVisible();
+  await field(page).press("Shift+Enter");
+  await expect(listbox(page)).toHaveCount(0);
+  await expectMessage(field(page), "#Daten\n");
+});
+
+test("Tab closes the list and moves on; leaving the field closes it", async ({ page }) => {
+  await openNode(page);
+  await field(page).pressSequentially("#");
+  await expect(listbox(page)).toBeVisible();
+  await field(page).press("Tab");
+  await expect(listbox(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Suggest sub-items" })).toBeFocused();
+  await expectMessage(field(page), "#");
+
+  await field(page).focus();
+  await expect(listbox(page)).toHaveCount(0);
+  await field(page).pressSequentially("1");
+  await expect(listbox(page)).toBeVisible();
+  await heading(page).click();
+  await expect(listbox(page)).toHaveCount(0);
+  await expectMessage(field(page), "#1");
+});
+
+for (const width of [1440, 800]) {
+  test(`the list stays inside the window at ${width} px`, async ({ page, project }) => {
+    await writePlan(
+      project.dir,
+      Array.from({ length: 40 }, (_, i) => {
+        const two = String(i).padStart(2, "0");
+        return { id: `01JDQ7Z8M3A6Y2W4X5V7T9RM${two}`, parentId: ID.root, title: `Ein langer Titel für den Knoten ${"mit Text ".repeat(6)}${two}`, position: `b${two}` };
+      }),
+    );
+    await openNode(page);
+    await page.setViewportSize({ width, height: 800 });
+    const inside = async () => {
+      const box = (await page.locator(".reference-options").boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(box.y + box.height).toBeLessThanOrEqual(800);
+    };
+    await field(page).pressSequentially("#");
+    await expect(options(page)).toHaveCount(45);
+    await inside();
+    // The last entry is scrolled into view.
+    await field(page).press("ArrowUp");
+    await expect(activeOption(page)).toContainText("39");
+    await expect(activeOption(page)).toBeInViewport({ ratio: 1 });
+    await expectNoAxeViolations(page);
+    await test.info().attach(`list-${width}.png`, { body: await page.screenshot(), contentType: "image/png" });
+    await field(page).press("Escape");
+
+    // At the right end of a line.
+    const right = await field(page).evaluate((element) => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
+    await field(page).pressSequentially(" ");
+    const cursor = () => page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().right);
+    while ((await cursor()) < right - 40) await field(page).pressSequentially("x");
+    await field(page).pressSequentially(" #");
+    await expect(listbox(page)).toBeVisible();
+    await inside();
+    await test.info().attach(`list-right-${width}.png`, { body: await page.screenshot(), contentType: "image/png" });
+  });
+}
+
+test("names, active entry, announcements and axe", async ({ page }) => {
+  await openNode(page);
+  await expect(announcement(page)).toHaveAttribute("aria-atomic", "false");
+  await expect(field(page)).not.toHaveAttribute("aria-activedescendant");
+  await field(page).pressSequentially("#");
+  await expect(activeOption(page)).toHaveAttribute("aria-description", "Concept");
+  await expect(field(page)).toHaveAttribute("aria-controls", (await listbox(page).getAttribute("id"))!);
+  for (const name of ["#1 Datenquellen", "#1.1 Wiki"]) {
+    await expect(activeOption(page)).toHaveText(name);
+    await expect(field(page)).toHaveAttribute("aria-activedescendant", (await activeOption(page).getAttribute("id"))!);
+    await field(page).press("ArrowDown");
+  }
+  await expectNoAxeViolations(page);
+
+  await field(page).pressSequentially("xyz");
+  await expect(announcement(page)).toHaveText("No matching node");
+  await expect(field(page)).not.toHaveAttribute("aria-activedescendant");
+  await expectNoAxeViolations(page);
+  for (let i = 0; i < 3; i++) await field(page).press("Backspace");
+  await expect(announcement(page)).toHaveText("");
+
+  await field(page).press("Enter");
+  await expect(announcement(page)).toHaveText("Reference Concept, #1 Datenquellen added");
+  await expect(field(page)).not.toHaveAttribute("aria-controls");
+  await field(page).press("ArrowLeft");
+  await expect(announcement(page)).toHaveText("Reference Concept, #1 Datenquellen selected. Delete removes it.");
+  await field(page).press("Delete");
+  await expect(announcement(page)).toHaveText("Reference Concept, #1 Datenquellen removed");
+
+  await field(page).pressSequentially("#1 ");
+  await deleteNode(page, "1 Datenquellen, Concept");
+  await selectNode(page, "1.1 Chunking, No result yet");
+  await field(page).press("Home");
+  await field(page).press("ArrowRight");
+  await expect(announcement(page)).toHaveText("Reference Deleted, #1 Datenquellen selected. Delete removes it.");
+  await field(page).press("Delete");
+  await expect(announcement(page)).toHaveText("Reference Deleted, #1 Datenquellen removed");
 });
