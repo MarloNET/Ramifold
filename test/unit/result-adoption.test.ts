@@ -29,7 +29,7 @@ describe("isAdoptableAnswer (TechSpec 2.17 Übernehmbar, AC-REQ-075-06)", () => 
   });
 
   it("a message of the planner, an incomplete, an aborted and a running answer cannot", () => {
-    const planner: ChatEntryDto = { kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Was kostet der Betrieb?", at: "2026-12-14T09:30:00.000Z", status: "sent", cause: null, resendable: false };
+    const planner: ChatEntryDto = { kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Was kostet der Betrieb?", at: "2026-12-14T09:30:00.000Z", status: "sent", cause: null, resendable: false, references: [] };
     expect(isAdoptableAnswer(planner, false)).toBe(false);
     expect(isAdoptableAnswer(ai({ status: "incomplete", cause: "timeout" }), false)).toBe(false);
     expect(isAdoptableAnswer(ai({ status: "aborted", cause: "aborted_by_planner" }), false)).toBe(false);

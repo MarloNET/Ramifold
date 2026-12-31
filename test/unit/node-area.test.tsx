@@ -262,7 +262,7 @@ describe("ChatMessageView", () => {
   it("a planner message: sender You without symbol, time and text", () => {
     const at = new Date(2026, 10, 24, 10, 42).toISOString();
     const html = renderToStaticMarkup(
-      <ChatMessageView entry={{ kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Welche?", at, status: "sent", cause: null, resendable: false }} />,
+      <ChatMessageView entry={{ kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Welche?", at, status: "sent", cause: null, resendable: false, references: [] }} />,
     );
     expect(html).toContain('data-sender="you"');
     expect(html).toContain(">You<");
@@ -375,7 +375,7 @@ const running: AiRequestInfo = {
   nodeTitle: "Embedding-Modell",
   kind: "chat",
 };
-const question: ChatEntryDto = { kind: "planner", id: QUESTION_ID, text: "Welche?", at: "2026-11-24T09:42:00.000Z", status: "sent", cause: null, resendable: false };
+const question: ChatEntryDto = { kind: "planner", id: QUESTION_ID, text: "Welche?", at: "2026-11-24T09:42:00.000Z", status: "sent", cause: null, resendable: false, references: [] };
 const runningAnswer = (text = ""): ChatEntryDto => ({
   kind: "ai",
   id: null,

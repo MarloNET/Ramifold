@@ -73,9 +73,19 @@ export const chatHeaderLineSchema = z.looseObject({
 });
 export type ChatHeaderLine = z.infer<typeof chatHeaderLineSchema>;
 
+/** A node a question refers to, with its result version at that time; null without a result (#534). */
+export const nodeReferenceSchema = z.looseObject({ nodeId: ulidSchema, resultVersionId: ulidSchema.nullable() });
+export type NodeReference = z.infer<typeof nodeReferenceSchema>;
+
 /** The event lines after the header; lines with an unknown `t` are ignored when read (REQ-065). */
 export const chatEventLineSchema = z.discriminatedUnion("t", [
-  z.looseObject({ t: z.literal("planner_message"), id: ulidSchema, text: z.string(), at: isoTimestampSchema }),
+  z.looseObject({
+    t: z.literal("planner_message"),
+    id: ulidSchema,
+    text: z.string(),
+    references: z.array(nodeReferenceSchema).optional(),
+    at: isoTimestampSchema,
+  }),
   z.looseObject({
     t: z.literal("planner_status"),
     id: ulidSchema,
@@ -88,6 +98,8 @@ export const chatEventLineSchema = z.discriminatedUnion("t", [
     id: ulidSchema,
     replyTo: ulidSchema,
     sessionRebuilt: z.boolean(),
+    /** Only when a question with references was sent again: replaces the versions of the question. */
+    references: z.array(nodeReferenceSchema).optional(),
     at: isoTimestampSchema,
   }),
   z.looseObject({ t: z.literal("ai_text"), id: ulidSchema, text: z.string() }),
@@ -115,9 +127,17 @@ export const CHAT_EVENT_TYPES: readonly string[] = [
 /** A session id that does not match counts as missing and is never passed to Claude Code (TechSpec 2.6, 3.2). */
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
+const knownReferencesSchema = z.record(
+  ulidSchema,
+  z.object({ number: z.string(), fingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional() }),
+);
+/** Per referenced node the number last given to the AI and, if the session knows its content, the fingerprint of it (#534). */
+export type KnownReferences = z.infer<typeof knownReferencesSchema>;
+
 /**
  * One entry of `sessions.json`. `knownThroughMessageId` may be missing (entry from a state before v0.10: the session
  * does not know the chat), `outlineFingerprint` too (it is not certain which plan outline the session knows, #527);
+ * without `knownReferences` it knows no referenced node (#534);
  * unknown fields are allowed (TechSpec 2.8).
  */
 export const sessionEntrySchema = z.looseObject({
@@ -125,6 +145,7 @@ export const sessionEntrySchema = z.looseObject({
   sessionId: z.string().regex(SESSION_ID_PATTERN),
   contextFingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   outlineFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  knownReferences: knownReferencesSchema.optional(),
   historyThroughMessageId: ulidSchema.nullable(),
   knownThroughMessageId: ulidSchema.optional(),
   updatedAt: isoTimestampSchema,

@@ -73,7 +73,7 @@ Fälle, die die Spezifikation nicht ausdrücklich nennt. Der Test steht in der g
 - `ChatEntryDto` (planner): `references: string[]`, ohne Feld in der Datei `[]`
 - Fehlercode `reference_outdated` → 409, Klasse `ReferenceOutdatedError(planId, nodeId)`
 
-- [ ] **Step 1: Fehlschlagende Tests**
+- [x] **Step 1: Fehlschlagende Tests**
 
 ```ts
 // node-references.test.ts; A und B sind ULIDs
@@ -90,10 +90,10 @@ it("a question carries the ids of its references; an old line has none", ...)
 it("a session entry with and without knownReferences is valid; an entry with a wrong fingerprint is not", ...)
 ```
 
-- [ ] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/node-references.test.ts test/unit/chat-projection.test.ts test/unit/file-schemas.test.ts` → FAIL
-- [ ] **Step 3: Umsetzen** wie unter Interfaces. Vorhandene Testdaten, die `ChatEntryDto` vollständig aufbauen, um `references: []` ergänzen.
-- [ ] **Step 4:** Befehl aus Step 2 → PASS, `npm run test:unit`, `npm run typecheck`, `npm run lint` → ohne Fehler
-- [ ] **Step 5: Commit.** `Add the stored form of references to other nodes (#534)`
+- [x] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/node-references.test.ts test/unit/chat-projection.test.ts test/unit/file-schemas.test.ts` → FAIL
+- [x] **Step 3: Umsetzen** wie unter Interfaces. Vorhandene Testdaten, die `ChatEntryDto` vollständig aufbauen, um `references: []` ergänzen.
+- [x] **Step 4:** Befehl aus Step 2 → PASS, `npm run test:unit`, `npm run typecheck`, `npm run lint` → ohne Fehler
+- [x] **Step 5: Commit.** `Add the stored form of references to other nodes (#534)`
 
 ---
 

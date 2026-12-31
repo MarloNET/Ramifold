@@ -74,6 +74,13 @@ export class NotResendableError extends DomainError {
   }
 }
 
+/** `409 reference_outdated`: a node the message refers to was deleted or has another number now (#534). */
+export class ReferenceOutdatedError extends DomainError {
+  constructor(planId: string, nodeId: string) {
+    super("reference_outdated", { planId, nodeId });
+  }
+}
+
 /** `409 plan_read_only`: the plan was changed from outside and is read-only until the restart (TechSpec 2.0, 2.12). */
 export class PlanReadOnlyError extends DomainError {
   constructor(planId: string, planTitle: string) {

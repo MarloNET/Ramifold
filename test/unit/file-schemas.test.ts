@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaFileSchema, nodeFileSchema, planFileSchema, positionKeySchema } from "../../src/server/area/file-schemas";
+import { areaFileSchema, nodeFileSchema, planFileSchema, positionKeySchema, sessionEntrySchema } from "../../src/server/area/file-schemas";
 
 describe("fileSchemas", () => {
   it("accepts area.json with format 1 and an ISO timestamp", () => {
@@ -26,6 +26,22 @@ describe("fileSchemas", () => {
     expect(planFileSchema.safeParse(plan).success).toBe(true);
     expect(planFileSchema.safeParse({ ...plan, id: "not-a-ulid" }).success).toBe(false);
     expect(planFileSchema.safeParse({ ...plan, profile: "other" }).success).toBe(false);
+  });
+
+  it("a session entry with and without knownReferences is valid; an entry with a wrong fingerprint is not", () => {
+    const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
+    const entry = {
+      agent: "claude-code",
+      sessionId: "S1",
+      contextFingerprint: "a".repeat(64),
+      historyThroughMessageId: null,
+      updatedAt: "2026-11-03T10:00:00.000Z",
+    };
+    const known = (reference: unknown) => sessionEntrySchema.safeParse({ ...entry, knownReferences: { [nodeId]: reference } }).success;
+    expect(sessionEntrySchema.safeParse(entry).success).toBe(true);
+    expect(known({ number: "1" })).toBe(true);
+    expect(known({ number: "1", fingerprint: "b".repeat(64) })).toBe(true);
+    expect(known({ number: "1", fingerprint: "b" })).toBe(false);
   });
 
   it("validates node files and keeps unknown fields", () => {

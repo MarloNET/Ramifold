@@ -85,7 +85,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
     errorReporter,
     clock: { now: () => NOW },
   });
-  const send = (text = "Welche Embedding-Modelle kommen in Frage?") => service.sendMessage(PLAN_ID, NODE, WINDOW, { text });
+  const send = (text = "Welche Embedding-Modelle kommen in Frage?") => service.sendMessage(PLAN_ID, NODE, WINDOW, { text, references: [] });
   /** Lets the run report a session id and text parts, ends it and waits for the end of the request. */
   const finishRun = async (result: AgentRunResult, parts: string[] = [], sessionId: string | null = null) => {
     const spec = specs.at(-1)!;

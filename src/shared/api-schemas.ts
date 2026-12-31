@@ -181,6 +181,8 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     status: z.enum(["sent", "not_sent"]),
     cause: z.enum(CAUSE_CODES).nullable(),
     resendable: z.boolean(),
+    /** Ids of the nodes whose markers in `text` are references (#534). */
+    references: z.array(ulidSchema),
   }),
   z.object({
     kind: z.literal("ai"),
@@ -202,8 +204,11 @@ export type ChatViewDto = z.infer<typeof chatViewSchema>;
 
 // F-07 (send a chat message and send it again, TechSpec 2.7)
 
-/** POST /api/plans/:planId/nodes/:nodeId/chat/messages: the text is checked with `nonEmptyTextRule` and saved unchanged. */
-export const sendChatMessageRequestSchema = z.object({ text: z.string() });
+/**
+ * POST /api/plans/:planId/nodes/:nodeId/chat/messages: the text is checked with `nonEmptyTextRule` and saved unchanged;
+ * `references` are the ids of the nodes whose markers in the text are references (#534).
+ */
+export const sendChatMessageRequestSchema = z.object({ text: z.string(), references: z.array(ulidSchema).default([]) });
 export type SendChatMessageRequestDto = z.infer<typeof sendChatMessageRequestSchema>;
 
 /** `202` of POST …/chat/messages: the started AI request and the id of the saved question. */
