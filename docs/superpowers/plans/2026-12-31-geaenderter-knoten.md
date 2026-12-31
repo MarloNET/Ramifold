@@ -65,7 +65,7 @@ Fälle, die die Spezifikation nicht ausdrücklich nennt. Der Test steht in der g
 - `outdatedReferences(plan: LoadedPlan, nodeId: string, entries: readonly ChatEntryDto[], current?: { messageId: string; versions?: readonly NodeReference[] }): ChatEntryDto[]` in `chat-references.ts`: die Einträge mit gefülltem Feld
 - `ChatService.chatView(plan: LoadedPlan, nodeId: string): ChatViewDto` statt `(planId, nodeId, chat)`
 
-- [ ] **Step 1: Fehlschlagende Unit-Tests** in `chat-references.test.ts`, mit den vorhandenen Hilfen (`planWith`, `question`, `answer`, `ref`; Knoten 1 hat V1 „old“ als Konzept und V2 „new“ als festgelegten Plan)
+- [x] **Step 1: Fehlschlagende Unit-Tests** in `chat-references.test.ts`, mit den vorhandenen Hilfen (`planWith`, `question`, `answer`, `ref`; Knoten 1 hat V1 „old“ als Konzept und V2 „new“ als festgelegten Plan)
 
 ```ts
 /** What each question of the chat of node 2 says about its references. */
@@ -101,13 +101,13 @@ it("a deleted node keeps the title of the question, also after Send again", ...)
 
 `file-schemas.test.ts`: Eine `planner_message` ist mit und ohne `title` am Verweis gültig.
 
-- [ ] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/chat-references.test.ts test/unit/file-schemas.test.ts` → FAIL
-- [ ] **Step 3: Umsetzen** wie unter Interfaces.
+- [x] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/chat-references.test.ts test/unit/file-schemas.test.ts` → FAIL
+- [x] **Step 3: Umsetzen** wie unter Interfaces.
   - `chatReferences` und `outdatedReferences` lesen die Versionen je Frage über dieselbe private Funktion (heute die Schleife über `versionsOf`).
   - Der Titel wird nur in `appendQuestion` ergänzt, nicht in `ai_start`. Er kommt aus demselben `plan` wie die Version.
   - `chatView` übergibt für die laufende Anfrage dieses Knotens `{ messageId: run.questionId, versions: run.resentVersions }`.
   - Aufrufer und Testdaten anpassen: `plan-service.ts`, `chat-service.test.ts`, `plan-service.test.ts`; vollständige `ChatEntryDto` in Tests bekommen `outdatedReferences: []`.
-- [ ] **Step 4: Integrationstests** in `node-references.test.ts`, neuer Block `describe("a referenced node changed since (#537)")`
+- [x] **Step 4: Integrationstests** in `node-references.test.ts`, neuer Block `describe("a referenced node changed since (#537)")`
 
 ```ts
 /** What the chat of 2.1 shows as outdated, per question. */
@@ -124,8 +124,8 @@ it("a change starts no AI request", ...)
   // Zahl der records() vor und nach saveResult und GET gleich
 ```
 
-- [ ] **Step 5:** `npm run test:unit`, `npx vitest run --project integration test/integration/node-references.test.ts`, `npm run typecheck`, `npm run lint` → ohne Fehler. Bestehende Tests, die die gespeicherten `references` genau vergleichen, um `title` ergänzen.
-- [ ] **Step 6: Commit.** `Tell which references in a chat are outdated (#537)`
+- [x] **Step 5:** `npm run test:unit`, `npx vitest run --project integration test/integration/node-references.test.ts`, `npm run typecheck`, `npm run lint` → ohne Fehler. Bestehende Tests, die die gespeicherten `references` genau vergleichen, um `title` ergänzen.
+- [x] **Step 6: Commit.** `Tell which references in a chat are outdated (#537)`
 
 ---
 
@@ -139,7 +139,7 @@ it("a change starts no AI request", ...)
 - Consumes: `resultChanged`
 - Produces: Attribut ` changed-since-reference="true"` als letztes Attribut des Eintrags. Signaturen von `buildReferences`, `ChatReference` und `ToldReference` bleiben gleich. `suggestion-service.ts` und `summary-service.ts` bleiben unverändert.
 
-- [ ] **Step 1: Fehlschlagende Unit-Tests** (N1 hat heute `CONCEPT`)
+- [x] **Step 1: Fehlschlagende Unit-Tests** (N1 hat heute `CONCEPT`)
 
 ```ts
 const OLD = { status: "concept" as const, content: "alt" };
@@ -164,9 +164,9 @@ it("changed back: no hint", ...)
 
 `context-builder.test.ts`: Die erwartete Liste bekommt die Regel aus Spezifikation 5.4 wörtlich als letzte Zeile.
 
-- [ ] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/context-node-references.test.ts test/unit/context-builder.test.ts` → FAIL
-- [ ] **Step 3: Umsetzen.** Ein Eintrag entsteht, wenn Inhalt mitgeht, `previously` nicht leer ist oder der Knoten geändert ist. Geändert heißt `resultChanged(reference.result, node.result)`, außer das Ergebnis steht im Startkontext. Diese Prüfung (eigener Knoten, Vorfahr, direktes Kind mit festgelegtem Plan) aus `contentOf` in eine private Funktion ziehen und an beiden Stellen nutzen. Die Regel wörtlich aus Spezifikation 5.4 als letzte Zeile in `CONTEXT_RULES`.
-- [ ] **Step 4: Integrationstests** im Block aus Aufgabe 1
+- [x] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/context-node-references.test.ts test/unit/context-builder.test.ts` → FAIL
+- [x] **Step 3: Umsetzen.** Ein Eintrag entsteht, wenn Inhalt mitgeht, `previously` nicht leer ist oder der Knoten geändert ist. Geändert heißt `resultChanged(reference.result, node.result)`, außer das Ergebnis steht im Startkontext. Diese Prüfung (eigener Knoten, Vorfahr, direktes Kind mit festgelegtem Plan) aus `contentOf` in eine private Funktion ziehen und an beiden Stellen nutzen. Die Regel wörtlich aus Spezifikation 5.4 als letzte Zeile in `CONTEXT_RULES`.
+- [x] **Step 4: Integrationstests** im Block aus Aufgabe 1
 
 ```ts
 const HINT = '<referenced-nodes>\n<node number="1" title="Datenquellen" changed-since-reference="true"/>\n</referenced-nodes>';
@@ -186,8 +186,8 @@ it("Show context shows the hint exactly as it is sent", ...)
 
 Bestehende Tests anpassen, weil nach einer Änderung jetzt der Hinweis mitgeht: „the content goes once …“ (`F4` → `HINT`), „a new session gets the state of the latest reference …“ (`F2` mit Attribut, `F3` → `HINT`) und weitere, die dadurch fehlschlagen. Nur Erwartungen ändern, die aus Spezifikation 5.1 folgen.
 
-- [ ] **Step 5:** `npm run test:unit`, `npm run test:integration`, `npm run typecheck`, `npm run lint` → ohne Fehler
-- [ ] **Step 6: Commit.** `Tell the AI that a referenced node has changed (#537)`
+- [x] **Step 5:** `npm run test:unit`, `npm run test:integration`, `npm run typecheck`, `npm run lint` → ohne Fehler
+- [x] **Step 6: Commit.** `Tell the AI that a referenced node has changed (#537)`
 
 ---
 
@@ -208,7 +208,7 @@ Bestehende Tests anpassen, weil nach einer Änderung jetzt der Hinweis mitgeht: 
 | `deleted` | Text „#1 Hosting · deleted“, ohne Titel „#1 · deleted“; kein Link, kein Symbol | der Text |
 | nicht im geladenen Baum, Server meldet nicht `deleted` | wie heute nur `label` | wie heute |
 
-- [ ] **Step 1: Fehlschlagende Unit-Tests** in `node-area.test.tsx` mit `renderToStaticMarkup(<ChatMessageView entry={…} />)`
+- [x] **Step 1: Fehlschlagende Unit-Tests** in `node-area.test.tsx` mit `renderToStaticMarkup(<ChatMessageView entry={…} />)`
 
 ```tsx
 it("a deleted node is text with number, title and mark, without a link (#537)", ...)
@@ -217,9 +217,9 @@ it("without a stored title only number and mark (#537)", ...)      // "#1 · del
 it("a title with Markdown and HTML is shown literally (#537)", ...) // title "**x** <b>y</b>" → "**x** &lt;b&gt;y&lt;/b&gt;"
 ```
 
-- [ ] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/node-area.test.tsx` → FAIL
-- [ ] **Step 3: Umsetzen.** `outdated.state === "deleted"` wird vor der Suche im Baum geprüft. Der Trennpunkt ist `aria-hidden`, das Komma steht in `visually-hidden`, wie beim Status. Die Markierung nutzt vorhandene Farbvariablen und ist nicht unterstrichen.
-- [ ] **Step 4: E2E** in `node-references.spec.ts`
+- [x] **Step 2: Fehlschlag prüfen.** `npx vitest run --project unit test/unit/node-area.test.tsx` → FAIL
+- [x] **Step 3: Umsetzen.** `outdated.state === "deleted"` wird vor der Suche im Baum geprüft. Der Trennpunkt ist `aria-hidden`, das Komma steht in `visually-hidden`, wie beim Status. Die Markierung nutzt vorhandene Farbvariablen und ist nicht unterstrichen.
+- [x] **Step 4: E2E** in `node-references.spec.ts`
 
 ```ts
 test("a changed node is marked, a new reference is not (#537)", ...)
@@ -234,8 +234,8 @@ Bestehende Tests anpassen:
   - „status, title and number in the link are today's“: Name am Ende „Fixed plan, #2 Quellen, changed since“. Davor prüfen, dass nach Umbenennen und Verschieben allein keine Markierung erscheint.
   - „a deleted node is plain text #1“: heißt jetzt „a deleted node is marked and opens nothing (#537)“, erwartet „Passt das zu #1 Datenquellen · deleted?“, keinen Link, `expectNoAxeViolations`.
 
-- [ ] **Step 5:** `npm run build`, `npx playwright test node-references.spec.ts`, `npm run test:unit`, `npm run typecheck`, `npm run lint` → ohne Fehler
-- [ ] **Step 6: Commit.** `Mark changed and deleted nodes in the chat (#537)`
+- [x] **Step 5:** `npm run build`, `npx playwright test node-references.spec.ts`, `npm run test:unit`, `npm run typecheck`, `npm run lint` → ohne Fehler
+- [x] **Step 6: Commit.** `Mark changed and deleted nodes in the chat (#537)`
 
 ---
 
@@ -245,7 +245,7 @@ Bestehende Tests anpassen:
 
 Testplan: 1 „Datenquellen“ mit Konzept „Wir binden 4.217 Tickets aus Zammad ein.“, 2 „Retrieval“, 2.1 „Chunking“. Alle Fragen in 2.1, Prüfungen als `expect.soft`.
 
-- [ ] **Step 1: Test schreiben**
+- [x] **Step 1: Test schreiben**
 
 | Schritt | Prüfung |
 |---|---|
@@ -255,7 +255,7 @@ Testplan: 1 „Datenquellen“ mit Konzept „Wir binden 4.217 Tickets aus Zamma
 | „Und laut #1?“ | enthält `5.038`, kein „geändert“ |
 | Konzept von 1 auf „6.112 Tickets“ ändern, dann „Summarize with AI“ | weder „geändert“ noch `6.112` |
 
-- [ ] **Step 2:** `npm run test:real-ai -- changed-references.spec.ts` **dreimal** und `npm run test:real-ai -- node-references.spec.ts` **einmal** (derselbe Regeltext gilt auch für #534) → PASS, Protokolle gelesen. Verbraucht echte Tokens (21 Anfragen). Besteht ein Fall nicht: Regeltext schärfen, Läufe wiederholen und den neuen Text dem Owner vorlegen.
-- [ ] **Step 3: Gesamtlauf.** `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` → ohne Fehler
-- [ ] **Step 4: Akzeptanzkriterien** aus #537 einzeln gegen die Tabelle in Spezifikation 8 abhaken.
-- [ ] **Step 5: Commit.** `Add a check of changed references with the real AI (#537)`
+- [x] **Step 2:** `npm run test:real-ai -- changed-references.spec.ts` **dreimal** und `npm run test:real-ai -- node-references.spec.ts` **einmal** (derselbe Regeltext gilt auch für #534) → PASS, Protokolle gelesen. Verbraucht echte Tokens (21 Anfragen). Besteht ein Fall nicht: Regeltext schärfen, Läufe wiederholen und den neuen Text dem Owner vorlegen.
+- [x] **Step 3: Gesamtlauf.** `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` → ohne Fehler
+- [x] **Step 4: Akzeptanzkriterien** aus #537 einzeln gegen die Tabelle in Spezifikation 8 abhaken.
+- [x] **Step 5: Commit.** `Add a check of changed references with the real AI (#537)`
