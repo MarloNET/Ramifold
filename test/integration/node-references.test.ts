@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
+import { WriteQueue } from "../../src/server/area/write-queue";
 import { referenceMarker } from "../../src/shared/node-references";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
@@ -79,6 +80,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await t.close();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await fsp.rm(projectFolder, { recursive: true, force: true });
 });
@@ -222,6 +224,18 @@ describe("a reference in a chat message (#534)", () => {
     expect((await send("F4")).stdin).toBe("F4");
   });
 
+  it("session_unknown and the answer of the fallback run broke off: the content goes again", async () => {
+    await scenario(OK, SESSION_UNKNOWN, BROKEN_OFF);
+    await send(M1);
+    const fallback = await send("F2");
+    expect(fallback.resumeId).toBeNull();
+    expect(referencesOf(fallback.stdin)).toContain("V1-MARKER");
+    const next = await send("F3");
+    expect(next.resumeId).not.toBeNull();
+    expect(referencesOf(next.stdin)).toContain("V1-MARKER");
+    expect((await send("F4")).stdin).toBe("F4");
+  });
+
   it("a restart of Ramifold keeps what the session knows", async () => {
     await send(M1);
     await t.close();
@@ -322,6 +336,32 @@ describe("a referenced node was moved or deleted (#534)", () => {
     const before = await chatFile();
     await (change === "deleted" ? call("DELETE", nodeUrl(ID.n1), {}) : move(ID.n1, "down"));
     const response = await request("POST", `${nodeUrl(ID.n21)}/chat/messages`, { text: M1, references: [ID.n1] });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ error: { code: "reference_outdated" } });
+    expect(await chatFile()).toBe(before);
+    expect(await records()).toHaveLength(1);
+    expect(t.aiRequestCoordinator.running).toBeNull();
+  });
+
+  it("moved by a write job queued before the message: 409 reference_outdated, the chat file is unchanged, no request", async () => {
+    await send("F1");
+    const before = await chatFile();
+    const writeNode = t.areaStore.writeNode.bind(t.areaStore);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const write = vi.spyOn(t.areaStore, "writeNode").mockImplementation(async (...args) => {
+      await held;
+      return writeNode(...args);
+    });
+    const moved = move(ID.n1, "down");
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+    // The message queues its write job behind the held move, while the loaded plan still has the old number.
+    const queued = vi.spyOn(WriteQueue.prototype, "write");
+    const message = request("POST", `${nodeUrl(ID.n21)}/chat/messages`, { text: M1, references: [ID.n1] });
+    await vi.waitFor(() => expect(queued).toHaveBeenCalled());
+    release();
+    await moved;
+    const response = await message;
     expect(response.statusCode).toBe(409);
     expect(response.json()).toMatchObject({ error: { code: "reference_outdated" } });
     expect(await chatFile()).toBe(before);
