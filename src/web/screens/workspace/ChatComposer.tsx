@@ -13,6 +13,7 @@ import { planViewStore, usePlanViewState, type AiRequestRejection } from "../../
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ContextPanel } from "./ContextPanel";
+import { markReferences } from "./mark-references";
 
 // Chat input of UI-003 (TechSpec 2.7, 2.11, screen.md "Eingaben (Message)", "Send"): multi-line field without
 // placeholder, then "Suggest sub-items", "Show context" and "Send" (tab order; "Send" stands inside the field). Enter sends, Shift+Enter is a line
@@ -38,6 +39,8 @@ import { ContextPanel } from "./ContextPanel";
 // before; read-only and server-down go first (nothing shown). A `409 ai_request_running` (the request started before the
 // event arrived) shows the same. One MSG-003 per window (`planViewStore.aiRequestRejection`): it goes with the next AI
 // action of the node or another node.
+// `#1` in the typed text is sent as a reference to the node (`markReferences`, #534). `409 reference_outdated` (the node
+// was moved or deleted in another window) shows MSG-018 like MSG-003 and loads the tree anew; the text stays.
 // Banner slot of the chat column (TechSpec 2.19 "Aufbau", K-02): MSG-003 and the banners of the chat actions that
 // WorkspaceScreen passes as `banners` (MSG-002, MSG-009, MSG-015, banner of MSG-007) stand directly above the row
 // "Suggest sub-items" / "Show suggestions (n)" / "Show context", which stands above the field (CSS grid); the tab order
@@ -57,6 +60,8 @@ export function ChatComposer(props: {
   onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** After `202`: the request runs, the question is saved. */
   onSent: () => void;
+  /** After `409 reference_outdated` (MSG-018): the tree of this window is older than the plan. */
+  onReferenceOutdated: () => void;
   /** After `202` of "Suggest sub-items": the request runs, the earlier suggestions of the node are gone. */
   onSuggested: () => void;
   /** Number of open suggestions of the node; "Show suggestions (n)" shows only with at least one. */
@@ -69,7 +74,7 @@ export function ChatComposer(props: {
   /** Banners of the chat column above the row of actions (K-02). */
   banners?: ReactNode;
 }) {
-  const { api, planId, nodeId, nodeNumber, nodeTitle, onOwnRequestSubmitting, onSent, onSuggested, suggestionCount, suggestionsOpen, onShowSuggestions } = props;
+  const { api, planId, nodeId, nodeNumber, nodeTitle, onOwnRequestSubmitting, onSent, onReferenceOutdated, onSuggested, suggestionCount, suggestionsOpen, onShowSuggestions } = props;
   const serverDown = useServerDown();
   const readOnly = (props.readOnly ?? false) || serverDown;
   const key = chatInputKey(planId, nodeId);
@@ -110,7 +115,11 @@ export function ChatComposer(props: {
     windowStore.setSaveFailure(null);
     onOwnRequestSubmitting(planId, nodeId);
     try {
-      const { requestId } = await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/messages`, sendChatMessageResponseSchema, { text: message });
+      const { requestId } = await api.post(
+        `/api/plans/${planId}/nodes/${nodeId}/chat/messages`,
+        sendChatMessageResponseSchema,
+        markReferences(message, planViewStore.getState().view?.nodes ?? []),
+      );
       // Only what was sent is removed; text typed meanwhile stays.
       if (inputStore.get(key) === message) update("");
       onSent();
@@ -121,6 +130,7 @@ export function ChatComposer(props: {
         setDataNotice("send");
       }
       chatRequestFailed(planId, nodeId, error, "message");
+      if (error instanceof ApiError && error.body?.error.code === "reference_outdated") onReferenceOutdated();
     } finally {
       sendingRef.current = false;
     }
@@ -234,9 +244,14 @@ export function agentUnavailableCauseOf(error: unknown): AgentUnavailableCause |
   return agentUnavailableDetailsSchema.safeParse(error.body.error.details).data?.cause ?? null;
 }
 
-/** MSG-003 for `409 ai_request_running` with number and title of the running node (TechSpec 2.0); else null. */
-export function aiRequestRejectionOf(error: unknown, variant: AiRequestRejection["variant"]): AiRequestRejection | null {
-  if (!(error instanceof ApiError) || error.body?.error.code !== "ai_request_running") return null;
+/**
+ * MSG-003 for `409 ai_request_running` with number and title of the running node (TechSpec 2.0), MSG-018 for
+ * `409 reference_outdated` (#534); else null.
+ */
+export function aiRequestRejectionOf(error: unknown, variant: "message" | "request"): AiRequestRejection | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.body?.error.code === "reference_outdated") return { variant: "references" };
+  if (error.body?.error.code !== "ai_request_running") return null;
   const running = aiRequestInfoSchema.pick({ nodeNumber: true, nodeTitle: true }).safeParse(error.body.error.details);
   return running.success ? { variant, ...running.data } : null;
 }
@@ -245,7 +260,7 @@ export function aiRequestRejectionOf(error: unknown, variant: AiRequestRejection
  * MSG-003 while an AI request runs (true: nothing is sent); else the banner of an earlier attempt goes. Also used by
  * "Send again" in ChatSection.
  */
-export function rejectedByRunningRequest(planId: string, nodeId: string, variant: AiRequestRejection["variant"]): boolean {
+export function rejectedByRunningRequest(planId: string, nodeId: string, variant: "message" | "request"): boolean {
   const running = windowStore.getState().aiRequest;
   const rejection = running === null ? null : { variant, nodeNumber: running.nodeNumber, nodeTitle: running.nodeTitle };
   planViewStore.aiRequestRejected(planId, nodeId, "composer", rejection);
@@ -253,7 +268,7 @@ export function rejectedByRunningRequest(planId: string, nodeId: string, variant
 }
 
 /** The banner of a failed `POST` of the chat column (MSG-001 to MSG-004). Also used by "Send again" in ChatSection. */
-export function chatRequestFailed(planId: string, nodeId: string, error: unknown, variant: AiRequestRejection["variant"]) {
+export function chatRequestFailed(planId: string, nodeId: string, error: unknown, variant: "message" | "request") {
   planViewStore.aiRequestRejected(planId, nodeId, "composer", aiRequestRejectionOf(error, variant));
   const agentCause = agentUnavailableCauseOf(error);
   if (agentCause !== null) {

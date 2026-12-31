@@ -348,7 +348,7 @@ describe.each(["suggest", "summarize"])("%s after a reference in the chat", () =
 Your message was not sent. A node you refer to was moved or deleted in another window. The tree is up to date now. Check the numbers in your message and send it again.
 ```
 
-- [ ] **Step 1: Fehlschlagende Tests**
+- [x] **Step 1: Fehlschlagende Tests**
 
 ```ts
 // banner.test.tsx: Variante "references" zeigt MSG-018 als alert
@@ -363,13 +363,13 @@ for (const change of ["deleted", "moved"])
 test("the banner goes with the next AI action", ...)
 ```
 
-- [ ] **Step 2:** `npm run build && npm run test:e2e -- node-references.spec.ts` → FAIL
-- [ ] **Step 3: Umsetzen**
+- [x] **Step 2:** `npm run build && npm run test:e2e -- node-references.spec.ts` → FAIL
+- [x] **Step 3: Umsetzen**
   - `send`: `markReferences(message, planViewStore.getState().view?.nodes ?? [])`; verglichen und geleert wird weiter der getippte Text.
   - `aiRequestRejectionOf` liefert bei `reference_outdated` `{ variant: "references" }`. Damit verschwindet das Banner nach den vorhandenen Regeln von MSG-003.
   - `WorkspaceScreen`: das Neuladen des Baums aus `nodeGone` als `reloadTree()` herausziehen; `onReferenceOutdated` ruft `reloadTree()` und `reloadNode(node.node.id)`.
-- [ ] **Step 4:** `npm run build`, dann Befehl aus Step 2 und `npm run test:e2e -- chat-send.spec.ts chat-errors.spec.ts single-ai-request.spec.ts deleted-node-rejection.spec.ts` → PASS; `npm run test:unit` → PASS
-- [ ] **Step 5: Commit.** `Send references to nodes from the chat input (#534)`
+- [x] **Step 4:** `npm run build`, dann Befehl aus Step 2 und `npm run test:e2e -- chat-send.spec.ts chat-errors.spec.ts single-ai-request.spec.ts deleted-node-rejection.spec.ts` → PASS; `npm run test:unit` → PASS
+- [x] **Step 5: Commit.** `Send references to nodes from the chat input (#534)`
 
 ---
 

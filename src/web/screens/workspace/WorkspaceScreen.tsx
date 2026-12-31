@@ -223,6 +223,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   const nodeGone = (nodeId: string) => {
     planViewStore.nodeGone(planId, nodeId);
     windowStore.setSaveFailure(null);
+    reloadTree();
+  };
+  const reloadTree = () => {
     void api.get(`/api/plans/${planId}`, planViewSchema).then(
       (fresh) => planViewStore.treeReloaded(planId, fresh),
       () => undefined,
@@ -580,6 +583,10 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           nodeTitle={node.node.title}
           onOwnRequestSubmitting={onOwnRequestSubmitting}
           onSent={() => reloadNode(node.node.id)}
+          onReferenceOutdated={() => {
+            reloadTree();
+            reloadNode(node.node.id);
+          }}
           onSuggested={() => reloadNode(node.node.id)}
           suggestionCount={suggestionCount}
           suggestionsOpen={suggestionsShown}

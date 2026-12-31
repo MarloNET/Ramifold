@@ -15,7 +15,7 @@ export type PlanViewState = {
   expandedIds: ReadonlySet<string>;
   /** Detail of the selected node; null while "Loading node…" (TechSpec 2.4). */
   node: NodeDetailDto | null;
-  /** MSG-003 of the last AI action on the selected node that was not sent; null without one or after a node change. */
+  /** MSG-003 or MSG-018 of the last AI action on the selected node that was not sent; null without one or after a node change. */
   aiRequestRejection: AiRequestRejectionNotice | null;
   /**
    * The selected node whose AI draft was discarded in another window before this window used it (`409 ai_draft_gone`,
@@ -39,8 +39,11 @@ export type NewSection = { versionId: string; firstLine: string };
 
 export type ResultDialog = { nodeId: string; mode: "read" | "edit" };
 
-/** What MSG-003 names: the variant of the rejected action and number and title of the node of the running request. */
-export type AiRequestRejection = { variant: "message" | "request"; nodeNumber: string | null; nodeTitle: string };
+/**
+ * What MSG-003 names: the variant of the rejected action and number and title of the node of the running request.
+ * `references`: MSG-018, a node the message refers to was moved or deleted (#534).
+ */
+export type AiRequestRejection = { variant: "message" | "request"; nodeNumber: string | null; nodeTitle: string } | { variant: "references" };
 
 /**
  * MSG-003 at the place of the rejected action (REQ-069, TechSpec 2.7 UI-003.disabled): `composer` for "Send",
