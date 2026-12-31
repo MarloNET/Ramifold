@@ -440,7 +440,7 @@ test("Show context lists referenced nodes only when they go with the next reques
 
 Testplan: 1 „Datenquellen“ mit Konzept „Wir binden 4.217 Tickets aus Zammad ein.“, 2 „Retrieval“, 2.1 „Chunking“, 3 „Evaluation“ ohne Ergebnis, 4 „Betrieb und Kosten“ mit festgelegtem Plan „Budget: 7.340 Euro im Monat; Kennzahl `p95 < 800 ms`.“
 
-- [ ] **Step 1: Test schreiben**, Fragen in 2.1
+- [x] **Step 1: Test schreiben**, Fragen in 2.1
 
 | Frage | Prüfung |
 |---|---|
@@ -451,7 +451,7 @@ Testplan: 1 „Datenquellen“ mit Konzept „Wir binden 4.217 Tickets aus Zamma
 | eigenes Konzept in 2.1 (jetzt 1.1) speichern, dann „Wie viele Tickets waren es noch mal?“ | `4.217` |
 | „Summarize with AI“ | enthält `4.217` oder `7.340` |
 
-- [ ] **Step 2:** `npm run test:real-ai -- node-references.spec.ts` **dreimal** → jedes Mal PASS, Protokolle gelesen. Verbraucht echte Tokens (rund 20 Anfragen). Besteht ein Fall nicht: Regeltext schärfen und alle drei Läufe wiederholen; hilft das nicht, entscheidet der Owner.
-- [ ] **Step 3: Gesamtlauf.** `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` → ohne Fehler
-- [ ] **Step 4: Akzeptanzkriterien** aus #534 einzeln gegen die Tabelle in Spezifikation 8 abhaken.
-- [ ] **Step 5: Commit.** `Add a check of node references with the real AI (#534)`
+- [x] **Step 2:** `npm run test:real-ai -- node-references.spec.ts` **dreimal** → jedes Mal PASS, Protokolle gelesen. Verbraucht echte Tokens (rund 20 Anfragen). Besteht ein Fall nicht: Regeltext schärfen und alle drei Läufe wiederholen; hilft das nicht, entscheidet der Owner.
+- [x] **Step 3: Gesamtlauf.** `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` → ohne Fehler
+- [x] **Step 4: Akzeptanzkriterien** aus #534 einzeln gegen die Tabelle in Spezifikation 8 abhaken.
+- [x] **Step 5: Commit.** `Add a check of node references with the real AI (#534)`

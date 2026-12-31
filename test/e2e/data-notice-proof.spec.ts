@@ -170,7 +170,7 @@ test("AC-REQ-030-01, AC-REQ-030-02: the first message opens UI-009; unconfirmed 
   await sendButton(page).click();
   await expect(dataNotice(page)).toBeVisible();
   await confirmAndExpectSent(page, QUESTION);
-  expect(sends).toEqual([JSON.stringify({ text: QUESTION })]);
+  expect(sends).toEqual([JSON.stringify({ text: QUESTION, references: [] })]);
   await expect.poll(() => agentRequests(recordDir)).toEqual([QUESTION]);
   expect(await exists(consentFile(project.dir))).toBe(true);
 });
@@ -302,7 +302,7 @@ test.describe("Git clone of a versioned project folder", () => {
       await expect(dataNotice(page)).toBeHidden();
       await expect(chatMessages(page).filter({ hasText: SECOND_QUESTION })).toHaveCount(1);
       await expect(answers).toHaveCount(before + 1);
-      expect(sends).toEqual([JSON.stringify({ text: SECOND_QUESTION })]);
+      expect(sends).toEqual([JSON.stringify({ text: SECOND_QUESTION, references: [] })]);
       await expect.poll(() => agentRequests(recordClone)).toEqual([SECOND_QUESTION]);
       // The confirmation of the clone stays local as well.
       expect(await exists(consentFile(clone))).toBe(true);
