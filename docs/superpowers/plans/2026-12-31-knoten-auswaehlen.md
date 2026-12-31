@@ -78,8 +78,8 @@ Fälle, die die Spezifikation nicht ausdrücklich nennt. Der Test steht in der g
 - `readableText(content: Fragment, nodes: readonly NumberedNode[]): string`: Links als `#1 Datenquellen`, Zeilen mit `\n`
 - `typedNumbers(doc: Node, nodes: readonly NumberedNode[], range?: { from: number; to: number }): { from: number; to: number; node: NumberedNode }[]`: umwandelbare Stellen als Dokumentpositionen, ohne `noReference`
 
-- [ ] **Step 1: Pakete.** `npm install -D prosemirror-model prosemirror-state prosemirror-view prosemirror-history prosemirror-keymap prosemirror-commands`. In `package-json.test.ts` einen Test ergänzen: `THIRD_PARTY_NOTICES.md` enthält den Inhalt von `node_modules/<p>/LICENSE` und eine Überschrift `### <p> <version> (MIT)` für die sechs Pakete sowie `prosemirror-transform`, `orderedmap`, `rope-sequence`, `w3c-keyname`. Lizenztexte alphabetisch im Abschnitt „npm packages bundled into the web interface“ eintragen.
-- [ ] **Step 2: Fehlschlagende Tests**
+- [x] **Step 1: Pakete.** `npm install -D prosemirror-model prosemirror-state prosemirror-view prosemirror-history prosemirror-keymap prosemirror-commands`. In `package-json.test.ts` einen Test ergänzen: `THIRD_PARTY_NOTICES.md` enthält den Inhalt von `node_modules/<p>/LICENSE` und eine Überschrift `### <p> <version> (MIT)` für die sechs Pakete sowie `prosemirror-transform`, `orderedmap`, `rope-sequence`, `w3c-keyname`. Lizenztexte alphabetisch im Abschnitt „npm packages bundled into the web interface“ eintragen.
+- [x] **Step 2: Fehlschlagende Tests**
 
 `mark-references.test.ts`, zusätzlich zu den bestehenden Fällen:
 
@@ -111,14 +111,14 @@ it("readableText", ...)               // "Passt #1 Datenquellen?\nx"
 it("typedNumbers skips rejected places and links and respects the range", ...)
 ```
 
-- [ ] **Step 3:** `npx vitest run --project unit test/unit/mark-references.test.ts test/unit/chat-draft.test.ts test/unit/package-json.test.ts` → FAIL
-- [ ] **Step 4: Umsetzen.**
+- [x] **Step 3:** `npx vitest run --project unit test/unit/mark-references.test.ts test/unit/chat-draft.test.ts test/unit/package-json.test.ts` → FAIL
+- [x] **Step 4: Umsetzen.**
   - Volle Breite: vor dem Suchen nur `＃`, `０-９` und `．` ersetzen (gleiche Länge, Positionen bleiben).
   - `isReferencePlace`: Den Text mit `#x` statt `#` parsen. Ein einzelnes `#` am Zeilenanfang ergibt sonst eine leere Überschrift ohne Textknoten.
   - Eine private Funktion macht aus dem Dokument einen Text mit Markierungen und eine Zuordnung von Textstelle zu Dokumentposition. `toMessage` und `typedNumbers` nutzen beide diese Funktion.
   - Ein gelöschter Knoten behält in der Markierung die gespeicherte Nummer. Dieser Text wird wegen `hasDeletedReference` nie gesendet.
-- [ ] **Step 5:** Tests aus Step 3 → PASS; `npm run typecheck`, `npm run lint` → ohne Fehler
-- [ ] **Step 6: Commit.** `Keep a chat draft as a document with references (#536)`
+- [x] **Step 5:** Tests aus Step 3 → PASS; `npm run typecheck`, `npm run lint` → ohne Fehler
+- [x] **Step 6: Commit.** `Keep a chat draft as a document with references (#536)`
 
 ---
 
@@ -138,7 +138,7 @@ it("typedNumbers skips rejected places and links and respects the range", ...)
   - `rejectReference(state): Transaction`: Mark `noReference` auf das `#` der offenen Suche, Dropdown zu
   - `pickNode(state, node: NumberedNode): Transaction[]` und `convertNumbers(state, nodes, range?): Transaction[]`: nacheinander anzuwenden
 
-- [ ] **Step 1: Fehlschlagende Tests** mit `EditorState` ohne DOM; Hilfe `type(state, text)` fügt Zeichen für Zeichen ein
+- [x] **Step 1: Fehlschlagende Tests** mit `EditorState` ohne DOM; Hilfe `type(state, text)` fügt Zeichen für Zeichen ein
 
 Knoten: 1 „Phase 3“, 2 „Suche“, 2.1 „Chunking“, 3 „Daten Quellen“.
 
@@ -171,13 +171,13 @@ it("redo brings the link back", ...)
 it("a node gone from the tree is no option any more", ...)              // nodes() ändert sich bei offener Suche → options leer
 ```
 
-- [ ] **Step 2:** `npx vitest run --project unit test/unit/reference-search.test.ts` → FAIL
-- [ ] **Step 3: Umsetzen.**
+- [x] **Step 2:** `npx vitest run --project unit test/unit/reference-search.test.ts` → FAIL
+- [x] **Step 3: Umsetzen.**
   - „Nummer mit Satzzeichen“ ist `^\d+(\.\d+)*[.,;:!?)]+$` mit vorhandenem Knoten und ohne weitere Treffer.
   - Neuer Link als zwei Transaktionen: Die erste setzt `noReference` auf das `#` mit `addToHistory: false`, die zweite ersetzt den Text durch den Link und beginnt mit `closeHistory`. So stellt Rückgängig den getippten Text schon als abgelehnt wieder her. Danach folgt wieder `closeHistory`.
   - `convertNumbers` ersetzt von hinten nach vorn, damit Positionen gültig bleiben.
-- [ ] **Step 4:** Tests → PASS; `npm run typecheck`, `npm run lint` → ohne Fehler
-- [ ] **Step 5: Commit.** `Search nodes behind a typed # (#536)`
+- [x] **Step 4:** Tests → PASS; `npm run typecheck`, `npm run lint` → ohne Fehler
+- [x] **Step 5: Commit.** `Search nodes behind a typed # (#536)`
 
 ---
 
@@ -200,8 +200,8 @@ it("a node gone from the tree is no option any more", ...)              // nodes
 - `MSG-019`: „Your message was not sent. It refers to a deleted node. Remove the reference and send it again.“
 - `UI-003.sendHint`: „Enter sends, Shift+Enter adds a line, # refers to a node.“
 
-- [ ] **Step 1: Bestehende Tests umstellen.** `toHaveValue` am Feld „Message“ wird `expectMessage`, `.chat-composer textarea` wird `getByRole("textbox", { name: "Message" })`. Felder für Ergebnis, Beschreibung und Karten bleiben. In `node-references.spec.ts`: Nach dem Senden mit `409` zeigt das Feld bei „moved“ „Passt das zu #2 Datenquellen?“, bei „deleted“ „Passt das zu #1 Datenquellen · deleted?“. Texte von MSG-018 und Hinweiszeile anpassen.
-- [ ] **Step 2: Neue E2E-Tests** in `reference-input.spec.ts` (Plan und Hilfen wie `node-references.spec.ts`, dazu ein Knoten mit Titel `<b>*A*</b>`)
+- [x] **Step 1: Bestehende Tests umstellen.** `toHaveValue` am Feld „Message“ wird `expectMessage`, `.chat-composer textarea` wird `getByRole("textbox", { name: "Message" })`. Felder für Ergebnis, Beschreibung und Karten bleiben. In `node-references.spec.ts`: Nach dem Senden mit `409` zeigt das Feld bei „moved“ „Passt das zu #2 Datenquellen?“, bei „deleted“ „Passt das zu #1 Datenquellen · deleted?“. Texte von MSG-018 und Hinweiszeile anpassen.
+- [x] **Step 2: Neue E2E-Tests** in `reference-input.spec.ts` (Plan und Hilfen wie `node-references.spec.ts`, dazu ein Knoten mit Titel `<b>*A*</b>`)
 
 ```ts
 test("a typed number and a space become a link with symbol, number and title", ...)
@@ -221,16 +221,16 @@ test("the link is removed with Backspace and Delete, a click only selects it", .
 test("the colors in the field are those of the tree", ...)                       // berechnete Farbe je Status open, concept, fixed
 ```
 
-- [ ] **Step 3:** `npm run build && npx playwright test reference-input.spec.ts` → FAIL
-- [ ] **Step 4: `ChatInput` umsetzen.**
+- [x] **Step 3:** `npm run build && npx playwright test reference-input.spec.ts` → FAIL
+- [x] **Step 4: `ChatInput` umsetzen.**
   - Attribute: `role="textbox"`, `aria-multiline="true"`, `aria-labelledby`, `aria-describedby`; `prosemirror-view/style/prosemirror.css` importieren.
   - Enter über `isSubmitKey(event, "enter")` ruft `onSubmit`. Leerzeichen und Shift+Enter wandeln die Nummer davor um, das Leerzeichen kommt zuerst.
   - Unterscheidet sich `draft` vom zuletzt gemeldeten Wert, wird der Editor-Zustand daraus neu aufgebaut, der Fokus bleibt.
   - Link im Feld: `role="link"`, Name `referenceName(node)`, Inhalt `NodeReferenceText`. Gelöscht: gespeicherte Nummer und Titel, ` · deleted`, Name „Deleted, #1 Datenquellen“.
-- [ ] **Step 5: `ChatComposer.send` umsetzen**, in dieser Reihenfolge: leer → `convertNumbers()` → Entwurf aus dem `inputStore` lesen → bestehende Sperren → `hasDeletedReference` setzt `{ variant: "deletedReference" }` und endet → Datenhinweis → `POST` mit `toMessage`. Verglichen wird nach `202` weiter die Zeichenkette des Entwurfs.
-- [ ] **Step 6: CSS.** Regeln von `.chat-composer textarea` auf das neue Feld übertragen: 2 bis 6 Zeilen, Platz für „Send“, sichtbarer Fokus. Der `@supports not`-Block entfällt.
-- [ ] **Step 7:** `npm run build`, `npm run test:unit`, `npm run test:e2e`, `npm run typecheck`, `npm run lint` → ohne Fehler
-- [ ] **Step 8: Commit.** `Show references as links while writing a chat message (#536)`
+- [x] **Step 5: `ChatComposer.send` umsetzen**, in dieser Reihenfolge: leer → `convertNumbers()` → Entwurf aus dem `inputStore` lesen → bestehende Sperren → `hasDeletedReference` setzt `{ variant: "deletedReference" }` und endet → Datenhinweis → `POST` mit `toMessage`. Verglichen wird nach `202` weiter die Zeichenkette des Entwurfs.
+- [x] **Step 6: CSS.** Regeln von `.chat-composer textarea` auf das neue Feld übertragen: 2 bis 6 Zeilen, Platz für „Send“, sichtbarer Fokus. Der `@supports not`-Block entfällt.
+- [x] **Step 7:** `npm run build`, `npm run test:unit`, `npm run test:e2e`, `npm run typecheck`, `npm run lint` → ohne Fehler
+- [x] **Step 8: Commit.** `Show references as links while writing a chat message (#536)`
 
 ---
 
@@ -247,7 +247,7 @@ test("the colors in the field are those of the tree", ...)                      
 
 **Texte:** `UI-003.nodeOptions` „Nodes“ (Name der Listbox), `UI-003.noMatchingNode` „No matching node“, `UI-003.referenceAdded(name)` „Reference <name> added“, `UI-003.referenceRemoved(name)` „Reference <name> removed“, `UI-003.referenceSelected(name)` „Reference <name> selected. Delete removes it.“
 
-- [ ] **Step 1: Fehlschlagende E2E-Tests**
+- [x] **Step 1: Fehlschlagende E2E-Tests**
 
 ```ts
 test("# opens the nodes at the cursor, Enter picks and does not send", ...)       // alle Knoten, danach #Daten → ein Eintrag
@@ -266,13 +266,13 @@ test("names, active entry, announcements and axe", ...)
   // role="status" meldet Treffer fehlt, added, selected, removed
 ```
 
-- [ ] **Step 2:** `npx playwright test reference-input.spec.ts` → neue Tests FAIL
-- [ ] **Step 3: Umsetzen.**
+- [x] **Step 2:** `npx playwright test reference-input.spec.ts` → neue Tests FAIL
+- [x] **Step 3: Umsetzen.**
   - Tasten bei offener Liste nach der Tabelle in Spezifikation 3.2. Escape ruft auch `stopPropagation`, damit sich kein Panel dahinter schließt.
   - Position `fixed` über der Zeile des `#`, waagerecht im Fenster gehalten. `onMouseDown` mit `preventDefault`, damit das Feld den Fokus behält.
   - Statusbereich mit `aria-atomic="false"`, Ausgabe 300 ms verzögert (Wert aus dem Versuch).
-- [ ] **Step 4:** `npm run build && npx playwright test reference-input.spec.ts node-references.spec.ts accessibility.spec.ts`, `npm run typecheck`, `npm run lint` → ohne Fehler
-- [ ] **Step 5: Commit.** `Choose a node from a list while writing (#536)`
+- [x] **Step 4:** `npm run build && npx playwright test reference-input.spec.ts node-references.spec.ts accessibility.spec.ts`, `npm run typecheck`, `npm run lint` → ohne Fehler
+- [x] **Step 5: Commit.** `Choose a node from a list while writing (#536)`
 
 ---
 
@@ -284,7 +284,7 @@ test("names, active entry, announcements and axe", ...)
 
 **Interfaces:** Consumes: `readableText`, `convertNumbers`, `searchAgain`. HTML in der Zwischenablage: Links als `span[data-node-ref]`, abgelehnte `#` als `span[data-no-reference]`.
 
-- [ ] **Step 1: Fehlschlagende E2E-Tests**
+- [x] **Step 1: Fehlschlagende E2E-Tests**
 
 ```ts
 test("copy and cut keep links and rejected places, also into the chat of another node", ...)
@@ -297,21 +297,21 @@ test("undo and redo of a link; the undone text is sent without a reference", ...
 test("simulated Japanese input", ...)                            // Fälle aus spike.spec.ts, inkl. "＃１" und "＃日本"
 ```
 
-- [ ] **Step 2:** → FAIL
-- [ ] **Step 3: Umsetzen.**
+- [x] **Step 2:** → FAIL
+- [x] **Step 3: Umsetzen.**
   - Eigene Inhalte erkennt `handlePaste` an `data-node-ref` oder `data-no-reference`. Alles andere läuft über `view.pasteText`.
   - `transformPasted` ersetzt Links ohne Knoten im aktuellen Plan durch `#<Nummer> <Titel>` mit `noReference` auf dem `#`.
   - Nach dem Einfügen `convertNumbers` nur für den eingefügten Bereich.
   - Nach `compositionend` wartet der Aufruf von `searchAgain` 50 ms (Wert aus dem Versuch).
-- [ ] **Step 4:** `npm run build && npx playwright test reference-input.spec.ts`, `npm run typecheck`, `npm run lint` → ohne Fehler. Die Fixtures melden Konsolenfehler, also auch CSP-Verstöße.
-- [ ] **Step 5: Commit.** `Copy, paste and undo references in the chat input (#536)`
+- [x] **Step 4:** `npm run build && npx playwright test reference-input.spec.ts`, `npm run typecheck`, `npm run lint` → ohne Fehler. Die Fixtures melden Konsolenfehler, also auch CSP-Verstöße.
+- [x] **Step 5: Commit.** `Copy, paste and undo references in the chat input (#536)`
 
 ---
 
 ### Task 6: Gesamtlauf und Prüfung von Hand
 
-- [ ] **Step 1: Kommentar** am Kopf von `ChatComposer.tsx` auf das neue Feld, MSG-018 und MSG-019 bringen.
-- [ ] **Step 2: Gesamtlauf.** `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e`, `npm run test:perf` → ohne Fehler. Größe des JavaScript-Builds (gzip) vorher und nachher notieren, erwartet sind rund 67 kB mehr.
+- [x] **Step 1: Kommentar** am Kopf von `ChatComposer.tsx` auf das neue Feld, MSG-018 und MSG-019 bringen.
+- [x] **Step 2: Gesamtlauf.** `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e`, `npm run test:perf` → ohne Fehler. Größe des JavaScript-Builds (gzip) vorher und nachher notieren, erwartet sind rund 67 kB mehr.
 - [ ] **Step 3: Von Hand, durch den Owner:** Orca und Mozc in Google Chrome nach `../Ramifold-issue-535/spike-535/CHECKLISTE.md`, aber in Ramifold. Ergebnis im PR festhalten. Nicht geprüfte Punkte dort als offen nennen.
-- [ ] **Step 4: Akzeptanzkriterien** aus #536 einzeln gegen die Tabelle in Spezifikation 8 abhaken.
-- [ ] **Step 5: Commit.** `Describe the chat input with references (#536)`
+- [x] **Step 4: Akzeptanzkriterien** aus #536 einzeln gegen die Tabelle in Spezifikation 8 abhaken.
+- [x] **Step 5: Commit.** `Describe the chat input with references (#536)`
