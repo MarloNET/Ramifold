@@ -78,6 +78,27 @@ function wordBefore(doc: Node, pos: number): { from: number; to: number } {
   return { from: pos - word.length, to: pos };
 }
 
+/**
+ * Inserts pasted or, with `at`, dropped content from other programs as plain text; false for content of this field.
+ * Before ProseMirror parses it: styles in foreign HTML violate the Content-Security-Policy.
+ */
+function insertForeign(view: EditorView, event: Event, data: DataTransfer | null, at?: { left: number; top: number }): boolean {
+  const html = data?.getData("text/html") ?? "";
+  const text = data?.getData("text/plain") ?? "";
+  // During a composition the browser would insert the HTML itself, so nothing is inserted.
+  if (!view.composing && (OWN_HTML.test(html) || (html === "" && text === ""))) return false;
+  event.preventDefault();
+  if (view.composing) return true;
+  if (at) {
+    const place = view.posAtCoords(at);
+    if (!place) return true;
+    view.focus();
+    view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(place.pos))));
+  }
+  view.pasteText(text);
+  return true;
+}
+
 function referencesOf(doc: Node): Node[] {
   const references: Node[] = [];
   doc.descendants((part) => void (part.type === chatSchema.nodes.reference && references.push(part)));
@@ -243,14 +264,10 @@ export function ChatInput({
           return true;
         },
         handleDOMEvents: {
-          paste: (view, event) => {
-            const html = event.clipboardData?.getData("text/html") ?? "";
-            if (html === "" || OWN_HTML.test(html) || view.composing) return false;
-            // Before ProseMirror parses it: styles in foreign HTML violate the Content-Security-Policy.
-            event.preventDefault();
-            view.pasteText(event.clipboardData!.getData("text/plain"));
-            return true;
-          },
+          paste: (view, event) => insertForeign(view, event, event.clipboardData),
+          // A drag inside the field stays with ProseMirror.
+          drop: (view, event) =>
+            (view.composing || !view.dragging) && insertForeign(view, event, event.dataTransfer, { left: event.clientX, top: event.clientY }),
           compositionend: (view) => {
             setTimeout(() => {
               if (view.isDestroyed || view.composing || !view.hasFocus()) return;

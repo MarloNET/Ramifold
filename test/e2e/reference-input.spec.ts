@@ -704,6 +704,24 @@ test.describe("clipboard", () => {
     await expect(field(page).locator("b, li")).toHaveCount(0);
   });
 
+  test("nothing is pasted or dropped during a composition", async ({ page }) => {
+    await openNode(page);
+    await field(page).focus();
+    const ime = await page.context().newCDPSession(page);
+    await ime.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+    const prevented = await field(page).evaluate((element) => {
+      const data = new DataTransfer();
+      data.setData("text/html", '<span data-node-ref="evil">x</span>');
+      return [
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+        new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
+      ].map((event) => !element.dispatchEvent(event));
+    });
+    expect(prevented).toEqual([true, true]);
+    await expectMessage(field(page), "に");
+    await expect(field(page).getByRole("link")).toHaveCount(0);
+  });
+
   test("pasting a picture keeps the selected text", async ({ page }) => {
     await openNode(page);
     await field(page).pressSequentially("bleibt");
@@ -715,6 +733,28 @@ test.describe("clipboard", () => {
     });
     await expectMessage(field(page), "bleibt");
   });
+});
+
+test("dropped foreign content comes in as plain text at the mouse", async ({ page }) => {
+  await openNode(page);
+  await field(page).pressSequentially(" Ende");
+  const drop = (text: string, html: string) =>
+    field(page).evaluate(
+      (element, [text, html]) => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.setData("text/plain", text!);
+        if (html) dataTransfer.setData("text/html", html);
+        const { left, top } = element.querySelector("p")!.getBoundingClientRect();
+        element.dispatchEvent(new DragEvent("drop", { dataTransfer, clientX: left + 1, clientY: top + 5, bubbles: true, cancelable: true }));
+      },
+      [text, html],
+    );
+  await drop("eins  x\n\nzwei #1", '<div style="color: red">eins  x<br><br>zwei #1</div>');
+  await expectMessage(field(page), "eins  x\n\nzwei #1 Datenquellen Ende");
+  await expect(field(page)).toBeFocused();
+  // The same without HTML.
+  await drop("#2 ", "");
+  await expectMessage(field(page), "#2 Retrieval eins  x\n\nzwei #1 Datenquellen Ende");
 });
 
 test("undo and redo of a link; the undone text is sent without a reference", async ({ page }) => {
@@ -755,6 +795,13 @@ test("simulated Japanese input", async ({ page, project }) => {
 
   // Full-width characters, and a search by a Japanese title.
   await field(page).press("Shift+Enter");
+  await compose("＃");
+  await expect(activeOption(page)).toHaveText("#1 Datenquellen");
+  for (const key of ["ArrowDown", "Escape", "Enter"]) {
+    await imeKey(key);
+    await expect(activeOption(page)).toHaveText("#1 Datenquellen");
+  }
+  expect(sends).toEqual([]);
   await compose("＃日本");
   // Mozc selects the text it converts, which closes the list; the commit then changes only the selection.
   await ime.send("Input.imeSetComposition", { text: "＃日本", selectionStart: 0, selectionEnd: 3 });

@@ -136,7 +136,7 @@ export function copiedContent(content: Fragment, nodes: readonly NumberedNode[])
 /** Links to nodes that this plan does not have become text that stays text: here its number may be that of another node. */
 export function pastedContent(content: Fragment, nodes: readonly NumberedNode[]): Fragment {
   return replaceReferences(content, (reference) => {
-    if (nodes.some((node) => node.id === reference.attrs.nodeId)) return [reference];
+    if (nodes.some((node) => node.id === reference.attrs.nodeId && node.number !== null)) return [reference];
     // The title can contain a `#`, too.
     const parts = `#${reference.attrs.number} ${reference.attrs.title}`.split(/([#＃])/).filter((part) => part !== "");
     return parts.map((part) => chatSchema.text(part, /[#＃]/.test(part) ? [chatSchema.mark("noReference")] : []));

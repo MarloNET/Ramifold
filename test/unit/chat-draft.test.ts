@@ -76,6 +76,11 @@ describe("chat draft (#536)", () => {
     expect(pasted.eq(doc(["a ", ref(A), rejected("#"), "2 Wie ", rejected("#"), "1!"], [""]).content)).toBe(true);
   });
 
+  it("pastedContent makes no link to the root node, which has no number", () => {
+    const root = { id: nodes[0]!.id, number: "1", title: "Plan" };
+    expect(pastedContent(doc([ref(root)]).content, nodes).eq(doc([rejected("#"), "1 Plan"]).content)).toBe(true);
+  });
+
   it("readText keeps lines and spaces", () => {
     expect(readText("a  b\r\n\n #1\n").eq(doc(["a  b"], [""], [" #1"], [""]).content)).toBe(true);
   });
