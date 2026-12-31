@@ -2,9 +2,9 @@
 
 - Story: [#536](https://github.com/MarloNET/Ramifold/issues/536), Feature [#533](https://github.com/MarloNET/Ramifold/issues/533)
 - Baut auf: [Verweis auf Knoten (#534)](2026-12-31-verweis-auf-knoten-design.md), [Geänderter Knoten (#537)](2026-12-31-geaenderter-knoten-design.md), [ADR-008 (#535)](../../architecture/adr/ADR-008-chat-reference-input.md)
-- Stand: **Entwurf, noch nicht freigegeben**
+- Stand: **freigegeben am 31.12.2026**
 
-**[Owner]** = vom Owner entschieden (im Gespräch oder im Ticket). **[Festlegung]** = Vorschlag dieser Spezifikation, wird mit ihr freigegeben.
+**[Owner]** = vom Owner entschieden (im Gespräch oder im Ticket). **[Festlegung]** = Vorschlag dieser Spezifikation, mit ihr freigegeben.
 
 ## 1. Ziel und Warum
 
@@ -61,7 +61,7 @@ Es gelten die Regeln aus #534, 3.1, unverändert: Davor kein Wortzeichen und kei
 - Es zeigt Statussymbol, Nummer und Titel aller Knoten mit Nummer, auch des eigenen. Der Wurzelknoten hat keine Nummer und fehlt. Lange Listen scrollen.
 - **Filter:** Die Nummer beginnt mit der Eingabe, oder der Titel enthält sie. Groß- und Kleinschreibung zählt nicht.
 - **Reihenfolge:** erst Treffer nach Nummer, dann Treffer nach Titel, jeweils wie im Baum. Sonst stünde bei `#3` ein Knoten „1 Phase 3“ oben. **[Owner]** Der erste Eintrag ist vorausgewählt.
-- **Ausnahme:** Ist die Eingabe nur eine Nummer und passt sie nur zu Titeln, ist nichts vorausgewählt. Beispiel: `#12` meint ein GitHub-Issue, Knoten 12 gibt es nicht, aber Knoten 3 heißt „Phase 12“. Enter sendet dann `#12` als Text, mit Pfeil runter oder Klick bleibt der Titel wählbar. **[Festlegung]**
+- **Ausnahme:** Ist die Eingabe nur eine Nummer und passt sie nur zu Titeln, ist nichts vorausgewählt. Beispiel: `#12` meint ein GitHub-Issue, Knoten 12 gibt es nicht, aber Knoten 3 heißt „Phase 12“. Enter sendet dann `#12` als Text, mit Pfeil runter oder Klick bleibt der Titel wählbar. **[Owner]**
 - **Kein Treffer:** Das Dropdown zeigt „No matching node“. **[Owner]**
 
 | Taste bei offenem Dropdown | Wirkung |
