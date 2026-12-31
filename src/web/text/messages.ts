@@ -239,6 +239,7 @@ export const messages = {
   "UI-005.titleLabel": "Title (required)",
   "UI-005.objectiveLabel": "Objective",
   "UI-005.selectSuggestion": (n: number) => `Select suggestion ${n}`,
+  "UI-005.possibleDuplicate": (number: string, title: string) => `Possible duplicate of ${number} ${title}`,
   "UI-005.selectAll": "Select all",
   "UI-005.selectedCount": (k: number, n: number) => `${k} of ${n} selected`,
   "UI-005.addSelected": (n: number) => `Add selected (${n})`,

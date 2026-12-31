@@ -2139,6 +2139,15 @@ code {
 .suggestion-card .field {
   margin-bottom: 10px;
 }
+.suggestion-card__duplicate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  color: var(--warning-text);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
 /* In line with the title field below its label. */
 .suggestion-card > .suggestions__checkbox {
   margin-top: 33px;

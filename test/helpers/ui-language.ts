@@ -57,6 +57,7 @@ const MESSAGE_SAMPLES: { [K in FunctionKey]: Parameters<Messages[K]>[] } = {
   "UI-005.count": counts,
   "UI-005.suggestion": counts,
   "UI-005.selectSuggestion": counts,
+  "UI-005.possibleDuplicate": [[SLOT, SLOT]],
   "UI-005.selectedCount": [[3, 12]],
   "UI-005.addSelected": counts,
   "UI-005.added": counts,
