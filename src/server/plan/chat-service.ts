@@ -12,7 +12,7 @@ import type { AgentRunResult } from "../agent/agent-port";
 import type { AreaStore } from "../area/area-store";
 import { ChatFileWithoutNewlineError } from "../area/chat-file";
 import type { ChatEventLine, KnownReferences, NodeReference } from "../area/file-schemas";
-import type { LoadedChat, LoadedPlan } from "../area/plan-validator";
+import type { LoadedPlan } from "../area/plan-validator";
 import { ExternalChangeError, type WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
 import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline, type ContextNode } from "../context/context-builder";
@@ -32,7 +32,7 @@ import type { WindowHub } from "../events/window-hub";
 import type { ErrorReporter } from "../observability/error-reporter";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat, type RunningChat } from "./chat-projection";
-import { chatReferences, currentVersions } from "./chat-references";
+import { chatReferences, currentVersions, outdatedReferences } from "./chat-references";
 import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, ReferenceOutdatedError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
@@ -138,11 +138,15 @@ export class ChatService {
 
   /**
    * The chat of a node for GET …/nodes/:nodeId (TechSpec 2.7 "Projektion"): the text of the running answer is always
-   * empty, other windows show only the running indicator (CC-07) and the requesting window has the live parts.
+   * empty, other windows show only the running indicator (CC-07) and the requesting window has the live parts. Each
+   * question says which of its references are outdated (#537).
    */
-  chatView(planId: string, nodeId: string, chat: LoadedChat | null): ChatViewDto {
-    const view = projectChat(chat, this.runningChat(planId, nodeId));
-    return { ...view, entries: view.entries.map((entry) => (entry.kind === "ai" && entry.status === "running" ? { ...entry, text: "" } : entry)) };
+  chatView(plan: LoadedPlan, nodeId: string): ChatViewDto {
+    const running = this.runningChat(plan.planId, nodeId);
+    const view = projectChat(plan.chats.get(nodeId) ?? null, running);
+    const current = running === null ? undefined : { messageId: running.replyTo, versions: this.current?.resentVersions };
+    const entries = outdatedReferences(plan, nodeId, view.entries, current);
+    return { ...view, entries: entries.map((entry) => (entry.kind === "ai" && entry.status === "running" ? { ...entry, text: "" } : entry)) };
   }
 
   /**
@@ -229,10 +233,11 @@ export class ChatService {
     const question = (plan: LoadedPlan): ChatEventLine => {
       const markers = referencesIn(run.text, run.referenceIds);
       const tree = buildTree(plan);
+      const titleOf = (nodeId: string) => tree.find((node) => node.id === nodeId)?.title;
       const outdated = markers.find(({ number, nodeId }) => tree.find((node) => node.id === nodeId)?.number !== number);
       if (outdated !== undefined) throw new ReferenceOutdatedError(run.planId, outdated.nodeId);
       run.referenceIds = [...new Set(markers.map(({ nodeId }) => nodeId))];
-      const references = run.referenceIds.length === 0 ? {} : { references: currentVersions(plan, run.referenceIds) };
+      const references = run.referenceIds.length === 0 ? {} : { references: currentVersions(plan, run.referenceIds).map((reference) => ({ ...reference, title: titleOf(reference.nodeId) })) };
       return { t: "planner_message", id: run.questionId, text: run.text, ...references, at };
     };
     this.current = run;

@@ -70,7 +70,7 @@ describe("ChatMessageView with Use in result (DER-342-01, AC-REQ-075-06)", () =>
   });
 
   it("no element at a message of the planner, an incomplete, aborted, empty or not saved answer", () => {
-    const planner: ChatEntryDto = { kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Was kostet der Betrieb?", at: AT_1031, status: "sent", cause: null, resendable: false, references: [] };
+    const planner: ChatEntryDto = { kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Was kostet der Betrieb?", at: AT_1031, status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [] };
     const cases: Array<[ChatEntryDto, boolean]> = [
       [planner, false],
       [answer({ status: "incomplete", cause: "timeout" }), false],

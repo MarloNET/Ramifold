@@ -1287,6 +1287,13 @@ code {
   vertical-align: text-bottom;
 }
 
+/* inline-block: without the underline of the link; pre: keeps the space before the dot. */
+.node-reference__mark {
+  display: inline-block;
+  color: var(--text-muted);
+  white-space: pre;
+}
+
 .markdown__image-link {
   display: inline-flex;
   align-items: center;

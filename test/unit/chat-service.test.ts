@@ -167,10 +167,10 @@ describe("ChatService live parts (TechSpec 2.7 \"Während des Laufs\", REQ-020)"
     await t.send();
     t.specs[0]!.onText("Teil 1");
     await sleep(CHAT_TEXT_WRITE_INTERVAL_MS + 100);
-    const view = t.service.chatView(PLAN_ID, NODE, t.plan.chats.get(NODE) ?? null);
+    const view = t.service.chatView(t.plan, NODE);
     expect(view.entries.at(-1)).toMatchObject({ kind: "ai", status: "running", text: "" });
     await t.finishRun({ outcome: "complete", sessionId: null, resultText: "" });
-    expect(t.service.chatView(PLAN_ID, NODE, t.plan.chats.get(NODE) ?? null).entries.at(-1)).toMatchObject({ status: "complete", text: "Teil 1" });
+    expect(t.service.chatView(t.plan, NODE).entries.at(-1)).toMatchObject({ status: "complete", text: "Teil 1" });
   });
 
   it("a failed intermediate write: one save_failed report, later parts with saved: false and not written, the end saved: false", async () => {
@@ -741,7 +741,7 @@ describe("ChatService: references to other nodes (#534)", () => {
   it("stores the referenced node with its current version in the question", async () => {
     const t = setupWithReference();
     await t.send(`Passt ${MARKER}?`, [OTHER]);
-    expect(t.chatLines()[0]).toMatchObject({ t: "planner_message", text: `Passt ${MARKER}?`, references: [{ nodeId: OTHER, resultVersionId: V1 }] });
+    expect(t.chatLines()[0]).toMatchObject({ t: "planner_message", text: `Passt ${MARKER}?`, references: [{ nodeId: OTHER, resultVersionId: V1, title: "Betrieb" }] });
     expect(referencesOf(t.specs[0]!.message)).toContain("<result>Konzept</result>");
     await t.finishRun(complete, ["A"], SESSION);
     // Only "Send again" stores versions with the answer.
@@ -759,6 +759,20 @@ describe("ChatService: references to other nodes (#534)", () => {
     expect(t.service.runningChat(PLAN_ID, NODE)).toBeNull();
     await t.send("F2");
     expect(t.specs).toHaveLength(1);
+  });
+
+  it('while "Send again" runs, the changed node is not marked, since the request took the new state (#537)', async () => {
+    const t = setupWithReference();
+    const outdated = () => t.service.chatView(t.plan, NODE).entries.flatMap((entry) => (entry.kind === "planner" ? entry.outdatedReferences : []));
+    await t.send(MARKER, [OTHER]);
+    await t.finishRun(failed("timeout"), ["A"], SESSION);
+    t.plan.results.set(OTHER, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8V9", nodeId: OTHER, status: "concept", content: "Neu", createdAt: NOW.toISOString() }]);
+    // The version of the question is gone in this plan, so it counts as changed.
+    expect(outdated()).toEqual([{ nodeId: OTHER, state: "changed", title: "Betrieb" }]);
+    await t.service.resendMessage(PLAN_ID, NODE, WINDOW, { messageId: t.chatLines()[0]!.id });
+    expect(outdated()).toEqual([]);
+    await t.finishRun(complete, ["A"], SESSION);
+    expect(outdated()).toEqual([]);
   });
 
   it("ignores listed ids without a marker, and markers that are not listed", async () => {
@@ -921,7 +935,7 @@ describe("ChatService.resendMessage (TechSpec 2.7 \"Erneut senden\", task #116)"
       { t: "ai_text", id: newAnswerId, text: "Neu" },
       { t: "ai_end", id: newAnswerId, status: "complete" },
     ]);
-    expect(t.service.chatView(PLAN_ID, NODE, t.plan.chats.get(NODE)!).entries.map((entry) => [entry.id, entry.kind === "ai" ? entry.status : "question"])).toEqual([
+    expect(t.service.chatView(t.plan, NODE).entries.map((entry) => [entry.id, entry.kind === "ai" ? entry.status : "question"])).toEqual([
       [expect.any(String), "question"],
       [expect.any(String), "complete"],
       [questionId, "question"],

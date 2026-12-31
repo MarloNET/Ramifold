@@ -37,6 +37,8 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
           cause: null,
           resendable: false,
           references: (line.references ?? []).map((reference) => reference.nodeId),
+          // Needs the plan: `outdatedReferences` in chat-references.ts.
+          outdatedReferences: [],
         };
         questions.set(line.id, entry);
         order.push(entry);

@@ -172,6 +172,13 @@ export type AbortAiRequestResponseDto = Record<string, never>;
 
 // F-07 (chat projection, TechSpec 2.7)
 
+/**
+ * A reference of a question whose node has another result status or content since, or was deleted (#537); `title` at
+ * the time of the reference, null in a question saved before #537.
+ */
+export const outdatedReferenceSchema = z.object({ nodeId: ulidSchema, state: z.enum(["changed", "deleted"]), title: z.string().nullable() });
+export type OutdatedReferenceDto = z.infer<typeof outdatedReferenceSchema>;
+
 export const chatEntrySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("planner"),
@@ -183,6 +190,7 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     resendable: z.boolean(),
     /** Ids of the nodes whose markers in `text` are references (#534). */
     references: z.array(ulidSchema),
+    outdatedReferences: z.array(outdatedReferenceSchema),
   }),
   z.object({
     kind: z.literal("ai"),

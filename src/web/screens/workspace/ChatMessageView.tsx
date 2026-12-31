@@ -31,7 +31,8 @@ import { UseInResultAction } from "./UseInResultAction";
 // that ended with `external_change` (`notSaved`), carry the mark "not saved"; the latter with the cause.
 // "Use in result" (UseInResultAction, TechSpec 2.17) hangs only at an answer that can be used (`isAdoptableAnswer`);
 // other messages have no such element (AC-REQ-075-06).
-// A reference of the planner to another node is a link to it (NodeReferenceLink, #534).
+// A reference of the planner to another node is a link to it (NodeReferenceLink, #534), marked if the node
+// has changed or was deleted since (#537).
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -70,7 +71,12 @@ export function ChatMessageView(props: {
   const text = !isRunning ? entry.text : (ownLive?.text ?? "");
   const references =
     entry.kind === "planner"
-      ? { nodeIds: entry.references, render: (nodeId: string, label: ReactNode) => <NodeReferenceLink nodeId={nodeId} label={label} /> }
+      ? {
+          nodeIds: entry.references,
+          render: (nodeId: string, label: ReactNode) => (
+            <NodeReferenceLink nodeId={nodeId} label={label} outdated={entry.outdatedReferences.find((reference) => reference.nodeId === nodeId)} />
+          ),
+        }
       : undefined;
   return (
     <>

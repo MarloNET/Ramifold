@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import type { PlanStamp } from "../../src/server/area/plan-stamp";
-import type { LoadedChat, LoadedPlan } from "../../src/server/area/plan-validator";
+import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { projectChat } from "../../src/server/plan/chat-projection";
 import { NodeNotFoundError, PlanUnreadableError, ValidationFailedError } from "../../src/server/plan/plan-errors";
 import { PlanService } from "../../src/server/plan/plan-service";
@@ -31,7 +31,7 @@ const unusedConsent = {
   confirm: async () => expect.unreachable(),
 };
 const unusedCoordinator = { abort: async () => expect.unreachable(), running: null };
-const unusedChat = { sendMessage: async () => expect.unreachable(), resendMessage: async () => expect.unreachable(), chatView: (_planId: string, _nodeId: string, chat: LoadedChat | null) => projectChat(chat), previewContext: async () => expect.unreachable() };
+const unusedChat = { sendMessage: async () => expect.unreachable(), resendMessage: async () => expect.unreachable(), chatView: (plan: LoadedPlan, nodeId: string) => projectChat(plan.chats.get(nodeId) ?? null), previewContext: async () => expect.unreachable() };
 /** Summary, AI draft and result lock of a node without a summary: no draft, lock `free`. */
 const noSummary = {
   summaryService: { requestSummary: async () => expect.unreachable() },

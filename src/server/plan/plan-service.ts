@@ -212,7 +212,7 @@ export class PlanService {
           ? null
           : { versionId: version.id, status: version.status, content: version.content, savedAt: version.createdAt },
       backflow: computeBackflow(buildTreeDto(plan, this.deps.aiDraftStore.nodeIdsWithDraft(planId)), plan.results, nodeId),
-      chat: this.deps.chatService.chatView(planId, nodeId, plan.chats.get(nodeId) ?? null),
+      chat: this.deps.chatService.chatView(plan, nodeId),
       aiDraft: this.deps.aiDraftStore.get(planId, nodeId),
       suggestions: this.deps.suggestionService.openSuggestions(planId, nodeId),
       resultLock: this.deps.editLockRegistry.view(planId, nodeId, windowId),

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ChatEntryDto } from "../../src/shared/api-schemas";
 import type { AiRequestInfo } from "../../src/shared/sse-events";
+import { referenceMarker } from "../../src/shared/node-references";
 import { ChatMessageView, formatChatTime } from "../../src/web/screens/workspace/ChatMessageView";
 import { shownChatEntries, withUnsavedAnswer } from "../../src/web/screens/workspace/ChatSection";
 import { NodeHeader, nodeMenuDisabledKeys, type NodeHeaderMove } from "../../src/web/screens/workspace/NodeHeader";
@@ -259,10 +260,25 @@ describe("ChatMessageView", () => {
     expect(formatChatTime(new Date(2026, 10, 24, 10, 42).toISOString())).toBe("Nov 24, 10:42");
   });
 
+  it.each([
+    ["with its title", "Hosting", "Siehe #1 Hosting · deleted?"],
+    ["without a stored title", null, "Siehe #1 · deleted?"],
+    ["with Markdown and HTML in the title, literally", "**x** <b>y</b>", "Siehe #1 **x** &lt;b&gt;y&lt;/b&gt; · deleted?"],
+  ])("a deleted node is text with number and mark, without a link: %s (#537)", (_name, title, text) => {
+    const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1N1";
+    const html = renderToStaticMarkup(
+      <ChatMessageView
+        entry={{ ...question, text: `Siehe ${referenceMarker("1", nodeId)}?`, references: [nodeId], outdatedReferences: [{ nodeId, state: "deleted", title }] }}
+      />,
+    );
+    expect(html.replace(/<[^>]*>/g, "")).toContain(text);
+    expect(html).not.toMatch(/<a[ >]|role="link"|data-icon/);
+  });
+
   it("a planner message: sender You without symbol, time and text", () => {
     const at = new Date(2026, 10, 24, 10, 42).toISOString();
     const html = renderToStaticMarkup(
-      <ChatMessageView entry={{ kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Welche?", at, status: "sent", cause: null, resendable: false, references: [] }} />,
+      <ChatMessageView entry={{ kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Welche?", at, status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [] }} />,
     );
     expect(html).toContain('data-sender="you"');
     expect(html).toContain(">You<");
@@ -375,7 +391,7 @@ const running: AiRequestInfo = {
   nodeTitle: "Embedding-Modell",
   kind: "chat",
 };
-const question: ChatEntryDto = { kind: "planner", id: QUESTION_ID, text: "Welche?", at: "2026-11-24T09:42:00.000Z", status: "sent", cause: null, resendable: false, references: [] };
+const question: Extract<ChatEntryDto, { kind: "planner" }> = { kind: "planner", id: QUESTION_ID, text: "Welche?", at: "2026-11-24T09:42:00.000Z", status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [] };
 const runningAnswer = (text = ""): ChatEntryDto => ({
   kind: "ai",
   id: null,

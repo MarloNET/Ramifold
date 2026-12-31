@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaFileSchema, nodeFileSchema, planFileSchema, positionKeySchema, sessionEntrySchema } from "../../src/server/area/file-schemas";
+import { areaFileSchema, chatEventLineSchema, nodeFileSchema, planFileSchema, positionKeySchema, sessionEntrySchema } from "../../src/server/area/file-schemas";
 
 describe("fileSchemas", () => {
   it("accepts area.json with format 1 and an ISO timestamp", () => {
@@ -42,6 +42,15 @@ describe("fileSchemas", () => {
     expect(known({ number: "1" })).toBe(true);
     expect(known({ number: "1", fingerprint: "b".repeat(64) })).toBe(true);
     expect(known({ number: "1", fingerprint: "b" })).toBe(false);
+  });
+
+  it("the title of a reference is optional text (#537)", () => {
+    const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
+    const valid = (more: object) =>
+      chatEventLineSchema.safeParse({ t: "planner_message", id: nodeId, text: "", references: [{ nodeId, resultVersionId: null, ...more }], at: "2026-11-03T10:00:00.000Z" }).success;
+    expect(valid({})).toBe(true);
+    expect(valid({ title: "Datenquellen" })).toBe(true);
+    expect(valid({ title: 1 })).toBe(false);
   });
 
   it("validates node files and keeps unknown fields", () => {

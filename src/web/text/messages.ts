@@ -166,6 +166,8 @@ export const messages = {
   "UI-003.send": "Send",
   "UI-003.sendHint": "Enter sends, Shift+Enter adds a line.",
   "UI-003.sendAgain": "Send again",
+  "UI-003.referenceChanged": "changed since",
+  "UI-003.referenceDeleted": "deleted",
   "UI-003.useInResult": "Use in result",
   "UI-003.appendAsSection": "Append as section",
   "UI-003.appendAsSectionDescription": "Opens the result editor with this answer added at the end",
