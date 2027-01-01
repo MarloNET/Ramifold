@@ -112,7 +112,7 @@ test.describe("node 2.2 with a concept", () => {
 
     // The word is in the tooltip of the row (only for seeing, `aria-hidden`: the name of the row has it already).
     await treeRow(page, "2.2 Embedding-Modell, Fixed plan").locator(".tree-row__title").hover();
-    await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Fixed plan");
+    await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("2.2 Embedding-Modell · Fixed plan");
 
     // A further version file with the unchanged text and status fixed; the concept version stays.
     const files = await fsp.readdir(resultsDir(project.dir));

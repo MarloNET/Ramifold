@@ -1,13 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { TOOLTIP_DELAY_MS } from "../../components/IconButton";
-import { treeRowTooltipText } from "./tree-row-text";
 
 // The one tooltip of a tree row (TechSpec 2.16 "Tooltip der Baumzeile", DL-02, WCAG 1.4.13). React Aria offers
 // tooltips only for buttons and links, hence this small unit. Visible while the pointer is on the row (after
 // TOOLTIP_DELAY_MS) or the row has keyboard focus (at once); `Esc` hides it until focus and pointer left the row;
 // it stays while the pointer is on row or tooltip and goes 150 ms after both were left; scrolling hides it, and so
-// does resizing the window (position and shortening were measured when it appeared).
+// does resizing the window (its position was measured when it appeared).
 // Exactly one tooltip in the document: the one claimed last is shown.
 // It covers the row below, so it lets clicks through (CSS `pointer-events: none`, #438); whether the pointer is on it
 // comes from the pointer position. Meanwhile the covered row does not count as hovered, else its tooltip would take over.
@@ -32,14 +31,11 @@ const setPointerOn = (owner: string | null) => {
 export function TreeRowTooltip(props: {
   isHovered: boolean;
   isFocusVisible: boolean;
-  /** Title element of the row, measured when the tooltip is about to appear (overflow in height or width). */
+  /** Title element of the row; the tooltip stands below the row around it. */
   titleRef: RefObject<HTMLElement | null>;
-  title: string;
-  statusWord: string;
-  /** The row does not show its title (compact tree): the tooltip always names the full title. */
-  alwaysFull?: boolean;
+  text: string;
 }) {
-  const { isFocusVisible, titleRef, title, statusWord, alwaysFull = false } = props;
+  const { isFocusVisible, titleRef, text } = props;
   const owner = useId();
   const [hoverShown, setHoverShown] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -66,13 +62,9 @@ export function TreeRowTooltip(props: {
   useEffect(() => {
     if (!wanted) return;
     const row = titleRef.current?.closest<HTMLElement>('[role="row"]');
-    const titleElement = titleRef.current;
-    if (!row || !titleElement) return;
-    // The title is clamped to two lines (UIP-4-01): shortened means overflowing in height (or width).
-    const isTruncated =
-      alwaysFull || titleElement.scrollHeight > titleElement.clientHeight || titleElement.scrollWidth > titleElement.clientWidth;
+    if (!row) return;
     const rect = row.getBoundingClientRect();
-    setContent({ text: treeRowTooltipText(title, statusWord, isTruncated), top: rect.bottom, left: rect.left });
+    setContent({ text, top: rect.bottom, left: rect.left });
     claims.push(owner);
     claimsChanged();
 
@@ -92,7 +84,7 @@ export function TreeRowTooltip(props: {
       claimsChanged();
       setContent(null);
     };
-  }, [wanted, owner, title, statusWord, titleRef, alwaysFull]);
+  }, [wanted, owner, text, titleRef]);
 
   useEffect(() => {
     if (!visible) return;

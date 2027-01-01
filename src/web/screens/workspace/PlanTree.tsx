@@ -5,20 +5,21 @@ import { Icon, type IconName } from "../../components/Icon";
 import { inputStore, resultEditKey } from "../../state/input-store";
 import { aiRequestIn, useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
-import { STATUS_WORD, hiddenCount, treeRowName } from "./tree-row-text";
+import { hiddenCount, treeRowName, treeRowNumber, treeRowTooltipText } from "./tree-row-text";
 import { TreeRowTooltip } from "./TreeRowTooltip";
 
 // The tree of UI-003 (TechSpec 2.16 "Baumzeile", 2.4; ARIA tree pattern of React Aria `Tree`, role treegrid): per row
-// the expand arrow (only with children), number, title (at most two lines, then shortened with "…") and the status symbol; the
-// accessible name of the row comes from `treeRowName`. One tab stop, arrow keys, Home/End, Enter selects the node.
+// the expand arrow (only with children), number (from level 4 on its last three parts, `treeRowNumber`), title (at most
+// two lines, then shortened with "…") and the status symbol; the accessible name of the row comes from
+// `treeRowName`. One tab stop, arrow keys, Home/End, Enter selects the node.
 // A collapsed node shows "+n" (all hidden descendants, REQ-009); the expansion state lives only in `planViewStore`.
 // The node in which an AI request of the instance runs shows the mark "AI running" (symbol `ai-running` and text) before
 // the status symbol, in every window, until `ai_request_finished` (DER-44-02). "Draft" marks an instance AI draft or
 // this window's result edit (DER-58-01). server-down (TechSpec 2.2): opening a node needs Ramifold, so every row is
 // `aria-disabled` for selection; the rows stay focusable and can be expanded and collapsed to read the loaded tree.
 // `compact` (collapsed tree area of 52 px, TechSpec 2.19 "Eingeklappt"): every row shows only its status symbol (CSS)
-// and stays a `row` with its full accessible name and keyboard use; its tooltip always reads "<full title> · <status
-// word>".
+// and stays a `row` with its full accessible name and keyboard use. The tooltip of every row reads "<full number> <full
+// title> · <status word>".
 
 const STATUS_ICON: Record<TreeNodeDto["resultStatus"], IconName> = {
   open: "status-none",
@@ -64,11 +65,11 @@ export function PlanTree(props: {
       textValue={treeRowName({ ...node, draft, hiddenCount: hiddenCount(node, expandedIds.has(node.id)), aiRunning: node.id === runningNodeId })}
       className="tree-row"
       data-root={node.parentId === null || undefined}
-      style={compact ? undefined : { paddingInlineStart: `${8 + node.depth * 16}px` }}
+      style={compact ? undefined : { paddingInlineStart: `${rowIndent(node.depth)}px` }}
     >
       <TreeItemContent>
         {(state) => (
-          <PlanTreeRow node={node} state={state} compact={compact} draft={draft} hidden={hiddenCount(node, expandedIds.has(node.id))} aiRunning={node.id === runningNodeId} />
+          <PlanTreeRow node={node} state={state} draft={draft} hidden={hiddenCount(node, expandedIds.has(node.id))} aiRunning={node.id === runningNodeId} />
         )}
       </TreeItemContent>
       {(childrenOf.get(node.id) ?? []).map(renderItem)}
@@ -103,6 +104,12 @@ export function PlanTree(props: {
 }
 
 /**
+ * Indent of a row in px: 16 px per level up to level 3, then 4 px, and from level 5 on no more: there is no
+ * maximum depth, and a word like "Kopfzeilen" needs its room beside the number in the 260 px column (#544).
+ */
+const rowIndent = (depth: number) => 8 + Math.min(depth * 16, 36 + depth * 4, 56);
+
+/**
  * → on an expanded row moves the focus to its first child (UI-003 "→ aufklappen bzw. in Kind", DER-19-05). React Aria
  * expands a collapsed row with → but moves the focus into the row (to the arrow) when it is already expanded.
  */
@@ -121,12 +128,11 @@ function focusFirstChild(event: KeyboardEvent<HTMLDivElement>) {
 function PlanTreeRow(props: {
   node: TreeNodeDto;
   state: TreeItemContentRenderProps;
-  compact: boolean;
   draft: boolean;
   hidden: number;
   aiRunning: boolean;
 }) {
-  const { node, state, compact, draft, hidden, aiRunning } = props;
+  const { node, state, draft, hidden, aiRunning } = props;
   const titleRef = useRef<HTMLSpanElement>(null);
   return (
     <>
@@ -142,7 +148,7 @@ function PlanTreeRow(props: {
       ) : (
         <span className="tree-row__chevron" />
       )}
-      {node.number !== null && <span className="tree-row__number">{node.number}</span>}
+      {node.number !== null && <span className="tree-row__number">{treeRowNumber(node.number)}</span>}
       <span ref={titleRef} className="tree-row__title">
         {node.title}
       </span>
@@ -166,9 +172,7 @@ function PlanTreeRow(props: {
         isHovered={state.isHovered}
         isFocusVisible={state.isFocusVisible}
         titleRef={titleRef}
-        title={node.title}
-        alwaysFull={compact}
-        statusWord={STATUS_WORD[node.resultStatus]}
+        text={treeRowTooltipText(node)}
       />
     </>
   );

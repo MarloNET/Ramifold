@@ -284,11 +284,11 @@ test.describe("UI-003 tree with a German browser language (REQ-068)", () => {
   });
 });
 
-test("UI-003 status mark tooltip (DER-19-04): one tooltip, status word or full title, Esc hides it", async ({ page }) => {
+test("UI-003 status mark tooltip (DER-19-04): one tooltip with number, full title and status word, Esc hides it", async ({ page }) => {
   await openRag(page);
   const tooltip = page.getByRole("tooltip", { includeHidden: true });
 
-  // Keyboard focus: at once, only the status word. The pointer rests in the node area, away from the tree.
+  // Keyboard focus: at once, also for a title that is not shortened (#544). The pointer rests in the node area, away from the tree.
   await page.mouse.move(900, 600);
   await tree(page).focus();
   await page.keyboard.press("ArrowDown");
@@ -296,13 +296,13 @@ test("UI-003 status mark tooltip (DER-19-04): one tooltip, status word or full t
   const retrieval = treeRow(page, "2 Retrieval, Concept");
   await expect(retrieval).toBeFocused();
   await expect(tooltip).toHaveCount(1);
-  await expect(tooltip).toHaveText("Concept");
+  await expect(tooltip).toHaveText("2 Retrieval · Concept");
   await expect(tooltip).toHaveAttribute("aria-hidden", "true");
   await expectNoAxeViolations(page);
 
   // It stays while the row has the focus.
   await page.waitForTimeout(1000);
-  await expect(tooltip).toHaveText("Concept");
+  await expect(tooltip).toHaveText("2 Retrieval · Concept");
 
   // Esc hides it; the selection stays.
   await page.keyboard.press("Escape");
@@ -310,21 +310,21 @@ test("UI-003 status mark tooltip (DER-19-04): one tooltip, status word or full t
   await expect(retrieval).toBeFocused();
   await expect(treeRow(page, `${RAG.title}, No result yet`)).toHaveAttribute("aria-selected", "true");
 
-  // Shortened title: "<full title> · <status word>".
+  // The same for a shortened title.
   await page.keyboard.press("End");
-  await expect(tooltip).toHaveText(`${LONG_TITLE} · No result yet`);
+  await expect(tooltip).toHaveText(`3 ${LONG_TITLE} · No result yet`);
   await expect(tooltip).toHaveCount(1);
 
   // Pointer on another row: after the delay exactly one tooltip in the document.
   await treeRow(page, "2.1 Chunking, Fixed plan").hover();
-  await expect(tooltip).toHaveText("Fixed plan");
+  await expect(tooltip).toHaveText("2.1 Chunking · Fixed plan");
   await expect(tooltip).toHaveCount(1);
   // Hidden after the pointer left row and tooltip: the focused row shows its tooltip again.
   await page.mouse.move(900, 600);
-  await expect(tooltip).toHaveText(`${LONG_TITLE} · No result yet`);
+  await expect(tooltip).toHaveText(`3 ${LONG_TITLE} · No result yet`);
   await expect(tooltip).toHaveCount(1);
 
-  // Resizing the window hides it (position and shortening were measured when it appeared).
+  // Resizing the window hides it (its position was measured when it appeared).
   await page.setViewportSize({ width: 1000, height: 800 });
   await expect(tooltip).toHaveCount(0);
 });
@@ -337,7 +337,7 @@ test("UI-003 status mark tooltip (#438, DER-19-04): a click through the tooltip 
 
   // Like a person: rest on row 2 until its tooltip shows, then move on to the part of row 2.1 that it covers.
   await treeRow(page, "2 Retrieval, Concept").hover();
-  await expect(tooltip).toHaveText("Concept");
+  await expect(tooltip).toHaveText("2 Retrieval · Concept");
   const box = (await tooltip.boundingBox())!;
   const covered = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const row = (await chunking.boundingBox())!;
@@ -347,7 +347,7 @@ test("UI-003 status mark tooltip (#438, DER-19-04): a click through the tooltip 
 
   // Hoverable (WCAG 1.4.13): it stays while the pointer is on it, longer than the delay of the tooltip of row 2.1.
   await page.waitForTimeout(1000);
-  await expect(tooltip).toHaveText("Concept");
+  await expect(tooltip).toHaveText("2 Retrieval · Concept");
 
   await page.mouse.down();
   await page.mouse.up();
@@ -355,16 +355,16 @@ test("UI-003 status mark tooltip (#438, DER-19-04): a click through the tooltip 
   await expect(chunking).toHaveAttribute("aria-selected", "true");
 
   // It goes when the pointer left row and tooltip.
-  await expect(tooltip).toHaveText("Concept");
+  await expect(tooltip).toHaveText("2 Retrieval · Concept");
   await page.mouse.move(900, 600);
   await expect(tooltip).toHaveCount(0);
 
   // Esc hides it also with the pointer on it. The opened row now has the keyboard focus and shows its own tooltip.
   await treeRow(page, "2 Retrieval, Concept").hover();
-  await expect(tooltip).toHaveText("Concept");
+  await expect(tooltip).toHaveText("2 Retrieval · Concept");
   await page.mouse.move(covered.x, covered.y, { steps: 10 });
   await page.keyboard.press("Escape");
-  await expect(tooltip).toHaveText("Fixed plan");
+  await expect(tooltip).toHaveText("2.1 Chunking · Fixed plan");
   await page.keyboard.press("Escape");
   await expect(tooltip).toHaveCount(0);
 });

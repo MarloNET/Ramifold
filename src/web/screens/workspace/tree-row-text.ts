@@ -20,7 +20,7 @@ export type TreeRowTextInput = Pick<TreeNodeDto, "number" | "title" | "resultSta
 
 /**
  * Accessible name of the row in the fixed order "<number> <title>, <status word>[, Draft][, +<n>][, AI running]"; the
- * root has no number. The title is always complete, also when the row shows it shortened.
+ * root has no number. Number and title are always complete, also when the row shows them shortened.
  */
 export function treeRowName(row: TreeRowTextInput): string {
   const parts = [row.number === null ? row.title : `${row.number} ${row.title}`, STATUS_WORD[row.resultStatus]];
@@ -35,7 +35,13 @@ export function hiddenCount(node: Pick<TreeNodeDto, "descendantCount">, isExpand
   return isExpanded ? 0 : node.descendantCount;
 }
 
-/** The one tooltip of a row: "<full title> · <status word>" when the title is shortened, else the status word. */
-export function treeRowTooltipText(title: string, statusWord: string, isTruncated: boolean): string {
-  return isTruncated ? `${title} · ${statusWord}` : statusWord;
+/** Number as the row shows it: from level 4 on only the last three parts, "1.1.1.2.1" as "…1.2.1" (#544). */
+export function treeRowNumber(number: string): string {
+  const parts = number.split(".");
+  return parts.length > 3 ? `…${parts.slice(-3).join(".")}` : number;
+}
+
+/** The one tooltip of a row: "<full number> <full title> · <status word>"; the root has no number (#544). */
+export function treeRowTooltipText(row: Pick<TreeNodeDto, "number" | "title" | "resultStatus">): string {
+  return `${row.number === null ? row.title : `${row.number} ${row.title}`} · ${STATUS_WORD[row.resultStatus]}`;
 }

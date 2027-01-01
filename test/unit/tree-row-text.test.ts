@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STATUS_WORD, hiddenCount, treeRowName, treeRowTooltipText } from "../../src/web/screens/workspace/tree-row-text";
+import { STATUS_WORD, hiddenCount, treeRowName, treeRowNumber, treeRowTooltipText } from "../../src/web/screens/workspace/tree-row-text";
 
 // TechSpec 2.16 "Baumzeile" and "Tooltip der Baumzeile" (Design v0.4.2, X2 (3), DL-02).
 
@@ -47,12 +47,24 @@ describe("treeRowName", () => {
 });
 
 describe("treeRowTooltipText", () => {
-  it("is only the status word when the title is not shortened", () => {
-    expect(treeRowTooltipText("Embedding-Modell", "Concept", false)).toBe("Concept");
+  it("is '<full number> <full title> · <status word>' (#544)", () => {
+    expect(treeRowTooltipText({ ...row, number: "1.1.1.10.1" })).toBe("1.1.1.10.1 Embedding-Modell · Concept");
   });
 
-  it("is '<full title> · <status word>' when the title is shortened", () => {
-    expect(treeRowTooltipText("Embedding-Modell", "Concept", true)).toBe("Embedding-Modell · Concept");
+  it("has no number for the root", () => {
+    expect(treeRowTooltipText({ ...row, number: null })).toBe("Embedding-Modell · Concept");
+  });
+});
+
+describe("treeRowNumber", () => {
+  it.each([
+    ["2", "2"],
+    ["1.10.1", "1.10.1"],
+    ["1.1.1.1", "…1.1.1"],
+    ["1.1.1.2.1", "…1.2.1"],
+    ["1.1.1.1.1.1.1.1.1.12.10.1", "…12.10.1"],
+  ])("shows %s as %s: the last three parts from level 4 on (#544)", (number, shown) => {
+    expect(treeRowNumber(number)).toBe(shown);
   });
 });
 

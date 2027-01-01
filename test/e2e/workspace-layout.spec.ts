@@ -172,7 +172,7 @@ test.describe("at 1440 × 900", () => {
     await treeRow(page, "2.2 Embedding-Modell, Concept").focus();
     await page.keyboard.press("ArrowUp");
     await expect(treeRow(page, "2.1 Chunking, Fixed plan")).toBeFocused();
-    await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Chunking · Fixed plan");
+    await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("2.1 Chunking · Fixed plan");
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "2.1 Chunking" })).toBeVisible();
     await expectNoAxeViolations(page);
@@ -272,7 +272,7 @@ for (const viewport of [
     }) => {
       await openEmbedding(page);
 
-      // UIP-4-01: the long title breaks onto a second line and is shortened there; the tooltip names the full title.
+      // UIP-4-01: the long title breaks onto a second line and is shortened there; the tooltip names number and full title.
       const longRow = treeRow(page, "2.3 Reranking mit Cross-Encoder und einer sehr langen Beschreibung, No result yet");
       const title = longRow.locator(".tree-row__title");
       const lines = await title.evaluate((e) => ({
@@ -285,7 +285,7 @@ for (const viewport of [
       expect(lines.scrollHeight).toBeGreaterThan(lines.height);
       await longRow.hover();
       await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText(
-        "Reranking mit Cross-Encoder und einer sehr langen Beschreibung · No result yet",
+        "2.3 Reranking mit Cross-Encoder und einer sehr langen Beschreibung · No result yet",
       );
       // A short title stays on one line with the row height of 30 px.
       expect((await treeRow(page, "2.1 Chunking, Fixed plan").boundingBox())!.height).toBe(30);
