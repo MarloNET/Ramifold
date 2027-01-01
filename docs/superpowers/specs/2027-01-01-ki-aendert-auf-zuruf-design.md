@@ -1,6 +1,6 @@
 # KI ändert auf Zuruf: Spezifikation für das ganze Feature
 
-- Epic: [#526](https://github.com/MarloNET/Ramifold/issues/526) (Slice 0.2). Ein eigenes Feature-Issue gibt es noch nicht.
+- Epic: [#526](https://github.com/MarloNET/Ramifold/issues/526) (Slice 0.2), Feature: [#545](https://github.com/MarloNET/Ramifold/issues/545)
 - Enthält den Teil „eigenes Ergebnis“ aus [#530](https://github.com/MarloNET/Ramifold/issues/530). Der Rest von #530 bleibt zurückgestellt.
 - Baut auf: [Gliederung im Knoten (#527)](2026-12-30-gliederung-im-knoten-design.md), [Verweis auf Knoten (#534)](2026-12-31-verweis-auf-knoten-design.md)
 - Stand: **Entwurf vom 01.01.2027, noch nicht freigegeben**
@@ -310,11 +310,9 @@ U = Unit, I = Integration mit fake-claude, E = E2E im Browser, R = echte KI (`te
 1. **Älteste unterstützte Version 2.1.248:** Funktioniert `--mcp-config` mit HTTP und Schlüssel zusammen mit `--restricted`? Wenn nicht, steigt die Mindestversion auf die älteste, mit der es geht.
 2. **Cache der Abzweigung:** Bleibt er bei „Suggest sub-items“ und „Summarize with AI“ mit gleicher Werkzeugliste erhalten?
 
-## 11. Vorschlag für den Zuschnitt in Storys
+## 11. Zuschnitt in Storys
 
-1. Eigenes Ergebnis in der Nachricht (Abschnitt 6, ohne `<last-result-change>`)
-2. Vorschlag mit Vorher/Nachher in Review, einschließlich MCP und Rückfrage beim festgelegten Plan
-3. Auto und „Undo“
+Die Storys #546 bis #552 und ihre Abhängigkeiten stehen im Feature [#545](https://github.com/MarloNET/Ramifold/issues/545).
 
 ## 12. Risiken
 
