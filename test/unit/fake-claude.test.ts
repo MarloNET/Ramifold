@@ -55,7 +55,7 @@ const SHIPPED = [
 const RUN_ARGS = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SUGGEST_TASK =
-  'Suggest sub-items for the current node 2.2 Embedding-Modell. Base them on the context and the previous conversation. Reply only with a JSON object in this form, without any other text:\n{"suggestions":[{"title":"...","objective":"..."}]}\nSuggest at least one sub-item. Each title has at most 200 characters.';
+  'Suggest sub-items for the current node 2.2 Embedding-Modell. Base them on the context and the previous conversation. Reply only with a JSON object in this form, without any other text:\n{"suggestions":[{"title":"...","objective":"...","similarTo":""}]}\nSuggest at least one sub-item. Each title has at most 200 characters.\nCompare each sub-item with all nodes of the latest plan outline, in every branch. If an existing node plans essentially the same topic, even in other words, set similarTo to the number of that node, for example "4"; if several fit, use the most similar one. Otherwise leave similarTo empty. A node that is only related, broader, or covers the topic in part does not count. Never leave out a sub-item because a similar node exists, and never mention the similar node in title or objective.';
 const SUMMARY_TASK =
   "Write the result of the current node 2.2 Embedding-Modell as Markdown. Base it on the context, especially the fixed plans of the direct children, and on the previous conversation. Reply only with the result text, without an introduction.";
 

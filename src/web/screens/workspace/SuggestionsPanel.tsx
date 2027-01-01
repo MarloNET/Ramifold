@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefCallback } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefCallback } from "react";
 import { Button, Input, Label, Text, TextArea, TextField } from "react-aria-components";
 import {
   acceptSuggestionsResponseSchema,
@@ -28,7 +28,8 @@ import { messages } from "../../text/messages";
 // title) "Suggested sub-items for <Nr> <Titel>": count text, one card per suggestion in the order of the AI
 // (`role="group"`, "Suggestion <n>") with checkbox, "Title (required)", "Objective" and "Discard", and the foot.
 // Changed fields are inputs of this window (inputStore) until the card is added or discarded. The selection is state of
-// the dialog: every opening starts with all cards selected.
+// the dialog: every opening starts with all cards selected except those similar to an existing node (#529), which show
+// "Possible duplicate of <Nr> <Titel>" below the title.
 // "Add selected (n)", also Ctrl/Cmd+Enter anywhere in the dialog, sends the selected cards in the order of the list;
 // cards that are not selected stay open and not selected. The titles of the selected cards are checked first (`titleRule`,
 // a server `422` the same way): with one invalid nothing is created, the errors show below the titles, the focus goes to
@@ -82,8 +83,8 @@ export function SuggestionsPanel(props: {
 }) {
   const { api, planId, node, suggestions, running, onStop, onAccepted, onDiscarded, onReload, onClose, readOnly } = props;
   const nodeId = node.id;
-  /** The cards without a check mark; a set of the exceptions, because all are selected on opening. */
-  const [unselected, setUnselected] = useState<ReadonlySet<string>>(new Set());
+  /** The check marks the planner changed since opening; every other card has its default (`isSelected`). */
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(new Map());
   /** The running request of the dialog, or null. */
   const [pending, setPending] = useState<"add" | "discard" | null>(null);
   /** Number of nodes of the last "Add selected", for the status of the dialog. */
@@ -131,18 +132,12 @@ export function SuggestionsPanel(props: {
     );
   }
 
-  const selected = suggestions.filter((suggestion) => !unselected.has(suggestion.suggestionId));
+  const isSelected = (suggestion: SuggestionDto) => choices.get(suggestion.suggestionId) ?? suggestion.similarNode === null;
+  const selected = suggestions.filter(isSelected);
   const actionsDisabled = pending !== null || readOnly !== null || serverDown;
 
-  const select = (suggestionIds: readonly string[], isSelected: boolean) =>
-    setUnselected((current) => {
-      const next = new Set(current);
-      for (const suggestionId of suggestionIds) {
-        if (isSelected) next.delete(suggestionId);
-        else next.add(suggestionId);
-      }
-      return next;
-    });
+  const select = (suggestionIds: readonly string[], checked: boolean) =>
+    setChoices((current) => new Map([...current, ...suggestionIds.map((suggestionId) => [suggestionId, checked] as const)]));
 
   const clearInputs = (suggestionIds: readonly string[]) => {
     for (const suggestionId of suggestionIds) inputStore.set(suggestionCardKey(planId, nodeId, suggestionId), "");
@@ -327,8 +322,8 @@ export function SuggestionsPanel(props: {
             nodeId={nodeId}
             suggestion={suggestion}
             position={index + 1}
-            selected={!unselected.has(suggestion.suggestionId)}
-            onSelectedChange={(isSelected) => select([suggestion.suggestionId], isSelected)}
+            selected={isSelected(suggestion)}
+            onSelectedChange={(checked) => select([suggestion.suggestionId], checked)}
             titleError={titleErrors.get(suggestion.suggestionId) ?? null}
             titleInputRef={(input) => {
               if (input === null) titleInputs.current.delete(suggestion.suggestionId);
@@ -373,8 +368,8 @@ export function SuggestionsPanel(props: {
 }
 
 /** Checkbox with the state "mixed", which HTML offers only as a DOM property. */
-function SelectionCheckbox(props: { checked: boolean; mixed?: boolean; label?: string; onChange: (checked: boolean) => void }) {
-  const { checked, mixed = false, label, onChange } = props;
+function SelectionCheckbox(props: { checked: boolean; mixed?: boolean; label?: string; describedBy?: string; onChange: (checked: boolean) => void }) {
+  const { checked, mixed = false, label, describedBy, onChange } = props;
   return (
     <input
       type="checkbox"
@@ -384,6 +379,7 @@ function SelectionCheckbox(props: { checked: boolean; mixed?: boolean; label?: s
       }}
       aria-checked={mixed ? "mixed" : checked}
       aria-label={label}
+      aria-describedby={describedBy}
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
     />
@@ -406,13 +402,20 @@ function SuggestionCard(props: {
   const key = suggestionCardKey(planId, nodeId, suggestion.suggestionId);
   const stored = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
   const values = cardValues(suggestion, stored);
+  const { similarNode } = suggestion;
+  const duplicateId = useId();
   // Only a change is an input of the window; back at the suggestion's text there is nothing left to keep.
   const update = (next: CardValues) =>
     inputStore.set(key, next.title === suggestion.title && next.objective === suggestion.objective ? "" : JSON.stringify(next));
 
   return (
     <div className="suggestion-card" role="group" aria-label={messages["UI-005.suggestion"](position)}>
-      <SelectionCheckbox checked={selected} label={messages["UI-005.selectSuggestion"](position)} onChange={onSelectedChange} />
+      <SelectionCheckbox
+        checked={selected}
+        label={messages["UI-005.selectSuggestion"](position)}
+        describedBy={similarNode === null ? undefined : duplicateId}
+        onChange={onSelectedChange}
+      />
       <div className="suggestion-card__fields">
         <TextField className="field" value={values.title} onChange={(title) => update({ ...values, title })} isInvalid={titleError !== null}>
           <Label>{messages["UI-005.titleLabel"]}</Label>
@@ -424,6 +427,12 @@ function SuggestionCard(props: {
             </Text>
           )}
         </TextField>
+        {similarNode !== null && (
+          <p className="suggestion-card__duplicate" id={duplicateId}>
+            <Icon name="warning" size="compact" />
+            {messages["UI-005.possibleDuplicate"](similarNode.number, similarNode.title)}
+          </p>
+        )}
         <TextField className="field" value={values.objective} onChange={(objective) => update({ ...values, objective })}>
           <Label>{messages["UI-005.objectiveLabel"]}</Label>
           <TextArea rows={2} />

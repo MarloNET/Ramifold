@@ -30,7 +30,7 @@ const treeNode = (id: string, parentId: string | null): TreeNodeDto => ({
   childCount: parentId === null ? 1 : 0, descendantCount: parentId === null ? 1 : 0, hasAiDraft: false,
 });
 const view: PlanViewDto = { planId: PLAN, title: "Plan", createdAt: "2026-11-30T10:00:00.000Z", readOnly: null, nodes: [treeNode(ROOT, null), treeNode(CHILD, ROOT)] };
-const suggestion = (n: number): SuggestionDto => ({ suggestionId: `suggestion-${n}`, title: `S${n}`, objective: "" });
+const suggestion = (n: number): SuggestionDto => ({ suggestionId: `suggestion-${n}`, title: `S${n}`, objective: "", similarNode: null });
 const detail = (suggestions: SuggestionDto[]): NodeDetailDto => ({
   node: { id: CHILD, parentId: ROOT, depth: 1, number: "1", title: "Child", objective: "" },
   result: null, backflow: [], chat: { chatId: null, entries: [] }, aiDraft: null, suggestions, resultLock: "free", aiRequest: null, readOnly: null,

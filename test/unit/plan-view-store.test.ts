@@ -424,7 +424,7 @@ describe("plan view store resultSaved (UI-004 Save as concept, DER-30-04)", () =
 });
 
 describe("plan view store suggestionsAccepted (UI-005 Accept, DER-54-01, DER-54-05)", () => {
-  const open = (id: string) => ({ suggestionId: id, title: id, objective: "" });
+  const open = (id: string) => ({ suggestionId: id, title: id, objective: "", similarNode: null });
 
   it("replaces the tree, expands the node so the new child is visible, keeps the selection and the rest of the suggestions", () => {
     const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
@@ -454,7 +454,7 @@ describe("plan view store suggestionsAccepted (UI-005 Accept, DER-54-01, DER-54-
 });
 
 describe("plan view store suggestionsDiscarded (UI-005 Discard, DER-56-01, DER-56-02)", () => {
-  const open = (id: string) => ({ suggestionId: id, title: id, objective: "" });
+  const open = (id: string) => ({ suggestionId: id, title: id, objective: "", similarNode: null });
 
   it("keeps tree, expansion and selection; the detail keeps the rest of the suggestions, none left closes the panel", () => {
     const tree = [treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)];

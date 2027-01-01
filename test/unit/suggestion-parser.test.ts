@@ -13,17 +13,17 @@ const three = {
 
 describe("parseSuggestions", () => {
   it("returns the suggestions with title and objective in the order of the AI", () => {
-    expect(parseSuggestions(JSON.stringify(three))).toEqual(three.suggestions);
+    expect(parseSuggestions(JSON.stringify(three))).toEqual(three.suggestions.map((suggestion) => ({ ...suggestion, similarTo: null })));
   });
 
   it("removes an enclosing ```json code block", () => {
     const text = "```json\n" + JSON.stringify(three, null, 2) + "\n```";
-    expect(parseSuggestions(text)).toEqual(three.suggestions);
+    expect(parseSuggestions(text)).toEqual(three.suggestions.map((suggestion) => ({ ...suggestion, similarTo: null })));
   });
 
   it("parses from the first { to the last } and ignores extra text around it", () => {
     const text = `Here are my suggestions:\n${JSON.stringify(three)}\nI hope they help.`;
-    expect(parseSuggestions(text)).toEqual(three.suggestions);
+    expect(parseSuggestions(text)).toEqual(three.suggestions.map((suggestion) => ({ ...suggestion, similarTo: null })));
   });
 
   it("an empty array is not usable", () => {
@@ -42,7 +42,7 @@ describe("parseSuggestions", () => {
 
   it("a missing objective becomes an empty string; a title over 200 code points is taken over unchanged", () => {
     const long = "x".repeat(250);
-    expect(parseSuggestions(JSON.stringify({ suggestions: [{ title: long }] }))).toEqual([{ title: long, objective: "" }]);
+    expect(parseSuggestions(JSON.stringify({ suggestions: [{ title: long }] }))).toEqual([{ title: long, objective: "", similarTo: null }]);
   });
 
   it("text without suggestions, invalid JSON or no array is not usable", () => {
@@ -51,5 +51,24 @@ describe("parseSuggestions", () => {
     expect(parseSuggestions(JSON.stringify({ suggestions: "none" }))).toBeNull();
     expect(parseSuggestions(JSON.stringify({ items: three.suggestions }))).toBeNull();
     expect(parseSuggestions("")).toBeNull();
+  });
+
+  it.each<[string, unknown, string | null]>([
+    ["a number", "4", "4"],
+    ["ten or more siblings", "2.10", "2.10"],
+    ["with #", "#4", "4"],
+    ["with the title", " 4 Betrieb und Kosten", "4"],
+    ["with a full stop", "4.", "4"],
+    ["with a full stop and the title", "2.10. Betrieb und Kosten", "2.10"],
+    ["with a colon and the title", "4: Betrieb und Kosten", "4"],
+    ["two numbers", "4, 2.1", "4"],
+    ["a word that starts with a number", "2.1x", null],
+    ["empty", "", null],
+    ["missing", undefined, null],
+    ["a JSON number, because 2.10 would be 2.1", 2.1, null],
+    ["null", null, null],
+    ["a title only", "Betrieb und Kosten", null],
+  ])("#529: similarTo %s", (_name, similarTo, expected) => {
+    expect(parseSuggestions(JSON.stringify({ suggestions: [{ title: "A", similarTo }] }))).toEqual([{ title: "A", objective: "", similarTo: expected }]);
   });
 });
