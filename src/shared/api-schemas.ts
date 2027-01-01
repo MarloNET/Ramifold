@@ -383,8 +383,11 @@ export type AcquireResultLockRequestDto = z.infer<typeof acquireResultLockReques
 export const resultLockResponseSchema = z.object({ resultLock: resultLockSchema });
 export type ResultLockResponseDto = z.infer<typeof resultLockResponseSchema>;
 
-/** Details of `409 result_locked` (TechSpec 2.0, 2.5): the lock is held by another window or a summary runs. */
-export const resultLockedDetailsSchema = z.object({ reason: z.enum(["other_window", "summary_running"]) });
+/**
+ * Details of `409 result_locked` (TechSpec 2.0, 2.5): the lock is held by another window or a summary runs;
+ * `this_window`: the asking window holds it itself, only for applying a proposed change (#547).
+ */
+export const resultLockedDetailsSchema = z.object({ reason: z.enum(["other_window", "summary_running", "this_window"]) });
 export type ResultLockedDetailsDto = z.infer<typeof resultLockedDetailsSchema>;
 
 /**
@@ -396,6 +399,20 @@ export type ReleaseResultLockRequestDto = z.infer<typeof releaseResultLockReques
 
 export const releaseResultLockResponseSchema = z.object({});
 export type ReleaseResultLockResponseDto = Record<string, never>;
+
+/** POST /api/plans/:planId/nodes/:nodeId/result-changes/:id/apply (#547): only `{}`. */
+export const applyResultChangeRequestSchema = z.strictObject({});
+
+/** `200` of applying a proposed change: as for saving a result, with the chat of the node after it. */
+export const applyResultChangeResponseSchema = saveResultResponseSchema.extend({ chat: chatViewSchema });
+export type ApplyResultChangeResponseDto = z.infer<typeof applyResultChangeResponseSchema>;
+
+/** POST /api/plans/:planId/nodes/:nodeId/result-changes/:id/discard (#547): only `{}`. */
+export const discardResultChangeRequestSchema = z.strictObject({});
+
+/** `200` of discarding a proposed change: the chat of the node after it. */
+export const discardResultChangeResponseSchema = z.object({ chat: chatViewSchema });
+export type DiscardResultChangeResponseDto = z.infer<typeof discardResultChangeResponseSchema>;
 
 // F-10 (summary, TechSpec 2.10)
 

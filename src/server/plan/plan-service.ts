@@ -2,8 +2,10 @@ import {
   abortAiRequestRequestSchema,
   acquireResultLockRequestSchema,
   acceptSuggestionsRequestSchema,
+  discardResultChangeRequestSchema,
   discardSuggestionsRequestSchema,
   addNodeRequestSchema,
+  applyResultChangeRequestSchema,
   confirmConsentRequestSchema,
   createPlanRequestSchema,
   deleteNodeRequestSchema,
@@ -18,8 +20,10 @@ import {
   updateNodeRequestSchema,
   type AbortAiRequestResponseDto,
   type AcceptSuggestionsResponseDto,
+  type DiscardResultChangeResponseDto,
   type DiscardSuggestionsResponseDto,
   type AddNodeResponseDto,
+  type ApplyResultChangeResponseDto,
   type ConfirmConsentResponseDto,
   type ConsentDto,
   type ContextPreviewDto,
@@ -50,6 +54,7 @@ import type { EditLockRegistry } from "./edit-lock-registry";
 import type { ExportService } from "./export-service";
 import { NodeNotFoundError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
+import type { ResultChangeService } from "./result-change-service";
 import type { ResultService } from "./result-service";
 import type { SuggestionService } from "./suggestion-service";
 import type { SummaryService } from "./summary-service";
@@ -69,6 +74,7 @@ export class PlanService {
         "addChild" | "rename" | "changeObjective" | "moveSibling" | "deletionImpact" | "deleteSubtree"
       >;
       resultService: Pick<ResultService, "saveResult" | "acquireResultLock" | "resultLock" | "releaseResultLock">;
+      resultChangeService: Pick<ResultChangeService, "apply" | "discard">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
       chatService: Pick<ChatService, "sendMessage" | "resendMessage" | "chatView" | "previewContext">;
@@ -179,6 +185,24 @@ export class PlanService {
   async releaseResultLock(planId: string, nodeId: string, windowId: string, body: unknown): Promise<ReleaseResultLockResponseDto> {
     await this.deps.resultService.releaseResultLock(planId, nodeId, windowId, releaseResultLockRequestSchema.parse(body));
     return {};
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/result-changes/:id/apply (#547): checks the body `{}` (schema → 400) and saves
+   * the change `id` proposed by the AI as the new result for window `windowId`.
+   */
+  async applyResultChange(planId: string, nodeId: string, id: string, windowId: string, body: unknown): Promise<ApplyResultChangeResponseDto> {
+    applyResultChangeRequestSchema.parse(body);
+    return this.deps.resultChangeService.apply(planId, nodeId, id, windowId);
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/result-changes/:id/discard (#547): checks the body `{}` (schema → 400) and
+   * discards the change `id` proposed by the AI.
+   */
+  async discardResultChange(planId: string, nodeId: string, id: string, body: unknown): Promise<DiscardResultChangeResponseDto> {
+    discardResultChangeRequestSchema.parse(body);
+    return this.deps.resultChangeService.discard(planId, nodeId, id);
   }
 
   /**

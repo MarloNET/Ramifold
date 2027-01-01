@@ -21,6 +21,7 @@ import { EditLockRegistry } from "../../src/server/plan/edit-lock-registry";
 import { ExportService } from "../../src/server/plan/export-service";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
+import { ResultChangeService } from "../../src/server/plan/result-change-service";
 import { ResultChangeTool } from "../../src/server/plan/result-change-tool";
 import { ResultService } from "../../src/server/plan/result-service";
 import { SuggestionService } from "../../src/server/plan/suggestion-service";
@@ -115,6 +116,7 @@ export async function startTestApp(
       planRegistry,
       treeEditService,
       resultService: new ResultService({ planRegistry, aiDraftStore, editLockRegistry }),
+      resultChangeService: new ResultChangeService({ planRegistry, chatService, aiDraftStore, editLockRegistry }),
       consentService,
       aiRequestCoordinator,
       chatService,

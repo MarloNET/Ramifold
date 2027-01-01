@@ -47,7 +47,7 @@ describe("saveFailureCauseOf", () => {
 
 // The reason of `409 result_locked` (TechSpec 2.0, 2.5; DER-62-03, DER-62-04).
 describe("resultLockedReasonOf", () => {
-  it.each(["other_window", "summary_running"] as const)("409 result_locked with reason %s is that reason", (reason) => {
+  it.each(["other_window", "summary_running", "this_window"] as const)("409 result_locked with reason %s is that reason", (reason) => {
     expect(resultLockedReasonOf(apiError(409, "result_locked", { reason }))).toBe(reason);
   });
 

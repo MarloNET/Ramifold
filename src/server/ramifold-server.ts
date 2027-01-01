@@ -25,6 +25,7 @@ import { ExportService } from "./plan/export-service";
 import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
 import { PlanRegistry } from "./plan/plan-registry";
+import { ResultChangeService } from "./plan/result-change-service";
 import { ResultChangeTool } from "./plan/result-change-tool";
 import { ResultService } from "./plan/result-service";
 import { SuggestionService } from "./plan/suggestion-service";
@@ -122,6 +123,7 @@ const guard = new InstanceGuard({
         planRegistry,
         treeEditService,
         resultService: new ResultService({ planRegistry, aiDraftStore, editLockRegistry, clock: systemClock }),
+        resultChangeService: new ResultChangeService({ planRegistry, chatService, aiDraftStore, editLockRegistry, clock: systemClock }),
         consentService,
         aiRequestCoordinator,
         chatService,

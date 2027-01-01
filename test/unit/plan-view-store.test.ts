@@ -570,6 +570,8 @@ describe("plan view store resultLockChecked (TechSpec 2.5 \"Check again\", 2.17 
     expect(store.getState().node).toBe(detail);
     store.resultLockChecked(PLAN, ROOT, "free");
     expect(store.getState().node).toEqual({ ...detail, resultLock: "free" });
+    store.resultLockChecked(PLAN, ROOT, "this_window");
+    expect(store.getState().node).toEqual({ ...detail, resultLock: "mine" });
     // The mark "Draft" of a summary that ended meanwhile stays until the node is loaded anew.
     expect(store.getState().view!.nodes[0]!.hasAiDraft).toBe(true);
   });

@@ -29,6 +29,8 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   consent_required: 409,
   agent_unavailable: 409,
   result_locked: 409,
+  result_change_not_open: 409,
+  fixed_confirmation_required: 409,
   replace_confirmation_required: 409,
   ai_draft_gone: 409,
   not_resendable: 409,

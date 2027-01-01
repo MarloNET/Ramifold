@@ -1,4 +1,4 @@
-import type { ValidationFailedDetailsDto } from "../../shared/api-schemas";
+import type { ResultLockedDetailsDto, ValidationFailedDetailsDto } from "../../shared/api-schemas";
 import type { AgentUnavailableCause, UnreadableCause, WriteCause } from "../../shared/codes";
 import type { AiRequestInfo } from "../../shared/sse-events";
 import { DomainError } from "../domain-error";
@@ -122,10 +122,27 @@ export class AiRequestNotFoundError extends DomainError {
   }
 }
 
-/** `409 result_locked`: the result is held by another window or a summary runs for the node (TechSpec 2.0, 2.5). */
+/**
+ * `409 result_locked`: the result is held by another window or a summary runs for the node (TechSpec 2.0, 2.5).
+ * `this_window`: the asking window itself edits it; only for applying a proposed change (#547).
+ */
 export class ResultLockedError extends DomainError {
-  constructor(reason: "other_window" | "summary_running") {
+  constructor(reason: ResultLockedDetailsDto["reason"]) {
     super("result_locked", { reason });
+  }
+}
+
+/** `409 result_change_not_open`: the proposed change is applied, discarded, replaced, outdated or unknown (#547). */
+export class ResultChangeNotOpenError extends DomainError {
+  constructor() {
+    super("result_change_not_open");
+  }
+}
+
+/** `409 fixed_confirmation_required`: a proposed change would replace a fixed plan (#547). */
+export class FixedConfirmationRequiredError extends DomainError {
+  constructor() {
+    super("fixed_confirmation_required");
   }
 }
 

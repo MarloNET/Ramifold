@@ -16,6 +16,7 @@ import { registerInstanceRoutes, type InstanceDeps } from "./routes/instance-rou
 import { registerMcpRoute, type McpResultTool } from "./routes/mcp-route";
 import { registerNodeRoutes } from "./routes/node-routes";
 import { registerPlanRoutes } from "./routes/plan-routes";
+import { registerResultChangeRoutes } from "./routes/result-change-routes";
 import { registerResultRoutes } from "./routes/result-routes";
 import { registerSuggestionRoutes } from "./routes/suggestion-routes";
 import { registerSummaryRoutes } from "./routes/summary-routes";
@@ -76,6 +77,7 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
   registerMcpRoute(app, deps);
   registerNodeRoutes(app, deps);
   registerPlanRoutes(app, deps);
+  registerResultChangeRoutes(app, deps);
   registerResultRoutes(app, deps);
   registerSuggestionRoutes(app, deps);
   registerSummaryRoutes(app, deps);

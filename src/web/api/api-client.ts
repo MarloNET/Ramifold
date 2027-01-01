@@ -135,7 +135,8 @@ export function saveFailureCauseOf(error: unknown): SaveFailureCause | null {
 
 /**
  * The reason of `409 result_locked` (TechSpec 2.0, 2.5): the result is held by another window (`other_window`) or a
- * summary runs for the node (`summary_running`). Null for every other answer.
+ * summary runs for the node (`summary_running`); applying a proposed change also answers `this_window` (#547). Null for
+ * every other answer.
  */
 export function resultLockedReasonOf(error: unknown): ResultLockedDetailsDto["reason"] | null {
   if (!(error instanceof ApiError) || error.body?.error.code !== "result_locked") return null;

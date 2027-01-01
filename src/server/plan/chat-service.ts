@@ -255,14 +255,22 @@ export class ChatService {
       return { t: "planner_message", id: run.questionId, text: run.text, ...references, at };
     };
     this.current = run;
+    run.chatId = await this.appendLines(run, (plan) => [question(plan)]);
+  }
+
+  /**
+   * Writes the lines of `build` as an action of the planner, also without a chat request; `build` gets the plan inside the
+   * write job, and an error of it writes nothing. `404` for an unknown node, a failed write is `500 save_failed`.
+   */
+  async appendLines(node: { planId: string; nodeId: string }, build: (plan: LoadedPlan) => ChatEventLine[]): Promise<string> {
     let written: string | null;
     try {
-      written = await this.writeChat(run, (plan) => [question(plan)]);
+      written = await this.writeChat(node, build);
     } catch (error) {
       throw this.saveFailed(error);
     }
-    if (written === null) throw new NodeNotFoundError(run.planId, run.nodeId);
-    run.chatId = written;
+    if (written === null) throw new NodeNotFoundError(node.planId, node.nodeId);
+    return written;
   }
 
   /**
@@ -578,31 +586,31 @@ export class ChatService {
    * and a stamp deviating from the files (the plan becomes read-only) are `PlanReadOnlyError` with nothing written
    * (TechSpec 2.12).
    */
-  private async writeChat(run: ChatRun, build: (plan: LoadedPlan) => ChatEventLine[]): Promise<string | null> {
-    const runtime = await this.deps.planRegistry.getLoaded(run.planId);
+  private async writeChat({ planId, nodeId }: { planId: string; nodeId: string }, build: (plan: LoadedPlan) => ChatEventLine[]): Promise<string | null> {
+    const runtime = await this.deps.planRegistry.getLoaded(planId);
     const { plan } = runtime;
-    const readOnly = () => new PlanReadOnlyError(run.planId, plan.title);
+    const readOnly = () => new PlanReadOnlyError(planId, plan.title);
     if (runtime.state === "read_only") throw readOnly();
-    const written = this.deps.writeQueue.write(run.planId, runtime.stamp, () => nodeRefOf(plan, run.nodeId), async (touch) => {
+    const written = this.deps.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
       if (runtime.state === "read_only") throw readOnly();
-      if (!plan.nodes.some((node) => node.id === run.nodeId)) return null;
+      if (!plan.nodes.some((node) => node.id === nodeId)) return null;
       const lines = build(plan);
-      const chat = plan.chats.get(run.nodeId);
+      const chat = plan.chats.get(nodeId);
       if (chat === undefined) {
-        const header = { t: "chat" as const, id: newId(), nodeId: run.nodeId, createdAt: isoNow(this.clock) };
+        const header = { t: "chat" as const, id: newId(), nodeId, createdAt: isoNow(this.clock) };
         touch(`chats/${header.id}.jsonl`);
-        await this.deps.areaStore.createChat(run.planId, header, lines);
-        plan.chats.set(run.nodeId, { chatId: header.id, header, events: [...lines] });
+        await this.deps.areaStore.createChat(planId, header, lines);
+        plan.chats.set(nodeId, { chatId: header.id, header, events: [...lines] });
         return header.id;
       }
       touch(`chats/${chat.chatId}.jsonl`);
-      await this.deps.areaStore.appendChat(run.planId, chat.chatId, lines);
+      await this.deps.areaStore.appendChat(planId, chat.chatId, lines);
       chat.events.push(...lines);
       return chat.chatId;
     });
     return written.catch((error: unknown) => {
       if (!(error instanceof ExternalChangeError)) throw error;
-      this.deps.planRegistry.markReadOnly(run.planId);
+      this.deps.planRegistry.markReadOnly(planId);
       throw readOnly();
     });
   }
