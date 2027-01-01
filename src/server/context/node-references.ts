@@ -162,8 +162,3 @@ export function withReadableReferences(text: string, nodeIds: readonly string[],
     return node === undefined ? `#${number} (deleted node)` : `#${node.number} (${node.title.replace(/@/g, "&#64;")})`;
   });
 }
-
-/** The message with the referenced nodes before the planner's text or the task; outline and own result go before both. */
-export function messageWithReferences(references: string | null, text: string): string {
-  return references === null ? text : `${references}\n\n${text}`;
-}

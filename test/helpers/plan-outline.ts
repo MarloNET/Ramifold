@@ -1,4 +1,4 @@
-// The plan outline at the start of a message to the AI (`messageWithOutline`): the outline itself and the text after
+// The plan outline at the start of a message to the AI (`buildMessage`): the outline itself and the text after
 // it, also without the node's own result (#546) that may stand between them.
 
 const OUTLINE = /^(<plan-outline>\n[\s\S]*?\n<\/plan-outline>)\n\n/;

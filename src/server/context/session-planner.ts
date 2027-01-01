@@ -126,8 +126,9 @@ export type ChatRunResult = {
 /**
  * Rule for the session entry after a chat run (TechSpec 2.7, FIND-039): an entry is stored exactly for the outcomes
  * `complete`, `incomplete` (every cause) and `aborted`, if the session id is known and the answer's `ai_end` was
- * saved. Otherwise null: the previous entry stays unchanged. The plan outline and the own result count as known only
- * if that is certain (#527, #546): not after an answer that broke off with it in its message, and not after a compaction.
+ * saved. Otherwise null: the previous entry stays, without what this run made uncertain (`ChatService`). The plan
+ * outline and the own result count as known only if that is certain (#527, #546): not after an answer that broke off with
+ * it in its message, and not after a compaction.
  */
 export function sessionEntryAfterChatRun(run: ChatRunResult): SessionEntry | null {
   const stores = run.outcome === "complete" || run.outcome === "incomplete" || run.outcome === "aborted";

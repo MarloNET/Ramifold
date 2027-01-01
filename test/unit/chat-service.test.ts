@@ -659,6 +659,32 @@ describe("ChatService: plan outline (#527)", () => {
     expect(outlineOf(t.specs[2]!.message)).toContain(CHANGED);
   });
 
+  it("not sent with the outline, then back to the old plan: the outline goes again, since the session may know the other one (#546)", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    const before = { ...t.sessions.at(-1)!.entry };
+    changeOtherBranch(t);
+    await t.send("F2");
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent" });
+    expect(t.sessions.at(-1)!.entry).toEqual({ ...before, outlineFingerprint: undefined });
+    t.plan.results.delete(OTHER);
+    await chat(t, "F3");
+    expect(t.specs[2]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(t.specs[2]!.message).toBe(`${outlineOf(t.specs[0]!.message)}\n\nF3`);
+  });
+
+  it("not sent without outline and own result: the entry is not written", async () => {
+    const t = setupWithSibling();
+    await chat(t, "F1");
+    await t.send("F2");
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent" });
+    expect(t.sessions).toHaveLength(1);
+    await chat(t, "F3");
+    expect(t.specs.slice(1).map((spec) => spec.message)).toEqual(["F2", "F3"]);
+  });
+
   it("compacted, then not sent: only the known outline and own result leave the entry, the outline goes again in the same session", async () => {
     const t = setupWithSibling();
     await chat(t, "F1");
@@ -782,6 +808,25 @@ describe("ChatService: own result (#546)", () => {
     await chat(without, "F2", aborted);
     await chat(without, "F3");
     expect(without.specs.slice(1).map((spec) => spec.message)).toEqual(["F2", "F3"]);
+  });
+
+  it("not sent with the result, then back to the old one: it goes again, since the session may know the other one", async () => {
+    const t = setupWithResult();
+    await chat(t, "F1");
+    const before = { ...t.sessions.at(-1)!.entry };
+    saveResult(t, "B");
+    await t.send("F2");
+    await t.finishRun(failed("not_authenticated"));
+    expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent" });
+    expect(t.specs[1]!.message).toBe(`${blockOf("B")}\n\nF2`);
+    expect(t.sessions.at(-1)!.entry).toEqual({ ...before, resultFingerprint: undefined });
+    await t.send("F3");
+    await t.finishRun(failed("not_authenticated"));
+    // Nothing more to forget, so nothing is written again.
+    expect(t.sessions).toHaveLength(2);
+    saveResult(t, "A");
+    await chat(t, "F4");
+    expect(t.specs[3]).toMatchObject({ session: { mode: "resume", sessionId: SESSION }, message: `${blockOf("A")}\n\nF4` });
   });
 
   it.each([

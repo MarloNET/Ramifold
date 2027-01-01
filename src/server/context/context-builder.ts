@@ -89,24 +89,23 @@ export function buildOutline(nodes: readonly ContextNode[], nodeId: string): str
   ].join("\n");
 }
 
-/** The message for stdin with the outline before the planner's text or the task. */
-export function messageWithOutline(outline: string, text: string): string {
-  return `${outline}\n\n${text}`;
+/**
+ * The message for stdin: the parts that go with the request in this fixed order, each null if it does not, then the
+ * planner's text or the task. `references`: the text of `buildReferences` (#534).
+ */
+export function buildMessage(parts: { outline: string | null; result: string | null; references: string | null }, text: string): string {
+  return [parts.outline, parts.result, parts.references, text].filter((part) => part !== null).join("\n\n");
 }
 
 /**
- * The node's own result as a part of the message (#546). The content stays unchanged except `@` (see `escapeOutline`),
- * so that the AI reads the Markdown as written. It never goes into the context text, so a saved result keeps the
- * session. Its fingerprint is `contextFingerprint`, so status and content count.
+ * The own result of node `nodeId` as a part of the message (#546). The content stays unchanged except `@` (see
+ * `escapeOutline`), so that the AI reads the Markdown as written. It never goes into the context text, so a saved
+ * result keeps the session. Its fingerprint is `contextFingerprint`, so status and content count.
  */
-export function buildCurrentResult(result: ContextNode["result"]): string {
+export function buildCurrentResult(nodes: readonly ContextNode[], nodeId: string): string {
+  const result = nodes.find((node) => node.id === nodeId)?.result ?? null;
   const content = (result?.content ?? "").replace(/@/g, "&#64;");
   return `<current-result status="${statusOf(result)}">${content}</current-result>`;
-}
-
-/** The message for stdin with the node's own result before the text (#546). */
-export function messageWithCurrentResult(currentResult: string, text: string): string {
-  return `${currentResult}\n\n${text}`;
 }
 
 /** The first 500 characters as the planner sees them: an emoji of several code points counts as one and stays whole. */

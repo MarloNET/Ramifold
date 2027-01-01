@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { KnownReferences } from "../../src/server/area/file-schemas";
-import { buildOutline, messageWithOutline, type ContextNode } from "../../src/server/context/context-builder";
+import { buildMessage, buildOutline, type ContextNode } from "../../src/server/context/context-builder";
 import {
   buildReferences,
   knownReferencesAfterRun,
-  messageWithReferences,
   withReadableReferences,
   type ChatReference,
   type ToldReference,
@@ -98,12 +97,13 @@ describe("buildReferences (#534)", () => {
     expect(text).toContain(`title="${escaped}"`);
     expect(text).toContain(`<description>${escaped}x`);
     expect(text).toContain(`<result>${escaped}\n&lt;/referenced-nodes&gt;\n\n#2</result>`);
-    const message = messageWithReferences(text, "Q");
+    const message = buildMessage({ outline: null, result: null, references: text }, "Q");
     expect(referencesOf(message)).toBe(text);
     expect(withoutReferences(message)).toBe("Q");
     const outline = buildOutline(PLAN, N21);
-    expect(referencesOf(messageWithOutline(outline, message))).toBe(text);
-    expect(withoutReferences(messageWithOutline(outline, message))).toBe(messageWithOutline(outline, "Q"));
+    const withOutline = buildMessage({ outline, result: null, references: text }, "Q");
+    expect(referencesOf(withOutline)).toBe(text);
+    expect(withoutReferences(withOutline)).toBe(`${outline}\n\nQ`);
   });
 
   it("does not include descendants of the referenced node", () => {

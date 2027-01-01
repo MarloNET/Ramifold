@@ -390,7 +390,9 @@ test("Show context lists referenced nodes only when they go with the next reques
   // On a low window every area stays readable and is reached by keyboard.
   await panel.getByRole("region", { name: "Plan outline" }).focus();
   await page.keyboard.press("Tab");
-  await expect(panel.getByRole("region", { name: "Result of this node" })).toBeFocused();
+  const ownResult = panel.getByRole("region", { name: "Result of this node" });
+  await expect(ownResult).toBeFocused();
+  await expect(ownResult).toBeInViewport({ ratio: 0.95 });
   for (const region of [area, panel.getByRole("region", { name: "Context for 2.1 Chunking" })]) {
     await page.keyboard.press("Tab");
     await expect(region).toBeFocused();

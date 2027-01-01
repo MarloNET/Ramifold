@@ -243,6 +243,7 @@ for (const height of [400, 360]) {
     await outline.focus();
     await page.keyboard.press("Tab");
     await expect(resultArea(page)).toBeFocused();
+    await expect(resultArea(page)).toBeInViewport({ ratio: 0.95 });
     await page.keyboard.press("Tab");
     await expect(textArea(page)).toBeFocused();
     // Focusing may leave a pixel of the border outside.

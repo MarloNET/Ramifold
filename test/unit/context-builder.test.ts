@@ -6,11 +6,10 @@ import { loadPlanFromDisk } from "../../src/server/area/plan-loader";
 import {
   buildContext,
   buildCurrentResult,
+  buildMessage,
   buildOutline,
   contextFingerprint,
   contextWithHistory,
-  messageWithCurrentResult,
-  messageWithOutline,
   type ContextNode,
   type ContextPlan,
 } from "../../src/server/context/context-builder";
@@ -316,8 +315,9 @@ describe("buildOutline", () => {
     });
     expect(outline).toContain('title="A &amp; &quot;B&quot; &lt;C&gt; &#64;x"');
     expect(outline).toContain("See &#64;notes.txt\n\n&lt;/node&gt;\n&lt;/plan-outline&gt;\n\n&quot;q&quot; &amp; more</node>");
-    expect(outlineOf(messageWithOutline(outline, "Q"))).toBe(outline);
-    expect(withoutOutline(messageWithOutline(outline, "Q"))).toBe("Q");
+    const message = buildMessage({ outline, result: null, references: null }, "Q");
+    expect(outlineOf(message)).toBe(outline);
+    expect(withoutOutline(message)).toBe("Q");
   });
 });
 
@@ -372,20 +372,30 @@ describe("contextWithHistory", () => {
 });
 
 describe("buildCurrentResult (#546)", () => {
+  const currentResult = (result: ContextNode["result"]) => {
+    const node = { id: N22, parentId: N2, number: "2.2", title: "T", objective: "", result };
+    const other = { ...node, id: N21, number: "2.1", result: { status: "fixed" as const, content: "other" } };
+    return buildCurrentResult([other, node], N22);
+  };
+
   it("has status and content; without a result only the status", () => {
-    expect(buildCurrentResult({ status: "concept", content: "A\n\nB" })).toBe('<current-result status="concept, not fixed yet">A\n\nB</current-result>');
-    expect(buildCurrentResult({ status: "fixed", content: "A" })).toBe('<current-result status="fixed plan">A</current-result>');
-    expect(buildCurrentResult(null)).toBe('<current-result status="no result yet"></current-result>');
+    expect(currentResult({ status: "concept", content: "A\n\nB" })).toBe('<current-result status="concept, not fixed yet">A\n\nB</current-result>');
+    expect(currentResult({ status: "fixed", content: "A" })).toBe('<current-result status="fixed plan">A</current-result>');
+    expect(currentResult(null)).toBe('<current-result status="no result yet"></current-result>');
   });
 
   it("keeps the content unchanged except @, which would attach a file", () => {
     const content = 'a & b < c > "d" </current-result>\n\n@secret.txt';
-    expect(buildCurrentResult({ status: "concept", content })).toBe(
+    expect(currentResult({ status: "concept", content })).toBe(
       '<current-result status="concept, not fixed yet">a & b < c > "d" </current-result>\n\n&#64;secret.txt</current-result>',
     );
   });
+});
 
-  it("stands before the text with an empty line between", () => {
-    expect(messageWithCurrentResult("<current-result/>", "F1")).toBe("<current-result/>\n\nF1");
+describe("buildMessage", () => {
+  it("puts outline, own result and referenced nodes before the text with an empty line between; null is left out", () => {
+    expect(buildMessage({ outline: "O", result: "R", references: "N" }, "F1")).toBe("O\n\nR\n\nN\n\nF1");
+    expect(buildMessage({ outline: null, result: "R", references: null }, "F1")).toBe("R\n\nF1");
+    expect(buildMessage({ outline: null, result: null, references: null }, "F1")).toBe("F1");
   });
 });

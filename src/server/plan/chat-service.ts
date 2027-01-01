@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type {
   ChatViewDto,
   ContextPreviewDto,
@@ -18,11 +19,10 @@ import { isoNow, systemClock, type Clock } from "../clock";
 import {
   buildContext,
   buildCurrentResult,
+  buildMessage,
   buildOutline,
   contextFingerprint,
   contextWithHistory,
-  messageWithCurrentResult,
-  messageWithOutline,
   type ContextNode,
 } from "../context/context-builder";
 import type { ChatEntry } from "../context/history-messages";
@@ -30,7 +30,6 @@ import { renderHistory } from "../context/history-renderer";
 import {
   buildReferences,
   knownReferencesAfterRun,
-  messageWithReferences,
   withoutKnownContent,
   withReadableReferences,
   type ToldReference,
@@ -328,14 +327,13 @@ export class ChatService {
     run.knownReferences = known;
     run.toldReferences = references.told;
     const text = withReadableReferences(run.text, run.referenceIds, nodes);
-    const withReferences = messageWithReferences(references.text, text);
-    const withResult = result.sent ? messageWithCurrentResult(result.text, withReferences) : withReferences;
-    const message = outline.sent ? messageWithOutline(outline.text, withResult) : withResult;
+    const parts = { outline: outline.sent ? outline.text : null, result: result.sent ? result.text : null, references: references.text };
+    const message = buildMessage(parts, text);
     if (session.mode === "resume" && session.sessionId !== null && rebuild !== null) {
       run.rebuildHistoryThroughMessageId = rebuild.session.historyThroughMessageId;
       run.rebuildToldReferences = rebuild.references.told;
-      const rebuildMessage = messageWithCurrentResult(result.text, messageWithReferences(rebuild.references.text, text));
-      const fallback = { context: rebuild.context, message: messageWithOutline(outline.text, rebuildMessage) };
+      const rebuildParts = { outline: outline.text, result: result.text, references: rebuild.references.text };
+      const fallback = { context: rebuild.context, message: buildMessage(rebuildParts, text) };
       return { context, message, session: { mode: "resume", sessionId: session.sessionId }, fallback };
     }
     return { context, message, session: { mode: "new" } };
@@ -378,9 +376,9 @@ export class ChatService {
    * session entry of the chat, and planSession deciding between resume and a new session with history. The only place
    * that builds it, so the run and GET …/context never differ (AC-REQ-036-01). For a resumed session also the plan and
    * context of the one new session after `session_unknown` (`rebuild`), else null. `outline`: the outline of the whole
-   * plan from the same state, and whether it goes with the message (#527). `result`: the same for the node's own
-   * result (#546). `references`: the referenced nodes that go with it, and `known`, what the resumed
-   * session knows of them (#534). `current`: the question of the request; the history of a new session ends before it.
+   * plan from the same state, and whether it goes with the message (#527). `result`: the same for the node's own result
+   * (#546). `references`: the referenced nodes that go with it, and `known`, what the resumed session knows of them
+   * (#534). `current`: the question of the request; the history of a new session ends before it.
    */
   private async nextContext(planId: string, nodeId: string, entries: readonly ChatEntry[], current?: { messageId: string; versions?: readonly NodeReference[] }) {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
@@ -388,7 +386,7 @@ export class ChatService {
     const baseText = buildContext({ title: plan.title, nodes }, nodeId);
     if (baseText === null) throw new NodeNotFoundError(planId, nodeId);
     const outlineText = buildOutline(nodes, nodeId);
-    const resultText = buildCurrentResult(nodes.find((node) => node.id === nodeId)?.result ?? null);
+    const resultText = buildCurrentResult(nodes, nodeId);
     const chat = plan.chats.get(nodeId) ?? null;
     const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
     const fingerprint = contextFingerprint(baseText);
@@ -527,9 +525,10 @@ export class ChatService {
   }
 
   /**
-   * Writing `sessions.json` may fail; then the previous entry stays and the outcome of the run is unchanged. A compaction
-   * in a run that stores no entry of its own only takes the known plan outline (#527), the known own result (#546)
-   * and the known content of the referenced nodes (#534) from the previous one.
+   * Writing `sessions.json` may fail; then the previous entry stays and the outcome of the run is unchanged. A run
+   * that stores no entry of its own only takes from the previous one what the session may no longer know as the latest
+   * state: the plan outline (#527) and the own result (#546) if they went with the message, and after a compaction both
+   * and the content of the referenced nodes (#534). Without such a change nothing is written.
    */
   private async saveSessionEntry(run: ChatRun, outcome: ChatRunOutcome, answerSaved: boolean, result: AgentRunResult): Promise<void> {
     const { areaStore } = this.deps;
@@ -550,10 +549,16 @@ export class ChatService {
       now: this.clock.now(),
     });
     if (run.chatId === null) return;
-    const previous = newEntry === null && run.compacted ? await areaStore.readSessionEntry(run.chatId) : null;
-    const knownReferences = previous?.knownReferences && withoutKnownContent(previous.knownReferences);
-    const entry = previous === null ? newEntry : { ...previous, outlineFingerprint: undefined, resultFingerprint: undefined, knownReferences };
-    if (entry === null) return;
+    let entry = newEntry;
+    if (entry === null) {
+      const previous = await areaStore.readSessionEntry(run.chatId);
+      if (previous === null) return;
+      entry = { ...previous };
+      if (run.compacted || run.outlineSent) delete entry.outlineFingerprint;
+      if (run.compacted || run.resultSent) delete entry.resultFingerprint;
+      if (run.compacted && entry.knownReferences) entry.knownReferences = withoutKnownContent(entry.knownReferences);
+      if (isDeepStrictEqual(entry, previous)) return;
+    }
     await areaStore.writeSessionEntry(run.chatId, entry).catch(() => undefined);
   }
 

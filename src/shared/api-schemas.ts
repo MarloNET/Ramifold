@@ -278,8 +278,8 @@ export type DiscardSuggestionsResponseDto = z.infer<typeof discardSuggestionsRes
 
 /**
  * GET /api/plans/:planId/nodes/:nodeId/context: the context file of the next chat message of the node (REQ-036), and the
- * outline of the whole plan with whether it goes with that message (#527). `references`: the referenced nodes that go with
- * it because of earlier messages, null if none do (#534).
+ * outline of the whole plan with whether it goes with that message (#527). `currentResult`: the same for the node's own
+ * result (#546). `references`: the referenced nodes that go with it because of earlier messages, null if none do (#534).
  */
 export const contextPreviewSchema = z.object({
   text: z.string(),
