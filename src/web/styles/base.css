@@ -406,7 +406,7 @@ h1.loading-text {
   margin-right: 32px;
 }
 
-/* UI-008 context: hint, then the read-only text areas (plan outline, context) that share the panel and scroll. */
+/* UI-008 context: hint, then the read-only text areas (plan outline, own result, context) that share the panel and scroll. */
 .context-panel__hint {
   color: var(--text-muted);
 }
@@ -418,6 +418,7 @@ h1.loading-text {
 
 /* On a low window (200 % zoom) the areas keep a readable height and the panel scrolls. */
 .context-panel__outline,
+.context-panel__result,
 .context-panel__text {
   flex: 1;
   min-height: 160px;
@@ -431,6 +432,13 @@ h1.loading-text {
   font-size: 0.85rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The own result is often one line: as high as its content, so the other areas keep the room (#546). */
+.context-panel__result {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 160px;
 }
 
 .context-panel__text[data-state="loading"] {

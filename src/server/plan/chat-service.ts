@@ -265,20 +265,20 @@ export class ChatService {
 
   /**
    * GET …/context (TechSpec 2.8, REQ-036): the context file the next chat message of the node would get, built anew from
-   * the saved plan with the same session planning as the run (`nextContext`), and the plan outline; no stamp check.
+   * the saved plan with the same session planning as the run (`nextContext`), and the plan outline and the node's own result;
+   * no stamp check.
    * `NodeNotFoundError` (404) for an unknown node. While a request of the node runs, its session does not know the chat
-   * yet; whether the outline and the referenced nodes go with the next message is then shown as after the complete end of
-   * the run (#527, #534).
+   * yet; whether the outline, the own result and the referenced nodes go with the next message is then shown as after the
+   * complete end of the run (#527, #534, #546).
    */
   async previewContext(planId: string, nodeId: string): Promise<ContextPreviewDto> {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
     const chat = plan.chats.get(nodeId) ?? null;
     const next = await this.nextContext(planId, nodeId, projectChat(chat).entries);
     const run = this.runningChat(planId, nodeId) === null ? null : this.current;
-    const sent =
-      run === null
-        ? next.outline.sent
-        : run.compacted || run.fingerprint !== next.fingerprint || run.outlineFingerprint !== next.outline.fingerprint;
+    // A part of the message goes again while a request runs only if that request will not have told the session its current state.
+    const sent = (part: { fingerprint: string; sent: boolean }, runFingerprint: string | undefined) =>
+      run === null ? part.sent : run.compacted || run.fingerprint !== next.fingerprint || runFingerprint !== part.fingerprint;
     let { references } = next;
     if (run !== null) {
       const resent = run.resentVersions === undefined ? undefined : { messageId: run.questionId, versions: run.resentVersions };
@@ -293,7 +293,8 @@ export class ChatService {
       text: next.context,
       sessionMode: next.session.mode === "resume" ? "resume" : "new",
       includesHistory: next.session.history.length > 0,
-      outline: { text: next.outline.text, sent },
+      outline: { text: next.outline.text, sent: sent(next.outline, run?.outlineFingerprint) },
+      currentResult: { text: next.result.text, sent: sent(next.result, run?.resultFingerprint) },
       references: references.text,
     };
   }

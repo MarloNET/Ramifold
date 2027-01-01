@@ -1167,6 +1167,53 @@ describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
     expect(await sent()).toBe(true);
   });
 
+  it("shows the own result and whether it goes with the next message; looking at it does not count as sending (#546)", async () => {
+    const t = setup();
+    const currentResult = async () => (await t.service.previewContext(PLAN_ID, NODE)).currentResult;
+    const empty = { text: '<current-result status="no result yet"></current-result>', sent: true };
+    expect(await currentResult()).toEqual(empty);
+    expect(await currentResult()).toEqual(empty);
+    await t.send("F1");
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A1" }, ["A1"], SESSION);
+    expect(await currentResult()).toEqual({ ...empty, sent: false });
+
+    t.plan.results.set(NODE, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VB", nodeId: NODE, status: "concept", content: "Konzept", createdAt: NOW.toISOString() }]);
+    expect(await currentResult()).toEqual({ text: '<current-result status="concept, not fixed yet">Konzept</current-result>', sent: true });
+  });
+
+  it("while a request of the node runs: the own result as after its complete end; a change meanwhile is sent (#546)", async () => {
+    const t = setup();
+    const save = (nodeId: string, content: string) =>
+      t.plan.results.set(nodeId, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VB", nodeId, status: "concept", content, createdAt: NOW.toISOString() }]);
+    const sent = async () => (await t.service.previewContext(PLAN_ID, NODE)).currentResult.sent;
+    const complete: AgentRunResult = { outcome: "complete", sessionId: SESSION, resultText: "" };
+    await t.send("F1");
+    expect(await sent()).toBe(false);
+    await t.finishRun(complete, ["A1"], SESSION);
+    expect(await sent()).toBe(false);
+
+    await t.send("F2");
+    expect(await sent()).toBe(false);
+    save(NODE, "A");
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A2"], SESSION);
+    expect(await sent()).toBe(true);
+
+    await t.send("F3");
+    expect(await sent()).toBe(false);
+    t.specs.at(-1)!.onCompacted?.();
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A3"], SESSION);
+    expect(await sent()).toBe(true);
+    await t.send("F4");
+    expect(await sent()).toBe(false);
+    // A changed context starts a new session.
+    save(ROOT, "Neues Konzept");
+    expect(await sent()).toBe(true);
+    await t.finishRun(complete, ["A4"], SESSION);
+    expect(await sent()).toBe(true);
+  });
+
   it("without messages: the context of a new session without history, byte-equal to the context of the next message", async () => {
     const t = setup();
     const preview = await t.service.previewContext(PLAN_ID, NODE);

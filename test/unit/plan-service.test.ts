@@ -616,6 +616,7 @@ describe("PlanService previewContext (TechSpec 2.8)", () => {
       sessionMode: "new" as const,
       includesHistory: false,
       outline: { text: "<plan-outline>\n…\n</plan-outline>", sent: true },
+      currentResult: { text: "<current-result status=\"no result yet\"></current-result>", sent: true },
       references: null,
     };
     const calls: string[][] = [];

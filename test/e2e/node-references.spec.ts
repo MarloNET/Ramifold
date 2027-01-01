@@ -383,12 +383,14 @@ test("Show context lists referenced nodes only when they go with the next reques
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.getByRole("button", { name: "Show context" }).click();
   await expect(area).toContainText("<result>V1-MARKER</result>");
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Plan outline", "Referenced nodes", "Context"]);
-  await expect(panel.getByText("Sent with the next AI request of this node.")).toHaveCount(2);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Plan outline", "Result of this node", "Referenced nodes", "Context"]);
+  await expect(panel.getByText("Sent with the next AI request of this node.")).toHaveCount(3);
   await expectNoAxeViolations(page);
 
   // On a low window every area stays readable and is reached by keyboard.
   await panel.getByRole("region", { name: "Plan outline" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("region", { name: "Result of this node" })).toBeFocused();
   for (const region of [area, panel.getByRole("region", { name: "Context for 2.1 Chunking" })]) {
     await page.keyboard.press("Tab");
     await expect(region).toBeFocused();

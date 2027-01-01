@@ -286,6 +286,7 @@ export const contextPreviewSchema = z.object({
   sessionMode: z.enum(["resume", "new"]),
   includesHistory: z.boolean(),
   outline: z.object({ text: z.string(), sent: z.boolean() }),
+  currentResult: z.object({ text: z.string(), sent: z.boolean() }),
   references: z.string().nullable(),
 });
 export type ContextPreviewDto = z.infer<typeof contextPreviewSchema>;
