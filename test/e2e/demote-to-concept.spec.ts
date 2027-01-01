@@ -140,7 +140,7 @@ test.describe("node 2.2 with a fixed plan", () => {
 
     // The word is in the tooltip of the row (only for seeing, `aria-hidden`: the name of the row has it already).
     await treeRow(page, "2.2 Embedding-Modell, Concept").locator(".tree-row__title").hover();
-    await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Concept");
+    await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("2.2 Embedding-Modell · Concept");
 
     // After: 2.2 is only in the outline, with title, status and description; its content is in neither text.
     const { context, outline } = await contextOfNode2(project.dir);

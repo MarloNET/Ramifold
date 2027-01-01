@@ -1748,15 +1748,17 @@ code {
 }
 
 /* Tree (PlanTree, TechSpec 2.16 "Baumzeile"): a long title breaks onto a second line and is shortened there with "…"
-   (mockup UI-003-default.png, UIP-4-01); number and symbols stay at the first line. */
+   (mockup UI-003-default.png, UIP-4-01); number and symbols stay at the first line. Marks move to a new line where
+   the longest word of the title does not fit beside them, and so does the title beside the number (#544). Arrow and
+   status symbol are out of the flow, so that they stay at the first line. */
 .tree-row {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 6px;
   min-height: var(--row-h);
   padding-block: 5px;
-  padding-inline-end: 8px;
+  padding-inline-end: 46px;
   border-radius: var(--r-s);
   font-size: var(--fs-tree);
   line-height: 1.35;
@@ -1766,6 +1768,12 @@ code {
 
 .tree-row > :is(.tree-row__chevron, .tree-row__number, .tree-row__hidden, .tree-row__ai-running, .tree-row__status, .tree-row__draft) {
   margin-top: 1px;
+}
+
+/* Every part starts 24 px in, beside the arrow, also on a new line; the negative end leaves 6 px between two parts on
+   the same line (and is part of the end padding of the row: 18 + 6 + 14 for the status symbol + 8). */
+.tree-row :is(.tree-row__number, .tree-row__title, .tree-row__hidden, .tree-row__ai-running, .tree-row__draft) {
+  margin-inline: 24px -18px;
 }
 
 .tree-row[data-hovered] {
@@ -1808,13 +1816,17 @@ code {
   padding-inline: 0;
 }
 
+.plan-tree[data-compact] .tree-row__status {
+  position: static;
+}
+
 .plan-tree[data-compact] :is(.tree-row__chevron, .tree-row__number, .tree-row__title, .tree-row__hidden, .tree-row__ai-running, .tree-row__draft) {
   display: none;
 }
 
 .tree-row__chevron {
+  position: absolute;
   display: inline-flex;
-  flex: none;
   justify-content: center;
   width: 18px;
   padding: 0;
@@ -1831,13 +1843,14 @@ code {
 
 .tree-row__title {
   display: -webkit-box;
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 min-content;
+  min-width: 4rem;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
-  overflow-wrap: anywhere;
+  /* Not `anywhere`: that would take single letters as the narrowest width of the title. */
+  overflow-wrap: break-word;
   text-overflow: ellipsis;
 }
 
@@ -1860,6 +1873,12 @@ code {
 
 .tree-row__status {
   display: inline-flex;
+}
+
+/* Only in the tree: lists of nodes use the symbol as well. */
+.tree-row .tree-row__status {
+  position: absolute;
+  inset-inline-end: 8px;
 }
 
 .tree-row__draft {
@@ -1894,6 +1913,8 @@ code {
   color: var(--bg);
   font-size: 0.8rem;
   white-space: normal;
+  /* The number of a deep node has no place to break. */
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1023.98px) {
