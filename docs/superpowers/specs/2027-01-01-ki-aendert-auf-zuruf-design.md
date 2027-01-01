@@ -3,9 +3,9 @@
 - Epic: [#526](https://github.com/MarloNET/Ramifold/issues/526) (Slice 0.2), Feature: [#545](https://github.com/MarloNET/Ramifold/issues/545)
 - Enthält den Teil „eigenes Ergebnis“ aus [#530](https://github.com/MarloNET/Ramifold/issues/530). Der Rest von #530 bleibt zurückgestellt.
 - Baut auf: [Gliederung im Knoten (#527)](2026-12-30-gliederung-im-knoten-design.md), [Verweis auf Knoten (#534)](2026-12-31-verweis-auf-knoten-design.md)
-- Stand: **Entwurf vom 01.01.2027, noch nicht freigegeben**
+- Stand: **freigegeben am 01.01.2027**
 
-**[Owner]** = vom Owner entschieden. **[Annahme]** = Festlegung dieser Spec, wird mit ihr freigegeben.
+**[Owner]** = vom Owner entschieden. **[Annahme]** = Festlegung dieser Spec, mit ihr freigegeben.
 
 ## 1. Ziel und Warum
 
