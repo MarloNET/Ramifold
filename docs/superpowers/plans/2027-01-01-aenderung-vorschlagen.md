@@ -247,7 +247,7 @@ export function lineDiff(before: string, after: string): { added: number; remove
 
 ## Nach der Umsetzung
 
-Unabhängiges Code-Review, höchstens drei Runden, solange es Findings ab „Medium“ gibt. Dann PR und Abnahme.
+Ein unabhängiges Code-Review über den ganzen Branch, keines nach jeder einzelnen Aufgabe (Owner, 01.01.2027). Höchstens drei Runden, solange es Findings ab „Medium“ gibt. Dann PR und Abnahme.
 
 **Im PR nennen:** Jeder bestehende Chat startet nach dem Update einmal eine neue Sitzung, weil sich die Regeln ändern.
 
