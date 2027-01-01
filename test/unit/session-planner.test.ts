@@ -4,6 +4,7 @@ import type { ChatEntry } from "../../src/server/context/history-messages";
 import {
   outlineNeeded,
   planSession,
+  resultNeeded,
   sessionEntryAfterChatRun,
   type ChatRunOutcome,
   type SessionPlanInput,
@@ -16,6 +17,7 @@ import { answer, derivedAnswer, question } from "../helpers/chat-entries";
 const FP = "a".repeat(64);
 const OTHER_FP = "b".repeat(64);
 const OUT = "c".repeat(64);
+const RES = "e".repeat(64);
 const CLAUDE = { kind: "claude-code", capabilities: { canForkSession: true } };
 
 function entry(fields: Partial<SessionEntry> = {}): SessionEntry {
@@ -215,6 +217,31 @@ describe("outlineNeeded (#527)", () => {
   });
 });
 
+describe("resultNeeded (#546)", () => {
+  const known = entry({ resultFingerprint: RES });
+  const resume = plan({ entries: CHAT_1(), sessionEntry: known });
+  const fork = plan({ kind: "suggest", entries: CHAT_1(), sessionEntry: known });
+  const fresh = plan({ entries: [], sessionEntry: known });
+
+  it("resume or fork with the same result: not needed", () => {
+    expect([resume.mode, fork.mode]).toEqual(["resume", "fork"]);
+    for (const session of [resume, fork]) expect(resultNeeded(session, known, RES)).toBe(false);
+  });
+
+  it("resume or fork with another result or an entry without the field: needed", () => {
+    for (const session of [resume, fork]) {
+      expect(resultNeeded(session, known, "d".repeat(64))).toBe(true);
+      expect(resultNeeded(session, entry(), RES)).toBe(true);
+    }
+  });
+
+  it("a new session: always, also with an equal entry", () => {
+    expect(fresh.mode).toBe("new");
+    expect(resultNeeded(fresh, known, RES)).toBe(true);
+    expect(resultNeeded(fresh, null, RES)).toBe(true);
+  });
+});
+
 describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
   const NOW = new Date("2026-11-25T08:00:00.000Z");
   const KNOWN = { "01JDQ7Z8M3A6Y2W4X5V7T9R1PS": { number: "1" } };
@@ -222,7 +249,7 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
     outcome: ChatRunOutcome,
     sessionId: string | null,
     answerSaved = true,
-    outline: { outlineSent: boolean; compacted: boolean } = { outlineSent: false, compacted: false },
+    sent: { outlineSent?: boolean; resultSent?: boolean; compacted?: boolean } = {},
   ) =>
     sessionEntryAfterChatRun({
       outcome,
@@ -232,7 +259,11 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
       agentKind: "claude-code",
       contextFingerprint: FP,
       outlineFingerprint: OUT,
-      ...outline,
+      resultFingerprint: RES,
+      outlineSent: false,
+      resultSent: false,
+      compacted: false,
+      ...sent,
       knownReferences: KNOWN,
       historyThroughMessageId: "A1",
       now: NOW,
@@ -242,6 +273,7 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
     sessionId,
     contextFingerprint: FP,
     outlineFingerprint: OUT,
+    resultFingerprint: RES,
     knownReferences: KNOWN,
     historyThroughMessageId: "A1",
     knownThroughMessageId: "A9",
@@ -283,5 +315,23 @@ describe("sessionEntryAfterChatRun (TechSpec 2.7, FIND-039)", () => {
     { outcome: "complete", outlineSent: false, compacted: true, known: undefined },
   ] as const)("known outline: $outcome, sent $outlineSent, compacted $compacted → $known", ({ outcome, outlineSent, compacted, known }) => {
     expect(run(outcome, "S2", true, { outlineSent, compacted })!.outlineFingerprint).toBe(known);
+  });
+
+  it.each([
+    { outcome: "complete", resultSent: true, compacted: false, known: RES },
+    { outcome: "complete", resultSent: false, compacted: false, known: RES },
+    { outcome: "aborted", resultSent: true, compacted: false, known: undefined },
+    { outcome: "incomplete", resultSent: true, compacted: false, known: undefined },
+    { outcome: "aborted", resultSent: false, compacted: false, known: RES },
+    { outcome: "incomplete", resultSent: false, compacted: false, known: RES },
+    { outcome: "complete", resultSent: true, compacted: true, known: undefined },
+    { outcome: "complete", resultSent: false, compacted: true, known: undefined },
+  ] as const)("known result: $outcome, sent $resultSent, compacted $compacted → $known", ({ outcome, resultSent, compacted, known }) => {
+    expect(run(outcome, "S2", true, { resultSent, compacted })!.resultFingerprint).toBe(known);
+  });
+
+  it("outline and result are known independently of each other", () => {
+    const stored = run("aborted", "S2", true, { outlineSent: false, resultSent: true })!;
+    expect([stored.outlineFingerprint, stored.resultFingerprint]).toEqual([OUT, undefined]);
   });
 });

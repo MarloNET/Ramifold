@@ -44,6 +44,20 @@ describe("fileSchemas", () => {
     expect(known({ number: "1", fingerprint: "b" })).toBe(false);
   });
 
+  it("a session entry without resultFingerprint is valid; one with a wrong result fingerprint is not (#546)", () => {
+    const entry = {
+      agent: "claude-code",
+      sessionId: "S1",
+      contextFingerprint: "a".repeat(64),
+      historyThroughMessageId: null,
+      updatedAt: "2026-11-03T10:00:00.000Z",
+    };
+    const valid = (more: object) => sessionEntrySchema.safeParse({ ...entry, ...more }).success;
+    expect(valid({})).toBe(true);
+    expect(valid({ resultFingerprint: "x" })).toBe(false);
+    expect(valid({ resultFingerprint: "e".repeat(64) })).toBe(true);
+  });
+
   it("the title of a reference is optional text (#537)", () => {
     const nodeId = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
     const valid = (more: object) =>

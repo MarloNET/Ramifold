@@ -66,7 +66,16 @@ function plan(mode: SessionPlan["mode"], sessionId: string | null, history: Hist
  * a resumed or forked one unless its entry says that it knows exactly this outline.
  */
 export function outlineNeeded(session: SessionPlan, entry: SessionEntry | null, outlineFingerprint: string): boolean {
-  return session.mode === "new" || entry?.outlineFingerprint !== outlineFingerprint;
+  return needed(session, entry?.outlineFingerprint, outlineFingerprint);
+}
+
+/** The same rule for the node's own result (`<current-result>`, #546). */
+export function resultNeeded(session: SessionPlan, entry: SessionEntry | null, resultFingerprint: string): boolean {
+  return needed(session, entry?.resultFingerprint, resultFingerprint);
+}
+
+function needed(session: SessionPlan, known: string | undefined, current: string): boolean {
+  return session.mode === "new" || known !== current;
 }
 
 /** Entries of another agent kind or with an invalid session id count as missing (TechSpec 2.8, 3.2). */
@@ -103,7 +112,10 @@ export type ChatRunResult = {
   /** Fingerprint of the plan outline of this request, and whether the outline went with the message. */
   outlineFingerprint: string;
   outlineSent: boolean;
-  /** The agent has compacted the chat during the run, so the outline may be lost. */
+  /** The same for the node's own result (#546); optional until the services send it. */
+  resultFingerprint?: string;
+  resultSent?: boolean;
+  /** The agent has compacted the chat during the run, so the outline and the result may be lost. */
   compacted: boolean;
   /** What the session knows about the referenced nodes after this run (`knownReferencesAfterRun`). */
   knownReferences: KnownReferences;
@@ -114,19 +126,20 @@ export type ChatRunResult = {
 /**
  * Rule for the session entry after a chat run (TechSpec 2.7, FIND-039): an entry is stored exactly for the outcomes
  * `complete`, `incomplete` (every cause) and `aborted`, if the session id is known and the answer's `ai_end` was
- * saved. Otherwise null: the previous entry stays unchanged. The plan outline counts as known only if that is certain
- * (#527): not after an answer that broke off with the outline in its message, and not after a compaction.
+ * saved. Otherwise null: the previous entry stays unchanged. The plan outline and the own result count as known only
+ * if that is certain (#527, #546): not after an answer that broke off with it in its message, and not after a compaction.
  */
 export function sessionEntryAfterChatRun(run: ChatRunResult): SessionEntry | null {
   const stores = run.outcome === "complete" || run.outcome === "incomplete" || run.outcome === "aborted";
   if (!stores || run.sessionId === null || run.answerId === null || !run.answerSaved) return null;
-  // Not sent means that the session knew this outline already.
-  const outlineKnown = !run.compacted && (!run.outlineSent || run.outcome === "complete");
+  // Not sent means that the session knew this state already.
+  const known = (sent: boolean | undefined) => !run.compacted && (!sent || run.outcome === "complete");
   return {
     agent: run.agentKind,
     sessionId: run.sessionId,
     contextFingerprint: run.contextFingerprint,
-    outlineFingerprint: outlineKnown ? run.outlineFingerprint : undefined,
+    outlineFingerprint: known(run.outlineSent) ? run.outlineFingerprint : undefined,
+    resultFingerprint: known(run.resultSent) ? run.resultFingerprint : undefined,
     knownReferences: run.knownReferences,
     historyThroughMessageId: run.historyThroughMessageId,
     knownThroughMessageId: run.answerId,

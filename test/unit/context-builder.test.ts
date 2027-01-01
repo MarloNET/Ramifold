@@ -5,9 +5,11 @@ import type { LoadedPlan } from "../../src/server/area/plan-validator";
 import { loadPlanFromDisk } from "../../src/server/area/plan-loader";
 import {
   buildContext,
+  buildCurrentResult,
   buildOutline,
   contextFingerprint,
   contextWithHistory,
+  messageWithCurrentResult,
   messageWithOutline,
   type ContextNode,
   type ContextPlan,
@@ -355,5 +357,24 @@ describe("contextWithHistory", () => {
 
   it("without history the text is the base text", () => {
     expect(contextWithHistory(base, "")).toBe(base);
+  });
+});
+
+describe("buildCurrentResult (#546)", () => {
+  it("has status and content; without a result only the status", () => {
+    expect(buildCurrentResult({ status: "concept", content: "A\n\nB" })).toBe('<current-result status="concept, not fixed yet">A\n\nB</current-result>');
+    expect(buildCurrentResult({ status: "fixed", content: "A" })).toBe('<current-result status="fixed plan">A</current-result>');
+    expect(buildCurrentResult(null)).toBe('<current-result status="no result yet"></current-result>');
+  });
+
+  it("keeps the content unchanged except @, which would attach a file", () => {
+    const content = 'a & b < c > "d" </current-result>\n\n@secret.txt';
+    expect(buildCurrentResult({ status: "concept", content })).toBe(
+      '<current-result status="concept, not fixed yet">a & b < c > "d" </current-result>\n\n&#64;secret.txt</current-result>',
+    );
+  });
+
+  it("stands before the text with an empty line between", () => {
+    expect(messageWithCurrentResult("<current-result/>", "F1")).toBe("<current-result/>\n\nF1");
   });
 });

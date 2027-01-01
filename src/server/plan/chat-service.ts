@@ -77,6 +77,9 @@ type ChatRun = {
   /** Fingerprint of the plan outline, whether it went with the message, and whether the chat was compacted (#527). */
   outlineFingerprint: string;
   outlineSent: boolean;
+  /** The same for the node's own result (#546). */
+  resultFingerprint: string;
+  resultSent: boolean;
   compacted: boolean;
   historyThroughMessageId: string | null;
   sessionRebuilt: boolean;
@@ -595,6 +598,8 @@ function newChatRun(start: Pick<ChatRun, "planId" | "nodeId" | "windowId" | "que
     fingerprint: "",
     outlineFingerprint: "",
     outlineSent: false,
+    resultFingerprint: "",
+    resultSent: false,
     compacted: false,
     historyThroughMessageId: null,
     sessionRebuilt: false,

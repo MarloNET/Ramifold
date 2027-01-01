@@ -93,6 +93,20 @@ export function messageWithOutline(outline: string, text: string): string {
   return `${outline}\n\n${text}`;
 }
 
+/**
+ * The node's own result as a part of the message (#546). The content stays unchanged except `@` (see `escapeOutline`),
+ * so that the AI reads the Markdown as written. Its fingerprint is `contextFingerprint`, so status and content count.
+ */
+export function buildCurrentResult(result: ContextNode["result"]): string {
+  const content = (result?.content ?? "").replace(/@/g, "&#64;");
+  return `<current-result status="${statusOf(result)}">${content}</current-result>`;
+}
+
+/** The message for stdin with the node's own result before the text (#546). */
+export function messageWithCurrentResult(currentResult: string, text: string): string {
+  return `${currentResult}\n\n${text}`;
+}
+
 /** The first 500 characters as the planner sees them: an emoji of several code points counts as one and stays whole. */
 export function shortened(description: string): string {
   let characters = 0;
