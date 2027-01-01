@@ -42,6 +42,7 @@ test.beforeEach(async ({ project }) => {
 const showContext = (page: Page) => page.getByRole("button", { name: "Show context" });
 const panel = (page: Page) => page.getByRole("dialog", { name: "Context for 2.2 Embedding-Modell" });
 const textArea = (page: Page) => panel(page).getByRole("region", { name: "Context for 2.2 Embedding-Modell" });
+const resultArea = (page: Page) => panel(page).getByRole("region", { name: "Result of this node" });
 
 async function openPanel(page: Page) {
   await page.goto(`/plans/${PLAN.planId}`);
@@ -52,6 +53,11 @@ async function openPanel(page: Page) {
   await showContext(page).click();
   await expect(panel(page)).toBeVisible();
 }
+
+/** The sentence below a heading: whether the part goes with the next request. */
+const sentence = (page: Page, heading: string) => panel(page).locator(`h3:text-is("${heading}") + p`);
+const SENT = "Sent with the next AI request of this node.";
+const KNOWN = "Already known to the AI. Not sent again with the next request.";
 
 async function expectNoAxeViolations(page: Page) {
   const axe = await new AxeBuilder({ page }).analyze();
@@ -158,8 +164,8 @@ test("#527: Show context shows the outline of the whole plan and whether it goes
   await fsp.writeFile(areaPaths(project.dir).consentJson, JSON.stringify({ confirmedAt: "2026-11-24T09:00:00.000Z", noticeVersion: 1 }));
   const outline = panel(page).getByRole("region", { name: "Plan outline" });
   await openPanel(page);
-  await expect(panel(page).getByRole("heading", { level: 3 })).toHaveText(["Plan outline", "Context"]);
-  await expect(panel(page).getByText("Sent with the next AI request of this node.", { exact: true })).toBeVisible();
+  await expect(panel(page).getByRole("heading", { level: 3 })).toHaveText(["Plan outline", "Result of this node", "Context"]);
+  await expect(sentence(page, "Plan outline")).toHaveText(SENT);
   const text = (await outline.textContent())!;
   expect([...text.matchAll(/<node number="([^"]*)" title="([^"]*)"/g)].map(([, number, title]) => [number, title])).toEqual([
     ["", PLAN.title],
@@ -171,10 +177,13 @@ test("#527: Show context shows the outline of the whole plan and whether it goes
   ]);
   expect(text.match(/current="true"/g)).toHaveLength(1);
   expect(text).toContain('<node number="2.2" title="Embedding-Modell" status="no result yet" current="true">');
-  // Both areas are reached with the keyboard.
+  // All areas are reached with the keyboard.
   await outline.focus();
   await page.keyboard.press("Tab");
+  await expect(resultArea(page)).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(textArea(page)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(outline).toBeFocused();
   await expectNoAxeViolations(page);
@@ -186,8 +195,38 @@ test("#527: Show context shows the outline of the whole plan and whether it goes
   await expect(page.getByRole("log").locator(".chat-message").nth(1)).toContainText("More in the");
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await showContext(page).click();
-  await expect(panel(page).getByText("Already known to the AI. Not sent again with the next request.", { exact: true })).toBeVisible();
+  await expect(sentence(page, "Plan outline")).toHaveText(KNOWN);
   await expect(outline).toHaveText(text);
+  await expectNoAxeViolations(page);
+});
+
+test("#546: Show context shows the own result of the node and whether it goes with the next request", async ({ page, project }) => {
+  await fsp.writeFile(areaPaths(project.dir).consentJson, JSON.stringify({ confirmedAt: "2026-11-24T09:00:00.000Z", noticeVersion: 1 }));
+  await openPanel(page);
+  await expect(resultArea(page)).toHaveText('<current-result status="no result yet"></current-result>');
+  await expect(sentence(page, "Result of this node")).toHaveText(SENT);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("textbox", { name: "Message" }).fill("Welche Modelle kommen in Frage?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("log").locator(".chat-message").nth(1)).toContainText("More in the");
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  await showContext(page).click();
+  await expect(sentence(page, "Result of this node")).toHaveText(KNOWN);
+  await page.keyboard.press("Escape");
+
+  // A long concept: the area grows with its content only up to 120 px and scrolls; the panel still does not.
+  const concept = Array.from({ length: 30 }, (_, i) => `Zeile ${i + 1}`).join("\n");
+  await page.getByRole("button", { name: "Edit result" }).click();
+  await page.getByRole("textbox", { name: "Result (Markdown)" }).fill(concept);
+  await page.getByRole("button", { name: "Save as concept" }).click();
+  await expect(page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name: "2.2 Embedding-Modell, Concept", exact: true })).toBeVisible();
+  await showContext(page).click();
+  await expect(resultArea(page)).toHaveText(`<current-result status="concept, not fixed yet">${concept}</current-result>`, { useInnerText: true });
+  await expect(sentence(page, "Result of this node")).toHaveText(SENT);
+  expect(await panel(page).evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+  expect(await resultArea(page).evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  expect(Math.round((await resultArea(page).boundingBox())!.height)).toBe(120);
   await expectNoAxeViolations(page);
 });
 
@@ -202,6 +241,9 @@ for (const height of [400, 360]) {
     for (const areaHeight of heights) expect(areaHeight).toBeGreaterThanOrEqual(150);
     // With the keyboard: the whole context area, then the button at the end.
     await outline.focus();
+    await page.keyboard.press("Tab");
+    await expect(resultArea(page)).toBeFocused();
+    await expect(resultArea(page)).toBeInViewport({ ratio: 0.95 });
     await page.keyboard.press("Tab");
     await expect(textArea(page)).toBeFocused();
     // Focusing may leave a pixel of the border outside.

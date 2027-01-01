@@ -12,11 +12,18 @@ import type { AreaStore } from "../area/area-store";
 import type { KnownReferences } from "../area/file-schemas";
 import type { LoadedPlan } from "../area/plan-validator";
 import { WriteQueue } from "../area/write-queue";
-import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline } from "../context/context-builder";
+import {
+  buildContext,
+  buildCurrentResult,
+  buildMessage,
+  buildOutline,
+  contextFingerprint,
+  contextWithHistory,
+} from "../context/context-builder";
 import { suggestSubItemsTask } from "../context/context-rules";
 import { renderHistory } from "../context/history-renderer";
-import { buildReferences, messageWithReferences } from "../context/node-references";
-import { outlineNeeded, planSession, type SessionPlanInput } from "../context/session-planner";
+import { buildReferences } from "../context/node-references";
+import { outlineNeeded, planSession, resultNeeded, type SessionPlanInput } from "../context/session-planner";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat } from "./chat-projection";
 import { chatReferences } from "./chat-references";
@@ -154,7 +161,7 @@ export class SuggestionService {
    * Step 7 (TechSpec 2.8): base text and fingerprint from the saved plan, the whole chat and its session entry. A fork
    * gets the context file of the next chat message; the one new run after `session_unknown` and a one-off session get
    * all messages of the chat. The plan outline goes before the task like for a chat message (#527), and between them
-   * the nodes the chat refers to (#534).
+   * the node's own result (#546) and the nodes the chat refers to (#534).
    */
   private async prepare(run: SuggestRun): Promise<AiRequestRun> {
     const { plan } = await this.deps.planRegistry.getLoaded(run.planId);
@@ -163,6 +170,7 @@ export class SuggestionService {
     const baseText = buildContext({ title: plan.title, nodes }, run.nodeId);
     if (node === undefined || baseText === null) throw new NodeNotFoundError(run.planId, run.nodeId);
     const outline = buildOutline(nodes, run.nodeId);
+    const ownResult = buildCurrentResult(nodes, run.nodeId);
     run.nodeIds = new Map(nodes.flatMap(({ number, id }) => (number === null ? [] : [[number, id] as const])));
     const chat = plan.chats.get(run.nodeId) ?? null;
     const input: SessionPlanInput = {
@@ -176,13 +184,19 @@ export class SuggestionService {
     const context = contextWithHistory(baseText, renderHistory(session.history, nodes));
     const task = suggestSubItemsTask(node.number === null ? node.title : `${node.number} ${node.title}`);
     const references = chatReferences(plan, run.nodeId);
-    const withReferences = (known: KnownReferences | null) =>
-      messageWithReferences(buildReferences({ references, nodes, nodeId: run.nodeId, known }).text, task);
-    const ofSession = withReferences(session.mode === "fork" ? (input.sessionEntry?.knownReferences ?? {}) : null);
-    const message = outlineNeeded(session, input.sessionEntry, contextFingerprint(outline)) ? messageWithOutline(outline, ofSession) : ofSession;
+    const referencesFor = (known: KnownReferences | null) => buildReferences({ references, nodes, nodeId: run.nodeId, known }).text;
+    const parts = {
+      outline: outlineNeeded(session, input.sessionEntry, contextFingerprint(outline)) ? outline : null,
+      result: resultNeeded(session, input.sessionEntry, contextFingerprint(ownResult)) ? ownResult : null,
+      references: referencesFor(session.mode === "fork" ? (input.sessionEntry?.knownReferences ?? {}) : null),
+    };
+    const message = buildMessage(parts, task);
     if (session.mode !== "fork" || session.sessionId === null) return { context, message, session: { mode: "new" } };
     const wholeChat = planSession({ ...input, sessionUnknown: true });
-    const fallback = { context: contextWithHistory(baseText, renderHistory(wholeChat.history, nodes)), message: messageWithOutline(outline, withReferences(null)) };
+    const fallback = {
+      context: contextWithHistory(baseText, renderHistory(wholeChat.history, nodes)),
+      message: buildMessage({ outline, result: ownResult, references: referencesFor(null) }, task),
+    };
     const agentSession: AgentSession = { mode: "fork", sessionId: session.sessionId };
     return { context, message, session: agentSession, fallback };
   }

@@ -129,8 +129,8 @@ const historyOf = (run: Run) => /<previous-conversation>[\s\S]*<\/previous-conve
 
 const saveResult = (nodeId: string, content: string, status: "concept" | "fixed" = "concept") =>
   call("POST", `${nodeUrl(nodeId)}/results`, { status, content, basis: "empty", aiDraftId: null });
-/** A concept of the node itself is in its context, so the next message starts a new session. */
-const startNewSession = () => saveResult(ID.n21, `Eigenes Konzept ${crypto.randomUUID()}`);
+/** The ancestor 2 is in the context of 2.1, so its change starts a new session with the next message. */
+const startNewSession = () => call("PATCH", nodeUrl(ID.n2), { objective: `Neu ${crypto.randomUUID()}` });
 const move = (nodeId: string, direction: "up" | "down") => call("POST", `${nodeUrl(nodeId)}/move`, { direction });
 const chatFile = async () => {
   const dir = path.join(paths.planDir(PLAN_ID), "chats");

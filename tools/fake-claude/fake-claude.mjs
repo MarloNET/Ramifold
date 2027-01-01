@@ -69,15 +69,18 @@ function loadScenario(env) {
 /** The outline of the plan that a message may start with (#527). */
 const OUTLINE = /^<plan-outline>\n[\s\S]*?\n<\/plan-outline>\n\n/;
 
+/** The node's own result, after the outline (#546). */
+const CURRENT_RESULT = /^<current-result [^>]*>[\s\S]*?<\/current-result>\n\n/;
+
 /** The nodes the planner refers to, before the text or the task (#534). */
 const REFERENCES = /^<referenced-nodes>\n[\s\S]*?\n<\/referenced-nodes>\n\n/;
 
 /**
- * Task of the request, recognized by the start of the message on stdin after the plan outline and the referenced nodes
- * (TechSpec 2.9, 2.10).
+ * Task of the request, recognized by the start of the message on stdin after the plan outline, the own result and the
+ * referenced nodes (TechSpec 2.9, 2.10).
  */
 function taskOf(stdin) {
-  const message = stdin.replace(OUTLINE, "").replace(REFERENCES, "");
+  const message = stdin.replace(OUTLINE, "").replace(CURRENT_RESULT, "").replace(REFERENCES, "");
   if (message.startsWith("Suggest sub-items")) return "suggest";
   if (message.startsWith("Write the result of")) return "summarize";
   return "chat";

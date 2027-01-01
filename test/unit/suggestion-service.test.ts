@@ -172,6 +172,17 @@ describe("SuggestionService.requestSuggestions", () => {
     expect(t.reports).toEqual([]);
   });
 
+  it("the own result stands between outline and task; a fork that knows it gets it only in the fallback run (#546)", async () => {
+    const block = '<current-result status="no result yet"></current-result>';
+    const sessionEntry = { ...(await matchingEntry()), resultFingerprint: contextFingerprint(block) };
+    const t = setup({ withChat: true, sessionEntry });
+    await t.request();
+    expect(t.specs[0]!.session).toEqual({ mode: "fork", sessionId: SESSION });
+    expect(t.specs[0]!.message).not.toContain("<current-result");
+    await t.endRun({ outcome: "failed", cause: "session_unknown", sessionId: null, exitCode: 1, signal: null });
+    expect(t.specs[1]!.message).toContain(`</plan-outline>\n\n${block}\n\nSuggest sub-items`);
+  });
+
   it("AC-REQ-037-02: no usable list ends as failed unusable_result; nothing is kept and a new request is possible", async () => {
     const t = setup();
     await t.request();

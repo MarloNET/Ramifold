@@ -25,8 +25,9 @@ export type ContextPlan = {
 
 /**
  * The base text of the context for a message in node `nodeId` (without `<previous-conversation>`): ancestors from the
- * root down and the node itself with title, objective and current result; its direct children with a fixed plan with
- * title and plan. Siblings and all other children are only in the outline (#527). null if the node is not in the plan.
+ * root down with title, objective and current result; the node itself with title and objective, since its result goes
+ * with the message (`buildCurrentResult`, #546); its direct children with a fixed plan with title and plan. Siblings and
+ * all other children are only in the outline (#527). null if the node is not in the plan.
  */
 export function buildContext(plan: ContextPlan, nodeId: string): string | null {
   const byId = new Map(plan.nodes.map((node) => [node.id, node]));
@@ -45,9 +46,9 @@ export function buildContext(plan: ContextPlan, nodeId: string): string | null {
     CONTEXT_RULES,
     "</rules>",
     `<plan title="${escapeAttribute(plan.title)}">`,
-    ...ancestors.map((ancestor) => element("ancestor", ancestor, true)),
-    element("current-node", node, true),
-    ...fixedChildren.map((child) => element("child", child, false)),
+    ...ancestors.map((ancestor) => element("ancestor", ancestor)),
+    element("current-node", node),
+    ...fixedChildren.map((child) => element("child", child)),
     "</plan>",
     "</ramifold-context>",
   ].join("\n");
@@ -88,9 +89,23 @@ export function buildOutline(nodes: readonly ContextNode[], nodeId: string): str
   ].join("\n");
 }
 
-/** The message for stdin with the outline before the planner's text or the task. */
-export function messageWithOutline(outline: string, text: string): string {
-  return `${outline}\n\n${text}`;
+/**
+ * The message for stdin: the parts that go with the request in this fixed order, each null if it does not, then the
+ * planner's text or the task. `references`: the text of `buildReferences` (#534).
+ */
+export function buildMessage(parts: { outline: string | null; result: string | null; references: string | null }, text: string): string {
+  return [parts.outline, parts.result, parts.references, text].filter((part) => part !== null).join("\n\n");
+}
+
+/**
+ * The own result of node `nodeId` as a part of the message (#546). The content stays unchanged except `@` (see
+ * `escapeOutline`), so that the AI reads the Markdown as written. It never goes into the context text, so a saved
+ * result keeps the session. Its fingerprint is `contextFingerprint`, so status and content count.
+ */
+export function buildCurrentResult(nodes: readonly ContextNode[], nodeId: string): string {
+  const result = nodes.find((node) => node.id === nodeId)?.result ?? null;
+  const content = (result?.content ?? "").replace(/@/g, "&#64;");
+  return `<current-result status="${statusOf(result)}">${content}</current-result>`;
 }
 
 /** The first 500 characters as the planner sees them: an emoji of several code points counts as one and stays whole. */
@@ -108,11 +123,11 @@ export function escapeOutline(value: string): string {
   return escapeAttribute(value).replace(/@/g, "&#64;");
 }
 
-function element(name: string, node: ContextNode, withObjective: boolean): string {
+function element(name: "ancestor" | "current-node" | "child", node: ContextNode): string {
   return [
     `<${name} number="${escapeAttribute(node.number ?? "")}" title="${escapeAttribute(node.title)}">`,
-    ...(withObjective ? [`<objective>${node.objective}</objective>`] : []),
-    `<result status="${statusOf(node.result)}">${node.result?.content ?? ""}</result>`,
+    ...(name === "child" ? [] : [`<objective>${node.objective}</objective>`]),
+    ...(name === "current-node" ? [] : [`<result status="${statusOf(node.result)}">${node.result?.content ?? ""}</result>`]),
     `</${name}>`,
   ].join("\n");
 }

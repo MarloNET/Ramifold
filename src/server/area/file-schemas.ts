@@ -139,7 +139,8 @@ export type KnownReferences = z.infer<typeof knownReferencesSchema>;
 
 /**
  * One entry of `sessions.json`. `knownThroughMessageId` may be missing (entry from a state before v0.10: the session
- * does not know the chat), `outlineFingerprint` too (it is not certain which plan outline the session knows, #527);
+ * does not know the chat), `outlineFingerprint` and `resultFingerprint` too (it is not certain which plan outline,
+ * #527, or which own result, #546, the session knows);
  * without `knownReferences` it knows no referenced node (#534);
  * unknown fields are allowed (TechSpec 2.8).
  */
@@ -148,6 +149,7 @@ export const sessionEntrySchema = z.looseObject({
   sessionId: z.string().regex(SESSION_ID_PATTERN),
   contextFingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   outlineFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  resultFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   knownReferences: knownReferencesSchema.optional(),
   historyThroughMessageId: ulidSchema.nullable(),
   knownThroughMessageId: ulidSchema.optional(),

@@ -219,7 +219,7 @@ describe("plan outline with the next message (#527)", () => {
   it("a node with a fixed plan is used again after a change: the outline goes once, in the same session", async () => {
     await send("F1");
     await saveResult(ID.n21, "fixed");
-    expect((await send("F2")).resumeId).toBeNull();
+    expect((await send("F2")).resumeId).not.toBeNull();
     await rename(ID.n11, "Confluence");
     const third = await send("F3");
     const fourth = await send("F4");

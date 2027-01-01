@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { currentResultOf } from "../helpers/current-result";
 import { outlineOf } from "../helpers/plan-outline";
 import { startRamifold, type RunningRamifold } from "../helpers/ramifold-process";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
@@ -143,6 +144,12 @@ describe("GET …/context (TechSpec 2.8; built server, fake-claude)", () => {
     expect(first.body.outline).toEqual({ text: outlineOf(firstRun!.stdin), sent: true });
     expect(second.body.outline).toEqual({ text: outlineOf(firstRun!.stdin), sent: false });
     expect(outlineOf(secondRun!.stdin)).toBeNull();
+
+    // The own result (#546): the same rule, with the block of the recorded message.
+    const block = currentResultOf(firstRun!.stdin);
+    expect(first.body.currentResult).toEqual({ text: block, sent: true });
+    expect(second.body.currentResult).toEqual({ text: block, sent: false });
+    expect(currentResultOf(secondRun!.stdin)).toBeNull();
   });
 
   it("AC-REQ-036-02: after the planner changes the objective of 2, the context of 2.2 shows the changed objective", async () => {

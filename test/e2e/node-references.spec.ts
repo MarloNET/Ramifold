@@ -371,20 +371,28 @@ test("Show context lists referenced nodes only when they go with the next reques
   await expect(area).toHaveCount(0);
   await panel.locator(".modal-dialog__foot").getByRole("button", { name: "Close" }).click();
 
-  // An own concept changes the context of the node, so the next message starts a new session.
+  // A concept of the ancestor changes the context of the node, so the next message starts a new session.
+  await row(page, "2 Retrieval, No result yet").click();
+  await expect(heading(page)).toHaveText("2 Retrieval");
   await page.getByRole("button", { name: "Edit result" }).click();
-  await page.getByRole("textbox", { name: "Result (Markdown)" }).fill("Eigenes Konzept");
+  await page.getByRole("textbox", { name: "Result (Markdown)" }).fill("Neues Konzept");
   await page.getByRole("button", { name: "Save as concept" }).click();
-  await expect(row(page, "2.1 Chunking, Concept")).toBeVisible();
+  await expect(row(page, "2 Retrieval, Concept")).toBeVisible();
+  await row(page, "2.1 Chunking, No result yet").click();
+  await expect(heading(page)).toHaveText("2.1 Chunking");
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.getByRole("button", { name: "Show context" }).click();
   await expect(area).toContainText("<result>V1-MARKER</result>");
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Plan outline", "Referenced nodes", "Context"]);
-  await expect(panel.getByText("Sent with the next AI request of this node.")).toHaveCount(2);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Plan outline", "Result of this node", "Referenced nodes", "Context"]);
+  await expect(panel.getByText("Sent with the next AI request of this node.")).toHaveCount(3);
   await expectNoAxeViolations(page);
 
   // On a low window every area stays readable and is reached by keyboard.
   await panel.getByRole("region", { name: "Plan outline" }).focus();
+  await page.keyboard.press("Tab");
+  const ownResult = panel.getByRole("region", { name: "Result of this node" });
+  await expect(ownResult).toBeFocused();
+  await expect(ownResult).toBeInViewport({ ratio: 0.95 });
   for (const region of [area, panel.getByRole("region", { name: "Context for 2.1 Chunking" })]) {
     await page.keyboard.press("Tab");
     await expect(region).toBeFocused();
