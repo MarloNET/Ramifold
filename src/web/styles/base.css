@@ -438,7 +438,7 @@ h1.loading-text {
 .context-panel__result {
   flex: 0 0 auto;
   min-height: 0;
-  max-height: 160px;
+  max-height: 120px;
 }
 
 .context-panel__text[data-state="loading"] {

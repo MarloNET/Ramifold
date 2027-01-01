@@ -215,7 +215,7 @@ test("#546: Show context shows the own result of the node and whether it goes wi
   await expect(sentence(page, "Result of this node")).toHaveText(KNOWN);
   await page.keyboard.press("Escape");
 
-  // A long concept: the area grows with its content only up to 160 px, then it scrolls.
+  // A long concept: the area grows with its content only up to 120 px and scrolls; the panel still does not.
   const concept = Array.from({ length: 30 }, (_, i) => `Zeile ${i + 1}`).join("\n");
   await page.getByRole("button", { name: "Edit result" }).click();
   await page.getByRole("textbox", { name: "Result (Markdown)" }).fill(concept);
@@ -224,8 +224,9 @@ test("#546: Show context shows the own result of the node and whether it goes wi
   await showContext(page).click();
   await expect(resultArea(page)).toHaveText(`<current-result status="concept, not fixed yet">${concept}</current-result>`, { useInnerText: true });
   await expect(sentence(page, "Result of this node")).toHaveText(SENT);
-  expect(Math.round((await resultArea(page).boundingBox())!.height)).toBe(160);
+  expect(await panel(page).evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
   expect(await resultArea(page).evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  expect(Math.round((await resultArea(page).boundingBox())!.height)).toBe(120);
   await expectNoAxeViolations(page);
 });
 
