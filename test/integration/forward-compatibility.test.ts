@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addNodeResponseSchema, saveResultResponseSchema } from "../../src/shared/api-schemas";
+import { addNodeResponseSchema, nodeDetailSchema, saveResultResponseSchema } from "../../src/shared/api-schemas";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
@@ -161,6 +161,26 @@ describe("REQ-065 forward compatibility of the area", () => {
     expect(header).toMatchObject({ t: "chat", id: CHAT_ID, nodeId: ID.n22 });
     expect(header.id).not.toBe(header.nodeId);
     expect(events.filter((event) => event.t === "ai_start")).toEqual([expect.objectContaining({ replyTo: q(1) })]);
+  });
+
+  it("a chat and a result without the fields of #547 load with nothing proposed; a change of an unknown answer is ignored", async () => {
+    const chatFile = path.join(planDir(), "chats", `${CHAT_ID}.jsonl`);
+    t = await startTestApp({ projectFolder });
+    const before = nodeDetailSchema.parse((await send(t, "GET", nodeUrl(ID.n22))).json());
+    expect(before.result).toMatchObject({ versionId: SEED_VERSION, content: "BAAI/bge-m3" });
+    expect(before.chat.entries).toMatchObject([{ id: q(1) }, { id: q(2), text: "BAAI/bge-m3", status: "complete", resultChange: null }]);
+
+    await t.close();
+    const change = { t: "result_change", id: q(3), answerId: q(9), mode: "review", baseVersionId: SEED_VERSION, content: "Neu", at: "2027-01-01T09:00:00.000Z" };
+    await fsp.appendFile(chatFile, `${JSON.stringify(change)}\n`);
+    t = await startTestApp({ projectFolder });
+    expect(nodeDetailSchema.parse((await send(t, "GET", nodeUrl(ID.n22))).json())).toEqual(before);
+
+    await t.close();
+    await fsp.appendFile(chatFile, `${JSON.stringify({ ...change, answerId: q(2) })}\n`);
+    t = await startTestApp({ projectFolder });
+    const { chat } = nodeDetailSchema.parse((await send(t, "GET", nodeUrl(ID.n22))).json());
+    expect(chat.entries[1]).toMatchObject({ resultChange: { id: q(3), mode: "review", state: "open", before: "BAAI/bge-m3", beforeKnown: true, after: "Neu" } });
   });
 
   it("plan.json with format 2 is not readable (newer_version) and no change writes anything", async () => {

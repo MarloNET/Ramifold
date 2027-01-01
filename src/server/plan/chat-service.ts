@@ -43,6 +43,7 @@ import { projectChat, type RunningChat } from "./chat-projection";
 import { chatReferences, currentVersions, outdatedReferences } from "./chat-references";
 import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, ReferenceOutdatedError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
+import { withResultChanges } from "./result-change";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
 // Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
@@ -150,13 +151,13 @@ export class ChatService {
   /**
    * The chat of a node for GET …/nodes/:nodeId (TechSpec 2.7 "Projektion"): the text of the running answer is always
    * empty, other windows show only the running indicator (CC-07) and the requesting window has the live parts. Each
-   * question says which of its references are outdated (#537).
+   * question says which of its references are outdated (#537), each answer which change of the result it proposes (#547).
    */
   chatView(plan: LoadedPlan, nodeId: string): ChatViewDto {
     const running = this.runningChat(plan.planId, nodeId);
     const view = projectChat(plan.chats.get(nodeId) ?? null, running);
     const current = running === null ? undefined : { messageId: running.replyTo, versions: this.current?.resentVersions };
-    const entries = outdatedReferences(plan, nodeId, view.entries, current);
+    const entries = withResultChanges(plan, nodeId, outdatedReferences(plan, nodeId, view.entries, current));
     return { ...view, entries: entries.map((entry) => (entry.kind === "ai" && entry.status === "running" ? { ...entry, text: "" } : entry)) };
   }
 

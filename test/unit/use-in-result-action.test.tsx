@@ -33,6 +33,7 @@ const answer = (patch: Partial<Extract<ChatEntryDto, { kind: "ai" }>> = {}): Ado
   sessionRebuilt: false,
   derived: false,
   resendable: false,
+  resultChange: null,
   ...patch,
 }) as AdoptableAnswer;
 

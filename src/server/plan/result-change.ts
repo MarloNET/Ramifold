@@ -1,5 +1,8 @@
 import { z } from "zod";
+import type { ChatEntryDto, ResultChangeDto } from "../../shared/api-schemas";
 import { nonEmptyTextRule } from "../../shared/validation-rules";
+import type { LoadedPlan } from "../area/plan-validator";
+import { latestResultVersion } from "./tree-model";
 
 // A change of a node's result that the AI proposes and the planner applies or discards (#547), pure.
 
@@ -56,4 +59,32 @@ function describeIssue({ path, message }: z.core.$ZodIssue): string {
   const [field, index, ...rest] = path;
   if (field === "edits" && typeof index === "number") return [`Edit ${index + 1}`, ...rest, message].join(": ");
   return [...path, message].join(": ");
+}
+
+/**
+ * The entries of the chat of `nodeId` with the change each answer proposes. Its state is not stored but derived from the
+ * chat lines and the result versions. Only the text decides whether a change is outdated, not the status.
+ */
+export function withResultChanges(plan: LoadedPlan, nodeId: string, entries: ChatEntryDto[]): ChatEntryDto[] {
+  const answerIds = new Set(entries.flatMap((entry) => (entry.kind === "ai" && entry.id !== null ? [entry.id] : [])));
+  const lines = plan.chats.get(nodeId)?.events ?? [];
+  const changes = lines.flatMap((line) => (line.t === "result_change" && answerIds.has(line.answerId) ? [line] : []));
+  const ended = new Set(lines.flatMap((line) => (line.t === "result_change_end" ? [line.id] : [])));
+  const versions = plan.results.get(nodeId) ?? [];
+  const saved = latestResultVersion(versions)?.content ?? null;
+
+  const byAnswer = new Map<string, ResultChangeDto>();
+  for (const change of changes) {
+    const applied = versions.find((version) => version.change?.id === change.id);
+    const base = versions.find((version) => version.id === change.baseVersionId);
+    const before = base?.content ?? null;
+    const beforeKnown = change.baseVersionId === null || base !== undefined;
+    let state: ResultChangeDto["state"] = "open";
+    if (applied !== undefined) state = "applied";
+    else if (ended.has(change.id)) state = "discarded";
+    else if (change !== changes.at(-1)) state = "replaced";
+    else if (!beforeKnown || saved !== before) state = "outdated";
+    byAnswer.set(change.answerId, { id: change.id, mode: change.mode, state, before, beforeKnown, after: applied?.content ?? change.content });
+  }
+  return entries.map((entry) => (entry.kind === "ai" && entry.id !== null ? { ...entry, resultChange: byAnswer.get(entry.id) ?? null } : entry));
 }

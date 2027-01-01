@@ -64,6 +64,7 @@ export function shownChatEntries(
     sessionRebuilt: false,
     derived: true,
     resendable: false,
+    resultChange: null,
   };
   return [...entries, answer];
 }
@@ -91,6 +92,7 @@ export function withUnsavedAnswer(entries: readonly ChatEntryDto[], unsaved: Uns
     sessionRebuilt: saved?.sessionRebuilt ?? false,
     derived: saved?.derived ?? true,
     resendable: false,
+    resultChange: null,
   };
   return saved === undefined ? [...entries, answer] : entries.map((entry) => (entry === saved ? answer : entry));
 }
