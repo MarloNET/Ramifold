@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Simulated Claude Code (REQ-064, TechSpec 2.6). JavaScript without build and without dependencies, shipped with
 // the package. Speaks `--version` and `-p` with the used subset of `stream-json`, controlled by a scenario
-// (scenarios.mjs), and records every request when RAMIFOLD_FAKE_RECORD_DIR is set. No network access.
+// (scenarios.mjs), and records every request when RAMIFOLD_FAKE_RECORD_DIR is set. Network access only to
+// Ramifold on this machine (action `propose`).
 //
 // Environment:
 //   RAMIFOLD_FAKE_SCENARIO=<name>        shipped scenario (default: demo)
 //   RAMIFOLD_FAKE_SCENARIO_FILE=<path>   scenario as JSON file; takes precedence over RAMIFOLD_FAKE_SCENARIO
 //   RAMIFOLD_FAKE_RECORD_DIR=<dir>       writes <dir>/<n>.json per request (arguments, working directory, context,
-//                                        settings, stdin, resumeId, forked) and the counter <dir>/state.json
+//                                        settings, stdin, resumeId, forked, toolResults) and the counter <dir>/state.json
 
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -28,7 +29,7 @@ function optionValue(argv, name) {
 }
 
 /** Action types of a scenario step (scenarios.mjs). */
-const ACTION_TYPES = new Set(["init", "compact", "reply", "error", "session_unknown", "raw", "hang", "exit"]);
+const ACTION_TYPES = new Set(["init", "compact", "reply", "error", "session_unknown", "propose", "raw", "hang", "exit"]);
 
 /** Checks the form of a scenario file, so that a broken file fails clearly before anything is recorded. */
 function checkScenario(scenario, file) {
@@ -151,7 +152,13 @@ export async function runFakeClaude(argv, io) {
     const step = scenario.requests[number - 1] ?? scenario.default;
     const sessionId = resumeId !== null && !forked ? resumeId : randomUUID();
     const deliveredAt = [];
-    const exitCode = await runStep(step, { io, sessionId, resumeId, task: taskOf(stdin), deliveredAt });
+    // Recorded at once: a test may end the run before its end.
+    const propose = async ({ edits, content }) => {
+      const answer = await callResultTool(optionValue(argv, "--mcp-config"), { edits, content });
+      (record.toolResults ??= []).push(answer);
+      if (recordFile) writeFileSync(recordFile, JSON.stringify(record, null, 2));
+    };
+    const exitCode = await runStep(step, { io, sessionId, resumeId, task: taskOf(stdin), deliveredAt, propose });
 
     if (recordFile && scenario.timestamps) {
       writeFileSync(recordFile, JSON.stringify({ ...record, timestamps: { receivedAt, deliveredAt } }, null, 2));
@@ -163,7 +170,7 @@ export async function runFakeClaude(argv, io) {
   }
 }
 
-async function runStep(step, { io, sessionId, resumeId, task, deliveredAt }) {
+async function runStep(step, { io, sessionId, resumeId, task, deliveredAt, propose }) {
   const emit = (event) => io.writeStdout(`${JSON.stringify({ ...event, session_id: sessionId })}\n`);
   const fail = (message) => {
     emit({ type: "result", subtype: "error_during_execution", is_error: true, result: message });
@@ -187,6 +194,9 @@ async function runStep(step, { io, sessionId, resumeId, task, deliveredAt }) {
       case "session_unknown":
         exitCode = fail(`No conversation found with session ID: ${resumeId}`);
         break;
+      case "propose":
+        await propose(action);
+        break;
       case "raw":
         io.writeStdout(`${action.line}\n`);
         break;
@@ -200,6 +210,16 @@ async function runStep(step, { io, sessionId, resumeId, task, deliveredAt }) {
     }
   }
   return exitCode;
+}
+
+/** Calls the tool of Ramifold with the address and the headers of the MCP configuration file. */
+async function callResultTool(configFile, input) {
+  const { url, headers } = JSON.parse(readFileSync(configFile, "utf8")).mcpServers.ramifold;
+  const body = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "propose_result_change", arguments: input } };
+  const response = await fetch(url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!response.ok) return { status: response.status };
+  const { result } = await response.json();
+  return { isError: result.isError, text: result.content[0].text };
 }
 
 /** How often a held reply checks for its release file. */

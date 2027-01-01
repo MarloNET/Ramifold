@@ -1,7 +1,7 @@
 import path from "node:path";
 import { areaPaths } from "../../area/area-paths";
 import { SESSION_ID_PATTERN } from "../../area/file-schemas";
-import type { AgentRunFile, AgentSession } from "../agent-port";
+import type { AgentRunFile, AgentRunSpec, AgentSession } from "../agent-port";
 import type { ToolPolicy } from "../tool-policy";
 
 // Policy and run -> argument list and settings of Claude Code (TechSpec 2.6, 2.15; REQ-024, REQ-025).
@@ -18,12 +18,12 @@ export type ClaudeSettings = {
   };
 };
 
-export type ClaudeRun = { requestId: string; projectFolder: string; context: string; session: AgentSession };
+export type ClaudeRun = { requestId: string; projectFolder: string; context: string; session: AgentSession; resultTool: AgentRunSpec["resultTool"] };
 
 export type ClaudeArgs = {
   args: string[];
   settings: ClaudeSettings;
-  /** `<requestId>.settings.json` and `<requestId>.context.md`; written by LocalStateFiles to `local/tmp/` (N-07). */
+  /** `<requestId>.settings.json`, `.context.md` and `.mcp.json` (the only place of the token); written by LocalStateFiles to `local/tmp/` (N-07). */
   files: AgentRunFile[];
 };
 
@@ -36,6 +36,7 @@ export function buildClaudeArgs(policy: ToolPolicy, run: ClaudeRun): ClaudeArgs 
   const resume = sessionArgs(run.session);
   const settingsName = `${run.requestId}.settings.json`;
   const contextName = `${run.requestId}.context.md`;
+  const mcpName = `${run.requestId}.mcp.json`;
   const tmp = areaPaths(run.projectFolder).localTmp;
   const tools = policy.allowedTools.join(",");
   const args = [
@@ -43,8 +44,10 @@ export function buildClaudeArgs(policy: ToolPolicy, run: ClaudeRun): ClaudeArgs 
     ...["--output-format", "stream-json", "--verbose", "--include-partial-messages"],
     "--restricted",
     ...["--tools", tools],
-    ...["--allowedTools", tools],
+    ...["--allowedTools", [...policy.allowedTools, ...policy.ramifoldTools].join(",")],
     ...["--permission-mode", "dontAsk"],
+    // Only the server of this file, never one of the planner.
+    ...["--mcp-config", path.join(tmp, mcpName)],
     "--strict-mcp-config",
     "--disable-slash-commands",
     ...["--settings", path.join(tmp, settingsName)],
@@ -58,9 +61,12 @@ export function buildClaudeArgs(policy: ToolPolicy, run: ClaudeRun): ClaudeArgs 
       blockReadsOutsideWorkingDirectories: policy.readScope === "project_folder",
     },
   };
-  const files = [
+  const { url, token } = run.resultTool;
+  const mcp = { mcpServers: { ramifold: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } };
+  const files: AgentRunFile[] = [
     { name: settingsName, content: JSON.stringify(settings) },
     { name: contextName, content: run.context },
+    { name: mcpName, content: JSON.stringify(mcp), private: true },
   ];
   return { args, settings, files };
 }

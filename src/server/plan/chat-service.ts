@@ -44,6 +44,7 @@ import { chatReferences, currentVersions, outdatedReferences } from "./chat-refe
 import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, ReferenceOutdatedError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { withResultChanges } from "./result-change";
+import type { ResultChangeProposal, ResultChangeTool } from "./result-change-tool";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
 // Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
@@ -132,6 +133,7 @@ export class ChatService {
       writeQueue: Pick<WriteQueue, "write">;
       areaStore: Pick<AreaStore, "createChat" | "appendChat" | "readSessionEntry" | "writeSessionEntry">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
+      resultTool: Pick<ResultChangeTool, "told">;
       windowHub: Pick<WindowHub, "aiChunk">;
       agent: { kind: string; capabilities: { canForkSession: boolean } };
       errorReporter: Pick<ErrorReporter, "report">;
@@ -225,7 +227,7 @@ export class ChatService {
         onSessionId: (sessionId) => (run.sessionId = sessionId),
         onCompacted: () => (run.compacted = true),
         onFallback: () => this.rebuildSession(run),
-        finish: (result) => this.finish(run, result),
+        finish: (result, proposal) => this.finish(run, result, proposal),
       });
       // No session entry on this machine, but earlier messages: the session was lost (TechSpec 2.8, AC-REQ-029-03).
       if (run.sessionRebuilt) await this.reportSessionRebuilt(run);
@@ -327,6 +329,8 @@ export class ChatService {
     run.sessionRebuilt = session.sessionRebuilt;
     run.knownReferences = known;
     run.toldReferences = references.told;
+    // Also if it does not go with this message: the session then knows exactly this text.
+    this.deps.resultTool.told(requestId, nodes.find((node) => node.id === run.nodeId)?.result?.content ?? null);
     const text = withReadableReferences(run.text, run.referenceIds, nodes);
     const parts = { outline: outline.sent ? outline.text : null, result: result.sent ? result.text : null, references: references.text };
     const message = buildMessage(parts, text);
@@ -472,9 +476,10 @@ export class ChatService {
    * not_sent` for `not_authenticated`/`agent_not_found` without a text part (nothing when an `incomplete` answer was
    * sent again); nothing if the node was deleted, and nothing more after a failed write (`saved: false`). A change from
    * outside, found before any append of the run, ends it as `failed` `external_change` without a session entry. Then
-   * the session entry by the rule of FIND-039.
+   * the session entry by the rule of FIND-039. A change of the result the AI proposed is saved only with a complete
+   * answer, in the same write after its `ai_end` (#547).
    */
-  private async finish(run: ChatRun, result: AgentRunResult): Promise<AiRequestEnd> {
+  private async finish(run: ChatRun, result: AgentRunResult, proposal: ResultChangeProposal | null): Promise<AiRequestEnd> {
     try {
       if (run.writeTimer !== null) clearTimeout(run.writeTimer);
       run.writeTimer = null;
@@ -496,6 +501,9 @@ export class ChatService {
                   ? { t: "ai_end", id: run.answerId, status: outcome, at: now }
                   : { t: "ai_end", id: run.answerId, status: outcome, cause, at: now },
               ];
+        if (outcome === "complete" && proposal !== null) {
+          lines.push({ t: "result_change", id: newId(), answerId: run.answerId, mode: "review", ...proposal, at: now });
+        }
         try {
           if (lines.length > 0 && (await this.writeChat(run, () => lines)) === null) {
             return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };

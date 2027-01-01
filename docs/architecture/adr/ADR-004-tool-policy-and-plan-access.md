@@ -25,3 +25,4 @@
 - **Folgen:** Mindestversion von Claude Code v2.1.248. Die KI sieht eigene Skills, MCP-Server und Einstellungen des Nutzers in Ramifold nicht (A-01). Der Ramifold-Bereich ist für die KI unlesbar.
 - **Risiken:** Verhalten von `--restricted` ändert sich (kritische Annahme 1, R-01); Prompt-Injection über WebFetch (R-02, bewusst akzeptiert; später Domain-Liste).
 - **Umkehrbarkeit:** leicht (Richtlinie ist Daten).
+- **Ergänzt durch [ADR-009](ADR-009-mcp-in-server.md) (#547):** Der Ramifold-MCP-Server läuft nicht als Kindprozess von Claude Code, sondern als HTTP-Route im laufenden Server. Er hat genau ein Werkzeug, das einen Vorschlag übergibt und nichts speichert.

@@ -13,6 +13,7 @@ import { registerContextRoutes } from "./routes/context-routes";
 import { registerEventRoutes } from "./routes/event-routes";
 import { registerExportRoutes } from "./routes/export-routes";
 import { registerInstanceRoutes, type InstanceDeps } from "./routes/instance-routes";
+import { registerMcpRoute, type McpResultTool } from "./routes/mcp-route";
 import { registerNodeRoutes } from "./routes/node-routes";
 import { registerPlanRoutes } from "./routes/plan-routes";
 import { registerResultRoutes } from "./routes/result-routes";
@@ -25,6 +26,8 @@ export type HttpAppDeps = {
   instance: InstanceDeps;
   windowHub: WindowHub;
   planService: PlanService;
+  /** The tool of the running AI request behind /mcp (#547). */
+  resultTool: McpResultTool;
   /** Reports `internal_error` for every `500 internal_error` answer (TechSpec 2.14, v0.24, N-25). */
   errorReporter: Pick<ErrorReporter, "report">;
   /** Folder of the web-ui build (dist/web). */
@@ -70,6 +73,7 @@ export function createHttpApp(deps: HttpAppDeps): FastifyInstance {
   registerEventRoutes(app, deps);
   registerExportRoutes(app, deps);
   registerInstanceRoutes(app, deps);
+  registerMcpRoute(app, deps);
   registerNodeRoutes(app, deps);
   registerPlanRoutes(app, deps);
   registerResultRoutes(app, deps);

@@ -11,8 +11,11 @@ import {
 } from "./file-schemas";
 import { assertNoSymlink, findSymlink } from "./symlink-guard";
 
-/** A file of an agent run as the adapter returns it (TechSpec 2.6 N-07); `area` does not import from `agent/`. */
-export type RunFile = { name: string; content: string };
+/**
+ * A file of an agent run as the adapter returns it (TechSpec 2.6 N-07); `area` does not import from `agent/`.
+ * `private`: readable only for the user (0600).
+ */
+export type RunFile = { name: string; content: string; private?: true };
 
 const REQUEST_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 /** After `<requestId>.`: lower-case letters and digits in dot-separated parts, so never `/`, `\\` or `..`. */
@@ -90,7 +93,9 @@ export class LocalStateFiles {
       }
     }
     await assertNoSymlink(this.paths.root, "local/tmp");
-    for (const file of files) await writeFileAtomic(path.join(this.paths.localTmp, file.name), file.content, this.fs);
+    for (const file of files) {
+      await writeFileAtomic(path.join(this.paths.localTmp, file.name), file.content, this.fs, file.private ? 0o600 : undefined);
+    }
   }
 
   /**

@@ -15,3 +15,4 @@
 - **Folgen:** Adresse ist ohne Token nutzbar; mehrere Fenster einfach. Bilder und Ressourcen nur aus eigener Herkunft.
 - **Risiken:** Auf gemeinsam genutzten Rechnern kann ein anderes Konto Ramifold bedienen (A-05, akzeptiert). Option 2 lässt sich später ergänzen.
 - **Umkehrbarkeit:** leicht.
+- **Ergänzt durch [ADR-009](ADR-009-mcp-in-server.md) (#547):** `/mcp` verlangt zusätzlich einen Schlüssel je KI-Anfrage und weist jede Anfrage mit `Origin` ab. Für Oberfläche und API bleibt es bei der Entscheidung ohne Zugangstokens.

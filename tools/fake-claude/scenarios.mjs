@@ -19,6 +19,9 @@
 //   {"type": "error", "message"}                       result with is_error true; exit code 1
 //   {"type": "session_unknown"}                        result with is_error true, "No conversation found …"; exit code 1
 //   {"type": "raw", "line"}                            writes `line` unchanged to stdout (not JSON)
+//   {"type": "propose", "edits"? | "content"?}         calls propose_result_change of Ramifold with the given input, over
+//                                                      HTTP like Claude Code with --mcp-config; the answers are in the
+//                                                      record as `toolResults`: {isError, text}, or {status} if refused
 //   {"type": "hang"}                                   waits forever without output
 //   {"type": "exit", "code"}                           ends the request with exit code `code`
 // With "timestamps": true the record file also gets {"timestamps": {"receivedAt", "deliveredAt": [...]}} (ms since epoch).

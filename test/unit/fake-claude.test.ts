@@ -1,6 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -452,6 +454,39 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
     const outcome = await simulate(RUN_ARGS, { RAMIFOLD_FAKE_SCENARIO_FILE: file });
     expect(lineSequence(outcome.lines)).toEqual(completed(3));
     expect(outcome.elapsedMs).toBe(3000);
+  });
+
+  it("propose: calls the tool of the MCP configuration with edits or content and records the answers", async () => {
+    const calls: Array<{ authorization: string | undefined; body: unknown }> = [];
+    const server = http.createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += String(chunk);
+      calls.push({ authorization: req.headers.authorization, body: JSON.parse(body) });
+      if (calls.length === 3) return void res.writeHead(401).end();
+      const result = { content: [{ type: "text", text: `answer ${calls.length}` }], isError: calls.length === 2 };
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+      const config = path.join(tmp, "mcp.json");
+      await writeFile(config, JSON.stringify({ mcpServers: { ramifold: { type: "http", url, headers: { Authorization: "Bearer T" } } } }));
+      const edits = [{ oldText: "a", newText: "b" }];
+      const actions = [{ type: "init" }, { type: "propose", edits }, { type: "propose", content: "c" }, { type: "propose", content: "d" }, { type: "reply", text: "A", parts: 1, partMs: 0 }];
+      const file = path.join(tmp, "scenario.json");
+      await writeFile(file, JSON.stringify({ requests: [], default: { actions } }));
+      const env = { RAMIFOLD_FAKE_SCENARIO_FILE: file, RAMIFOLD_FAKE_RECORD_DIR: tmp };
+      const outcome = { stderr: "" };
+      const io = { env, readStdin: async () => "Hello", writeStdout: () => undefined, writeStderr: (text: string) => void (outcome.stderr += text), sleep: async () => undefined, now: () => 0 };
+      expect(await runFakeClaude([...RUN_ARGS, "--mcp-config", config], io), outcome.stderr).toBe(0);
+      const call = (args: unknown) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "propose_result_change", arguments: args } });
+      expect(calls).toEqual([call({ edits }), call({ content: "c" }), call({ content: "d" })].map((body) => ({ authorization: "Bearer T", body })));
+      const record = JSON.parse(await readFile(path.join(tmp, "1.json"), "utf8")) as { toolResults: unknown };
+      expect(record.toolResults).toEqual([{ isError: false, text: "answer 1" }, { isError: true, text: "answer 2" }, { status: 401 }]);
+      expect(JSON.stringify(record)).not.toContain("Bearer");
+    } finally {
+      server.close();
+    }
   });
 
   it("ships no scenario with holdAfter", () => {

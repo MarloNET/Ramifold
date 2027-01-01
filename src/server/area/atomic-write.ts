@@ -7,11 +7,12 @@ export type AtomicWriteFs = Pick<typeof fsp, "open" | "rename" | "unlink">;
 /**
  * Writes a file atomically (TechSpec 2.14, REQ-055): temp file `<name>.tmp-<8 hex>` in the target folder,
  * write, fsync, rename onto the target name, then fsync the folder. Counts as saved only after the folder fsync.
+ * `mode`: rights of the file from its creation on.
  */
-export async function writeFileAtomic(target: string, content: string, fs: AtomicWriteFs = fsp): Promise<void> {
+export async function writeFileAtomic(target: string, content: string, fs: AtomicWriteFs = fsp, mode?: number): Promise<void> {
   const tempFile = `${target}.tmp-${randomBytes(4).toString("hex")}`;
   try {
-    await writeAndSync(fs, tempFile, content, "wx");
+    await writeAndSync(fs, tempFile, content, "wx", mode);
     await fs.rename(tempFile, target);
   } catch (error) {
     await fs.unlink(tempFile).catch(() => undefined);
@@ -26,8 +27,8 @@ export function writeJsonFileAtomic(target: string, value: unknown, fs: AtomicWr
 }
 
 /** Opens a file with the given flags, writes the content in one call and fsyncs it. */
-export async function writeAndSync(fs: Pick<typeof fsp, "open">, file: string, content: string, flags: string | number) {
-  const handle = await fs.open(file, flags);
+export async function writeAndSync(fs: Pick<typeof fsp, "open">, file: string, content: string, flags: string | number, mode?: number) {
+  const handle = await fs.open(file, flags, mode);
   try {
     await handle.writeFile(content);
     await handle.sync();

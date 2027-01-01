@@ -6,7 +6,7 @@ import type { AgentRunSpec, AgentSession } from "../../src/server/agent/agent-po
 import { ClaudeCodeAdapter } from "../../src/server/agent/claude-code/claude-code-adapter";
 import { READ_ONLY_PLANNING } from "../../src/server/agent/tool-policy";
 
-// ClaudeCodeAdapter.runFiles (TechSpec 2.6, N-07, N-08): pure, exactly the two files of a run, contract violations throw.
+// ClaudeCodeAdapter.runFiles (TechSpec 2.6, N-07, N-08): pure, exactly the files of a run, contract violations throw.
 
 const ID = "01JDQ7Z3X8V4M2N6P9R5S7T1W3";
 const SETTINGS =
@@ -18,18 +18,24 @@ const spec = (projectFolder: string, overrides: Partial<AgentRunSpec> = {}): Age
   context: "# Context\n\nNode 1",
   message: "What next?",
   session: { mode: "new" },
+  resultTool: { url: "http://127.0.0.1:4100/mcp", token: "T" },
   onText: () => undefined,
   ...overrides,
 });
 
 describe("ClaudeCodeAdapter.runFiles", () => {
   it.each<AgentSession>([{ mode: "new" }, { mode: "resume", sessionId: "S-1" }, { mode: "fork", sessionId: "S-1" }])(
-    "returns exactly <requestId>.settings.json and <requestId>.context.md ($mode)",
+    "returns exactly <requestId>.settings.json, .context.md and .mcp.json ($mode)",
     (session) => {
       const files = new ClaudeCodeAdapter({ command: ["/nicht/vorhanden"] }).runFiles(READ_ONLY_PLANNING, spec("/p", { session }));
       expect(files).toEqual([
         { name: `${ID}.settings.json`, content: SETTINGS },
         { name: `${ID}.context.md`, content: "# Context\n\nNode 1" },
+        {
+          name: `${ID}.mcp.json`,
+          content: '{"mcpServers":{"ramifold":{"type":"http","url":"http://127.0.0.1:4100/mcp","headers":{"Authorization":"Bearer T"}}}}',
+          private: true,
+        },
       ]);
     },
   );
