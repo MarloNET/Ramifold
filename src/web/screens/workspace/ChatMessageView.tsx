@@ -9,6 +9,7 @@ import { isAdoptableAnswer } from "../../state/result-adoption";
 import { useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { NodeReferenceLink } from "./NodeReferenceLink";
+import { ResultChangeView } from "./ResultChangeView";
 import { UseInResultAction } from "./UseInResultAction";
 
 // One chat message of UI-003 (TechSpec 2.7, 2.16): sender ("You", or the bot symbol with "AI"), time in local time
@@ -33,6 +34,7 @@ import { UseInResultAction } from "./UseInResultAction";
 // other messages have no such element (AC-REQ-075-06).
 // A reference of the planner to another node is a link to it (NodeReferenceLink, #534), marked if the node
 // has changed or was deleted since (#537).
+// A change of the result that the answer proposes stands below the message (ResultChangeView, #547).
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -59,8 +61,10 @@ export function ChatMessageView(props: {
   notSaved?: boolean;
   /** "Use in result" of the chat of this node; `latest`: this is the latest answer that can be used. */
   adoption?: { api: ApiClient; planId: string; nodeId: string; latest: boolean };
+  /** For the change of the result that the answer proposes; `latest`: this is the newest one of the chat. */
+  proposal?: { api: ApiClient; planId: string; nodeId: string; latest: boolean; onReload: () => void };
 }) {
-  const { entry, running = null, onStop = null, onSendAgain, readOnly = false, notSaved = false, adoption } = props;
+  const { entry, running = null, onStop = null, onSendAgain, readOnly = false, notSaved = false, adoption, proposal } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
   const serverDown = useServerDown();
@@ -144,6 +148,9 @@ export function ChatMessageView(props: {
         )}
         {adoption !== undefined && isAdoptableAnswer(entry, notSaved) && <UseInResultAction {...adoption} answer={entry} />}
       </div>
+      {proposal !== undefined && entry.kind === "ai" && entry.resultChange !== null && (
+        <ResultChangeView key={entry.resultChange.id} {...proposal} change={entry.resultChange} />
+      )}
     </>
   );
 }

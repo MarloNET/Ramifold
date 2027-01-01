@@ -46,6 +46,12 @@ const PAIRS: Array<[foreground: string, background: string, minimum: number]> = 
   ["status-concept", "bg", NON_TEXT],
   ["error", "bg", NON_TEXT],
   ["info", "bg", NON_TEXT],
+  // Lines and changed words of a proposed change of the result (#547)
+  ["text", "success-bg", TEXT],
+  ["text", "error-bg", TEXT],
+  ["text", "success-border", TEXT],
+  ["text", "error-border", TEXT],
+  ["text-muted", "hover", TEXT],
   // Marks: "Simulated AI" text in info on info-bg
   ["info", "info-bg", TEXT],
 ];

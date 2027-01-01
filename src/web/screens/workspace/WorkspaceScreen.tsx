@@ -589,7 +589,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
               reloadNode(node.node.id);
               windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId: node.node.id });
             }}
-            onNotResendable={() => reloadNode(node.node.id)}
+            onReload={() => reloadNode(node.node.id)}
           />
         </div>
         <ChatComposer
@@ -715,6 +715,9 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           onDiscarded={endResultEdit}
           onSaved={(saved) => {
             planViewStore.resultSaved(planId, node.node.id, saved, editing?.aiDraftId ?? null);
+            // The saved text decides whether a proposed change of the chat is open or outdated (#547).
+            const entries = planViewStore.getState().node?.chat.entries ?? [];
+            if (entries.some((entry) => entry.kind === "ai" && ["open", "outdated"].includes(entry.resultChange?.state ?? ""))) reloadNode(node.node.id);
             endResultEdit();
             showToast(messages[saved.result.status === "fixed" ? "UI-004.savedAsFixedPlan" : "UI-004.savedAsConcept"]);
           }}
