@@ -41,8 +41,9 @@ export type ToldReference = {
  * The element for a request in node `nodeId`, null if there is nothing to say. Content goes along if the message refers
  * to the node and the session does not know exactly this content, or if an earlier message did and the session knows
  * none. Older numbers and deleted nodes are named, so that the AI understands older messages. A node whose result has
- * changed since its latest reference is marked in every request, without the new result, unless the context text has
- * that anyway (#537). `told` also has the nodes without an entry in the text, so that their number is remembered.
+ * changed since its latest reference is marked in every request, without the new result, unless the context text or
+ * `<current-result>` has that anyway (#537, #546). `told` also has the nodes without an entry in the text, so that their
+ * number is remembered.
  */
 export function buildReferences(input: {
   references: readonly ChatReference[];
@@ -97,8 +98,9 @@ export function buildReferences(input: {
 }
 
 /**
- * What an entry says about a node besides number and title; null if the context text has it already: the node of the
- * request and its ancestors completely, a direct child with a fixed plan except a description shortened in the outline.
+ * What an entry says about a node besides number and title; null if the AI gets it anyway: the node of the request
+ * from the context text and `<current-result>` (#546), its ancestors from the context text, a direct child with a fixed
+ * plan except a description shortened in the outline.
  */
 function contentOf(reference: ChatReference, nodes: readonly ContextNode[], nodeId: string, node: ContextNode) {
   const description = shortened(node.objective) === node.objective ? null : node.objective;
@@ -110,7 +112,10 @@ function contentOf(reference: ChatReference, nodes: readonly ContextNode[], node
   return { status: statusOf(reference.result), description, result: reference.result?.content ?? null };
 }
 
-/** Whether the context text of `nodeId` has the result of `node` of today: its own, an ancestor's, a child's fixed plan. */
+/**
+ * Whether the AI gets the result of `node` of today without a reference: an ancestor's or a child's fixed plan in the
+ * context text of `nodeId`, its own in `<current-result>` (#546).
+ */
 function resultInContext(nodes: readonly ContextNode[], nodeId: string, node: ContextNode): boolean {
   for (let own = nodes.find((candidate) => candidate.id === nodeId); own !== undefined; own = nodes.find((candidate) => candidate.id === own?.parentId)) {
     if (own.id === node.id) return true;
@@ -158,7 +163,7 @@ export function withReadableReferences(text: string, nodeIds: readonly string[],
   });
 }
 
-/** The message with the referenced nodes before the planner's text or the task; the outline goes before both. */
+/** The message with the referenced nodes before the planner's text or the task; outline and own result go before both. */
 export function messageWithReferences(references: string | null, text: string): string {
   return references === null ? text : `${references}\n\n${text}`;
 }

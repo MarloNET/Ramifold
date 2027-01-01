@@ -15,7 +15,16 @@ import type { ChatEventLine, KnownReferences, NodeReference } from "../area/file
 import type { LoadedPlan } from "../area/plan-validator";
 import { ExternalChangeError, type WriteQueue } from "../area/write-queue";
 import { isoNow, systemClock, type Clock } from "../clock";
-import { buildContext, buildOutline, contextFingerprint, contextWithHistory, messageWithOutline, type ContextNode } from "../context/context-builder";
+import {
+  buildContext,
+  buildCurrentResult,
+  buildOutline,
+  contextFingerprint,
+  contextWithHistory,
+  messageWithCurrentResult,
+  messageWithOutline,
+  type ContextNode,
+} from "../context/context-builder";
 import type { ChatEntry } from "../context/history-messages";
 import { renderHistory } from "../context/history-renderer";
 import {
@@ -26,7 +35,7 @@ import {
   withReadableReferences,
   type ToldReference,
 } from "../context/node-references";
-import { outlineNeeded, planSession, sessionEntryAfterChatRun, type ChatRunOutcome, type SessionPlan } from "../context/session-planner";
+import { outlineNeeded, planSession, resultNeeded, sessionEntryAfterChatRun, type ChatRunOutcome, type SessionPlan } from "../context/session-planner";
 import { newId } from "../ids";
 import type { WindowHub } from "../events/window-hub";
 import type { ErrorReporter } from "../observability/error-reporter";
@@ -293,8 +302,9 @@ export class ChatService {
    * Step 7 (TechSpec 2.8): the chat before this request is the chat without the question just appended; for "Send
    * again" the whole chat, and the history of a new session ends before the resent question. The context and session
    * come from `nextContext` like for GET …/context. The plan outline goes before the text only if the session does not
-   * know it; the one new run after `session_unknown` always gets it (#527). The referenced nodes go between the outline
-   * and the text (#534); "Send again" of a message with references takes their versions of now.
+   * know it; the one new run after `session_unknown` always gets it (#527). The same applies to the node's own result,
+   * which goes after the outline (#546). The referenced nodes go between them and the text (#534); "Send again" of a
+   * message with references takes their versions of now.
    */
   private async prepare(run: ChatRun, requestId: string): Promise<AiRequestRun> {
     run.requestId = requestId;
@@ -306,21 +316,25 @@ export class ChatService {
         : all.filter((entry) => (entry.kind === "planner" ? entry.id !== run.questionId : entry.replyTo !== run.questionId));
     if (run.resendOf !== null && run.referenceIds.length > 0) run.resentVersions = currentVersions(plan, run.referenceIds);
     const current = { messageId: run.questionId, versions: run.resentVersions };
-    const { fingerprint, outline, references, nodes, session, context, rebuild, known } = await this.nextContext(run.planId, run.nodeId, entries, current);
+    const { fingerprint, outline, result, references, nodes, session, context, rebuild, known } = await this.nextContext(run.planId, run.nodeId, entries, current);
     run.fingerprint = fingerprint;
     run.outlineFingerprint = outline.fingerprint;
     run.outlineSent = outline.sent;
+    run.resultFingerprint = result.fingerprint;
+    run.resultSent = result.sent;
     run.historyThroughMessageId = session.historyThroughMessageId;
     run.sessionRebuilt = session.sessionRebuilt;
     run.knownReferences = known;
     run.toldReferences = references.told;
     const text = withReadableReferences(run.text, run.referenceIds, nodes);
     const withReferences = messageWithReferences(references.text, text);
-    const message = outline.sent ? messageWithOutline(outline.text, withReferences) : withReferences;
+    const withResult = result.sent ? messageWithCurrentResult(result.text, withReferences) : withReferences;
+    const message = outline.sent ? messageWithOutline(outline.text, withResult) : withResult;
     if (session.mode === "resume" && session.sessionId !== null && rebuild !== null) {
       run.rebuildHistoryThroughMessageId = rebuild.session.historyThroughMessageId;
       run.rebuildToldReferences = rebuild.references.told;
-      const fallback = { context: rebuild.context, message: messageWithOutline(outline.text, messageWithReferences(rebuild.references.text, text)) };
+      const rebuildMessage = messageWithCurrentResult(result.text, messageWithReferences(rebuild.references.text, text));
+      const fallback = { context: rebuild.context, message: messageWithOutline(outline.text, rebuildMessage) };
       return { context, message, session: { mode: "resume", sessionId: session.sessionId }, fallback };
     }
     return { context, message, session: { mode: "new" } };
@@ -334,6 +348,7 @@ export class ChatService {
     run.sessionRebuilt = true;
     run.historyThroughMessageId = run.rebuildHistoryThroughMessageId;
     run.outlineSent = true;
+    run.resultSent = true;
     run.knownReferences = null;
     run.toldReferences = run.rebuildToldReferences;
     run.compacted = false;
@@ -362,9 +377,9 @@ export class ChatService {
    * session entry of the chat, and planSession deciding between resume and a new session with history. The only place
    * that builds it, so the run and GET …/context never differ (AC-REQ-036-01). For a resumed session also the plan and
    * context of the one new session after `session_unknown` (`rebuild`), else null. `outline`: the outline of the whole
-   * plan from the same state, and whether it goes with the message (#527). `references`: the referenced nodes that go
-   * with it, and `known`, what the resumed session knows of them (#534). `current`: the question of the request; the
-   * history of a new session ends before it.
+   * plan from the same state, and whether it goes with the message (#527). `result`: the same for the node's own
+   * result (#546). `references`: the referenced nodes that go with it, and `known`, what the resumed
+   * session knows of them (#534). `current`: the question of the request; the history of a new session ends before it.
    */
   private async nextContext(planId: string, nodeId: string, entries: readonly ChatEntry[], current?: { messageId: string; versions?: readonly NodeReference[] }) {
     const { plan } = await this.deps.planRegistry.getLoaded(planId);
@@ -372,6 +387,7 @@ export class ChatService {
     const baseText = buildContext({ title: plan.title, nodes }, nodeId);
     if (baseText === null) throw new NodeNotFoundError(planId, nodeId);
     const outlineText = buildOutline(nodes, nodeId);
+    const resultText = buildCurrentResult(nodes.find((node) => node.id === nodeId)?.result ?? null);
     const chat = plan.chats.get(nodeId) ?? null;
     const sessionEntry = chat === null ? null : await this.deps.areaStore.readSessionEntry(chat.chatId);
     const fingerprint = contextFingerprint(baseText);
@@ -386,7 +402,9 @@ export class ChatService {
       rebuildSession === null ? null : { session: rebuildSession, context: withHistory(rebuildSession), references: referencesFor(null) };
     const outlineFingerprint = contextFingerprint(outlineText);
     const outline = { text: outlineText, fingerprint: outlineFingerprint, sent: outlineNeeded(session, sessionEntry, outlineFingerprint) };
-    return { fingerprint, outline, references: referencesFor(known), known, nodes, session, context: withHistory(session), rebuild };
+    const resultFingerprint = contextFingerprint(resultText);
+    const result = { text: resultText, fingerprint: resultFingerprint, sent: resultNeeded(session, sessionEntry, resultFingerprint) };
+    return { fingerprint, outline, result, references: referencesFor(known), known, nodes, session, context: withHistory(session), rebuild };
   }
 
   /**
@@ -509,8 +527,8 @@ export class ChatService {
 
   /**
    * Writing `sessions.json` may fail; then the previous entry stays and the outcome of the run is unchanged. A compaction
-   * in a run that stores no entry of its own only takes the known plan outline (#527) and the known content of the
-   * referenced nodes (#534) from the previous one.
+   * in a run that stores no entry of its own only takes the known plan outline (#527), the known own result (#546)
+   * and the known content of the referenced nodes (#534) from the previous one.
    */
   private async saveSessionEntry(run: ChatRun, outcome: ChatRunOutcome, answerSaved: boolean, result: AgentRunResult): Promise<void> {
     const { areaStore } = this.deps;
@@ -523,6 +541,8 @@ export class ChatService {
       contextFingerprint: run.fingerprint,
       outlineFingerprint: run.outlineFingerprint,
       outlineSent: run.outlineSent,
+      resultFingerprint: run.resultFingerprint,
+      resultSent: run.resultSent,
       compacted: run.compacted,
       knownReferences: knownReferencesOf(run, outcome === "complete"),
       historyThroughMessageId: run.historyThroughMessageId,
@@ -531,7 +551,7 @@ export class ChatService {
     if (run.chatId === null) return;
     const previous = newEntry === null && run.compacted ? await areaStore.readSessionEntry(run.chatId) : null;
     const knownReferences = previous?.knownReferences && withoutKnownContent(previous.knownReferences);
-    const entry = previous === null ? newEntry : { ...previous, outlineFingerprint: undefined, knownReferences };
+    const entry = previous === null ? newEntry : { ...previous, outlineFingerprint: undefined, resultFingerprint: undefined, knownReferences };
     if (entry === null) return;
     await areaStore.writeSessionEntry(run.chatId, entry).catch(() => undefined);
   }

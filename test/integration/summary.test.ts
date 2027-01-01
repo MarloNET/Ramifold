@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { checksums } from "../helpers/checksums";
+import { currentResultOf } from "../helpers/current-result";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
 import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 
@@ -317,6 +318,7 @@ describe("POST …/summary/request (TechSpec 2.10)", () => {
     expect(historyMessages(runs[3]!.context)).toBe(4);
     expect(withoutOutline(runs[3]!.stdin)).toBe(runs[2]!.stdin);
     expect(outlineOf(runs[3]!.stdin)).not.toBeNull();
+    expect(currentResultOf(runs[3]!.stdin)).not.toBeNull();
     expect(runs[3]!.settings).toEqual(runs[2]!.settings);
     // One request: one start and one end in the window.
     const events = window.events.filter((event) => event.data.requestId === requested.body.requestId).map((event) => event.name);

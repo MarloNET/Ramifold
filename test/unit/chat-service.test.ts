@@ -9,6 +9,7 @@ import { CHAT_TEXT_WRITE_INTERVAL_MS, ChatService } from "../../src/server/plan/
 import { referenceMarker } from "../../src/shared/node-references";
 import type { AiChunkEvent, AiRequestFinishedEvent } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
+import { currentResultOf } from "../helpers/current-result";
 import { referencesOf } from "../helpers/node-references";
 import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 
@@ -305,6 +306,7 @@ describe("ChatService end of the run (TechSpec 2.7 table 'Ende des Laufs (Chat)'
               sessionId,
               contextFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
               outlineFingerprint: row.outcome === "complete" ? expect.stringMatching(/^[0-9a-f]{64}$/) : undefined,
+              resultFingerprint: row.outcome === "complete" ? expect.stringMatching(/^[0-9a-f]{64}$/) : undefined,
               knownReferences: {},
               historyThroughMessageId: null,
               knownThroughMessageId: answerId,
@@ -657,7 +659,7 @@ describe("ChatService: plan outline (#527)", () => {
     expect(outlineOf(t.specs[2]!.message)).toContain(CHANGED);
   });
 
-  it("compacted, then not sent: only the known outline leaves the entry, the outline goes again in the same session", async () => {
+  it("compacted, then not sent: only the known outline and own result leave the entry, the outline goes again in the same session", async () => {
     const t = setupWithSibling();
     await chat(t, "F1");
     const before = { ...t.sessions.at(-1)!.entry };
@@ -667,7 +669,7 @@ describe("ChatService: plan outline (#527)", () => {
     expect(t.finished.at(-1)).toMatchObject({ outcome: "not_sent" });
     expect(before.outlineFingerprint).toBeDefined();
     expect(t.sessions).toHaveLength(2);
-    expect(t.sessions.at(-1)!.entry).toEqual({ ...before, outlineFingerprint: undefined });
+    expect(t.sessions.at(-1)!.entry).toEqual({ ...before, outlineFingerprint: undefined, resultFingerprint: undefined });
     await chat(t, "F3");
     expect(t.specs[2]!.session).toEqual({ mode: "resume", sessionId: SESSION });
     expect(outlineOf(t.specs[2]!.message)).not.toBeNull();
@@ -721,6 +723,112 @@ describe("ChatService: plan outline (#527)", () => {
     await t.send("F2");
     expect(t.specs[0]!.session).toEqual({ mode: "resume", sessionId: SESSION });
     expect(outlineOf(t.specs[0]!.message)).not.toBeNull();
+  });
+});
+
+describe("ChatService: own result (#546)", () => {
+  const OTHER = "01JDQ7Z8M3A6Y2W4X5V7T9R8A2";
+  const MARKER = referenceMarker("2", OTHER);
+  const complete: AgentRunResult = { outcome: "complete", sessionId: null, resultText: "" };
+  const aborted: AgentRunResult = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
+  const blockOf = (content: string) => `<current-result status="concept, not fixed yet">${content}</current-result>`;
+  type Setup = ReturnType<typeof setup>;
+
+  const saveResult = (t: Setup, content: string, nodeId = NODE) =>
+    t.plan.results.set(nodeId, [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9R8VA", nodeId, status: "concept", content, createdAt: NOW.toISOString() }]);
+  /** The node with the concept "A" and the sibling "2 Betrieb" with a concept. */
+  function setupWithResult(sessionEntry?: SessionEntry) {
+    const t = setup({ sessionEntry });
+    t.plan.nodes.push({ ...node(OTHER, ROOT, "Betrieb"), position: "a1" });
+    saveResult(t, "Konzept", OTHER);
+    saveResult(t, "A");
+    return t;
+  }
+  const chat = async (t: Setup, text: string, result: AgentRunResult = complete) => {
+    await t.send(text);
+    await t.finishRun(result, ["A"], SESSION);
+  };
+
+  it("the first message: outline, own result, referenced nodes, text; the saved question has only the planner's text", async () => {
+    const t = setupWithResult();
+    await t.send(`Passt ${MARKER}?`, [OTHER]);
+    const { message, context } = t.specs[0]!;
+    expect(message).toBe([outlineOf(message), blockOf("A"), referencesOf(message), "Passt #2 (Betrieb)?"].join("\n\n"));
+    expect(referencesOf(message)).toContain("<result>Konzept</result>");
+    expect(context).not.toContain(">A<");
+    expect(t.chatLines()[0]).toMatchObject({ text: `Passt ${MARKER}?` });
+  });
+
+  it("changed: same session, unchanged context, the new result once", async () => {
+    const t = setupWithResult();
+    await chat(t, "F1");
+    saveResult(t, "B");
+    await chat(t, "F2");
+    await chat(t, "F3");
+    expect(t.specs[1]).toMatchObject({ session: { mode: "resume", sessionId: SESSION }, context: t.specs[0]!.context, message: `${blockOf("B")}\n\nF2` });
+    expect(t.specs[2]).toMatchObject({ session: { mode: "resume", sessionId: SESSION }, message: "F3" });
+  });
+
+  it("aborted with the result: sent again; aborted without it: not sent again", async () => {
+    const withResult = setupWithResult();
+    await chat(withResult, "F1");
+    saveResult(withResult, "B");
+    await chat(withResult, "F2", aborted);
+    await chat(withResult, "F3");
+    expect(withResult.specs[2]).toMatchObject({ session: { mode: "resume", sessionId: SESSION }, message: `${blockOf("B")}\n\nF3` });
+
+    const without = setupWithResult();
+    await chat(without, "F1");
+    await chat(without, "F2", aborted);
+    await chat(without, "F3");
+    expect(without.specs.slice(1).map((spec) => spec.message)).toEqual(["F2", "F3"]);
+  });
+
+  it.each([
+    ["compacted", complete, "complete"],
+    ["compacted, then not sent", failed("not_authenticated"), "not_sent"],
+  ])("%s: sent again without a change in the same session", async (_label, result, outcome) => {
+    const t = setupWithResult();
+    await chat(t, "F1");
+    await t.send("F2");
+    t.specs[1]!.onCompacted?.();
+    await t.finishRun(result, outcome === "complete" ? ["A"] : [], outcome === "complete" ? SESSION : null);
+    expect(t.finished.at(-1)).toMatchObject({ outcome });
+    await chat(t, "F3");
+    expect(t.specs[1]!.message).toBe("F2");
+    expect(t.specs[2]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(currentResultOf(t.specs[2]!.message)).toBe(blockOf("A"));
+  });
+
+  it.each([
+    ["complete: known afterwards", complete, null],
+    ["aborted: sent once more", aborted, blockOf("A")],
+  ])("session_unknown: the fallback run has the result although the first run had none; %s", async (_label, result, next) => {
+    const t = setupWithResult();
+    await chat(t, "F1");
+    await t.send("F2");
+    await t.endRunAndWaitForNext(failed("session_unknown"));
+    await t.finishRun(result, ["A"], SESSION);
+    expect(t.specs[1]!.message).toBe("F2");
+    expect(currentResultOf(t.specs[2]!.message)).toBe(blockOf("A"));
+    expect(withoutOutline(t.specs[2]!.message)).toBe("F2");
+    await chat(t, "F3");
+    await chat(t, "F4");
+    expect(t.specs[3]!.session).toEqual({ mode: "resume", sessionId: SESSION });
+    expect(currentResultOf(t.specs[3]!.message)).toBe(next);
+    expect(t.specs[4]!.message).toBe("F4");
+  });
+
+  it("an entry without the field resumes with the result", async () => {
+    const first = setupWithResult();
+    await chat(first, "F1");
+    const oldEntry = { ...first.sessions[0]!.entry };
+    delete oldEntry.resultFingerprint;
+    const t = setupWithResult(oldEntry);
+    t.plan.chats = first.plan.chats;
+    t.files.set(first.sessions[0]!.chatId, [...first.files.values()][0]!);
+    await t.send("F2");
+    expect(t.specs[0]).toMatchObject({ session: { mode: "resume", sessionId: SESSION }, message: `${blockOf("A")}\n\nF2` });
   });
 });
 

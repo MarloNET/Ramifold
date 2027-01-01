@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan, type SeedChat } from "../../tools/seed/seed-scenarios";
+import { currentResultOf } from "../helpers/current-result";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
 import { outlineOf, withoutOutline } from "../helpers/plan-outline";
 
@@ -323,6 +324,7 @@ describe("Requesting sub-item suggestions (TechSpec 2.9)", () => {
     expect(runs[1]).toMatchObject({ forked: false, resumeId: null });
     expect(withoutOutline(runs[1]!.stdin)).toBe(runs[0]!.stdin);
     expect(outlineOf(runs[1]!.stdin)).not.toBeNull();
+    expect(currentResultOf(runs[1]!.stdin)).not.toBeNull();
     expect(historyMessages(runs[1]!.context)).toBe(2);
     expect((await openNode(w)).body.suggestions).toBeNull();
     expect((await openPlan(w)).body.nodes).toEqual(treeBefore);

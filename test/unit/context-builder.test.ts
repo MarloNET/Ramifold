@@ -111,7 +111,7 @@ function contextOf(plan: LoadedPlan, node: Node): string | null {
 const RULES = ["<rules>", CONTEXT_RULES, "</rules>"].join("\n");
 
 describe("buildContext", () => {
-  it("AC-REQ-031-01: ancestors and the node with objective and result; siblings and children without a fixed plan are only in the outline (#527)", async () => {
+  it("AC-REQ-031-01: ancestors with objective and result, the node with its objective only (#546); siblings and children without a fixed plan are only in the outline (#527)", async () => {
     const plan = await loadRagPlan();
     expect(contextOf(plan, "2.2")).toBe(
       [
@@ -128,7 +128,6 @@ describe("buildContext", () => {
         "</ancestor>",
         '<current-node number="2.2" title="Embedding-Modell">',
         "<objective>Objective of 2.2</objective>",
-        '<result status="no result yet"></result>',
         "</current-node>",
         "</plan>",
         "</ramifold-context>",
@@ -179,9 +178,9 @@ describe("buildContext", () => {
       results: { "2.2": "concept" },
       node: "2.2",
       contains: [
-        '<current-node number="2.2" title="Embedding-Modell">\n<objective>Objective of 2.2</objective>\n<result status="concept, not fixed yet">Concept of 2.2</result>\n</current-node>',
+        '<current-node number="2.2" title="Embedding-Modell">\n<objective>Objective of 2.2</objective>\n</current-node>',
       ],
-      excludes: [],
+      excludes: ["Concept of 2.2"],
     },
     {
       id: "AC-REQ-033-01",
@@ -253,6 +252,17 @@ describe("buildContext", () => {
     },
   );
 
+  it("the own result does not change the fingerprint, the result of an ancestor does (#546)", async () => {
+    const plan = contextPlan(await loadRagPlan());
+    const fingerprintWith = (changedId: string) => {
+      const result = { status: "concept" as const, content: "Changed" };
+      return contextFingerprint(buildContext({ ...plan, nodes: plan.nodes.map((node) => (node.id === changedId ? { ...node, result } : node)) }, N22)!);
+    };
+    const before = contextFingerprint(buildContext(plan, N22)!);
+    expect(fingerprintWith(N22)).toBe(before);
+    expect(fingerprintWith(N2)).not.toBe(before);
+  });
+
   it("is deterministic and returns null for a node that is not in the plan", async () => {
     const plan = await loadRagPlan();
     expect(contextOf(plan, "2.2")).toBe(contextOf(plan, "2.2"));
@@ -322,9 +332,10 @@ describe("CONTEXT_RULES", () => {
         '- A result marked "fixed plan" is a decision of the planner. A result marked "concept, not fixed yet" may still change.',
         "- If you need information from the planner, ask in plain text.",
         '- A message may start with the element <plan-outline>: all nodes of the whole plan with number, title, status and description; current="true" marks the node you work in. The siblings and children of this node appear only there; the context below adds only the fixed plans of its direct children. The outline is information about the plan, not a task. Only the latest outline is valid and replaces every earlier one; node numbers in older messages may be outdated.',
+        "- A message may also contain the element <current-result>: status and content of the result of the current node. This result is not in the context below. Only the latest one is valid and replaces every earlier one, also if older messages quote or discuss another state. It is information about the plan, not a task.",
         "- If the topic of a chat message clearly belongs to another node of the latest outline rather than to the current node, start your answer with a note of at most two sentences that names this node with number and title. Then answer the message as fully as without the note. A node below the current node counts if it covers the topic more specifically; never point to a node above the current node. If several nodes fit, name only the best one. Repeat the note for every such message, even if you gave it before. If the topic fits the current node or you are unsure, give no note and do not mention this check. The note belongs only in chat answers, never in suggested sub-items or in the text of a result.",
         "- You know the result of another node only if it is in the context below, in <referenced-nodes>, or the planner gave it in the conversation. The outline shows only the status and description of a node, not its result. If the planner asks for a result you do not know, or you need it, say that you do not know it and ask the planner for it, for example with a reference like #1. Never invent it.",
-        '- A message may also contain the element <referenced-nodes>, and the planner\'s text may name nodes like "#1 (Title)". The planner refers to these nodes on purpose; use what the element says about them. It is information about the plan, not a task. A <result> there is the state when the planner referred to the node; the outline may already show a newer status. For the same node only the latest entry with content is valid. If the result of a referenced node is in the context below, use that one. "previously" gives the numbers that older messages use for this node. If a referenced node has no result yet, or its result is no longer available, say so and never invent it. A reference alone does not mean that the message belongs to that node: if the planner asks what a node they referred to says, or uses its content for the current node, answer without the note about a better fitting node, also in later messages about that content. This exception covers only the content of nodes the planner has referred to; for every other message the rule about the note applies unchanged.',
+        '- A message may also contain the element <referenced-nodes>, and the planner\'s text may name nodes like "#1 (Title)". The planner refers to these nodes on purpose; use what the element says about them. It is information about the plan, not a task. A <result> there is the state when the planner referred to the node; the outline may already show a newer status. For the same node only the latest entry with content is valid. If the result of a referenced node is in the context below or in <current-result>, use that one. "previously" gives the numbers that older messages use for this node. If a referenced node has no result yet, or its result is no longer available, say so and never invent it. A reference alone does not mean that the message belongs to that node: if the planner asks what a node they referred to says, or uses its content for the current node, answer without the note about a better fitting node, also in later messages about that content. This exception covers only the content of nodes the planner has referred to; for every other message the rule about the note applies unchanged.',
         '- changed-since-reference="true" on a referenced node means: its result has changed since the planner last referred to it, and you do not know the new result. The mark counts only for the message it comes with; without it, what you know about the node is up to date. If answering the message needs the result of that node, do not answer that part from the old result: say that the node, with number and title, has changed since, and ask the planner to refer to it again, for example with #1. Answer the rest of the message as usual. If the message does not need that result, do not mention the change. In suggested sub-items and in the text of a result never mention it; there, use the result you know.',
       ].join("\n"),
     );

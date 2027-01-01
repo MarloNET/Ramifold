@@ -112,9 +112,9 @@ export type ChatRunResult = {
   /** Fingerprint of the plan outline of this request, and whether the outline went with the message. */
   outlineFingerprint: string;
   outlineSent: boolean;
-  /** The same for the node's own result (#546); optional until the services send it. */
-  resultFingerprint?: string;
-  resultSent?: boolean;
+  /** The same for the node's own result (#546). */
+  resultFingerprint: string;
+  resultSent: boolean;
   /** The agent has compacted the chat during the run, so the outline and the result may be lost. */
   compacted: boolean;
   /** What the session knows about the referenced nodes after this run (`knownReferencesAfterRun`). */
@@ -133,7 +133,7 @@ export function sessionEntryAfterChatRun(run: ChatRunResult): SessionEntry | nul
   const stores = run.outcome === "complete" || run.outcome === "incomplete" || run.outcome === "aborted";
   if (!stores || run.sessionId === null || run.answerId === null || !run.answerSaved) return null;
   // Not sent means that the session knew this state already.
-  const known = (sent: boolean | undefined) => !run.compacted && (!sent || run.outcome === "complete");
+  const known = (sent: boolean) => !run.compacted && (!sent || run.outcome === "complete");
   return {
     agent: run.agentKind,
     sessionId: run.sessionId,

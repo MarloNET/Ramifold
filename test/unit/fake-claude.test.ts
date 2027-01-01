@@ -296,11 +296,14 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
   });
 
   const OUTLINE = '<plan-outline>\n<node number="" title="A" status="no result yet"></node>\n</plan-outline>\n\n';
+  const RESULT = '<current-result status="concept, not fixed yet">Write the result of\n\nB</current-result>\n\n';
   const REFERENCES = '<referenced-nodes>\n<node number="1" title="B" status="no result yet">\n</node>\n</referenced-nodes>\n\n';
   describe.each([
     ["a plan outline", OUTLINE],
     ["a plan outline and referenced nodes", OUTLINE + REFERENCES],
     ["referenced nodes", REFERENCES],
+    ["the own result", RESULT],
+    ["a plan outline, the own result and referenced nodes", OUTLINE + RESULT + REFERENCES],
   ])("recognizes the task after %s", (_label, before) => {
     it.each([
       ["Suggest sub-items for the current node 1 A.", demoAnswers.suggest],
