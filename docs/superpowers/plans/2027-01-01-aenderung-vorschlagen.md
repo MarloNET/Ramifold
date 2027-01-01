@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Entwurf. Wird nach dem Merge von #546 mit dem neuen Code abgeglichen und dann freigegeben.
+**Status:** Entwurf, noch nicht freigegeben. Mit dem Stand nach #546 (PR #555) abgeglichen.
 
 **Goal:** Der Planer bittet die KI im Chat um eine Änderung am Ergebnis, sieht Vorher/Nachher und übernimmt oder verwirft sie.
 
@@ -31,6 +31,7 @@ Wegwerf-Versuch mit Haiku, 15 Läufe, Versionen 2.1.248 und 2.1.358:
 - Kein MCP-Paket. `diff` kommt wie die anderen Oberflächenpakete in `devDependencies`, mit Lizenztext in `THIRD_PARTY_NOTICES.md`.
 - `context` importiert nichts aus `plan`, `agent` nichts aus `plan` (ESLint prüft die Schichten).
 - Commits enden mit der Zeile `Co-Authored-By: …` des ausführenden Modells.
+- E2E auf diesem Rechner braucht `LD_LIBRARY_PATH` und `FONTCONFIG_FILE` aus `/tmp/ramifold-browser-libs.AfcG`. Nichts installieren, den Ordner nicht ändern.
 
 ## Review Focus
 
@@ -140,8 +141,10 @@ AgentRunFile.private?: true; // nur für den Nutzer lesbar, 0600
 // result-change-tool.ts
 class ResultChangeTool {
   open(request: { requestId; kind: AiRequestKind; planId; nodeId }): { url: string; token: string };
-  /** Der Text, den die KI mit dieser Anfrage kennt; setzt auch einen Vorschlag des ersten Laufs zurück. */
-  told(requestId: string, versionId: string | null, content: string | null): void;
+  /** Der Text des Ergebnisses, den die KI mit dieser Anfrage kennt. */
+  told(requestId: string, content: string | null): void;
+  /** Ersatzlauf nach `session_unknown`: bekannter Text wie bei `told`, kein Vorschlag, keine Ablehnungen. */
+  restart(requestId: string): void;
   accepts(token: string): boolean;
   call(token: string, input: unknown): Promise<{ isError: boolean; text: string }>;
   /** Beendet den Zugang; der letzte angenommene Vorschlag. */
@@ -169,6 +172,8 @@ class ResultChangeTool {
   - AC-25: „Suggest sub-items“ und „Summarize with AI“ haben dieselbe Werkzeugliste wie der Chat, der Aufruf wird abgelehnt, das Ergebnis der Anfrage ist normal.
 - [ ] **Step 4: Implement**
   - Der Koordinator öffnet den Zugang nach Vergabe der `requestId` und schließt ihn, sobald der letzte Lauf beendet ist, vor `finish`, und bei jedem Abbruch des Starts. `finish` bekommt den Vorschlag als zweiten Parameter; nur der Chat nutzt ihn.
+  - `chat-service` meldet in `prepare` mit `told` den Text aus demselben Stand, aus dem `nextContext` das `<current-result>` baut, auch wenn es nicht mitgeht. `baseVersionId` ist die aktuelle Version beim angenommenen Aufruf. Verglichen wird nur der Text.
+  - Der Ersatzlauf enthält den Text aus `prepare`. Darum setzt `restart` auch einen Text zurück, den die KI erst durch eine Ablehnung bekommen hat.
   - Schlüssel: 32 Zufallsbytes, `base64url`; Vergleich mit `timingSafeEqual`.
   - Regeln: In der Zeile zu Web und Dateien endet der Satz mit „…, or change the plan, except that you can propose a change of the current node's result with propose_result_change. The planner makes every change in Ramifold.“ Dazu zwei neue Zeilen aus Spec 5.3, direkt nach der Regel zu `<current-result>`: die zweite („If, and only if, …“) und die dritte („The tool saves nothing. …“), wörtlich.
   - Beschreibung und Schema des Werkzeugs nennen dieselben Grenzen: nur auf Bitte, `oldText` genau einmal, genau eines von beiden.
@@ -239,7 +244,8 @@ export function lineDiff(before: string, after: string): { added: number; remove
   - **AC-32:** „Ergänze im Konzept die Kosten“ → ein offener Vorschlag; jede bisherige Zeile steht unverändert darin; das Ergebnis ist unverändert gespeichert.
   - **AC-33:** „Was spricht für bge-m3?“ und „Sollten wir die Kosten ergänzen?“ → kein Vorschlag.
   - **AC-35:** Nach einer eigenen Änderung des Planers enthält der nächste Vorschlag dessen neuen Text.
-  - „Suggest sub-items“ und „Summarize with AI“ danach → normales Ergebnis, kein Vorschlag.
+  - „Suggest sub-items“ danach → normale Liste, kein Vorschlag.
+  - „Summarize with AI“ nach einer eigenen Änderung des Planers → Entwurf mit dem neuen Inhalt, kein Vorschlag. Das prüft zugleich den neuen Ort des Ergebnisses aus #546 bei Zusammenfassungen.
 - [ ] **Step 2: Mit `--repeat-each=3` ausführen**, alle Läufe müssen bestehen. Sonst Regeln schärfen und erneut dreimal; hilft das nicht, entscheidet der Owner.
 - [ ] **Step 3: Bestehende Prüfungen mit der echten KI** je einmal, weil sich Regeln und Werkzeugliste geändert haben.
 - [ ] **Step 4: Gesamtlauf** gleichzeitig: Unit, Integration, E2E, Typen und Lint. Übersprungene Tests nennen.
@@ -250,9 +256,3 @@ export function lineDiff(before: string, after: string): { added: number; remove
 Ein unabhängiges Code-Review über den ganzen Branch, keines nach jeder einzelnen Aufgabe (Owner, 01.01.2027). Höchstens drei Runden, solange es Findings ab „Medium“ gibt. Dann PR und Abnahme.
 
 **Im PR nennen:** Jeder bestehende Chat startet nach dem Update einmal eine neue Sitzung, weil sich die Regeln ändern.
-
-## Abgleich nach dem Merge von #546
-
-- [ ] Signaturen in `chat-service`, `nextContext` und den Testhelfern
-- [ ] Wortlaut der Regel zu `<current-result>`
-- [ ] Branch auf aktuelles `main` setzen
