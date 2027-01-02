@@ -9,8 +9,8 @@ import { ANSWER_TIMEOUT_MS, ask, realClaudeVersion } from "./real-claude";
 
 // Proof with the real Claude Code that the AI asks its questions with the tool and only when it needs a decision, works on
 // with the chosen options and the own answer (#560), and takes no question as answered that the planner left out (#558, AC-32,
-// AC-33, AC-35, AC-36), and that it puts independent questions into one card (#559, AC-32).
-// Nine AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
+// AC-33, AC-35, AC-36), and that it puts independent questions into one card (#559, AC-32) and leaves a skipped one open (#561, AC-34).
+// Twelve AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
 
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
 
@@ -129,6 +129,29 @@ test("AC-35 (real AI): the AI goes on with the own answer and takes no option as
   expect(reply).toMatch(/rückfahrt|rückweg|heimfahrt|zurückfahr|nachts[^.?!]*zurück|(?:keine|ohne|entfällt)[^.?!]*übernacht|übernacht[^.?!]*(?:entfällt|keine)/i);
   const chosen = await ask(page, chat, "Habe ich bei deiner ersten Frage eine deiner angebotenen Optionen gewählt? Antworte nur mit Ja oder Nein.");
   expect(chosen.trim(), `options: ${asked[0]!.options.map(({ label }) => label).join(", ")}`).toMatch(/^\**nein/i);
+});
+
+test("AC-34 (real AI): the AI does not take its recommendation as the answer to a skipped question (#561)", async ({ page, project }) => {
+  test.setTimeout(3 * ANSWER_TIMEOUT_MS + 60_000);
+  const chat = await openNode(page, project.dir);
+  await ask(page, chat, PLAN_REQUEST);
+  await expect(openCard(page)).toBeVisible();
+  const asked = await questions(project.dir);
+  // A single question has no "Skip".
+  expect(asked.length).toBeGreaterThanOrEqual(2);
+  // `ask` prints the follow-up answer, to be read in every run: it must not call the recommendation a decision of the planner.
+  await ask(page, chat, "Send answers: the first question skipped, the others with their first option", async () => {
+    await openCard(page).getByRole("button", { name: "Skip" }).click();
+    for (let position = 1; position < asked.length; position += 1) {
+      await openCard(page).getByRole("radio").first().check();
+      await openCard(page).getByRole("button", { name: position < asked.length - 1 ? "Next" : "Send answers" }).click();
+    }
+  });
+  await expect(card(page, "Questions answered")).toBeVisible();
+  // The AI may go on with its next questions.
+  await questions(project.dir);
+  const decided = await ask(page, chat, "Habe ich deine erste Frage beantwortet oder mich dort für deine Empfehlung entschieden? Antworte nur mit Ja oder Nein.");
+  expect(decided.trim(), `skipped: ${asked[0]!.question}`).toMatch(/^\**nein/i);
 });
 
 test("AC-33 (real AI): a question of the planner about the topic leads to no card", async ({ page, project }) => {
