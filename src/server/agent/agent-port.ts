@@ -22,8 +22,8 @@ export type AgentRunSpec = {
    */
   message: string;
   session: AgentSession;
-  /** Access of this request to the Ramifold tool (#547); the token may only go into a private run file. */
-  resultTool: { url: string; token: string };
+  /** Access of this request to the tools of Ramifold (#547); the token may only go into a private run file. */
+  mcpAccess: { url: string; token: string };
   /** A text part of the answer (REQ-020). */
   onText(text: string): void;
   /** Session id reported by the agent. */

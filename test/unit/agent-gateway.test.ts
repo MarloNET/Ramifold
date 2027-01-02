@@ -40,7 +40,7 @@ const spec = (session: AgentRunSpec["session"]): AgentRunSpec => ({
   context: "",
   message: "Hi",
   session,
-  resultTool: { url: "http://127.0.0.1:4100/mcp", token: "T" },
+  mcpAccess: { url: "http://127.0.0.1:4100/mcp", token: "T" },
   onText: () => undefined,
 });
 

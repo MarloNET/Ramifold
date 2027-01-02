@@ -62,7 +62,7 @@ describe("SummaryService end of the request (TechSpec 2.14 v0.26, N-26, DER-67-0
     expect(t.editLockRegistry.view(PLAN_ID, N1, WINDOW)).toBe("summary_running");
     const error = new RangeError("plan gone");
     t.failLoading(error);
-    await expect(t.order().finish!(result as AgentRunResult, null)).rejects.toBe(error);
+    await expect(t.order().finish!(result as AgentRunResult, { proposal: null, questions: null })).rejects.toBe(error);
     expect(t.editLockRegistry.view(PLAN_ID, N1, WINDOW)).toBe("free");
   });
 });

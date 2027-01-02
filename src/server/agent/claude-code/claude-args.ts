@@ -18,7 +18,7 @@ export type ClaudeSettings = {
   };
 };
 
-export type ClaudeRun = { requestId: string; projectFolder: string; context: string; session: AgentSession; resultTool: AgentRunSpec["resultTool"] };
+export type ClaudeRun = { requestId: string; projectFolder: string; context: string; session: AgentSession; mcpAccess: AgentRunSpec["mcpAccess"] };
 
 export type ClaudeArgs = {
   args: string[];
@@ -61,7 +61,7 @@ export function buildClaudeArgs(policy: ToolPolicy, run: ClaudeRun): ClaudeArgs 
       blockReadsOutsideWorkingDirectories: policy.readScope === "project_folder",
     },
   };
-  const { url, token } = run.resultTool;
+  const { url, token } = run.mcpAccess;
   const mcp = { mcpServers: { ramifold: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } };
   const files: AgentRunFile[] = [
     { name: settingsName, content: JSON.stringify(settings) },

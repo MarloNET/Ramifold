@@ -1,0 +1,49 @@
+import { z } from "zod";
+import type { QuestionDto } from "../../shared/api-schemas";
+import { QUESTION_LIMITS } from "../../shared/validation-rules";
+import { decodeAt } from "./result-change";
+
+// Questions of the AI that the planner answers with a click (#558), pure.
+
+const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
+
+/** One line of plain text, trimmed, with 1 to `max` Unicode code points. */
+const line = (max: number) =>
+  z
+    .string()
+    .transform((text) => decodeAt(text).trim())
+    .refine((text) => text !== "", "must not be empty")
+    .refine((text) => [...text].length <= max, `must have at most ${max} characters`)
+    .refine((text) => !LINE_BREAK.test(text), "must be one line");
+
+const { minOptions, maxOptions } = QUESTION_LIMITS;
+const optionsRule = `must have ${minOptions} to ${maxOptions} options`;
+
+const inputSchema = z.strictObject({
+  questions: z
+    .array(
+      z.strictObject({
+        question: line(QUESTION_LIMITS.question),
+        options: z
+          .array(z.strictObject({ label: line(QUESTION_LIMITS.label), description: line(QUESTION_LIMITS.description), recommended: z.boolean() }))
+          .min(minOptions, optionsRule)
+          .max(maxOptions, optionsRule)
+          .refine((options) => new Set(options.map(({ label }) => label)).size === options.length, "every label must be different")
+          .refine((options) => options.filter(({ recommended }) => recommended).length === 1, "exactly one option must be recommended"),
+      }),
+    )
+    .length(1, "must have exactly one question"),
+});
+
+/** The questions of a call of `ask_questions`; `reason` is written for the AI, which can correct its call. */
+export function checkQuestions(input: unknown): { ok: true; questions: QuestionDto[] } | { ok: false; reason: string } {
+  const parsed = inputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: parsed.error.issues.map(describeIssue).join("; ") };
+  return { ok: true, questions: parsed.data.questions.map((question) => ({ ...question, multiSelect: false })) };
+}
+
+/** `questions[0].options[1].label: must be one line` */
+function describeIssue({ path, message }: z.core.$ZodIssue): string {
+  const field = path.map((key) => (typeof key === "number" ? `[${key}]` : `.${String(key)}`)).join("").slice(1);
+  return field === "" ? message : `${field}: ${message}`;
+}

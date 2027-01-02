@@ -6,7 +6,7 @@ import { WriteQueue } from "../../src/server/area/write-queue";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
 import { CHAT_TEXT_WRITE_INTERVAL_MS, ChatService } from "../../src/server/plan/chat-service";
-import { ResultChangeTool } from "../../src/server/plan/result-change-tool";
+import { RamifoldTools } from "../../src/server/plan/ramifold-tools";
 import { referenceMarker } from "../../src/shared/node-references";
 import type { AiChunkEvent, AiRequestFinishedEvent } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
@@ -54,10 +54,10 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
   const runtime = { state: "writable" as "writable" | "read_only", planId: PLAN_ID, plan, stamp: null as never, detectedAt: null };
   const planRegistry = { getLoaded: async () => runtime, markReadOnly: () => undefined };
   const errorReporter = { report: async (report: ErrorReport) => void reports.push(report) };
-  const resultTool = new ResultChangeTool({ planRegistry, port: () => 4100 });
+  const ramifoldTools = new RamifoldTools({ planRegistry, port: () => 4100 });
   const coordinator = new AiRequestCoordinator({
     projectFolder: "/work/project",
-    resultTool,
+    ramifoldTools,
     planRegistry,
     consentService: { assertConfirmed: async () => undefined },
     agentGateway: {
@@ -86,7 +86,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
       writeSessionEntry: async (chatId, entry) => void sessions.push({ chatId, entry, slotHeld: coordinator.running !== null }),
     },
     aiRequestCoordinator: coordinator,
-    resultTool,
+    ramifoldTools,
     windowHub: { aiChunk: (windowId, event) => void chunks.push({ windowId, event }) },
     agent: { kind: "claude-code", capabilities: { canForkSession: true } },
     errorReporter,
@@ -110,7 +110,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
     await vi.waitFor(() => expect(specs).toHaveLength(count + 1));
   };
   const chatLines = () => [...files.values()][0]?.lines ?? [];
-  return { service, coordinator, runtime, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines, resultTool };
+  return { service, coordinator, runtime, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines, ramifoldTools };
 }
 
 const failed = (cause: Extract<AgentRunResult, { outcome: "failed" }>["cause"]): AgentRunResult => ({
@@ -1317,7 +1317,7 @@ describe("ChatService proposed change of the result (#547)", () => {
   const withResult = () => {
     const t = setup();
     t.plan.results.set(NODE, [{ id: VERSION, nodeId: NODE, status: "concept", content: "Cost: 40", createdAt: NOW.toISOString() }]);
-    const propose = () => t.resultTool.call(t.specs.at(-1)!.resultTool.token, { edits: [{ oldText: "40", newText: "50" }] });
+    const propose = () => t.ramifoldTools.call(t.specs.at(-1)!.mcpAccess.token, "propose_result_change", { edits: [{ oldText: "40", newText: "50" }] });
     return { ...t, propose };
   };
 

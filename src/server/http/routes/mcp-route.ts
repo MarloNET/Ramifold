@@ -1,16 +1,17 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { QUESTION_LIMITS } from "../../../shared/validation-rules";
 import { errorClassOf, type ErrorReporter } from "../../observability/error-reporter";
 import { toHttpError } from "../http-error-mapper";
 
-// POST /mcp (#547, ADR-009): the running AI request reaches its only Ramifold tool here. The used part of MCP over HTTP
+// POST /mcp (#547, ADR-009): the running AI request reaches the tools of Ramifold here. The used part of MCP over HTTP
 // (JSON answers, no stream, no session). `requestGuard` has checked the Host; this route checks Origin and token itself,
 // because Claude Code sends none of the headers of a window.
 
-/** The access of the running AI request; implemented by ResultChangeTool, `http` does not know `plan`. */
-export type McpResultTool = {
+/** The access of the running AI request; implemented by RamifoldTools, `http` does not know `plan`. */
+export type McpTools = {
   accepts(token: string): boolean;
-  call(token: string, input: unknown): Promise<{ isError: boolean; text: string }>;
+  call(token: string, name: ToolName, input: unknown): Promise<{ isError: boolean; text: string }>;
 };
 
 const rpcRequestSchema = z.object({
@@ -22,8 +23,8 @@ const rpcRequestSchema = z.object({
 });
 
 /** The rule "exactly one of both" is only in the description: the Claude API refuses `oneOf` at the top of a schema. */
-const TOOL = {
-  name: "propose_result_change",
+const PROPOSE_RESULT_CHANGE = {
+  name: "propose_result_change" as const,
   description:
     "Propose a change of the result of the current node in Ramifold. Call it only if the planner asks you to change, extend, shorten or write " +
     "this result, never for a question or discussion, suggested sub-items or a summary. It saves nothing: the planner sees your proposal after " +
@@ -54,20 +55,75 @@ const TOOL = {
   },
 };
 
-const FAILED = { isError: true, text: "Ramifold could not process the call. The result was not changed. Tell the planner." };
+const { minOptions, maxOptions } = QUESTION_LIMITS;
+const line = (maxLength: number, description: string) => ({ type: "string", minLength: 1, maxLength, description });
+const ASK_QUESTIONS = {
+  name: "ask_questions" as const,
+  description:
+    `Ask the planner exactly one question with ${minOptions} to ${maxOptions} options, which they answer with a click in Ramifold. Call it only if you need a decision or ` +
+    "information that changes your further work, never to ask whether you should continue, for suggested sub-items or for a summary. It does not wait: the " +
+    "planner sees the question below your answer, and the answer comes with a later message. Mark exactly one option as recommended; every label must be " +
+    `different. All texts are one line of plain text, at most: question ${QUESTION_LIMITS.question}, label ${QUESTION_LIMITS.label}, description ` +
+    `${QUESTION_LIMITS.description} characters. The last accepted call counts.`,
+  inputSchema: {
+    type: "object",
+    properties: {
+      questions: {
+        type: "array",
+        minItems: 1,
+        maxItems: 1,
+        description: "Exactly one question.",
+        items: {
+          type: "object",
+          properties: {
+            question: line(QUESTION_LIMITS.question, "The question, in the language of the planner."),
+            options: {
+              type: "array",
+              minItems: minOptions,
+              maxItems: maxOptions,
+              description: "Options that really differ, the recommended one first.",
+              items: {
+                type: "object",
+                properties: {
+                  label: line(QUESTION_LIMITS.label, "Short title of the option."),
+                  description: line(QUESTION_LIMITS.description, "One sentence that explains the option."),
+                  recommended: { type: "boolean", description: "true for exactly one option: the one you would choose." },
+                },
+                required: ["label", "description", "recommended"],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ["question", "options"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["questions"],
+    additionalProperties: false,
+  },
+};
+
+const TOOLS = [PROPOSE_RESULT_CHANGE, ASK_QUESTIONS];
+type ToolName = (typeof TOOLS)[number]["name"];
+
+const FAILED: Record<ToolName, string> = {
+  propose_result_change: "Ramifold could not process the call. The result was not changed. Tell the planner.",
+  ask_questions: "Ramifold could not process the call. Ask your questions in plain text.",
+};
 
 export function registerMcpRoute(
   app: FastifyInstance,
-  deps: { resultTool: McpResultTool; instance: { ramifoldVersion: string }; errorReporter: Pick<ErrorReporter, "report"> },
+  deps: { ramifoldTools: McpTools; instance: { ramifoldVersion: string }; errorReporter: Pick<ErrorReporter, "report"> },
 ): void {
-  const callTool = async (token: string, input: unknown) => {
+  const callTool = async (token: string, name: ToolName, input: unknown) => {
     try {
-      return await deps.resultTool.call(token, input);
+      return await deps.ramifoldTools.call(token, name, input);
     } catch (error) {
       if (toHttpError(error).body.error.code === "internal_error") {
         await deps.errorReporter.report({ kind: "internal_error", detail: errorClassOf(error) });
       }
-      return FAILED;
+      return { isError: true, text: FAILED[name] };
     }
   };
 
@@ -78,7 +134,7 @@ export function registerMcpRoute(
     onRequest: async (request, reply) => {
       // Only browsers send an Origin, and no page may use this route, not even the one of Ramifold.
       if (request.headers.origin !== undefined) return reply.code(403).send();
-      if (!deps.resultTool.accepts(tokenOf(request))) return reply.code(401).send();
+      if (!deps.ramifoldTools.accepts(tokenOf(request))) return reply.code(401).send();
       if (request.method !== "POST") return reply.code(405).header("Allow", "POST").send();
     },
     handler: async (request, reply) => {
@@ -96,10 +152,11 @@ export function registerMcpRoute(
             serverInfo: { name: "ramifold", version: deps.instance.ramifoldVersion },
           });
         case "tools/list":
-          return result({ tools: [TOOL] });
+          return result({ tools: TOOLS });
         case "tools/call": {
-          if (params.name !== TOOL.name) return error(-32602, "Unknown tool");
-          const { isError, text } = await callTool(tokenOf(request), params.arguments);
+          const tool = TOOLS.find(({ name }) => name === params.name);
+          if (tool === undefined) return error(-32602, "Unknown tool");
+          const { isError, text } = await callTool(tokenOf(request), tool.name, params.arguments);
           return result({ content: [{ type: "text", text }], isError });
         }
         default:

@@ -209,12 +209,12 @@ describe("a proposed change of the result (#547)", () => {
     const config = JSON.parse(await fsp.readFile(file, "utf8")) as { mcpServers: { ramifold: { url: string; headers: { Authorization: string } } } };
     expect(config.mcpServers.ramifold.url).toBe(`http://${t.host}/mcp`);
     const token = config.mcpServers.ramifold.headers.Authorization.replace("Bearer ", "");
-    expect(t.resultTool.accepts(token)).toBe(true);
+    expect(t.ramifoldTools.accepts(token)).toBe(true);
     await release();
     await ended();
     expect(await toolResults(1)).toEqual([RECORDED]);
     await vi.waitFor(async () => expect(await fsp.readdir(paths.localTmp)).toEqual([]));
-    expect(t.resultTool.accepts(token)).toBe(false);
+    expect(t.ramifoldTools.accepts(token)).toBe(false);
     await vi.waitFor(() => expect(t.errorLines).toHaveLength(1));
     const log = await vi.waitFor(() => fsp.readFile(paths.errorsLog, "utf8"));
     for (const text of [JSON.stringify(await record(1)), t.errorLines.join("\n"), log, JSON.stringify(await chatLines())]) expect(text).not.toContain(token);
@@ -225,13 +225,14 @@ describe("a proposed change of the result (#547)", () => {
     const demo = { type: "reply", parts: 1, partMs: 10 };
     const run = [init, { type: "propose", content: "New" }, demo];
     await scenario([init, reply], run, run);
-    await send("Hello");
+    // Before the chat request: its event comes only after `ended`.
     const finished = vi.spyOn(t.windowHub, "aiRequestFinished");
+    await send("Hello");
     await call("POST", `${nodeUrl}/suggestions/request`, {});
     await ended();
     await call("POST", `${nodeUrl}/summary/request`, { replaceConfirmed: true });
     await ended();
-    await vi.waitFor(() => expect(finished).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(finished).toHaveBeenCalledTimes(3));
     for (const [event] of finished.mock.calls) expect(event).toMatchObject({ outcome: "complete" });
     const option = (run: Run, name: string) => run.args[run.args.indexOf(name) + 1];
     const chat = await record(1);

@@ -22,7 +22,7 @@ import { ExportService } from "../../src/server/plan/export-service";
 import { PlanRegistry } from "../../src/server/plan/plan-registry";
 import { PlanService } from "../../src/server/plan/plan-service";
 import { ResultChangeService } from "../../src/server/plan/result-change-service";
-import { ResultChangeTool } from "../../src/server/plan/result-change-tool";
+import { RamifoldTools } from "../../src/server/plan/ramifold-tools";
 import { ResultService } from "../../src/server/plan/result-service";
 import { SuggestionService } from "../../src/server/plan/suggestion-service";
 import { SuggestionStore } from "../../src/server/plan/suggestion-store";
@@ -45,7 +45,7 @@ export type TestApp = {
   aiDraftStore: AiDraftStore;
   suggestionStore: SuggestionStore;
   editLockRegistry: EditLockRegistry;
-  resultTool: ResultChangeTool;
+  ramifoldTools: RamifoldTools;
   projectFolder: string;
   /** `[ramifold]` error lines that would go to stderr. */
   errorLines: string[];
@@ -84,18 +84,18 @@ export async function startTestApp(
     agentNotFound: () => undefined,
     agentTooOld: () => undefined,
   });
-  const resultTool = new ResultChangeTool({ planRegistry, port: () => (app.server.address() as AddressInfo).port });
+  const ramifoldTools = new RamifoldTools({ planRegistry, port: () => (app.server.address() as AddressInfo).port });
   const aiRequestCoordinator = new AiRequestCoordinator({
     projectFolder,
     planRegistry,
     consentService,
-    resultTool,
+    ramifoldTools,
     agentGateway,
     areaStore,
     windowHub,
     errorReporter,
   });
-  const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, resultTool, windowHub, agent: agentGateway, errorReporter });
+  const chatService = new ChatService({ planRegistry, writeQueue, areaStore, aiRequestCoordinator, ramifoldTools, windowHub, agent: agentGateway, errorReporter });
   const aiDraftStore = new AiDraftStore();
   const suggestionStore = new SuggestionStore();
   const treeEditService = new TreeEditService({ planRegistry, aiDraftStore, suggestionStore, editLockRegistry, aiRequestCoordinator, areaStore });
@@ -111,7 +111,7 @@ export async function startTestApp(
   const app = createHttpApp({
     instance: { instanceId: TEST_INSTANCE_ID, projectFolder, simulated, ramifoldVersion: "0.0.0-dev" },
     windowHub,
-    resultTool,
+    ramifoldTools,
     planService: new PlanService({
       planRegistry,
       treeEditService,
@@ -142,7 +142,7 @@ export async function startTestApp(
     aiDraftStore,
     suggestionStore,
     editLockRegistry,
-    resultTool,
+    ramifoldTools,
     projectFolder,
     errorLines,
     close: async () => {

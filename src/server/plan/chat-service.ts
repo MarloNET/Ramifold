@@ -44,7 +44,7 @@ import { chatReferences, currentVersions, outdatedReferences } from "./chat-refe
 import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, ReferenceOutdatedError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
 import { withResultChanges } from "./result-change";
-import type { ResultChangeProposal, ResultChangeTool } from "./result-change-tool";
+import type { RamifoldTools, ToolOutput } from "./ramifold-tools";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
 // Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
@@ -133,7 +133,7 @@ export class ChatService {
       writeQueue: Pick<WriteQueue, "write">;
       areaStore: Pick<AreaStore, "createChat" | "appendChat" | "readSessionEntry" | "writeSessionEntry">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
-      resultTool: Pick<ResultChangeTool, "told">;
+      ramifoldTools: Pick<RamifoldTools, "told">;
       windowHub: Pick<WindowHub, "aiChunk">;
       agent: { kind: string; capabilities: { canForkSession: boolean } };
       errorReporter: Pick<ErrorReporter, "report">;
@@ -227,7 +227,7 @@ export class ChatService {
         onSessionId: (sessionId) => (run.sessionId = sessionId),
         onCompacted: () => (run.compacted = true),
         onFallback: () => this.rebuildSession(run),
-        finish: (result, proposal) => this.finish(run, result, proposal),
+        finish: (result, output) => this.finish(run, result, output),
       });
       // No session entry on this machine, but earlier messages: the session was lost (TechSpec 2.8, AC-REQ-029-03).
       if (run.sessionRebuilt) await this.reportSessionRebuilt(run);
@@ -338,7 +338,7 @@ export class ChatService {
     run.knownReferences = known;
     run.toldReferences = references.told;
     // Also if it does not go with this message: the session then knows exactly this text.
-    this.deps.resultTool.told(requestId, nodes.find((node) => node.id === run.nodeId)?.result?.content ?? null);
+    this.deps.ramifoldTools.told(requestId, nodes.find((node) => node.id === run.nodeId)?.result?.content ?? null);
     const text = withReadableReferences(run.text, run.referenceIds, nodes);
     const parts = { outline: outline.sent ? outline.text : null, result: result.sent ? result.text : null, references: references.text };
     const message = buildMessage(parts, text);
@@ -487,7 +487,7 @@ export class ChatService {
    * the session entry by the rule of FIND-039. A change of the result the AI proposed is saved only with a complete
    * answer, in the same write after its `ai_end` (#547).
    */
-  private async finish(run: ChatRun, result: AgentRunResult, proposal: ResultChangeProposal | null): Promise<AiRequestEnd> {
+  private async finish(run: ChatRun, result: AgentRunResult, { proposal }: ToolOutput): Promise<AiRequestEnd> {
     try {
       if (run.writeTimer !== null) clearTimeout(run.writeTimer);
       run.writeTimer = null;

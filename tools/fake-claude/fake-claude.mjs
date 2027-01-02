@@ -2,7 +2,7 @@
 // Simulated Claude Code (REQ-064, TechSpec 2.6). JavaScript without build and without dependencies, shipped with
 // the package. Speaks `--version` and `-p` with the used subset of `stream-json`, controlled by a scenario
 // (scenarios.mjs), and records every request when RAMIFOLD_FAKE_RECORD_DIR is set. Network access only to
-// Ramifold on this machine (action `propose`).
+// Ramifold on this machine (actions `propose` and `ask`).
 //
 // Environment:
 //   RAMIFOLD_FAKE_SCENARIO=<name>        shipped scenario (default: demo)
@@ -29,7 +29,7 @@ function optionValue(argv, name) {
 }
 
 /** Action types of a scenario step (scenarios.mjs). */
-const ACTION_TYPES = new Set(["init", "compact", "reply", "error", "session_unknown", "propose", "raw", "hang", "exit"]);
+const ACTION_TYPES = new Set(["init", "compact", "reply", "error", "session_unknown", "propose", "ask", "raw", "hang", "exit"]);
 
 /** Checks the form of a scenario file, so that a broken file fails clearly before anything is recorded. */
 function checkScenario(scenario, file) {
@@ -153,12 +153,12 @@ export async function runFakeClaude(argv, io) {
     const sessionId = resumeId !== null && !forked ? resumeId : randomUUID();
     const deliveredAt = [];
     // Recorded at once: a test may end the run before its end.
-    const propose = async ({ edits, content }) => {
-      const answer = await callResultTool(optionValue(argv, "--mcp-config"), { edits, content });
+    const callTool = async (name, input) => {
+      const answer = await callRamifoldTool(optionValue(argv, "--mcp-config"), name, input);
       (record.toolResults ??= []).push(answer);
       if (recordFile) writeFileSync(recordFile, JSON.stringify(record, null, 2));
     };
-    const exitCode = await runStep(step, { io, sessionId, resumeId, task: taskOf(stdin), deliveredAt, propose });
+    const exitCode = await runStep(step, { io, sessionId, resumeId, task: taskOf(stdin), deliveredAt, callTool });
 
     if (recordFile && scenario.timestamps) {
       writeFileSync(recordFile, JSON.stringify({ ...record, timestamps: { receivedAt, deliveredAt } }, null, 2));
@@ -170,7 +170,7 @@ export async function runFakeClaude(argv, io) {
   }
 }
 
-async function runStep(step, { io, sessionId, resumeId, task, deliveredAt, propose }) {
+async function runStep(step, { io, sessionId, resumeId, task, deliveredAt, callTool }) {
   const emit = (event) => io.writeStdout(`${JSON.stringify({ ...event, session_id: sessionId })}\n`);
   const fail = (message) => {
     emit({ type: "result", subtype: "error_during_execution", is_error: true, result: message });
@@ -195,7 +195,10 @@ async function runStep(step, { io, sessionId, resumeId, task, deliveredAt, propo
         exitCode = fail(`No conversation found with session ID: ${resumeId}`);
         break;
       case "propose":
-        await propose(action);
+        await callTool("propose_result_change", { edits: action.edits, content: action.content });
+        break;
+      case "ask":
+        await callTool("ask_questions", { questions: action.questions });
         break;
       case "raw":
         io.writeStdout(`${action.line}\n`);
@@ -212,10 +215,10 @@ async function runStep(step, { io, sessionId, resumeId, task, deliveredAt, propo
   return exitCode;
 }
 
-/** Calls the tool of Ramifold with the address and the headers of the MCP configuration file. */
-async function callResultTool(configFile, input) {
+/** Calls a tool of Ramifold with the address and the headers of the MCP configuration file. */
+async function callRamifoldTool(configFile, name, input) {
   const { url, headers } = JSON.parse(readFileSync(configFile, "utf8")).mcpServers.ramifold;
-  const body = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "propose_result_change", arguments: input } };
+  const body = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } };
   const response = await fetch(url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!response.ok) return { status: response.status };
   const { result } = await response.json();

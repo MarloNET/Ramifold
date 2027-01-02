@@ -193,6 +193,14 @@ export const resultChangeSchema = z.object({
 });
 export type ResultChangeDto = z.infer<typeof resultChangeSchema>;
 
+/** A question of the AI to the planner (#558), checked by `checkQuestions`. */
+export const questionSchema = z.object({
+  question: z.string(),
+  multiSelect: z.boolean(),
+  options: z.array(z.object({ label: z.string(), description: z.string(), recommended: z.boolean() })),
+});
+export type QuestionDto = z.infer<typeof questionSchema>;
+
 export const chatEntrySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("planner"),
