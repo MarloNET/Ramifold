@@ -1353,7 +1353,7 @@ describe("ChatService proposed change of the result (#547)", () => {
 
 describe("ChatService questions of the AI (#558)", () => {
   const option = (label: string, recommended: boolean) => ({ label, description: "Why.", recommended });
-  const asked = { question: "Where?", options: [option("Camp", true), option("Tent", false)] };
+  const asked = { question: "Where?", multiSelect: false, options: [option("Camp", true), option("Tent", false)] };
   const ask = (t: ReturnType<typeof setup>) => t.ramifoldTools.call(t.specs.at(-1)!.mcpAccess.token, "ask_questions", { questions: [asked] });
 
   it.each([["with", ["One question."]], ["without", []]])("go directly before ai_end, a proposed change after it, %s a text", async (_label, parts) => {
@@ -1365,7 +1365,7 @@ describe("ChatService questions of the AI (#558)", () => {
     const lines = t.chatLines();
     expect(lines.map((line) => line.t)).toEqual(["planner_message", "ai_start", ...parts.map(() => "ai_text"), "questions", "ai_end", "result_change"]);
     const answerId = lines.find((line) => line.t === "ai_end")!.id;
-    expect(lines.at(-3)).toEqual({ t: "questions", id: expect.any(String), answerId, questions: [{ ...asked, multiSelect: false }], at: NOW.toISOString() });
+    expect(lines.at(-3)).toEqual({ t: "questions", id: expect.any(String), answerId, questions: [asked], at: NOW.toISOString() });
   });
 
   it.each<[string, AgentRunResult]>([

@@ -6,8 +6,8 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
 import { expect, expectMessage, expectNoAxeViolations, loadFonts, ramifoldTest } from "./fixtures";
 
-// The AI asks a question and the planner answers it with a click in the chat (#558) or in own words (#560): the card below
-// the answer, its states, sending with the checks of "Send", keyboard and focus.
+// The AI asks a question and the planner answers it with a click in the chat (#558) or in own words (#560), also with
+// several options (#562): the card below the answer, its states, sending with the checks of "Send", keyboard and focus.
 // docs/superpowers/specs/2027-01-02-ki-stellt-rueckfragen-design.md 3, 4, 8.
 
 const scenarioFile = (projectDir: string) => path.join(projectDir, "scenario.json");
@@ -18,7 +18,7 @@ const reply = { type: "reply", text: ANSWER, parts: 1, partMs: 10 };
 const option = (label: string, description: string, recommended = false) => ({ label, description, recommended });
 const QUESTION = "Wie wollt ihr übernachten?";
 const OPTIONS = [option("Festes Zeltcamp", "Betten sind vorhanden, weniger Gepäck.", true), option("Eigenes Zelt", "Günstiger, aber ihr tragt alles selbst.")];
-const ask = { type: "ask", questions: [{ question: QUESTION, options: OPTIONS }] };
+const ask = { type: "ask", questions: [{ question: QUESTION, multiSelect: false, options: OPTIONS }] };
 const ANSWERED = `${QUESTION}\n  → Eigenes Zelt`;
 const LONG = Array.from({ length: 60 }, (_, line) => `Line ${line}`).join("\n\n");
 const HINT = "Sending a message below closes this question.";
@@ -433,7 +433,7 @@ test.describe("four questions (#559)", () => {
 
   test("AC-01, AC-02, AC-03: Next and Back go through the questions and keep each choice; one message has all answers", async ({ page, project }) => {
     await seed(project.dir, { events: [] });
-    await useScenario(project.dir, [reply, { type: "ask", questions: FOUR.map(({ question, options }) => ({ question, options })) }]);
+    await useScenario(project.dir, [reply, { type: "ask", questions: FOUR }]);
     await openNode(page);
     await send(page, "Plane die Reise");
     await expect(at(page, 1)).toBeVisible();
@@ -803,6 +803,172 @@ test.describe("four questions (#559)", () => {
     for (const text of texts) await expect(closed.getByText(text, { exact: true })).toBeVisible();
     await expect(closed.getByText("Recommended", { exact: true })).toHaveCount(4);
     await expectNoAxeViolations(page);
+  });
+});
+
+test.describe("several options (#562)", () => {
+  const GEAR = {
+    question: "Was nehmt ihr mit?",
+    multiSelect: true,
+    options: [option("Schlafsack", "Nachts wird es kalt.", true), option("Gaskocher", "Warmes Essen."), option("Stirnlampe", "Es gibt kein Licht.", true)],
+  };
+  const gear = () => exchange(1, [GEAR]);
+  const box = (page: Page, label: string) => log(page).getByRole("checkbox", { name: label });
+  const own = (page: Page) => log(page).getByRole("textbox", { name: "Your own answer", exact: true });
+  const button = (page: Page, name: string) => log(page).getByRole("button", { name, exact: true });
+  const sent = (page: Page) => ownMessages(page).last().innerText();
+
+  test("AC-04: several options and an own answer go together, in the order of the card; every recommendation is marked", async ({ page, project }) => {
+    await seed(project.dir, { events: [] });
+    await useScenario(project.dir, [reply, { type: "ask", questions: [GEAR] }]);
+    await openNode(page);
+    await send(page, "Plane die Reise");
+    const group = open(page).getByRole("group", { name: GEAR.question, exact: true });
+    await expect(group.getByRole("checkbox")).toHaveCount(4);
+    await expect(open(page).getByRole("radio")).toHaveCount(0);
+    for (const checkbox of await group.getByRole("checkbox").all()) await expect(checkbox).not.toBeChecked();
+    await expect(group.getByRole("checkbox").last()).toHaveAccessibleName("Own answer");
+    for (const { label, description, recommended } of GEAR.options) {
+      await expect(group.getByRole("checkbox", { name: recommended ? `${label} Recommended` : label, exact: true })).toHaveAccessibleDescription(description);
+    }
+    await expect(group.getByText("Recommended", { exact: true })).toHaveCount(2);
+    await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
+
+    await box(page, "Stirnlampe").check();
+    await box(page, "Schlafsack").check();
+    await own(page).fill("Karte");
+    for (const label of ["Schlafsack", "Stirnlampe", "Own answer"]) await expect(box(page, label)).toBeChecked();
+    await expect(box(page, "Gaskocher")).not.toBeChecked();
+    await sendAnswers(page).click();
+    await expect(answered(page)).toBeVisible();
+    await expect(ownMessages(page)).toHaveCount(2);
+    expect(await sent(page)).toContain(`${GEAR.question}\n  → Schlafsack\n  → Stirnlampe\n  → Own answer: Karte`);
+  });
+
+  test("a blank own answer does not count: alone it blocks Send answers, next to an option only that is sent", async ({ page, project }) => {
+    await seed(project.dir, { events: gear() });
+    await openNode(page);
+    await own(page).fill("  ");
+    await expect(box(page, "Own answer")).toBeChecked();
+    await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
+    await box(page, "Gaskocher").check();
+    await expect(box(page, "Own answer")).toBeChecked();
+    // Enter in the empty field sends nothing; the message has the option checked after it.
+    await own(page).press("Enter");
+    await box(page, "Stirnlampe").check();
+    await sendAnswers(page).click();
+    await expect(answered(page)).toBeVisible();
+    await expect(ownMessages(page)).toHaveCount(2);
+    for (const label of ["Gaskocher", "Stirnlampe"]) expect(await sent(page)).toContain(`→ ${label}`);
+    expect(await sent(page)).not.toContain("Own answer");
+  });
+
+  test("an own answer that is unchecked after typing keeps its text, but is not sent", async ({ page, project }) => {
+    await seed(project.dir, { events: gear() });
+    await openNode(page);
+    await own(page).fill("Karte");
+    await box(page, "Own answer").uncheck();
+    await expect(own(page)).toHaveValue("Karte");
+    await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
+    await box(page, "Gaskocher").check();
+    // Enter in the field does nothing while its answer is not chosen; the message has the option checked after it.
+    await own(page).press("Enter");
+    await box(page, "Stirnlampe").check();
+    await sendAnswers(page).click();
+    await expect(answered(page)).toBeVisible();
+    await expect(ownMessages(page)).toHaveCount(2);
+    for (const label of ["Gaskocher", "Stirnlampe"]) expect(await sent(page)).toContain(`→ ${label}`);
+    expect(await sent(page)).not.toContain("Own answer");
+  });
+
+  test("Skip unchecks every option and the own answer; an option checked afterwards answers the question again (#561)", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, [GEAR, { question: QUESTION, multiSelect: false, options: OPTIONS }]) });
+    await openNode(page);
+    await box(page, "Schlafsack").check();
+    await box(page, "Stirnlampe").check();
+    await own(page).fill("Karte");
+    await button(page, "Skip").click();
+    await card(page, "Question 2 of 2").getByRole("radio", { name: "Eigenes Zelt" }).check();
+    await button(page, "Back").click();
+    await expect(card(page, "Question 1 of 2").getByText("Skipped", { exact: true })).toBeVisible();
+    await expect(card(page, "Question 1 of 2").getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await expect(own(page)).toHaveValue("Karte");
+    await box(page, "Gaskocher").check();
+    await expect(card(page, "Question 1 of 2").getByText("Skipped", { exact: true })).toHaveCount(0);
+    await button(page, "Next").click();
+    await button(page, "Send answers").click();
+    await expect(answered(page)).toBeVisible();
+    expect(await sent(page)).toContain(`${GEAR.question}\n  → Gaskocher\n${QUESTION}\n  → Eigenes Zelt`);
+  });
+
+  test("one and several answers on the same card: Next and Back keep each choice", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, [GEAR, { question: QUESTION, multiSelect: false, options: OPTIONS }]) });
+    await openNode(page);
+    const choice = (label: string) => card(page, "Question 2 of 2").getByRole("radio", { name: label });
+    await box(page, "Stirnlampe").check();
+    await box(page, "Schlafsack").check();
+    await own(page).fill("Karte");
+    await button(page, "Next").click();
+    await own(page).fill("Im Auto");
+    await expect(choice("Own answer")).toBeChecked();
+    await choice("Eigenes Zelt").check();
+    await expect(choice("Own answer")).not.toBeChecked();
+    await button(page, "Back").click();
+    for (const label of ["Schlafsack", "Stirnlampe", "Own answer"]) await expect(box(page, label)).toBeChecked();
+    await expect(own(page)).toHaveValue("Karte");
+    await box(page, "Stirnlampe").uncheck();
+    await button(page, "Next").click();
+    await expect(choice("Eigenes Zelt")).toBeChecked();
+    await expect(own(page)).toHaveValue("Im Auto");
+    await button(page, "Send answers").click();
+    await expect(answered(page)).toBeVisible();
+    await expect(ownMessages(page)).toHaveCount(2);
+    expect(await sent(page)).toContain(`${GEAR.question}\n  → Schlafsack\n  → Own answer: Karte\n${QUESTION}\n  → Eigenes Zelt`);
+  });
+
+  test("AC-30: options are checked and unchecked with Tab and Space; axe finds nothing", async ({ page, project }) => {
+    await seed(project.dir, { events: gear() });
+    await openNode(page);
+    await expectNoAxeViolations(page);
+    await log(page).focus();
+    const first = box(page, "Schlafsack");
+    for (let presses = 0; presses < 10 && !(await first.evaluate((element) => element === document.activeElement)); presses++) await page.keyboard.press("Tab");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(first).toBeChecked();
+    await expect(sendAnswers(page)).not.toHaveAttribute("aria-disabled");
+    await page.keyboard.press("Space");
+    await expect(first).not.toBeChecked();
+    await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(box(page, "Stirnlampe")).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Tab");
+    await expect(box(page, "Own answer")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(own(page)).toBeFocused();
+    await page.keyboard.type("Karte");
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Enter");
+    await expect(field(page)).toBeFocused();
+    await expect(answered(page)).toBeVisible();
+    await expect(ownMessages(page)).toHaveCount(2);
+    expect(await sent(page)).toContain(`${GEAR.question}\n  → Schlafsack\n  → Stirnlampe\n  → Own answer: Karte`);
+  });
+
+  test("AC-21: in a read-only plan nothing can be checked", async ({ page, project }) => {
+    await seed(project.dir, { events: gear() });
+    await openNode(page);
+    await expect(box(page, "Schlafsack")).toBeEnabled();
+    const file = path.join(areaPaths(project.dir).planDir(PLAN_ID), "nodes", `${OTHER}.json`);
+    await fsp.writeFile(file, JSON.stringify({ ...JSON.parse(await fsp.readFile(file, "utf8")), title: "Changed outside" }));
+    await row(page, "2 Anreise, No result yet").click();
+    await row(page, "1 Übernachtung, No result yet").click();
+    for (const label of ["Schlafsack", "Gaskocher", "Stirnlampe", "Own answer"]) await expect(box(page, label)).toBeDisabled();
+    await expect(own(page)).toBeDisabled();
+    await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
   });
 });
 

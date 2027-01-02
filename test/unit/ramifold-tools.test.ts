@@ -20,9 +20,10 @@ const version = (id: string, content: string): ResultVersionFile => ({ id, nodeI
 /** A question for the tool; without labels with two options. */
 const asked = (question: string, labels: string[] = []) => ({
   question,
+  multiSelect: false,
   options: (labels.length === 0 ? ["Camp", "Tent"] : labels).map((label, index) => ({ label, description: "Why.", recommended: index === 0 })),
 });
-const recordedQuestion = (question: string) => [{ ...asked(question), multiSelect: false }];
+const recordedQuestion = (question: string) => [asked(question)];
 
 function setup(content: string | null = "Cost: 40", kind: AiRequestKind = "chat") {
   const node: NodeFile = { id: NODE, parentId: null, position: "a0", title: "RAG", objective: "", createdAt: AT, updatedAt: AT };

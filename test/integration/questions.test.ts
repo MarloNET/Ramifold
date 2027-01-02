@@ -16,7 +16,7 @@ const init = { type: "init" };
 const reply = { type: "reply", text: "I need one decision.", parts: 1, partMs: 10 };
 const option = (label: string, description: string, recommended = false) => ({ label, description, recommended });
 const CAMP = [option("Festes Zeltcamp", "Betten sind vorhanden.", true), option("Eigenes Zelt", "Günstiger.")];
-const ask = (question: string, options = CAMP) => ({ type: "ask", questions: [{ question, options }] });
+const ask = (question: string, options = CAMP) => ({ type: "ask", questions: [{ question, multiSelect: false, options }] });
 const RECORDED = {
   isError: false,
   text: "Recorded. Ramifold shows the questions below your answer. End your answer now. Do not repeat the questions and do not assume answers.",
@@ -260,11 +260,11 @@ describe("POST …/chat/answers (#558)", () => {
 
   it("AC-03, AC-25: four questions need four answers, which are one message in the order of the questions", async () => {
     const texts = ["Wie wollt ihr übernachten?", "Wer kocht?", "Wann?", "Wie lange?"];
-    const questions = texts.map((question) => ({ question, options: CAMP }));
+    const questions = texts.map((question) => ({ question, multiSelect: false, options: CAMP }));
     await scenario([init, reply, { type: "ask", questions }]);
     await send("Plane die Reise");
     const { id, questions: shown } = (await latestQuestions())!;
-    expect(shown).toEqual(questions.map((question) => ({ ...question, multiSelect: false })));
+    expect(shown).toEqual(questions);
     const answers = [0, 1, 1, 0].map((selected) => ({ selected: [selected], own: null }));
     for (const wrong of [answers.slice(1), [...answers, answers[0]]]) {
       await refused(() => answer(id, wrong), error(422, "validation_failed", { fields: [{ field: "answers", rule: "required" }] }));
@@ -278,7 +278,7 @@ describe("POST …/chat/answers (#558)", () => {
 
   it("AC-25: with every question skipped nothing is sent; one answer and three skipped questions are one message (#561)", async () => {
     const texts = ["Wie wollt ihr übernachten?", "Wer kocht?", "Wann?", "Wie lange?"];
-    await scenario([init, reply, { type: "ask", questions: texts.map((question) => ({ question, options: CAMP })) }]);
+    await scenario([init, reply, { type: "ask", questions: texts.map((question) => ({ question, multiSelect: false, options: CAMP })) }]);
     await send("Plane die Reise");
     const { id } = (await latestQuestions())!;
     await refused(() => answer(id, [null, null, null, null]), error(422, "validation_failed", { fields: [{ field: "answers", rule: "required" }] }));
@@ -288,6 +288,18 @@ describe("POST …/chat/answers (#558)", () => {
     expect((await messageLines()).slice(1)).toMatchObject([{ text, answersTo: id }]);
     // The second AI request at all: the refused answers started none.
     expect((await record(2)).stdin).toBe(text);
+  });
+
+  it("AC-04 (#562): several options and an own answer to a question with multiSelect are one message", async () => {
+    const options = [option("Schlafsack", "Warm.", true), option("Zelt", "Trocken.", true), option("Kocher", "Satt.")];
+    await scenario([init, reply, { type: "ask", questions: [{ question: "Was nehmt ihr mit?", multiSelect: true, options }] }]);
+    await send("Plane die Reise");
+    const { id, questions } = (await latestQuestions())!;
+    expect(questions).toEqual([{ question: "Was nehmt ihr mit?", multiSelect: true, options }]);
+    await refused(() => answer(id, [{ selected: [0, 3], own: null }]), error(422, "validation_failed", { fields: [{ field: "answers", rule: "required" }] }));
+    expect((await answer(id, [{ selected: [2, 0], own: "Karte" }])).status).toBe(202);
+    await ended();
+    expect((await record(2)).stdin).toBe("Was nehmt ihr mit?\n  → Schlafsack\n  → Kocher\n  → Own answer: Karte");
   });
 
   it("an unknown, an answered and a closed question are 409 questions_not_open", async () => {

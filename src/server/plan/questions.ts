@@ -23,15 +23,24 @@ const optionsRule = `must have ${minOptions} to ${maxOptions} options`;
 const inputSchema = z.strictObject({
   questions: z
     .array(
-      z.strictObject({
-        question: line(QUESTION_LIMITS.question),
-        options: z
-          .array(z.strictObject({ label: line(QUESTION_LIMITS.label), description: line(QUESTION_LIMITS.description), recommended: z.boolean() }))
-          .min(minOptions, optionsRule)
-          .max(maxOptions, optionsRule)
-          .refine((options) => new Set(options.map(({ label }) => label)).size === options.length, "every label must be different")
-          .refine((options) => options.filter(({ recommended }) => recommended).length === 1, "exactly one option must be recommended"),
-      }),
+      z
+        .strictObject({
+          question: line(QUESTION_LIMITS.question),
+          multiSelect: z.boolean(),
+          options: z
+            .array(z.strictObject({ label: line(QUESTION_LIMITS.label), description: line(QUESTION_LIMITS.description), recommended: z.boolean() }))
+            .min(minOptions, optionsRule)
+            .max(maxOptions, optionsRule)
+            .refine((options) => new Set(options.map(({ label }) => label)).size === options.length, "every label must be different"),
+        })
+        .refine(({ multiSelect, options }) => multiSelect || options.filter(({ recommended }) => recommended).length === 1, {
+          path: ["options"],
+          error: "exactly one option must be recommended",
+        })
+        .refine(({ multiSelect, options }) => !multiSelect || options.some(({ recommended }) => recommended), {
+          path: ["options"],
+          error: "at least one option must be recommended",
+        }),
     )
     .min(1, questionsRule)
     .max(maxQuestions, questionsRule)
@@ -42,7 +51,7 @@ const inputSchema = z.strictObject({
 export function checkQuestions(input: unknown): { ok: true; questions: QuestionDto[] } | { ok: false; reason: string } {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, reason: parsed.error.issues.map(describeIssue).join("; ") };
-  return { ok: true, questions: parsed.data.questions.map((question) => ({ ...question, multiSelect: false })) };
+  return { ok: true, questions: parsed.data.questions };
 }
 
 /** `questions[0].options[1].label: must be one line` */
@@ -52,8 +61,8 @@ function describeIssue({ path, message }: z.core.$ZodIssue): string {
 }
 
 /**
- * Whether the answers fit the questions: one for each, with exactly one known option or an
- * own answer that is not empty, or null for a skipped question (#561), but not for all.
+ * Whether the answers fit the questions: for each one known option or a not empty own answer, with `multiSelect` also
+ * several, or null for a skipped question (#561), but not for all.
  */
 export function answersValid(questions: readonly QuestionDto[], answers: readonly (AnswerDto | null)[]): boolean {
   return (
@@ -62,7 +71,14 @@ export function answersValid(questions: readonly QuestionDto[], answers: readonl
     answers.every((answer, index) => {
       if (answer === null) return true;
       const { selected, own } = answer;
-      return own === null ? selected.length === 1 && questions[index]!.options[selected[0]!] !== undefined : selected.length === 0 && own.trim() !== "";
+      const { multiSelect, options } = questions[index]!;
+      const count = selected.length + (own === null ? 0 : 1);
+      return (
+        (multiSelect ? count > 0 : count === 1) &&
+        new Set(selected).size === selected.length &&
+        selected.every((option) => options[option] !== undefined) &&
+        own?.trim() !== ""
+      );
     })
   );
 }
@@ -74,7 +90,7 @@ export function answersText(questions: readonly QuestionDto[], answers: readonly
       const answer = answers[index] ?? null;
       if (answer === null) return [question, "  → Skipped"];
       const { selected, own } = answer;
-      return [question, ...selected.map((option) => `  → ${options[option]!.label}`), ...(own === null ? [] : [ownAnswerText(own)])];
+      return [question, ...options.filter((_option, number) => selected.includes(number)).map(({ label }) => `  → ${label}`), ...(own === null ? [] : [ownAnswerText(own)])];
     })
     .join("\n");
 }
