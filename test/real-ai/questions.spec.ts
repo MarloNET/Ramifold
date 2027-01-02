@@ -11,7 +11,7 @@ import { ANSWER_TIMEOUT_MS, ask, realClaudeVersion } from "./real-claude";
 // with the chosen options and the own answer (#560), and takes no question as answered that the planner left out (#558, AC-32,
 // AC-33, AC-35, AC-36), that it puts independent questions into one card (#559, AC-32), leaves a skipped one open (#561,
 // AC-34) and lets the planner choose several options where they can apply together (#562, AC-35).
-// Fourteen AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
+// Fifteen AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
 
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
 
@@ -89,9 +89,11 @@ async function answerCard(page: Page, count: number, answer: (position: number) 
   }
 }
 
+const othersOf = (question: QuestionDto, label: string) => question.options.filter((option) => option.label !== label).map((option) => option.label);
+
 /** `reply` takes up the option `label` of `question`. */
 function expectTakenUp(reply: string, question: QuestionDto, label: string) {
-  const marks = marksOf(label, question.options.filter((option) => option.label !== label).map((option) => option.label));
+  const marks = marksOf(label, othersOf(question, label));
   expect(marks.filter((mark) => reply.toLowerCase().includes(mark)), `the answer takes up "${label}" (${marks.join(", ")})`).not.toEqual([]);
 }
 
@@ -101,7 +103,7 @@ function expectNotInText(asked: QuestionDto[], answer: string) {
 }
 
 test("AC-32, AC-35 (real AI): the AI asks with the card, not in the text, and goes on with the chosen options", async ({ page, project }) => {
-  test.setTimeout(2 * ANSWER_TIMEOUT_MS + 60_000);
+  test.setTimeout(3 * ANSWER_TIMEOUT_MS + 60_000);
   const chat = await openNode(page, project.dir);
   const answer = await ask(page, chat, PLAN_REQUEST);
   await expect(openCard(page)).toBeVisible();
@@ -119,7 +121,11 @@ test("AC-32, AC-35 (real AI): the AI asks with the card, not in the text, and go
   await expect(card(page, "Questions answered")).toBeVisible();
   // The AI may go on with its next questions.
   const reply = next + JSON.stringify((await questions(project.dir)).slice(asked.length));
-  for (const [position, label] of labels.entries()) expectTakenUp(reply, asked[position]!, label);
+  // It works with the choices; it may first check one of them and ask about that, so not every one shows up yet.
+  const takenUp = labels.filter((label, position) => marksOf(label, othersOf(asked[position]!, label)).some((mark) => reply.toLowerCase().includes(mark)));
+  expect(takenUp, "the follow-up answer takes up a chosen option").not.toEqual([]);
+  const decided = await ask(page, chat, "Was habe ich bei deinen ersten Fragen entschieden? Nur eine kurze Liste.");
+  for (const [position, label] of labels.entries()) expectTakenUp(decided, asked[position]!, label);
 });
 
 test("AC-35 (real AI): the AI lets the planner choose several options and goes on with all of them (#562)", async ({ page, project }) => {
