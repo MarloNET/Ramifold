@@ -9,8 +9,8 @@ import { Toggle } from "./ResultChangeView";
 // The questions of the AI (#558), below its answer in the chat: open one after the other with "Next" and "Back", and
 // "Send answers" at the last one (#559); answered only the heading, because questions and answers stand in the message
 // below; closed behind "Show questions". All texts of the AI are plain text. Ramifold adds "Own answer" as the last
-// option (#560): typing chooses it. "Skip" leaves one of several questions without an answer (#561). The chat is a live
-// region that announces only heading and question.
+// option (#560): typing chooses it. With `multiSelect` the options are checkboxes (#562). "Skip" leaves one of several
+// questions without an answer (#561). The chat is a live region that announces only heading and question.
 
 export function QuestionsView(props: {
   questions: AskedQuestionsDto;
@@ -41,13 +41,14 @@ export function QuestionsView(props: {
   );
 }
 
-/** The chosen option and the text of "Own answer", which stays when another option is chosen or the question is skipped. */
-type Choice = { selected: number | "own" | null; own: string; skipped: boolean };
+/** The chosen options and the text of "Own answer", which stays when "Own answer" is no longer chosen or the question is skipped. */
+type Choice = { selected: number[]; ownSelected: boolean; own: string; skipped: boolean };
+const NOTHING_CHOSEN = { selected: [], ownSelected: false };
 
-/** null if nothing is chosen, the own answer is empty or the question is skipped. */
-function answerOf({ selected, own }: Choice): AnswerDto | null {
-  if (selected === "own") return own.trim() === "" ? null : { selected: [], own };
-  return selected === null ? null : { selected: [selected], own: null };
+/** null if nothing is chosen or the question is skipped; an empty own answer does not count. */
+function answerOf({ selected, ownSelected, own }: Choice): AnswerDto | null {
+  const ownAnswer = ownSelected && own.trim() !== "" ? own : null;
+  return selected.length === 0 && ownAnswer === null ? null : { selected: selected.toSorted((a, b) => a - b), own: ownAnswer };
 }
 
 /** Shows one question at a time and keeps the choice of each. */
@@ -55,7 +56,7 @@ function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; dis
   const { questions, headingId, disabled, onSend } = props;
   const count = questions.length;
   const [position, setPosition] = useState(0);
-  const [choices, setChoices] = useState<Choice[]>(() => questions.map(() => ({ selected: null, own: "", skipped: false })));
+  const [choices, setChoices] = useState<Choice[]>(() => questions.map(() => ({ ...NOTHING_CHOSEN, own: "", skipped: false })));
   const questionRef = useRef<HTMLLegendElement>(null);
   const reasonId = useId();
   const last = position === count - 1;
@@ -75,7 +76,7 @@ function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; dis
   };
   const skip = () => {
     if (disabled) return;
-    setChoices(choices.with(position, { ...choices[position]!, selected: null, skipped: true }));
+    setChoices(choices.with(position, { ...choices[position]!, ...NOTHING_CHOSEN, skipped: true }));
     goTo(last ? position : position + 1);
   };
   return (
@@ -87,7 +88,7 @@ function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; dis
         questionRef={questionRef}
         disabled={disabled}
         choice={choices[position]!}
-        onChoose={(choice) => setChoices(choices.with(position, choice))}
+        onChoose={(choice) => setChoices(choices.with(position, { ...choice, skipped: false }))}
         onSubmit={forward}
       />
       <div className="questions__foot" aria-live="off">
@@ -137,8 +138,16 @@ function OpenQuestion(props: {
 }) {
   const { question, questionRef, disabled, choice, onChoose, onSubmit } = props;
   const baseId = useId();
+  const { multiSelect } = question;
+  const type = multiSelect ? "checkbox" : "radio";
+  const { selected, ownSelected } = choice;
+  const chooseOption = (index: number) => {
+    if (!multiSelect) onChoose({ ...choice, selected: [index], ownSelected: false });
+    else onChoose({ ...choice, selected: selected.includes(index) ? selected.filter((other) => other !== index) : [...selected, index] });
+  };
+  const chooseOwn = (change: Partial<Choice>) => onChoose({ ...choice, selected: multiSelect ? selected : [], ownSelected: true, ...change });
   return (
-    <fieldset className="questions__question" role="radiogroup" disabled={disabled}>
+    <fieldset className="questions__question" role={multiSelect ? undefined : "radiogroup"} disabled={disabled}>
       <legend ref={questionRef} tabIndex={-1} aria-describedby={choice.skipped ? `${baseId}-skipped` : undefined}>
         {question.question}
       </legend>
@@ -153,10 +162,10 @@ function OpenQuestion(props: {
           return (
             <label key={option.label} className="questions__option">
               <input
-                type="radio"
+                type={type}
                 name={baseId}
-                checked={choice.selected === index}
-                onChange={() => onChoose({ ...choice, selected: index, skipped: false })}
+                checked={selected.includes(index)}
+                onChange={() => chooseOption(index)}
                 // The label also holds the description, which would become part of the name.
                 aria-labelledby={`${optionId}-label`}
                 aria-describedby={`${optionId}-description`}
@@ -166,7 +175,7 @@ function OpenQuestion(props: {
           );
         })}
         <label className="questions__option">
-          <input type="radio" name={baseId} checked={choice.selected === "own"} onChange={() => onChoose({ ...choice, selected: "own", skipped: false })} />
+          <input type={type} name={baseId} checked={ownSelected} onChange={(event) => chooseOwn({ ownSelected: event.target.checked })} />
           <span className="questions__label">{messages["UI-003.ownAnswer"]}</span>
         </label>
         <textarea
@@ -174,13 +183,13 @@ function OpenQuestion(props: {
           rows={2}
           aria-label={messages["UI-003.ownAnswerField"]}
           value={choice.own}
-          onChange={(event) => onChoose({ selected: "own", own: event.target.value, skipped: false })}
+          onChange={(event) => chooseOwn({ own: event.target.value })}
           onKeyDown={(event) => {
             if (!isSubmitKey(event.nativeEvent, "enter")) return;
             event.preventDefault();
-            // Never another option: the planner sees the cursor in this text. Not by key repeat either: the key may still
+            // Never only other options: the planner sees the cursor in this text. Not by key repeat either: the key may still
             // be down from the question before.
-            if (choice.selected === "own" && !event.repeat) onSubmit();
+            if (ownSelected && !event.repeat) onSubmit();
           }}
         />
       </div>

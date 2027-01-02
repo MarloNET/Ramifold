@@ -1949,7 +1949,7 @@ p.result-change__text {
   font-weight: 600;
 }
 
-/* Below the text of its option: radio button and gap are 28 px. */
+/* Below the text of its option: radio button or checkbox and gap are 28 px. */
 .questions__own {
   display: block;
   width: calc(100% - 28px);
