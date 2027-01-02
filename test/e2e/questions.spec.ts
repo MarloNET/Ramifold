@@ -1,13 +1,13 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
 import { expect, expectMessage, expectNoAxeViolations, loadFonts, ramifoldTest } from "./fixtures";
 
 // The AI asks a question and the planner answers it with a click in the chat (#558) or in own words (#560), also with
-// several options (#562): the card below the answer, its states, sending with the checks of "Send", keyboard and focus.
+// several options (#562) and without losing what was started (#563): the card below the answer, its states, sending with the checks of "Send", keyboard and focus.
 // docs/superpowers/specs/2027-01-02-ki-stellt-rueckfragen-design.md 3, 4, 8.
 
 const scenarioFile = (projectDir: string) => path.join(projectDir, "scenario.json");
@@ -89,6 +89,20 @@ async function openNode(page: Page, baseUrl = "") {
   await page.goto(`${baseUrl}/plans/${PLAN_ID}`);
   await row(page, "1 Übernachtung, No result yet").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 Übernachtung");
+}
+/** The typed answer in a locked card can be selected to copy, but not changed or sent (#563). */
+async function expectOnlyReadable(page: Page, own: Locator, text: string) {
+  await expect(own).toBeEnabled();
+  await expect(own).toHaveAttribute("readonly");
+  await expect(own).toHaveValue(text);
+  const requests = recordAnswers(page);
+  await own.focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  expect(await own.evaluate((element: HTMLTextAreaElement) => element.value.slice(element.selectionStart, element.selectionEnd))).toBe(text);
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await expect(own).toHaveValue(text);
+  expect(requests).toEqual([]);
 }
 async function send(page: Page, text: string) {
   await field(page).fill(text);
@@ -324,13 +338,15 @@ test("AC-21: in a read-only plan nothing can be chosen or sent", async ({ page, 
   await seed(project.dir);
   await openNode(page);
   await expect(radio(page, "Eigenes Zelt")).toBeEnabled();
+  await ownAnswer(page).fill("Im Auto");
   const file = path.join(areaPaths(project.dir).planDir(PLAN_ID), "nodes", `${OTHER}.json`);
   await fsp.writeFile(file, JSON.stringify({ ...JSON.parse(await fsp.readFile(file, "utf8")), title: "Changed outside" }));
   await row(page, "2 Anreise, No result yet").click();
   await row(page, "1 Übernachtung, No result yet").click();
   for (const { label } of OPTIONS) await expect(radio(page, label)).toBeDisabled();
   await expect(radio(page, "Own answer")).toBeDisabled();
-  await expect(ownAnswer(page)).toBeDisabled();
+  await expect(radio(page, "Own answer")).toBeChecked();
+  await expectOnlyReadable(page, ownAnswer(page), "Im Auto");
   await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
   await expectNoAxeViolations(page);
 });
@@ -347,8 +363,7 @@ test.describe("Ramifold ended", () => {
     await ramifold.stop();
     for (const { label } of OPTIONS) await expect(radio(page, label)).toBeDisabled();
     await expect(radio(page, "Own answer")).toBeChecked();
-    await expect(ownAnswer(page)).toBeDisabled();
-    await expect(ownAnswer(page)).toHaveValue("Im Auto");
+    await expectOnlyReadable(page, ownAnswer(page), "Im Auto");
     await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
     const requests = recordAnswers(page);
     await sendAnswers(page).click({ force: true });
@@ -967,7 +982,7 @@ test.describe("several options (#562)", () => {
     await row(page, "2 Anreise, No result yet").click();
     await row(page, "1 Übernachtung, No result yet").click();
     for (const label of ["Schlafsack", "Gaskocher", "Stirnlampe", "Own answer"]) await expect(box(page, label)).toBeDisabled();
-    await expect(own(page)).toBeDisabled();
+    await expectOnlyReadable(page, own(page), "");
     await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
   });
 });
@@ -1094,4 +1109,346 @@ test("long texts wrap in a narrow window", async ({ page, project }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   const overflow = await page.locator(".workspace__chat-scroll").evaluate((element) => element.scrollWidth - element.clientWidth);
   expect(overflow).toBe(0);
+});
+
+test.describe("started answers (#563)", () => {
+  const MIXED = [
+    { question: QUESTION, multiSelect: false, options: OPTIONS },
+    { question: "Was nehmt ihr mit?", multiSelect: true, options: [option("Schlafsack", "Nachts wird es kalt.", true), option("Gaskocher", "Warmes Essen."), option("Stirnlampe", "Es gibt kein Licht.")] },
+    { question: "Wann wollt ihr reisen?", multiSelect: false, options: [option("März", "Noch mild.", true), option("Mai", "Schon heiß.")] },
+    { question: "Wie hoch ist das Budget?", multiSelect: false, options: [option("300 €", "Knapp.", true), option("600 €", "Bequem.")] },
+  ];
+  const at = (page: Page, number: number) => card(page, `Question ${number} of 4`);
+  const choice = (page: Page, number: number, name: string) => at(page, number).getByLabel(name, { exact: true });
+  const own = (page: Page, number: number) => at(page, number).getByRole("textbox", { name: "Your own answer", exact: true });
+  const button = (page: Page, name: string) => log(page).getByRole("button", { name, exact: true });
+  const SENT = `${QUESTION}\n  → Eigenes Zelt\nWas nehmt ihr mit?\n  → Schlafsack\n  → Own answer: Karte\n    Kompass\nWann wollt ihr reisen?\n  → Skipped\nWie hoch ist das Budget?\n  → 600 €`;
+  /** An option, several with an own answer, "Skip", and a typed answer that is not chosen. */
+  async function start(page: Page) {
+    await at(page, 1).getByRole("radio", { name: "Eigenes Zelt" }).check();
+    await button(page, "Next").click();
+    await at(page, 2).getByRole("checkbox", { name: "Schlafsack" }).check();
+    await own(page, 2).fill("Karte\nKompass");
+    await button(page, "Next").click();
+    await button(page, "Skip").click();
+    await own(page, 4).fill("Mal sehen");
+    await at(page, 4).getByRole("radio", { name: "600 €" }).check();
+  }
+  async function expectStarted(page: Page) {
+    await expect(at(page, 4).getByRole("radio", { name: "600 €" })).toBeChecked();
+    await expect(own(page, 4)).toHaveValue("Mal sehen");
+    await button(page, "Back").click();
+    await expect(at(page, 3).getByText("Skipped", { exact: true })).toBeVisible();
+    await button(page, "Back").click();
+    await expect(at(page, 2).getByRole("checkbox", { name: "Schlafsack" })).toBeChecked();
+    await expect(at(page, 2).getByRole("checkbox", { name: "Gaskocher" })).not.toBeChecked();
+    await expect(choice(page, 2, "Own answer")).toBeChecked();
+    await expect(own(page, 2)).toHaveValue("Karte\nKompass");
+    await button(page, "Back").click();
+    await expect(at(page, 1).getByRole("radio", { name: "Eigenes Zelt" })).toBeChecked();
+    for (let times = 0; times < 3; times += 1) await button(page, "Next").click();
+  }
+  async function goTo(page: Page, name: "1 Übernachtung" | "2 Anreise") {
+    await row(page, `${name}, No result yet`).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+  }
+  /** Whether the window asks before unloading, without unloading it. */
+  const asks = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  /** Holds every load of the node until the returned function is called. */
+  async function holdNode(page: Page) {
+    let load!: () => void;
+    const held = new Promise<void>((resolve) => (load = resolve));
+    await page.route(`**/nodes/${NODE}`, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    return load;
+  }
+
+  test("AC-14: after another node and after the project list every input is still there and is sent", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, MIXED) });
+    await openNode(page);
+    await start(page);
+    await goTo(page, "2 Anreise");
+    await goTo(page, "1 Übernachtung");
+    await expect(at(page, 4)).toBeVisible();
+    await expect(at(page, 4).locator(":focus")).toHaveCount(0);
+    await expectStarted(page);
+
+    await page.getByRole("banner").getByRole("link", { name: "Projects" }).click();
+    await page.getByRole("link", { name: "Wüstenreise" }).click();
+    await goTo(page, "1 Übernachtung");
+    await expectStarted(page);
+
+    const requests = recordAnswers(page);
+    await button(page, "Send answers").click();
+    await expect(answered(page)).toBeVisible();
+    expect(await ownMessages(page).last().innerText()).toContain(SENT);
+    expect(requests).toHaveLength(1);
+    expect(await asks(page)).toBe(false);
+  });
+
+  test("the browser asks before a reload only while an answer is started; after the reload it is gone", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, MIXED) });
+    await openNode(page);
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      void dialog.accept();
+    });
+    await own(page, 1).fill("Im Auto");
+    await page.reload();
+    await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+    await goTo(page, "1 Übernachtung");
+    await expect(own(page, 1)).toHaveValue("");
+    await page.reload();
+    await goTo(page, "1 Übernachtung");
+    expect(dialogs).toEqual(["beforeunload"]);
+
+    // A chosen option and a skipped question are inputs too.
+    await at(page, 1).getByRole("radio", { name: "Eigenes Zelt" }).check();
+    await button(page, "Next").click();
+    expect(await asks(page)).toBe(true);
+    await button(page, "Skip").click();
+    expect(await asks(page)).toBe(true);
+  });
+
+  test("an unchecked option is no input", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, [MIXED[1]]) });
+    await openNode(page);
+    const box = open(page).getByRole("checkbox", { name: "Gaskocher" });
+    await box.check();
+    expect(await asks(page)).toBe(true);
+    await box.uncheck();
+    expect(await asks(page)).toBe(false);
+  });
+
+  test("from 202 until the chat is loaded anew the card shows what was sent and takes no input", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, MIXED) });
+    await openNode(page);
+    await start(page);
+    const load = await holdNode(page);
+    await button(page, "Send answers").click();
+    await expect(field(page)).toBeFocused();
+    expect(await asks(page)).toBe(false);
+    await at(page, 4).getByRole("radio", { name: "300 €" }).click();
+    await own(page, 4).pressSequentially("x");
+    await button(page, "Skip").click();
+    await button(page, "Back").click();
+    await expect(at(page, 4).getByRole("radio", { name: "600 €" })).toBeChecked();
+    await expect(own(page, 4)).toHaveValue("Mal sehen");
+    expect(await asks(page)).toBe(false);
+    load();
+    await expect(answered(page)).toBeVisible();
+    expect(await asks(page)).toBe(false);
+  });
+
+  test("answers sent after the data notice and answers given up for a message are no inputs any more", async ({ page, project }) => {
+    await seed(project.dir, { consent: false });
+    await openNode(page);
+    await ownAnswer(page).fill("Im Auto");
+    await sendAnswers(page).click();
+    expect(await asks(page)).toBe(true);
+    await page.getByRole("dialog").getByRole("checkbox").check();
+    await page.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
+    await expect(answered(page)).toBeVisible();
+    expect(await asks(page)).toBe(false);
+
+    await useScenario(project.dir, [reply, ask]);
+    await expect(lastMessage(page)).toContainText(ANSWER);
+    await send(page, "Frag noch einmal");
+    await expect(open(page)).toBeVisible();
+    // The new card takes nothing over from the answered one.
+    await expect(ownAnswer(page)).toHaveValue("");
+    await expect(open(page).getByRole("radio", { checked: true })).toHaveCount(0);
+    await ownAnswer(page).fill("Im Zelt");
+    expect(await asks(page)).toBe(true);
+    await send(page, "Egal");
+    await expect(card(page, "Questions closed")).toBeVisible();
+    expect(await asks(page)).toBe(false);
+  });
+
+  test("the cards of two nodes keep their own inputs", async ({ page, project }) => {
+    await seed(project.dir);
+    await openNode(page);
+    await ownAnswer(page).fill("Im Auto");
+    await goTo(page, "2 Anreise");
+    await useScenario(project.dir, [reply, ask]);
+    await send(page, "Frag mich");
+    await expect(open(page)).toBeVisible();
+    await expect(ownAnswer(page)).toHaveValue("");
+    await radio(page, "Eigenes Zelt").check();
+    await goTo(page, "1 Übernachtung");
+    await expect(ownAnswer(page)).toHaveValue("Im Auto");
+    await sendAnswers(page).click();
+    await expect(answered(page)).toBeVisible();
+    await goTo(page, "2 Anreise");
+    await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+    await expect(ownAnswer(page)).toHaveValue("");
+  });
+
+  const NO_LONGER_OPEN = "These questions are no longer open.";
+  const NOT_SENT = "Your answers were not sent:";
+  /** A second window in which the node is open. */
+  async function otherWindow(browser: Browser, baseURL: string | undefined) {
+    const other = await (await browser.newContext({ baseURL })).newPage();
+    await openNode(other);
+    return other;
+  }
+  /** Another window answers the single question; its follow-up answer is complete. */
+  async function answerElsewhere(browser: Browser, baseURL: string | undefined) {
+    const other = await otherWindow(browser, baseURL);
+    await radio(other, "Festes Zeltcamp").check();
+    await sendAnswers(other).click();
+    await expect(answered(other)).toBeVisible();
+    await expect(lastMessage(other)).toContainText(ANSWER);
+    await other.context().close();
+  }
+
+  test.describe("questions answered or closed elsewhere", () => {
+    // The browser logs every error answer as a console error.
+    test.use({ expectedConsoleErrors: [/status of (409|500)/] });
+
+    test("AC-18: the rejected card says that the questions are no longer open and shows every typed answer as it is, until the node is left", async ({ page, project, browser, baseURL }) => {
+      await seed(project.dir, { events: exchange(1, MIXED) });
+      await openNode(page);
+      await start(page);
+      const text = "*Karte* <b>und</b>\n  Kompass &amp; #1";
+      await button(page, "Back").click();
+      await button(page, "Back").click();
+      await own(page, 2).fill(text);
+      await button(page, "Next").click();
+      await button(page, "Next").click();
+      const other = await otherWindow(browser, baseURL);
+      await start(other);
+      await button(other, "Send answers").click();
+      await expect(answered(other)).toBeVisible();
+      await expect(lastMessage(other)).toContainText(ANSWER);
+      await other.context().close();
+
+      await button(page, "Send answers").click();
+      await expect(answered(page).getByText(NO_LONGER_OPEN, { exact: true })).toBeFocused();
+      await expect(answered(page).getByText(NOT_SENT, { exact: true })).toBeVisible();
+      await expect(answered(page).getByRole("term")).toHaveText([MIXED[1]!.question, MIXED[3]!.question]);
+      // Typed, but not chosen: shown too.
+      expect(await answered(page).getByRole("definition").allInnerTexts()).toEqual([text, "Mal sehen"]);
+      await answered(page).getByRole("definition").first().selectText();
+      expect(await page.evaluate(() => getSelection()!.toString())).toBe(text);
+      expect(await asks(page)).toBe(false);
+      await expect(ownMessages(page)).toHaveCount(2);
+      await expectNoAxeViolations(page);
+
+      await goTo(page, "2 Anreise");
+      await goTo(page, "1 Übernachtung");
+      await expect(answered(page)).toBeVisible();
+      await expect(page.getByText(NO_LONGER_OPEN)).toHaveCount(0);
+      await expect(page.getByText("Mal sehen")).toHaveCount(0);
+    });
+
+    test("AC-18: the same after a message in the other window has closed the question", async ({ page, project, browser, baseURL }) => {
+      await seed(project.dir);
+      await openNode(page);
+      await ownAnswer(page).fill("Im Auto");
+      const other = await otherWindow(browser, baseURL);
+      await send(other, "Egal");
+      await expect(card(other, "Questions closed")).toBeVisible();
+      await expect(lastMessage(other)).toContainText(ANSWER);
+      await other.context().close();
+      await ownAnswer(page).press("Enter");
+      const closed = card(page, "Questions closed");
+      await expect(closed.getByText(NO_LONGER_OPEN, { exact: true })).toBeFocused();
+      await expect(closed.getByRole("definition")).toHaveText("Im Auto");
+      await expect(closed.getByRole("button", { name: "Show questions" })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test("with only an option chosen there is the message without a text", async ({ page, project, browser, baseURL }) => {
+      await seed(project.dir);
+      await openNode(page);
+      await radio(page, "Eigenes Zelt").check();
+      await answerElsewhere(browser, baseURL);
+      await sendAnswers(page).click();
+      await expect(answered(page).getByText(NO_LONGER_OPEN, { exact: true })).toBeVisible();
+      await expect(page.getByText(NOT_SENT)).toHaveCount(0);
+    });
+
+    test("answered elsewhere while the planner is in another node: back there, message and typed answer stand there without the focus", async ({ page, project, browser, baseURL }) => {
+      await seed(project.dir);
+      await openNode(page);
+      await ownAnswer(page).fill("Im Auto");
+      await goTo(page, "2 Anreise");
+      // The long answer after it must not hide the message at the end of the chat.
+      await useScenario(project.dir, [{ ...reply, text: `${LONG}\n\n${ANSWER}` }]);
+      await answerElsewhere(browser, baseURL);
+      await goTo(page, "1 Übernachtung");
+      const message = answered(page).getByText(NO_LONGER_OPEN, { exact: true });
+      await expect(message).toBeInViewport();
+      await expect(answered(page).getByRole("definition")).toBeInViewport();
+      await expect(message).not.toBeFocused();
+      await expect(answered(page).getByRole("definition")).toHaveText("Im Auto");
+      expect(await asks(page)).toBe(false);
+    });
+
+    test("after an error before anything was saved the typed answer is not lost when another window answers", async ({ page, project, browser, baseURL }) => {
+      await seed(project.dir);
+      await openNode(page);
+      await page.route("**/chat/answers", (route) => route.fulfill({ status: 500, json: { error: { code: "internal_error" } } }));
+      await ownAnswer(page).fill("Im Auto");
+      const loaded = page.waitForResponse(`**/nodes/${NODE}`);
+      await sendAnswers(page).click();
+      await (await loaded).finished();
+      await expect(ownAnswer(page)).toHaveValue("Im Auto");
+      await goTo(page, "2 Anreise");
+      await answerElsewhere(browser, baseURL);
+      await goTo(page, "1 Übernachtung");
+      await expect(answered(page).getByText(NO_LONGER_OPEN, { exact: true })).toBeVisible();
+      await expect(answered(page).getByRole("definition")).toHaveText("Im Auto");
+    });
+
+    test("own answers never show the message, also if Ramifold reports a failed write after it has saved them", async ({ page, project }) => {
+      await seed(project.dir);
+      await openNode(page);
+      await page.route("**/chat/answers", async (route) => {
+        await route.fetch();
+        await route.fulfill({ status: 500, json: { error: { code: "save_failed", details: { cause: "disk_full" } } } });
+      });
+      await ownAnswer(page).fill("Im Auto");
+      await sendAnswers(page).click();
+      await expect(answered(page)).toBeVisible();
+      await expect(ownMessages(page).last()).toContainText("→ Own answer: Im Auto");
+      await expect(page.getByText(NO_LONGER_OPEN)).toHaveCount(0);
+      expect(await asks(page)).toBe(false);
+    });
+  });
+
+  test("own answers never show the message, also if the planner is back before the answer of Ramifold", async ({ page, project }) => {
+    await seed(project.dir);
+    await openNode(page);
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    let wasSaved!: () => void;
+    const saved = new Promise<void>((resolve) => (wasSaved = resolve));
+    await page.route("**/chat/answers", async (route) => {
+      const response = await route.fetch();
+      wasSaved();
+      await held;
+      await route.fulfill({ response });
+    });
+    await ownAnswer(page).fill("Im Auto");
+    await sendAnswers(page).click();
+    await saved;
+    // While they are on the way, the card shows what was sent.
+    await radio(page, "Eigenes Zelt").click();
+    await ownAnswer(page).pressSequentially("x");
+    await expect(radio(page, "Own answer")).toBeChecked();
+    await expect(ownAnswer(page)).toHaveValue("Im Auto");
+    await goTo(page, "2 Anreise");
+    await goTo(page, "1 Übernachtung");
+    await expect(answered(page)).toBeVisible();
+    const accepted = page.waitForResponse("**/chat/answers");
+    answer();
+    await (await accepted).finished();
+    await expect.poll(() => asks(page)).toBe(false);
+    await expect(page.getByText(NO_LONGER_OPEN)).toHaveCount(0);
+  });
 });

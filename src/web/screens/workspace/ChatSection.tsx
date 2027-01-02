@@ -3,12 +3,14 @@ import { sendChatMessageResponseSchema, type AnswerDto, type ChatEntryDto, type 
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
+import { inputStore, questionsInputKey } from "../../state/input-store";
 import { planViewStore, usePlanViewState } from "../../state/plan-view-store";
 import { isAdoptableAnswer } from "../../state/result-adoption";
 import { aiRequestIn, useWindowState, windowStore, type EndedAnswer, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { chatRequestFailed, isConsentRequired, rejectedByRunningRequest } from "./ChatComposer";
 import { ChatMessageView } from "./ChatMessageView";
+import { sentAnswers } from "./QuestionsView";
 
 // Section "Chat" of UI-003 (TechSpec 2.7, screen.md "Chat-Verlauf"): the messages in chat order in a focusable log
 // (`role="log"`, `aria-live="polite"`); empty: "No messages yet.". Opening a node scrolls the history to the end;
@@ -127,8 +129,6 @@ export function ChatSection(props: {
   const [pending, setPending] = useState<HistoryRequest | null>(null);
   // Guards against a second request before the answer to the first (double click).
   const sendingRef = useRef(false);
-  /** The questions answered last: their card stays open until the reload, and a click on it must not send again. */
-  const answeredRef = useRef<string | null>(null);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const running = aiRequestIn(aiRequest, planId, nodeId);
   const unsaved = useWindowState((s) => s.unsavedAnswers.find((answer) => answer.planId === planId && answer.nodeId === nodeId) ?? null);
@@ -174,7 +174,8 @@ export function ChatSection(props: {
 
   const send = async (request: HistoryRequest, confirmed = consentConfirmed !== false) => {
     const { path, body } = request;
-    if (path === "answers" && body.questionsId === answeredRef.current) return;
+    // The card stays open until the reload, and a click on it must not send again.
+    if (path === "answers" && ["sending", "sent"].includes(sentAnswers.get(body.questionsId) ?? "")) return;
     if (planId === null || sendingRef.current || windowStore.getState().readOnlyPlans.has(planId)) return;
     if (rejectedByRunningRequest(planId, nodeId, "message")) return;
     if (!confirmed) {
@@ -182,21 +183,28 @@ export function ChatSection(props: {
       return;
     }
     sendingRef.current = true;
+    if (path === "answers") sentAnswers.set(body.questionsId, "sending");
     windowStore.setSaveFailure(null);
     onOwnRequestSubmitting(planId, nodeId);
     try {
       const sent = await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/${path}`, sendChatMessageResponseSchema, body);
-      if (path === "answers") answeredRef.current = body.questionsId;
+      if (path === "answers") {
+        sentAnswers.set(body.questionsId, "sent");
+        inputStore.set(questionsInputKey(planId, nodeId), "");
+      }
       onSent(sent);
       if (path === "answers" && planViewStore.showsNode(planId, nodeId)) onFocusMessage();
     } catch (error) {
+      // Answers may be saved although the run could not start; then the card must not stay open.
+      const unsure = path === "answers" && !(error instanceof ApiError && error.status < 500);
+      if (unsure) sentAnswers.set(body.questionsId, "unsure");
+      else if (path === "answers") sentAnswers.delete(body.questionsId);
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
         setPending(request);
       }
       const code = error instanceof ApiError ? error.body?.error.code : undefined;
-      // Answers may be saved although the run could not start; then the card must not stay open.
-      if (code === "not_resendable" || code === "questions_not_open" || (code === "save_failed" && path === "answers")) onReload();
+      if (code === "not_resendable" || code === "questions_not_open" || unsure) onReload();
       chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;
@@ -225,7 +233,11 @@ export function ChatSection(props: {
               running={running}
               onStop={onStop}
               onSendAgain={(messageId) => void send({ path: "resend", body: { messageId } })}
-              onSendAnswers={(questionsId, answers) => send({ path: "answers", body: { questionsId, answers } })}
+              answering={
+                planId === null
+                  ? undefined
+                  : { inputKey: questionsInputKey(planId, nodeId), onSend: (questionsId, answers) => send({ path: "answers", body: { questionsId, answers } }) }
+              }
               readOnly={readOnly}
               adoption={planId === null ? undefined : { api, planId, nodeId, latest: entry === latestAdoptable }}
               proposal={planId === null ? undefined : { api, planId, nodeId, latest: entry === proposals.at(-1), onReload }}

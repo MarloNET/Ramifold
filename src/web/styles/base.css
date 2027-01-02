@@ -1973,6 +1973,23 @@ p.result-change__text {
   margin: 0;
 }
 
+.questions__unsent {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.questions__unsent dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.questions__unsent dt {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .questions__foot {
   display: flex;
   flex-direction: column;

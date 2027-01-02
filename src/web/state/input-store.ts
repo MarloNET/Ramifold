@@ -109,6 +109,11 @@ export function chatInputKey(planId: string, nodeId: string): string {
   return `chat/${planId}/${nodeId}`;
 }
 
+/** Key of the started answers to the questions of the AI in a node (#563): JSON of QuestionsView with the id of the questions. */
+export function questionsInputKey(planId: string, nodeId: string): string {
+  return `questions/${planId}/${nodeId}`;
+}
+
 /**
  * Key of the changed fields of a suggestion card (UI-005): JSON `{title, objective}`, kept only while it differs from
  * the suggestion (TechSpec 2.9 "Änderungen an Karten bleiben … Eingaben des Fensters").
