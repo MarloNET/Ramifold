@@ -58,7 +58,7 @@ export function ChatMessageView(props: {
   /** "Send again" with the id of the question to send again. */
   onSendAgain?: (messageId: string) => void;
   /** "Send answers" to the questions of the AI (#558). */
-  onSendAnswers?: (questionsId: string, answers: AnswerDto[]) => Promise<void>;
+  onSendAnswers?: (questionsId: string, answers: (AnswerDto | null)[]) => Promise<void>;
   /** The plan is read-only: "Send again" is `aria-disabled` and does nothing, and questions cannot be answered. */
   readOnly?: boolean;
   /** The answer ended with `external_change` and is shown from the live parts only (MSG-012). */

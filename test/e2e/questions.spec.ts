@@ -440,7 +440,7 @@ test.describe("four questions (#559)", () => {
     // The card does not take the focus when it appears.
     await expect(at(page, 1).locator("legend")).not.toBeFocused();
     await expect(at(page, 1)).toContainText("Sending a message below closes these questions.");
-    await expect(at(page, 1).getByRole("button")).toHaveText(["Next"]);
+    await expect(at(page, 1).getByRole("button")).toHaveText(["Skip", "Next"]);
     await expect(button(page, "Next")).toHaveAttribute("aria-disabled", "true");
     await button(page, "Next").click({ force: true });
     await expect(at(page, 1).getByRole("radiogroup", { name: QUESTION, exact: true })).toBeVisible();
@@ -448,7 +448,7 @@ test.describe("four questions (#559)", () => {
     await choice(page, 1, 1).check();
     await button(page, "Next").click();
     await expect(at(page, 2).getByRole("radiogroup", { name: texts[1], exact: true })).toBeVisible();
-    await expect(at(page, 2).getByRole("button")).toHaveText(["Back", "Next"]);
+    await expect(at(page, 2).getByRole("button")).toHaveText(["Back", "Skip", "Next"]);
     // The same titles as in the first question, but a choice of its own.
     for (const index of [0, 1]) await expect(choice(page, 2, index)).not.toBeChecked();
     await expect(button(page, "Next")).toHaveAttribute("aria-disabled", "true");
@@ -460,7 +460,7 @@ test.describe("four questions (#559)", () => {
     await button(page, "Next").click();
     await choice(page, 3, 0).check();
     await button(page, "Next").click();
-    await expect(at(page, 4).getByRole("button")).toHaveText(["Back", "Send answers"]);
+    await expect(at(page, 4).getByRole("button")).toHaveText(["Back", "Skip", "Send answers"]);
     await expect(button(page, "Send answers")).toHaveAttribute("aria-disabled", "true");
     await choice(page, 4, 0).check();
 
@@ -582,7 +582,7 @@ test.describe("four questions (#559)", () => {
     for (let presses = 0; presses < 10 && !(await choice(page, 1, 0).evaluate((element) => element === document.activeElement)); presses++) await press("Tab");
     await expect(choice(page, 1, 0)).toBeFocused();
     // The field of the own answer is a Tab stop between the options and the actions.
-    await press("ArrowDown", "Tab", "Tab");
+    await press("ArrowDown", "Tab", "Tab", "Tab");
     await expect(button(page, "Next")).toBeFocused();
     await press("Enter");
     await expect(question(2)).toBeFocused();
@@ -593,15 +593,15 @@ test.describe("four questions (#559)", () => {
     await expect(question(1)).toBeFocused();
     await press("Tab");
     await expect(choice(page, 1, 1)).toBeFocused();
-    await press("Tab", "Tab", "Enter");
+    await press("Tab", "Tab", "Tab", "Enter");
     await expect(question(2)).toBeFocused();
-    await press("Tab", "Tab", "Tab", "Tab", "Enter");
+    await press("Tab", "Tab", "Tab", "Tab", "Tab", "Enter");
     await expect(question(3)).toBeFocused();
-    await press("Tab", "Space", "Tab", "Tab", "Tab", "Enter");
+    await press("Tab", "Space", "Tab", "Tab", "Tab", "Tab", "Enter");
     await expect(question(4)).toBeFocused();
     await press("Tab", "Space");
     await expectNoAxeViolations(page);
-    await press("Tab", "Tab", "Tab");
+    await press("Tab", "Tab", "Tab", "Tab");
     await expect(button(page, "Send answers")).toBeFocused();
     await press("Enter");
     await expect(field(page)).toBeFocused();
@@ -654,7 +654,7 @@ test.describe("four questions (#559)", () => {
       expect(await ownMessages(page).last().innerText()).toContain(message([1, 0, 1, 1]));
     });
 
-    test("AC-21: in a read-only plan Next and Back do nothing", async ({ page, project }) => {
+    test("AC-21: in a read-only plan Next, Back and Skip do nothing", async ({ page, project }) => {
       await seed(project.dir, { events: exchange(1, FOUR) });
       await openNode(page);
       await chooseAll(page, [0, 0]);
@@ -662,11 +662,131 @@ test.describe("four questions (#559)", () => {
       const file = path.join(areaPaths(project.dir).planDir(PLAN_ID), "nodes", `${OTHER}.json`);
       await fsp.writeFile(file, JSON.stringify({ ...JSON.parse(await fsp.readFile(file, "utf8")), title: "Changed outside" }));
       await send(page, "Hallo");
-      for (const name of ["Back", "Next"]) {
+      for (const name of ["Back", "Skip", "Next"]) {
         await expect(button(page, name)).toHaveAttribute("aria-disabled", "true");
         await button(page, name).click({ force: true });
       }
       await expect(at(page, 2)).toBeVisible();
+      await expect(choice(page, 2, 0)).toBeChecked();
+    });
+  });
+
+  test.describe("Skip (#561)", () => {
+    const REASON = "Answer at least one question to send.";
+    const skipped = (page: Page, number: number) => at(page, number).getByText("Skipped", { exact: true });
+    async function start(page: Page, projectDir: string) {
+      await seed(projectDir, { events: exchange(1, FOUR) });
+      await openNode(page);
+    }
+
+    test("AC-06: a skipped question loses its choice and is Skipped in the message; the text of an own answer stays, but is not sent", async ({ page, project }) => {
+      await start(page, project.dir);
+      await choice(page, 1, 1).check();
+      await button(page, "Skip").click();
+      await expect(at(page, 2).locator("legend")).toBeFocused();
+      await expect(skipped(page, 2)).toHaveCount(0);
+      await ownText(page, 2).fill("Im Auto");
+      await button(page, "Skip").click();
+      await button(page, "Back").click();
+      await expect(skipped(page, 2)).toBeVisible();
+      await expect(ownText(page, 2)).toHaveValue("Im Auto");
+      await expect(choice(page, 2, 2)).not.toBeChecked();
+      await button(page, "Back").click();
+      await expect(skipped(page, 1)).toBeVisible();
+      await expect(at(page, 1).getByRole("radio", { checked: true })).toHaveCount(0);
+      // "Next" goes on from a skipped question, which stays skipped.
+      await button(page, "Next").click();
+      await button(page, "Next").click();
+      await choice(page, 3, 0).check();
+      await button(page, "Next").click();
+      await button(page, "Skip").click();
+      await expect(skipped(page, 4)).toBeVisible();
+      await expect(at(page, 4)).not.toContainText(REASON);
+      await button(page, "Send answers").click();
+      await expect(answered(page)).toBeVisible();
+      await expect(ownMessages(page)).toHaveCount(2);
+      const text = await ownMessages(page).last().innerText();
+      expect(text).toContain(`${texts[0]}\n  → Skipped\n${texts[1]}\n  → Skipped\n${texts[2]}\n  → A3\n${texts[3]}\n  → Skipped`);
+      for (const gone of ["Eigenes Zelt", "Im Auto"]) expect(text).not.toContain(gone);
+    });
+
+    test("AC-06: with every question skipped Send answers is disabled with the reason; one answer after Back is enough", async ({ page, project }) => {
+      await start(page, project.dir);
+      for (let number = 1; number <= 3; number += 1) {
+        await button(page, "Skip").click();
+        await expect(at(page, number + 1)).toBeVisible();
+      }
+      // Not decided yet: no reason.
+      await expect(at(page, 4)).not.toContainText(REASON);
+      await button(page, "Skip").click();
+      await expect(at(page, 4).getByText(REASON, { exact: true })).toBeVisible();
+      await expect(button(page, "Send answers")).toHaveAttribute("aria-disabled", "true");
+      await expect(button(page, "Send answers")).toHaveAccessibleDescription(REASON);
+      const requests = recordAnswers(page);
+      await button(page, "Send answers").click({ force: true });
+
+      await button(page, "Back").click();
+      await expect(skipped(page, 3)).toBeVisible();
+      await ownText(page, 3).fill("Im Mai");
+      await expect(skipped(page, 3)).toHaveCount(0);
+      await button(page, "Next").click();
+      await expect(skipped(page, 4)).toBeVisible();
+      await expect(at(page, 4)).not.toContainText(REASON);
+      expect(requests).toEqual([]);
+      await button(page, "Send answers").click();
+      await expect(answered(page)).toBeVisible();
+      expect(requests).toHaveLength(1);
+      expect(await ownMessages(page).last().innerText()).toContain(
+        `${texts[0]}\n  → Skipped\n${texts[1]}\n  → Skipped\n${texts[2]}\n  → Own answer: Im Mai\n${texts[3]}\n  → Skipped`,
+      );
+    });
+
+    test("an option chosen after Skip answers the question again", async ({ page, project }) => {
+      await start(page, project.dir);
+      await chooseAll(page, [0, 0, 0, 1]);
+      await button(page, "Skip").click();
+      await expect(skipped(page, 4)).toBeVisible();
+      await choice(page, 4, 1).check();
+      await expect(skipped(page, 4)).toHaveCount(0);
+      await button(page, "Send answers").click();
+      await expect(answered(page)).toBeVisible();
+      expect(await ownMessages(page).last().innerText()).toContain(message([0, 0, 0, 1]));
+    });
+
+    test("a double click on Skip skips one question and does not send", async ({ page, project }) => {
+      await start(page, project.dir);
+      const requests = recordAnswers(page);
+      await button(page, "Skip").dblclick();
+      await expect(at(page, 2)).toBeVisible();
+      await expect(skipped(page, 2)).toHaveCount(0);
+      for (const number of [2, 3]) {
+        await choice(page, number, 0).check();
+        await button(page, "Next").click();
+      }
+      await choice(page, 4, 0).check();
+      await button(page, "Back").click();
+      // At the last question the wider "Send answers" may stand where "Skip" was.
+      await button(page, "Skip").dblclick();
+      await expect(at(page, 4)).toBeVisible();
+      await expect(choice(page, 4, 0)).toBeChecked();
+      await expect(skipped(page, 4)).toHaveCount(0);
+      expect(requests).toEqual([]);
+    });
+
+    test("AC-30: Skip works with Enter and Space; the focus is on the shown question, also at the last one; axe finds nothing", async ({ page, project }) => {
+      await start(page, project.dir);
+      for (const [number, key] of [[1, "Enter"], [2, "Space"], [3, "Enter"], [4, "Space"]] as const) {
+        await button(page, "Skip").focus();
+        await page.keyboard.press(key);
+        await expect(at(page, Math.min(number + 1, 4)).locator("legend")).toBeFocused();
+      }
+      await expect(at(page, 4).locator("legend")).toHaveAccessibleDescription("Skipped");
+      await expect(at(page, 4).getByText(REASON, { exact: true })).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Space");
+      await expect(skipped(page, 4)).toHaveCount(0);
+      await expect(at(page, 4).locator("legend")).toHaveAccessibleDescription("");
     });
   });
 

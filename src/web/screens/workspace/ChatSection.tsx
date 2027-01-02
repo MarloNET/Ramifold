@@ -35,7 +35,7 @@ import { ChatMessageView } from "./ChatMessageView";
 // or closed in another window) loads the node anew, and after `202` the focus goes to the field "Message".
 
 /** A request of the chat history: "Send again" or "Send answers". */
-type HistoryRequest = { path: "resend"; body: { messageId: string } } | { path: "answers"; body: { questionsId: string; answers: AnswerDto[] } };
+type HistoryRequest = { path: "resend"; body: { messageId: string } } | { path: "answers"; body: { questionsId: string; answers: (AnswerDto | null)[] } };
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;

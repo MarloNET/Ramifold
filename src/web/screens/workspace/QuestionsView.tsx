@@ -9,13 +9,13 @@ import { Toggle } from "./ResultChangeView";
 // The questions of the AI (#558), below its answer in the chat: open one after the other with "Next" and "Back", and
 // "Send answers" at the last one (#559); answered only the heading, because questions and answers stand in the message
 // below; closed behind "Show questions". All texts of the AI are plain text. Ramifold adds "Own answer" as the last
-// option (#560): typing chooses it. The chat is a live region that announces only heading and question.
+// option (#560): typing chooses it. "Skip" leaves one of several questions without an answer (#561). The chat is a live region that announces only heading and question.
 
 export function QuestionsView(props: {
   questions: AskedQuestionsDto;
   /** The plan is read-only or Ramifold has ended. */
   disabled: boolean;
-  onSend: (questionsId: string, answers: AnswerDto[]) => Promise<void>;
+  onSend: (questionsId: string, answers: (AnswerDto | null)[]) => Promise<void>;
 }) {
   const { id, state, questions } = props.questions;
   const [expanded, setExpanded] = useState(false);
@@ -40,34 +40,42 @@ export function QuestionsView(props: {
   );
 }
 
-/** The chosen option and the text of "Own answer", which stays when another option is chosen. */
-type Choice = { selected: number | "own" | null; own: string };
+/** The chosen option and the text of "Own answer", which stays when another option is chosen or the question is skipped. */
+type Choice = { selected: number | "own" | null; own: string; skipped: boolean };
 
-/** null if nothing is chosen or the own answer is empty. */
+/** null if nothing is chosen, the own answer is empty or the question is skipped. */
 function answerOf({ selected, own }: Choice): AnswerDto | null {
   if (selected === "own") return own.trim() === "" ? null : { selected: [], own };
   return selected === null ? null : { selected: [selected], own: null };
 }
 
 /** Shows one question at a time and keeps the choice of each. */
-function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; disabled: boolean; onSend: (answers: AnswerDto[]) => Promise<void> }) {
+function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; disabled: boolean; onSend: (answers: (AnswerDto | null)[]) => Promise<void> }) {
   const { questions, headingId, disabled, onSend } = props;
   const count = questions.length;
   const [position, setPosition] = useState(0);
-  const [choices, setChoices] = useState<Choice[]>(() => questions.map(() => ({ selected: null, own: "" })));
+  const [choices, setChoices] = useState<Choice[]>(() => questions.map(() => ({ selected: null, own: "", skipped: false })));
   const questionRef = useRef<HTMLLegendElement>(null);
+  const reasonId = useId();
   const last = position === count - 1;
   const answers = choices.map(answerOf);
-  const forwardDisabled = disabled || answers[position] === null;
+  const { skipped } = choices[position]!;
+  const nothingToSend = last && skipped && answers.every((answer) => answer === null);
+  const forwardDisabled = disabled || (answers[position] === null && !skipped) || nothingToSend;
   const goTo = (next: number) => {
     flushSync(() => setPosition(next));
     questionRef.current?.focus();
   };
-  /** "Next", or "Send answers" at the last question; the questions before it have an answer, else "Next" had stopped there. */
+  /** "Next", or "Send answers" at the last question; the questions before it are answered or skipped, else "Next" had stopped there. */
   const forward = () => {
     if (forwardDisabled) return;
-    if (last) void onSend(answers.filter((answer) => answer !== null));
+    if (last) void onSend(answers);
     else goTo(position + 1);
+  };
+  const skip = () => {
+    if (disabled) return;
+    setChoices(choices.with(position, { ...choices[position]!, selected: null, skipped: true }));
+    goTo(last ? position : position + 1);
   };
   return (
     <>
@@ -88,16 +96,29 @@ function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; dis
               {messages["UI-003.previousQuestion"]}
             </button>
           )}
+          {count > 1 && (
+            <button
+              type="button"
+              className="button questions__skip"
+              aria-disabled={disabled || undefined}
+              // The second click of a double click would skip the next question unseen.
+              onClick={({ detail }) => detail < 2 && skip()}
+            >
+              {messages["UI-003.skipQuestion"]}
+            </button>
+          )}
           <button
             type="button"
             className="button button--primary"
             aria-disabled={forwardDisabled || undefined}
+            aria-describedby={nothingToSend ? reasonId : undefined}
             // The second click of a double click may have been meant for "Next", which stood here before.
             onClick={({ detail }) => (!last || detail < 2) && forward()}
           >
             {messages[last ? "UI-003.sendAnswers" : "UI-003.nextQuestion"]}
           </button>
         </div>
+        {nothingToSend && <p id={reasonId}>{messages["UI-003.answerNeeded"]}</p>}
         <p>{messages[count === 1 ? "UI-003.questionClosesHint" : "UI-003.questionsCloseHint"]}</p>
       </div>
     </>
@@ -117,10 +138,15 @@ function OpenQuestion(props: {
   const baseId = useId();
   return (
     <fieldset className="questions__question" role="radiogroup" disabled={disabled}>
-      <legend ref={questionRef} tabIndex={-1}>
+      <legend ref={questionRef} tabIndex={-1} aria-describedby={choice.skipped ? `${baseId}-skipped` : undefined}>
         {question.question}
       </legend>
       <div className="questions__options" aria-live="off">
+        {choice.skipped && (
+          <p id={`${baseId}-skipped`} className="questions__skipped">
+            {messages["UI-003.skipped"]}
+          </p>
+        )}
         {question.options.map((option, index) => {
           const optionId = `${baseId}-${index}`;
           return (
@@ -129,7 +155,7 @@ function OpenQuestion(props: {
                 type="radio"
                 name={baseId}
                 checked={choice.selected === index}
-                onChange={() => onChoose({ ...choice, selected: index })}
+                onChange={() => onChoose({ ...choice, selected: index, skipped: false })}
                 // The label also holds the description, which would become part of the name.
                 aria-labelledby={`${optionId}-label`}
                 aria-describedby={`${optionId}-description`}
@@ -139,7 +165,7 @@ function OpenQuestion(props: {
           );
         })}
         <label className="questions__option">
-          <input type="radio" name={baseId} checked={choice.selected === "own"} onChange={() => onChoose({ ...choice, selected: "own" })} />
+          <input type="radio" name={baseId} checked={choice.selected === "own"} onChange={() => onChoose({ ...choice, selected: "own", skipped: false })} />
           <span className="questions__label">{messages["UI-003.ownAnswer"]}</span>
         </label>
         <textarea
@@ -147,7 +173,7 @@ function OpenQuestion(props: {
           rows={2}
           aria-label={messages["UI-003.ownAnswerField"]}
           value={choice.own}
-          onChange={(event) => onChoose({ selected: "own", own: event.target.value })}
+          onChange={(event) => onChoose({ selected: "own", own: event.target.value, skipped: false })}
           onKeyDown={(event) => {
             if (!isSubmitKey(event.nativeEvent, "enter")) return;
             event.preventDefault();
