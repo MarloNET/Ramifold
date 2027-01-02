@@ -210,6 +210,8 @@ export const messages = {
   "UI-003.questions.answered": "Questions answered",
   "UI-003.questions.closed": "Questions closed",
   "UI-003.recommended": "Recommended",
+  "UI-003.ownAnswer": "Own answer",
+  "UI-003.ownAnswerField": "Your own answer",
   "UI-003.sendAnswers": "Send answers",
   "UI-003.questionClosesHint": "Sending a message below closes this question.",
   "UI-003.showQuestions": "Show questions",

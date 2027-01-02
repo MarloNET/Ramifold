@@ -6,8 +6,8 @@ import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
 import { expect, expectMessage, expectNoAxeViolations, loadFonts, ramifoldTest } from "./fixtures";
 
-// The AI asks a question and the planner answers it with a click in the chat (#558): the card below the answer, its
-// states, sending with the checks of "Send", keyboard and focus.
+// The AI asks a question and the planner answers it with a click in the chat (#558) or in own words (#560): the card below
+// the answer, its states, sending with the checks of "Send", keyboard and focus.
 // docs/superpowers/specs/2027-01-02-ki-stellt-rueckfragen-design.md 3, 4, 8.
 
 const scenarioFile = (projectDir: string) => path.join(projectDir, "scenario.json");
@@ -78,6 +78,7 @@ const card = (page: Page, heading: string) => log(page).getByRole("group", { nam
 const open = (page: Page) => card(page, "Question");
 const answered = (page: Page) => card(page, "Questions answered");
 const radio = (page: Page, label: string) => open(page).getByRole("radio", { name: label });
+const ownAnswer = (page: Page) => open(page).getByRole("textbox", { name: "Your own answer", exact: true });
 const sendAnswers = (page: Page) => open(page).getByRole("button", { name: "Send answers", exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const lastMessage = (page: Page) => page.locator(".chat-message").last();
@@ -109,7 +110,11 @@ test("AC-01, AC-07: below the complete answer stands the question with its optio
   await expect(open(page)).toBeVisible();
   await expect(lastMessage(page)).toContainText(ANSWER);
   const group = open(page).getByRole("radiogroup", { name: QUESTION, exact: true });
-  await expect(group.getByRole("radio")).toHaveCount(2);
+  await expect(group.getByRole("radio")).toHaveCount(3);
+  // Ramifold adds "Own answer" (#560): always last, never recommended or chosen.
+  await expect(group.getByRole("radio").last()).toHaveAccessibleName("Own answer");
+  await expect(group.getByRole("radio").last()).not.toBeChecked();
+  await expect(ownAnswer(page)).toHaveValue("");
   for (const { label, description, recommended } of OPTIONS) {
     const choice = group.getByRole("radio", { name: recommended ? `${label} Recommended` : label, exact: true });
     await expect(choice).toHaveAccessibleDescription(description);
@@ -249,13 +254,15 @@ test.describe("rejected answers", () => {
       await seed(project.dir);
       await openNode(page);
       await page.route("**/chat/answers", (route) => route.fulfill({ status, json: { error } }), { times: 1 });
-      await radio(page, "Eigenes Zelt").check();
+      await ownAnswer(page).fill("Im Auto");
       await sendAnswers(page).click();
       await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
-      await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+      await expect(radio(page, "Own answer")).toBeChecked();
+      await expect(ownAnswer(page)).toHaveValue("Im Auto");
       await sendAnswers(page).click();
       await expect(answered(page)).toBeVisible();
       await expect(ownMessages(page)).toHaveCount(2);
+      await expect(ownMessages(page).last()).toContainText("→ Own answer: Im Auto");
     });
   }
 
@@ -321,6 +328,8 @@ test("AC-21: in a read-only plan nothing can be chosen or sent", async ({ page, 
   await row(page, "2 Anreise, No result yet").click();
   await row(page, "1 Übernachtung, No result yet").click();
   for (const { label } of OPTIONS) await expect(radio(page, label)).toBeDisabled();
+  await expect(radio(page, "Own answer")).toBeDisabled();
+  await expect(ownAnswer(page)).toBeDisabled();
   await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
   await expectNoAxeViolations(page);
 });
@@ -331,12 +340,14 @@ test.describe("Ramifold ended", () => {
   test("AC-21: after the end of Ramifold nothing can be chosen or sent", async ({ page, project, ramifold }) => {
     await seed(project.dir);
     await openNode(page);
-    await radio(page, "Eigenes Zelt").check();
+    await ownAnswer(page).fill("Im Auto");
     await expect(sendAnswers(page)).not.toHaveAttribute("aria-disabled");
     await loadFonts(page);
     await ramifold.stop();
     for (const { label } of OPTIONS) await expect(radio(page, label)).toBeDisabled();
-    await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+    await expect(radio(page, "Own answer")).toBeChecked();
+    await expect(ownAnswer(page)).toBeDisabled();
+    await expect(ownAnswer(page)).toHaveValue("Im Auto");
     await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
     const requests = recordAnswers(page);
     await sendAnswers(page).click({ force: true });
@@ -360,6 +371,14 @@ test("AC-30: a question is answered with the keyboard only; then the focus is in
   await page.keyboard.press("ArrowDown");
   await expect(radio(page, "Eigenes Zelt")).toBeChecked();
   await expectNoAxeViolations(page);
+  // "Own answer" is reached like every option, without the focus in its field (#560).
+  await page.keyboard.press("ArrowDown");
+  await expect(radio(page, "Own answer")).toBeChecked();
+  await expect(radio(page, "Own answer")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(ownAnswer(page)).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(sendAnswers(page)).toBeFocused();
   await page.keyboard.press("Enter");
@@ -438,6 +457,69 @@ test("AC-27: special characters stand in card and message as they are", async ({
   await sendAnswers(page).click();
   await expect(answered(page)).toBeVisible();
   expect(await ownMessages(page).last().innerText()).toContain(`${question}\n  → <i>@README.md</i> **b** &amp;`);
+  await expect(ownMessages(page).last().locator("a, b, strong, em")).toHaveCount(0);
+});
+
+test("AC-05 (#560): typing chooses Own answer; spaces alone are no answer; Enter sends, Shift+Enter adds a line", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  const requests = recordAnswers(page);
+  await radio(page, "Eigenes Zelt").check();
+  await ownAnswer(page).focus();
+  await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+  // An empty field sends nothing, also not the chosen option.
+  await page.keyboard.press("Enter");
+  await expect(ownAnswer(page)).toHaveValue("");
+
+  await page.keyboard.type("  ");
+  await expect(radio(page, "Own answer")).toBeChecked();
+  await expect(radio(page, "Eigenes Zelt")).not.toBeChecked();
+  await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await expect(ownAnswer(page)).toHaveValue("  ");
+
+  await page.keyboard.type("Im Auto");
+  await expect(sendAnswers(page)).not.toHaveAttribute("aria-disabled");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("oder gar nicht");
+  await expect(ownAnswer(page)).toHaveValue("  Im Auto\noder gar nicht");
+  await expectNoAxeViolations(page);
+  // The Enter that ends an IME composition; Safari reports only the key code 229.
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) await ownAnswer(page).dispatchEvent("keydown", { key: "Enter", ...ime });
+  expect(requests).toEqual([]);
+
+  await page.keyboard.press("Enter");
+  await expect(answered(page)).toBeVisible();
+  await expect(field(page)).toBeFocused();
+  expect(requests).toHaveLength(1);
+  expect(await ownMessages(page).last().innerText()).toContain(`${QUESTION}\n  → Own answer: Im Auto\n    oder gar nicht`);
+});
+
+test("an option chosen after typing is sent alone, and the typed text stays in the field (#560)", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  const requests = recordAnswers(page);
+  await ownAnswer(page).fill("Im Auto");
+  await radio(page, "Eigenes Zelt").check();
+  await expect(ownAnswer(page)).toHaveValue("Im Auto");
+  // Enter in the field sends only the own answer, and that is not chosen.
+  await ownAnswer(page).press("Enter");
+  expect(requests).toEqual([]);
+  await sendAnswers(page).click();
+  await expect(answered(page)).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(await ownMessages(page).last().innerText()).toContain(ANSWERED);
+  await expect(ownMessages(page).last()).not.toContainText("Im Auto");
+});
+
+test("AC-27 (#560): special characters of an own answer stand in the message as they are", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  const text = "→ *Wer* & <b>wo</b>? # mail@x.org [a](http://x.org) &amp;";
+  await ownAnswer(page).fill(text);
+  await sendAnswers(page).click();
+  await expect(answered(page)).toBeVisible();
+  expect(await ownMessages(page).last().innerText()).toContain(`${QUESTION}\n  → Own answer: ${text}`);
   await expect(ownMessages(page).last().locator("a, b, strong, em")).toHaveCount(0);
 });
 

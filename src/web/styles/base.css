@@ -584,7 +584,8 @@ h1.loading-text {
 }
 
 .field input,
-.field textarea {
+.field textarea,
+.questions__own {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -592,7 +593,8 @@ h1.loading-text {
   background: var(--bg);
 }
 
-.field textarea {
+.field textarea,
+.questions__own {
   resize: vertical;
 }
 
@@ -1945,6 +1947,13 @@ p.result-change__text {
   justify-content: space-between;
   gap: 0 16px;
   font-weight: 600;
+}
+
+/* Below the text of its option: radio button and gap are 28 px. */
+.questions__own {
+  display: block;
+  width: calc(100% - 28px);
+  margin-left: 28px;
 }
 
 .questions__recommended,

@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
 import type { AnswerDto, AskedQuestionsDto, QuestionDto } from "../../../shared/api-schemas";
 import { Icon } from "../../components/Icon";
+import { isSubmitKey } from "../../components/keyboard-submit";
 import { messages } from "../../text/messages";
 import { Toggle } from "./ResultChangeView";
 
 // The question of the AI (#558), below its answer in the chat: open with its options and "Send answers"; answered only
 // the heading, because question and answer stand in the message below; closed behind "Show questions". All texts of the
-// AI are plain text. The chat is a live region that announces only heading and question.
+// AI are plain text. Ramifold adds "Own answer" as the last option (#560): typing chooses it. The chat is a live region that announces only heading and question.
 // The tool takes one question with one answer; a card for several comes with #559.
 
 export function QuestionsView(props: {
@@ -35,10 +36,22 @@ export function QuestionsView(props: {
   );
 }
 
+/** The chosen option and the text of "Own answer", which stays when another option is chosen. */
+type Choice = { selected: number | "own" | null; own: string };
+
+/** null if nothing is chosen or the own answer is empty. */
+function answerOf({ selected, own }: Choice): AnswerDto | null {
+  if (selected === "own") return own.trim() === "" ? null : { selected: [], own };
+  return selected === null ? null : { selected: [selected], own: null };
+}
+
 function OpenQuestion({ question, disabled, onSend }: { question: QuestionDto; disabled: boolean; onSend: (answer: AnswerDto) => Promise<void> }) {
-  const [selected, setSelected] = useState<number | null>(null);
+  const [choice, setChoice] = useState<Choice>({ selected: null, own: "" });
   const baseId = useId();
-  const sendDisabled = disabled || selected === null;
+  const answer = disabled ? null : answerOf(choice);
+  const send = () => {
+    if (answer !== null) void onSend(answer);
+  };
   return (
     <>
       <fieldset className="questions__question" role="radiogroup" disabled={disabled}>
@@ -51,8 +64,8 @@ function OpenQuestion({ question, disabled, onSend }: { question: QuestionDto; d
                 <input
                   type="radio"
                   name={baseId}
-                  checked={selected === index}
-                  onChange={() => setSelected(index)}
+                  checked={choice.selected === index}
+                  onChange={() => setChoice({ ...choice, selected: index })}
                   // The label also holds the description, which would become part of the name.
                   aria-labelledby={`${optionId}-label`}
                   aria-describedby={`${optionId}-description`}
@@ -61,14 +74,31 @@ function OpenQuestion({ question, disabled, onSend }: { question: QuestionDto; d
               </label>
             );
           })}
+          <label className="questions__option">
+            <input type="radio" name={baseId} checked={choice.selected === "own"} onChange={() => setChoice({ ...choice, selected: "own" })} />
+            <span className="questions__label">{messages["UI-003.ownAnswer"]}</span>
+          </label>
+          <textarea
+            className="questions__own"
+            rows={2}
+            aria-label={messages["UI-003.ownAnswerField"]}
+            value={choice.own}
+            onChange={(event) => setChoice({ selected: "own", own: event.target.value })}
+            onKeyDown={(event) => {
+              if (!isSubmitKey(event.nativeEvent, "enter")) return;
+              event.preventDefault();
+              // Never another option: the planner sees the cursor in this text.
+              if (choice.selected === "own") send();
+            }}
+          />
         </div>
       </fieldset>
       <div className="questions__foot" aria-live="off">
         <button
           type="button"
           className="button button--primary"
-          aria-disabled={sendDisabled || undefined}
-          onClick={() => !sendDisabled && void onSend({ selected: [selected], own: null })}
+          aria-disabled={answer === null || undefined}
+          onClick={send}
         >
           {messages["UI-003.sendAnswers"]}
         </button>
