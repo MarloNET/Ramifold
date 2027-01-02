@@ -175,7 +175,7 @@ Der Satz „If you need information from the planner, ask in plain text.“ wird
 ### 5.3 Was die KI zurückbekommt
 
 - Die Antworten sind eine normale Nachricht des Planers. Ihr Text enthält jede Frage in der Reihenfolge der Karte mit den Titeln der gewählten Optionen, der eigenen Antwort (`Own answer: …`) oder `Skipped`.
-- Diesen Text baut der Server, und er wird so gespeichert. Deshalb funktionieren „Send again“, Chatverlauf und neue Sitzungen ohne Sonderfall. Sonderzeichen aus Fragen und Antworten werden so maskiert, dass sie im Chat wörtlich erscheinen. **[Annahme]**
+- Diesen Text baut der Server, und er wird so gespeichert. Deshalb funktionieren „Send again“, Chatverlauf und neue Sitzungen ohne Sonderfall. Gespeichert wird reiner Text ohne Maskierung. Der Chat zeigt diese Nachrichten deshalb als reinen Text, nicht als Markdown, und Sonderzeichen erscheinen wörtlich. **[Annahme]**
 - Beim Übergeben an Claude Code wird `@` in dieser Nachricht zu `&#64;`, damit ein Optionstitel keine Datei anhängt. Gespeichert bleibt `@`. **[Annahme]**
 - **Neue Sitzung:** Der mitgegebene Chatverlauf enthält an der Antwort der KI auch ihre Fragen und Optionen, weil sie nicht im Antworttext stehen.
 
