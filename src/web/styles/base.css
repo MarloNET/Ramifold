@@ -1957,6 +1957,7 @@ p.result-change__text {
 }
 
 .questions__recommended,
+.questions__skipped,
 .questions__description,
 .questions__foot p {
   font-size: 0.85rem;
@@ -1966,6 +1967,10 @@ p.result-change__text {
 
 .questions__description {
   display: block;
+}
+
+.questions__skipped {
+  margin: 0;
 }
 
 .questions__foot {
@@ -1981,9 +1986,14 @@ p.result-change__text {
   width: 100%;
 }
 
-/* "Next" and "Send answers" stand on the right, also without "Back". */
+/* "Skip", "Next" and "Send answers" stand on the right, also without "Back". */
+.questions__skip,
 .questions__actions .button--primary {
   margin-left: auto;
+}
+
+.questions__skip + .button--primary {
+  margin-left: 8px;
 }
 
 .questions__foot p {

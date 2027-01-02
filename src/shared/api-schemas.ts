@@ -267,9 +267,9 @@ export type AnswerDto = z.infer<typeof answerSchema>;
 
 /**
  * POST /api/plans/:planId/nodes/:nodeId/chat/answers (#558): one answer for each of the open questions `questionsId`, in
- * their order; `202` as for sending a message.
+ * their order, null if the planner skipped it (#561); `202` as for sending a message.
  */
-export const sendAnswersRequestSchema = z.strictObject({ questionsId: ulidSchema, answers: z.array(answerSchema) });
+export const sendAnswersRequestSchema = z.strictObject({ questionsId: ulidSchema, answers: z.array(answerSchema.nullable()) });
 export type SendAnswersRequestDto = z.infer<typeof sendAnswersRequestSchema>;
 
 // F-09 (sub-item suggestions, TechSpec 2.9)

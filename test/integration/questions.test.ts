@@ -276,6 +276,20 @@ describe("POST …/chat/answers (#558)", () => {
     expect((await record(2)).stdin).toBe(text);
   });
 
+  it("AC-25: with every question skipped nothing is sent; one answer and three skipped questions are one message (#561)", async () => {
+    const texts = ["Wie wollt ihr übernachten?", "Wer kocht?", "Wann?", "Wie lange?"];
+    await scenario([init, reply, { type: "ask", questions: texts.map((question) => ({ question, options: CAMP })) }]);
+    await send("Plane die Reise");
+    const { id } = (await latestQuestions())!;
+    await refused(() => answer(id, [null, null, null, null]), error(422, "validation_failed", { fields: [{ field: "answers", rule: "required" }] }));
+    expect((await answer(id, [null, { selected: [1], own: null }, null, null])).status).toBe(202);
+    await ended();
+    const text = texts.map((question, index) => `${question}\n  → ${index === 1 ? CAMP[1]!.label : "Skipped"}`).join("\n");
+    expect((await messageLines()).slice(1)).toMatchObject([{ text, answersTo: id }]);
+    // The second AI request at all: the refused answers started none.
+    expect((await record(2)).stdin).toBe(text);
+  });
+
   it("an unknown, an answered and a closed question are 409 questions_not_open", async () => {
     const id = await asked();
     await refused(() => answer(UNKNOWN_ID), notOpen);

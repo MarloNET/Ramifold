@@ -89,6 +89,21 @@ describe("answers (#558)", () => {
     );
   });
 
+  it("the text has a skipped question as Skipped (#561)", () => {
+    expect(answersText([camp, budget], [chosen(1), null])).toBe("Wie wollt ihr übernachten?\n  → Eigenes Zelt\nWie hoch ist das Budget?\n  → Skipped");
+  });
+
+  it("AC-25: questions can be skipped as long as one is answered (#561)", () => {
+    const four = [camp, budget, question("Wann?", "Mai", "Juni"), question("Womit?", "Bus", "Bahn")];
+    expect(answersValid([camp, budget], [chosen(0), null])).toBe(true);
+    expect(answersValid(four, [null, null, null, own("Im Auto")])).toBe(true);
+    expect(answersValid([camp], [null])).toBe(false);
+    expect(answersValid(four, [null, null, null, null])).toBe(false);
+    expect(answersValid([camp, budget], [chosen(0)])).toBe(false);
+    expect(answersValid([camp, budget], [chosen(0), null, null])).toBe(false);
+    expect(answersValid([camp, budget], [chosen(2), null])).toBe(false);
+  });
+
   it("AC-25: need exactly one known option or a not empty own answer for each question", () => {
     for (const answer of [chosen(0), chosen(1), own("Im Auto")]) expect(answersValid([camp], [answer])).toBe(true);
     const invalid = [chosen(), chosen(2), chosen(-1), chosen(0, 1), chosen(0, 0), own(""), own(" \n\t"), { selected: [0], own: "Im Auto" }, { selected: [0], own: " " }];

@@ -51,21 +51,29 @@ function describeIssue({ path, message }: z.core.$ZodIssue): string {
   return field === "" ? message : `${field}: ${message}`;
 }
 
-/** Whether the answers fit the questions: one for each, with exactly one known option or an own answer that is not empty. */
-export function answersValid(questions: readonly QuestionDto[], answers: readonly AnswerDto[]): boolean {
+/**
+ * Whether the answers fit the questions: one for each, with exactly one known option or an
+ * own answer that is not empty, or null for a skipped question (#561), but not for all.
+ */
+export function answersValid(questions: readonly QuestionDto[], answers: readonly (AnswerDto | null)[]): boolean {
   return (
     answers.length === questions.length &&
-    answers.every(({ selected, own }, index) =>
-      own === null ? selected.length === 1 && questions[index]!.options[selected[0]!] !== undefined : selected.length === 0 && own.trim() !== "",
-    )
+    answers.some((answer) => answer !== null) &&
+    answers.every((answer, index) => {
+      if (answer === null) return true;
+      const { selected, own } = answer;
+      return own === null ? selected.length === 1 && questions[index]!.options[selected[0]!] !== undefined : selected.length === 0 && own.trim() !== "";
+    })
   );
 }
 
 /** The message of the planner with valid answers, as it is saved and as the AI gets it. */
-export function answersText(questions: readonly QuestionDto[], answers: readonly AnswerDto[]): string {
+export function answersText(questions: readonly QuestionDto[], answers: readonly (AnswerDto | null)[]): string {
   return questions
     .flatMap(({ question, options }, index) => {
-      const { selected, own } = answers[index]!;
+      const answer = answers[index] ?? null;
+      if (answer === null) return [question, "  → Skipped"];
+      const { selected, own } = answer;
       return [question, ...selected.map((option) => `  → ${options[option]!.label}`), ...(own === null ? [] : [ownAnswerText(own)])];
     })
     .join("\n");
