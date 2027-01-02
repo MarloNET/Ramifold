@@ -2,9 +2,9 @@
 
 - Feature: [#580](https://github.com/MarloNET/Ramifold/issues/580), Storys: [#578](https://github.com/MarloNET/Ramifold/issues/578), [#579](https://github.com/MarloNET/Ramifold/issues/579)
 - Baut auf: Dateiablage und Startprüfungen aus Slice 0.1, MCP-Zugang aus [#547](https://github.com/MarloNET/Ramifold/issues/547)
-- Stand: **Entwurf vom 02.01.2027, noch nicht freigegeben**
+- Stand: **freigegeben am 02.01.2027**
 
-**[Owner]** = vom Owner entschieden. **[Annahme]** = Festlegung dieser Spec, wird mit ihr freigegeben.
+**[Owner]** = vom Owner entschieden. **[Annahme]** = Festlegung dieser Spec, mit ihr freigegeben.
 
 ## 1. Ziel und Warum
 
