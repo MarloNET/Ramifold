@@ -10,7 +10,7 @@ import { ANSWER_TIMEOUT_MS, ask, realClaudeVersion } from "./real-claude";
 // Proof with the real Claude Code that the AI asks its questions with the tool and only when it needs a decision, works on
 // with the chosen options and the own answer (#560), and takes no question as answered that the planner left out (#558, AC-32,
 // AC-33, AC-35, AC-36), and that it puts independent questions into one card (#559, AC-32).
-// Ten AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
+// Nine AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
 
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
 
@@ -92,6 +92,8 @@ test("AC-32, AC-35 (real AI): the AI asks with the card, not in the text, and go
   const answer = await ask(page, chat, PLAN_REQUEST);
   await expect(openCard(page)).toBeVisible();
   const asked = await questions(project.dir);
+  // The prompt does not ask for it: the AI bundles independent questions by its rules (#559).
+  expect(asked.length).toBeGreaterThanOrEqual(2);
   expectNotInText(asked, answer);
 
   const chosen = asked.map(({ options }) => options.findIndex((option) => !option.recommended));
@@ -106,16 +108,6 @@ test("AC-32, AC-35 (real AI): the AI asks with the card, not in the text, and go
     const marks = marksOf(label, asked[position]!.options.filter((option) => option.label !== label).map((option) => option.label));
     expect(marks.filter((mark) => reply.includes(mark)), `the answer takes up "${label}" (${marks.join(", ")})`).not.toEqual([]);
   }
-});
-
-test("AC-32 (real AI): the AI puts all independent questions into one card", async ({ page, project }) => {
-  test.setTimeout(ANSWER_TIMEOUT_MS + 60_000);
-  const chat = await openNode(page, project.dir);
-  const answer = await ask(page, chat, "Plane unsere Wüstenreise. Frag mich zuerst alles auf einmal, was du wissen musst.");
-  await expect(card(page, /^Question 1 of \d$/)).toBeVisible();
-  const asked = await questions(project.dir);
-  expect(asked.length).toBeGreaterThanOrEqual(2);
-  expectNotInText(asked, answer);
 });
 
 test("AC-35 (real AI): the AI goes on with the own answer and takes no option as chosen (#560)", async ({ page, project }) => {
