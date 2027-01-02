@@ -1,6 +1,6 @@
 # Ramifold unter Windows (experimentell): Spezifikation für das ganze Feature
 
-- Issue: noch keines angelegt
+- Feature: [#580](https://github.com/MarloNET/Ramifold/issues/580), Storys: [#578](https://github.com/MarloNET/Ramifold/issues/578), [#579](https://github.com/MarloNET/Ramifold/issues/579)
 - Baut auf: Dateiablage und Startprüfungen aus Slice 0.1, MCP-Zugang aus [#547](https://github.com/MarloNET/Ramifold/issues/547)
 - Stand: **Entwurf vom 02.01.2027, noch nicht freigegeben**
 
@@ -102,7 +102,7 @@ Dazu gilt:
 - Der Ort der `claude.exe` im npm-Paket gehört nicht zu einer zugesagten Schnittstelle (Stand 2.1.358). Ändert er sich, erscheint „not found“, und der native Installer bleibt als Ausweg.
 - Ändert ein Virenscanner Zeitstempel, kann ein Plan als extern geändert gelten. AK 14 prüft das nur stichprobenartig.
 
-## 7. Vorschlag für den Schnitt
+## 7. Schnitt
 
 1. **Ramifold startet und speichert unter Windows:** Speichern, Chat-Reparatur, Prozessprüfung, Windows-Job (AK 1 bis 6, 8, 13, 14)
 2. **KI unter Windows nutzen:** Suche nach Claude Code, Prüfung des Leseschutzes, README (AK 7, 9 bis 12, 15)
