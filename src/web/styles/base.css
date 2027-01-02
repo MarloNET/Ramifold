@@ -1700,6 +1700,13 @@ code {
 }
 
 /* Mark "incomplete – <cause>" and "Send again" below the text of a message (mockup `.tag`, `.msg .actions`) */
+/* The planner's answer to a question of the AI (#558): plain text with its line breaks. */
+.chat-message__plain {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .chat-message__mark,
 .chat-message__actions {
   margin: 6px 0 0;
@@ -1749,7 +1756,8 @@ code {
 
 /* Proposed change of the result (ResultChangeView, #547): as wide as the chat, its lines as Markdown source. Signs
    and words tell added and removed lines apart, the colors only help. */
-.result-change {
+.result-change,
+.questions {
   border: 1px solid var(--border);
   border-radius: var(--r-l);
   background: var(--bg);
@@ -1764,7 +1772,8 @@ code {
   padding: 8px 14px;
 }
 
-.result-change__head h3 {
+.result-change__head h3,
+.questions h3 {
   margin: 0;
   font-size: var(--fs-body);
   font-weight: var(--w-h);
@@ -1868,6 +1877,99 @@ p.result-change__text {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 14px;
+}
+
+/* Question of the AI (QuestionsView, #558): a card like the proposed change. */
+.questions h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+}
+
+.questions__question {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 14px 0;
+  border: 0;
+  border-top: 1px solid var(--divider);
+}
+
+.questions__question legend {
+  /* Out of the border line of the fieldset. */
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+
+.questions__question > p {
+  margin: 0;
+}
+
+.questions__question legend,
+.questions__question > p,
+.questions__text {
+  overflow-wrap: anywhere;
+}
+
+.questions__options {
+  clear: both;
+  margin: 0;
+  padding: 6px 0 10px;
+  list-style: none;
+}
+
+.questions__option {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.questions__option input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+}
+
+.questions__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.questions__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  font-weight: 600;
+}
+
+.questions__recommended,
+.questions__description,
+.questions__foot p {
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.questions__description {
+  display: block;
+}
+
+.questions__foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 0 14px 10px;
+}
+
+.questions__foot p {
+  align-self: flex-start;
+  margin: 0;
 }
 
 /* System line MSG-008: a quiet text line without symbol, centred in the chat (TechSpec 2.7, 2.16, AL-01). */

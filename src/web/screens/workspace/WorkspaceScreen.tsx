@@ -36,6 +36,7 @@ import { planViewStore, siblingPlace, usePlanViewState, type PlanViewStore } fro
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { ChatComposer } from "./ChatComposer";
+import type { ChatInputHandle } from "./ChatInput";
 import { ChatSection } from "./ChatSection";
 import { DeleteNodeDialog, type DeleteNodeTarget } from "./DeleteNodeDialog";
 import { NodeFormDialog, type NodeFormMode } from "./NodeFormDialog";
@@ -167,6 +168,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
   /** The incomplete end of this window's last chat answer (MSG-007). */
   const [chatIncomplete, setChatIncomplete] = useState<{ nodeId: string; cause: CauseCode } | null>(null);
   const editResultRef = useRef<HTMLButtonElement>(null);
+  const messageRef = useRef<ChatInputHandle>(null);
   /** The element with the focus when UI-004 opened; the focus returns to it. */
   const resultDialogOpener = useRef<Element | null>(null);
   const resultDialogWasOpen = useRef(false);
@@ -585,10 +587,11 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
             entries={node.chat.entries}
             onStop={ownsRunningRequest && aiRequest?.kind === "chat" ? () => stopAiRequest(aiRequest.requestId) : null}
             onOwnRequestSubmitting={onOwnRequestSubmitting}
-            onSentAgain={({ requestId }) => {
+            onSent={({ requestId }) => {
               reloadNode(node.node.id);
               windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId: node.node.id });
             }}
+            onFocusMessage={() => messageRef.current?.focus()}
             onReload={() => reloadNode(node.node.id)}
           />
         </div>
@@ -597,6 +600,7 @@ export function WorkspaceScreen(props: { api: ApiClient; connected: boolean; pla
           api={api}
           planId={planId}
           nodeId={node.node.id}
+          inputRef={messageRef}
           nodeNumber={node.node.number}
           nodeTitle={node.node.title}
           onOwnRequestSubmitting={onOwnRequestSubmitting}

@@ -1,0 +1,454 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import { areaPaths } from "../../src/server/area/area-paths";
+import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { startRamifold } from "../helpers/ramifold-process";
+import { expect, expectMessage, expectNoAxeViolations, loadFonts, ramifoldTest } from "./fixtures";
+
+// The AI asks a question and the planner answers it with a click in the chat (#558): the card below the answer, its
+// states, sending with the checks of "Send", keyboard and focus.
+// docs/superpowers/specs/2027-01-02-ki-stellt-rueckfragen-design.md 3, 4, 8.
+
+const scenarioFile = (projectDir: string) => path.join(projectDir, "scenario.json");
+const recordDir = (projectDir: string) => path.join(projectDir, "record");
+const init = { type: "init" };
+const ANSWER = "For the trip I need one decision.";
+const reply = { type: "reply", text: ANSWER, parts: 1, partMs: 10 };
+const option = (label: string, description: string, recommended = false) => ({ label, description, recommended });
+const QUESTION = "Wie wollt ihr übernachten?";
+const OPTIONS = [option("Festes Zeltcamp", "Betten sind vorhanden, weniger Gepäck.", true), option("Eigenes Zelt", "Günstiger, aber ihr tragt alles selbst.")];
+const ask = { type: "ask", questions: [{ question: QUESTION, options: OPTIONS }] };
+const ANSWERED = `${QUESTION}\n  → Eigenes Zelt`;
+const HINT = "Sending a message below closes this question.";
+/** The actions of fake-claude for the runs 1, 2, … from now on; then the plain answer. */
+async function useScenario(projectDir: string, ...runs: unknown[][]) {
+  await fsp.rm(recordDir(projectDir), { recursive: true, force: true });
+  const requests = runs.map((actions) => ({ actions: [init, ...actions] }));
+  await fsp.writeFile(scenarioFile(projectDir), JSON.stringify({ requests, default: { actions: [init, reply] } }));
+}
+
+const test = ramifoldTest.extend({
+  ramifoldEnv: async ({ project }, use) => {
+    await useScenario(project.dir);
+    await use({ RAMIFOLD_FAKE_RECORD_DIR: recordDir(project.dir), RAMIFOLD_FAKE_SCENARIO_FILE: scenarioFile(project.dir) });
+  },
+});
+
+const PLAN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9RKP1";
+const ROOT = "01JDQ7Z8M3A6Y2W4X5V7T9RKA0";
+const NODE = "01JDQ7Z8M3A6Y2W4X5V7T9RKA1";
+const OTHER = "01JDQ7Z8M3A6Y2W4X5V7T9RKA2";
+const AT = "2027-01-02T09:00:00.000Z";
+
+/** The chat lines of message and answer `n`; with `questions` the answer asks them. */
+function exchange(n: number, questions: unknown[] | null = null, text = `Answer ${n}`): Record<string, unknown>[] {
+  const id = (kind: string) => `01JDQ7Z8M3A6Y2W4X5V7T9RK${kind}${n}`;
+  return [
+    { t: "planner_message", id: id("Q"), text: `Message ${n}`, at: AT },
+    { t: "ai_start", id: id("M"), replyTo: id("Q"), sessionRebuilt: false, at: AT },
+    { t: "ai_text", id: id("M"), text },
+    ...(questions === null ? [] : [{ t: "questions", id: id("S"), answerId: id("M"), questions, at: AT }]),
+    { t: "ai_end", id: id("M"), status: "complete", at: AT },
+  ];
+}
+const asked = (question = QUESTION, options = OPTIONS) => exchange(1, [{ question, multiSelect: false, options }]);
+
+async function seed(projectFolder: string, { events = asked(), consent = true }: { events?: Record<string, unknown>[]; consent?: boolean } = {}) {
+  await writeSeedArea(projectFolder);
+  await writeSeedPlan(projectFolder, {
+    planId: PLAN_ID,
+    createdAt: AT,
+    nodes: [
+      { id: ROOT, parentId: null, title: "Wüstenreise", position: "a0" },
+      { id: NODE, parentId: ROOT, title: "Übernachtung", position: "a0" },
+      { id: OTHER, parentId: ROOT, title: "Anreise", position: "a1" },
+    ],
+    chats: events.length === 0 ? [] : [{ id: "01JDQ7Z8M3A6Y2W4X5V7T9RKC1", nodeId: NODE, createdAt: AT, events }],
+  });
+  if (!consent) return;
+  const { local, consentJson } = areaPaths(projectFolder);
+  await fsp.mkdir(local, { recursive: true });
+  await fsp.writeFile(consentJson, JSON.stringify({ confirmedAt: AT, noticeVersion: 1 }));
+}
+
+const row = (page: Page, name: string) => page.getByRole("treegrid", { name: "Plan" }).getByRole("row", { name, exact: true });
+const log = (page: Page) => page.getByRole("log");
+const card = (page: Page, heading: string) => log(page).getByRole("group", { name: heading, exact: true });
+const open = (page: Page) => card(page, "Question");
+const answered = (page: Page) => card(page, "Questions answered");
+const radio = (page: Page, label: string) => open(page).getByRole("radio", { name: label });
+const sendAnswers = (page: Page) => open(page).getByRole("button", { name: "Send answers", exact: true });
+const field = (page: Page) => page.getByRole("textbox", { name: "Message" });
+const lastMessage = (page: Page) => page.locator(".chat-message").last();
+const ownMessages = (page: Page) => page.locator('.chat-message[data-sender="you"]');
+
+async function openNode(page: Page, baseUrl = "") {
+  await page.goto(`${baseUrl}/plans/${PLAN_ID}`);
+  await row(page, "1 Übernachtung, No result yet").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 Übernachtung");
+}
+async function send(page: Page, text: string) {
+  await field(page).fill(text);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+}
+/** Every `POST …/chat/answers` of the page from now on. */
+function recordAnswers(page: Page): string[] {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/chat/answers")) requests.push(request.postData() ?? "");
+  });
+  return requests;
+}
+
+test("AC-01, AC-07: below the complete answer stands the question with its options, one recommended, none chosen, and only Send answers", async ({ page, project }) => {
+  await seed(project.dir, { events: [] });
+  await useScenario(project.dir, [reply, ask]);
+  await openNode(page);
+  await send(page, "Plane die Reise");
+  await expect(open(page)).toBeVisible();
+  await expect(lastMessage(page)).toContainText(ANSWER);
+  const group = open(page).getByRole("radiogroup", { name: QUESTION, exact: true });
+  await expect(group.getByRole("radio")).toHaveCount(2);
+  for (const { label, description, recommended } of OPTIONS) {
+    const choice = group.getByRole("radio", { name: recommended ? `${label} Recommended` : label, exact: true });
+    await expect(choice).toHaveAccessibleDescription(description);
+    await expect(choice).not.toBeChecked();
+    await expect(group.getByText(description, { exact: true })).toBeVisible();
+  }
+  await expect(group.getByText("Recommended", { exact: true })).toHaveCount(1);
+  await expect(open(page).getByRole("button")).toHaveText(["Send answers"]);
+  await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(open(page)).toContainText(HINT);
+
+  const requests = recordAnswers(page);
+  await sendAnswers(page).click({ force: true });
+  expect(requests).toEqual([]);
+});
+
+test("a question without a text of the answer stands there too", async ({ page, project }) => {
+  await seed(project.dir, { events: [] });
+  await useScenario(project.dir, [ask, { ...reply, text: "" }]);
+  await openNode(page);
+  await send(page, "Plane die Reise");
+  await expect(open(page)).toBeVisible();
+});
+
+test("AC-08, AC-10, AC-20: an open question is answered after a restart; the answer is a message below, and the text in the field stays", async ({ page, project, ramifold }) => {
+  await seed(project.dir);
+  await openNode(page);
+  await expect(open(page)).toBeVisible();
+  await page.goto("about:blank");
+  await ramifold.stop();
+  const env = { RAMIFOLD_FAKE_RECORD_DIR: recordDir(project.dir), RAMIFOLD_FAKE_SCENARIO_FILE: scenarioFile(project.dir) };
+  let restarted = await startRamifold({ folder: project.dir, env });
+  try {
+    await openNode(page, restarted.url);
+    await field(page).fill("Half a thought");
+    await radio(page, "Festes Zeltcamp").check();
+    await radio(page, "Eigenes Zelt").check();
+    await expect(radio(page, "Festes Zeltcamp")).not.toBeChecked();
+    await sendAnswers(page).click();
+    await expect(answered(page)).toBeVisible();
+    await expect(answered(page).getByRole("button")).toHaveCount(0);
+    await expect(answered(page)).not.toContainText(QUESTION);
+    await expect(ownMessages(page)).toHaveCount(2);
+    // `innerText` keeps the line break and the indent.
+    expect(await ownMessages(page).last().innerText()).toContain(ANSWERED);
+    await expect(lastMessage(page)).toContainText(ANSWER);
+    await expectMessage(field(page), "Half a thought");
+
+    await page.goto("about:blank");
+    await restarted.stop();
+    restarted = await startRamifold({ folder: project.dir, env });
+    await openNode(page, restarted.url);
+    await expect(answered(page)).toBeVisible();
+  } finally {
+    await page.goto("about:blank");
+    await restarted.stop();
+  }
+});
+
+test("AC-09: a message of the planner closes the question; question and options stay readable", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  await radio(page, "Eigenes Zelt").check();
+  await send(page, "Wie warm wird es nachts?");
+  const closed = card(page, "Questions closed");
+  await expect(closed).toBeVisible();
+  await expect(open(page)).toHaveCount(0);
+  await expect(closed).not.toContainText(QUESTION);
+  const show = closed.getByRole("button", { name: "Show questions" });
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await show.click();
+  await expect(show).toHaveAttribute("aria-expanded", "true");
+  for (const text of [QUESTION, ...OPTIONS.flatMap(({ label, description }) => [label, description])]) {
+    await expect(closed.getByText(text, { exact: true })).toBeVisible();
+  }
+  await expect(closed.getByText("Recommended", { exact: true })).toHaveCount(1);
+  await expect(closed.getByRole("radio")).toHaveCount(0);
+  await expectNoAxeViolations(page);
+  await show.click();
+  await expect(closed).not.toContainText(QUESTION);
+});
+
+test("AC-16: without the confirmed data notice it comes first; Cancel sends nothing, Continue sends the answer", async ({ page, project }) => {
+  await seed(project.dir, { consent: false });
+  await openNode(page);
+  const requests = recordAnswers(page);
+  const notice = page.getByRole("dialog");
+  await radio(page, "Eigenes Zelt").check();
+  await sendAnswers(page).click();
+  await notice.getByRole("button", { name: "Cancel" }).click();
+  await expect(notice).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+
+  await sendAnswers(page).click();
+  await notice.getByRole("checkbox").check();
+  await notice.getByRole("button", { name: "Continue" }).click();
+  await expect(answered(page)).toBeVisible();
+  await expect(field(page)).toBeFocused();
+  await expect(ownMessages(page)).toHaveCount(2);
+  expect(requests).toHaveLength(1);
+});
+
+test.describe("rejected answers", () => {
+  // The browser logs every error answer as a console error.
+  test.use({ expectedConsoleErrors: [/status of (409|500)/] });
+
+  test("AC-13, AC-15: an open question blocks no other node; while an AI request runs there, MSG-003 shows and the choice stays", async ({ page, project, browser, baseURL }) => {
+    await seed(project.dir);
+    await useScenario(project.dir, [{ type: "hang" }]);
+    await openNode(page);
+    await radio(page, "Eigenes Zelt").check();
+    const other = await (await browser.newContext({ baseURL })).newPage();
+    await other.goto(`/plans/${PLAN_ID}`);
+    await row(other, "2 Anreise, No result yet").click();
+    await expect(other.getByRole("heading", { level: 1 })).toHaveText("2 Anreise");
+    await send(other, "Hallo");
+    await expect(other.getByRole("button", { name: "Stop" })).toBeVisible();
+
+    await sendAnswers(page).click();
+    const rejection = page.getByText(/2 Anreise.*Your message was not sent/);
+    await expect(rejection).toBeVisible();
+    await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+    await other.getByRole("button", { name: "Stop" }).click();
+    await expect(other.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    await other.context().close();
+    await sendAnswers(page).click();
+    await expect(answered(page)).toBeVisible();
+    await expect(rejection).toHaveCount(0);
+  });
+
+  for (const [name, status, error, message] of [
+    ["a failed write", 500, { code: "save_failed", details: { cause: "disk_full" } }, /Your change was not saved\. Cause: The disk is full\./],
+    ["a missing Claude Code", 409, { code: "agent_unavailable", details: { cause: "agent_not_found" } }, /Claude Code/],
+  ] as const) {
+    test(`AC-15: ${name} shows the usual message and the choice stays; the next attempt works`, async ({ page, project }) => {
+      await seed(project.dir);
+      await openNode(page);
+      await page.route("**/chat/answers", (route) => route.fulfill({ status, json: { error } }), { times: 1 });
+      await radio(page, "Eigenes Zelt").check();
+      await sendAnswers(page).click();
+      await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
+      await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+      await sendAnswers(page).click();
+      await expect(answered(page)).toBeVisible();
+      await expect(ownMessages(page)).toHaveCount(2);
+    });
+  }
+
+  test("a question that another window has answered loads the node anew", async ({ page, project, browser, baseURL }) => {
+    await seed(project.dir);
+    await openNode(page);
+    const other = await (await browser.newContext({ baseURL })).newPage();
+    await openNode(other);
+    await radio(other, "Festes Zeltcamp").check();
+    await sendAnswers(other).click();
+    await expect(answered(other)).toBeVisible();
+    await expect(lastMessage(other)).toContainText(ANSWER);
+    await other.context().close();
+
+    await radio(page, "Eigenes Zelt").check();
+    await sendAnswers(page).click();
+    await expect(answered(page)).toBeVisible();
+    await expect(ownMessages(page)).toHaveCount(2);
+    await expect(ownMessages(page).last()).toContainText("→ Festes Zeltcamp");
+  });
+});
+
+test("a double click sends one message, also when the second click comes after the answer of Ramifold", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  const requests = recordAnswers(page);
+  await radio(page, "Eigenes Zelt").check();
+  await sendAnswers(page).dblclick();
+  await expect(answered(page)).toBeVisible();
+  await expect(lastMessage(page)).toContainText(ANSWER);
+  await expect(ownMessages(page)).toHaveCount(2);
+  expect(requests).toHaveLength(1);
+});
+
+test("the second click after 202, before the chat is loaded anew, sends nothing and shows no message", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  const requests = recordAnswers(page);
+  let load!: () => void;
+  const held = new Promise<void>((resolve) => (load = resolve));
+  await page.route(`**/nodes/${NODE}`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await radio(page, "Eigenes Zelt").check();
+  const accepted = page.waitForResponse("**/chat/answers");
+  await sendAnswers(page).click();
+  await accepted;
+  await expect(field(page)).toBeFocused();
+  await sendAnswers(page).click();
+  await expect(page.getByText(/Your message was not sent/)).toHaveCount(0);
+  load();
+  await expect(answered(page)).toBeVisible();
+  expect(requests).toHaveLength(1);
+});
+
+test("AC-21: in a read-only plan nothing can be chosen or sent", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  await expect(radio(page, "Eigenes Zelt")).toBeEnabled();
+  const file = path.join(areaPaths(project.dir).planDir(PLAN_ID), "nodes", `${OTHER}.json`);
+  await fsp.writeFile(file, JSON.stringify({ ...JSON.parse(await fsp.readFile(file, "utf8")), title: "Changed outside" }));
+  await row(page, "2 Anreise, No result yet").click();
+  await row(page, "1 Übernachtung, No result yet").click();
+  for (const { label } of OPTIONS) await expect(radio(page, label)).toBeDisabled();
+  await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
+  await expectNoAxeViolations(page);
+});
+
+test.describe("Ramifold ended", () => {
+  test.use({ expectedConsoleErrors: [/ERR_INCOMPLETE_CHUNKED_ENCODING/] });
+
+  test("AC-21: after the end of Ramifold nothing can be chosen or sent", async ({ page, project, ramifold }) => {
+    await seed(project.dir);
+    await openNode(page);
+    await radio(page, "Eigenes Zelt").check();
+    await expect(sendAnswers(page)).not.toHaveAttribute("aria-disabled");
+    await loadFonts(page);
+    await ramifold.stop();
+    for (const { label } of OPTIONS) await expect(radio(page, label)).toBeDisabled();
+    await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+    await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
+    const requests = recordAnswers(page);
+    await sendAnswers(page).click({ force: true });
+    expect(requests).toEqual([]);
+  });
+});
+
+test("AC-30: a question is answered with the keyboard only; then the focus is in the field; axe finds nothing", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  await expectNoAxeViolations(page);
+  await expect(page.getByRole("heading", { name: "Question", level: 3, exact: true })).toBeVisible();
+  // The live region of the chat announces only heading and question.
+  for (const part of [".questions__options", ".questions__foot"]) await expect(open(page).locator(part)).toHaveAttribute("aria-live", "off");
+
+  await log(page).focus();
+  const first = radio(page, "Festes Zeltcamp");
+  for (let presses = 0; presses < 10 && !(await first.evaluate((element) => element === document.activeElement)); presses++) await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await expect(first).not.toBeChecked();
+  await page.keyboard.press("ArrowDown");
+  await expect(radio(page, "Eigenes Zelt")).toBeChecked();
+  await expectNoAxeViolations(page);
+  await page.keyboard.press("Tab");
+  await expect(sendAnswers(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toBeFocused();
+  await expect(answered(page)).toBeVisible();
+  await expect(ownMessages(page).last()).toContainText("→ Eigenes Zelt");
+  await expect(lastMessage(page)).toContainText(ANSWER);
+  await expectNoAxeViolations(page);
+});
+
+test("after the answer the focus does not move into another node that was opened meanwhile", async ({ page, project }) => {
+  await seed(project.dir);
+  await openNode(page);
+  await radio(page, "Eigenes Zelt").check();
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/chat/answers", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await sendAnswers(page).click();
+  await row(page, "2 Anreise, No result yet").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("2 Anreise");
+  const accepted = page.waitForResponse("**/chat/answers");
+  answer();
+  await (await accepted).finished();
+  // Two frames: the window has handled the answer.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(field(page)).not.toBeFocused();
+});
+
+/** An answer that waits for `release` before the AI asks its question. */
+const heldAsk = (projectDir: string) => [{ ...reply, parts: 2, holdAfter: 1, releaseFile: path.join(projectDir, "release") }, ask];
+const release = (projectDir: string) => fsp.writeFile(path.join(projectDir, "release"), "");
+const LONG = Array.from({ length: 60 }, (_, line) => `Line ${line}`).join("\n\n");
+
+test("AC-31: the question appears while the planner types: the focus stays, and at the end of the chat the whole card is in view", async ({ page, project }) => {
+  await seed(project.dir, { events: exchange(1, null, LONG) });
+  await useScenario(project.dir, heldAsk(project.dir));
+  await openNode(page);
+  await send(page, "Plane die Reise");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await field(page).pressSequentially("And then");
+  await release(project.dir);
+  await expect(open(page)).toBeVisible();
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type(" more");
+  await expectMessage(field(page), "And then more");
+  await expect(open(page)).toBeInViewport({ ratio: 1 });
+});
+
+test("the question appears while the planner reads further up: the position stays", async ({ page, project }) => {
+  await seed(project.dir, { events: exchange(1, null, LONG) });
+  await useScenario(project.dir, heldAsk(project.dir));
+  await openNode(page);
+  await send(page, "Plane die Reise");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  const scroller = page.locator(".workspace__chat-scroll");
+  await scroller.hover();
+  await page.mouse.wheel(0, -1500);
+  await expect.poll(() => scroller.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeGreaterThan(1000);
+  const before = await scroller.evaluate((element) => element.scrollTop);
+  await release(project.dir);
+  await expect(open(page)).toBeAttached();
+  await expect(open(page)).not.toBeInViewport();
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBe(before);
+});
+
+test("AC-27: special characters stand in card and message as they are", async ({ page, project }) => {
+  const question = "*Wer* & <b>wo</b>? # mail@x.org [a](http://x.org)";
+  await seed(project.dir, { events: asked(question, [option("<i>@README.md</i> **b** &amp;", "# d *e* `f`", true), option("Nein", "g")]) });
+  await openNode(page);
+  await expect(open(page).getByText(question, { exact: true })).toBeVisible();
+  await expect(open(page).getByText("# d *e* `f`", { exact: true })).toBeVisible();
+  await open(page).getByRole("radio").first().check();
+  await sendAnswers(page).click();
+  await expect(answered(page)).toBeVisible();
+  expect(await ownMessages(page).last().innerText()).toContain(`${question}\n  → <i>@README.md</i> **b** &amp;`);
+  await expect(ownMessages(page).last().locator("a, b, strong, em")).toHaveCount(0);
+});
+
+test("long texts wrap in a narrow window", async ({ page, project }) => {
+  await page.setViewportSize({ width: 640, height: 700 });
+  await seed(project.dir, { events: asked("q".repeat(300), [option("l".repeat(80), "d".repeat(200), true), option("Nein", "g")]) });
+  await page.goto(`/plans/${PLAN_ID}`);
+  await page.getByRole("button", { name: "Show plan" }).click();
+  await row(page, "1 Übernachtung, No result yet").click();
+  await expect(open(page)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  const overflow = await page.locator(".workspace__chat-scroll").evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(overflow).toBe(0);
+});
