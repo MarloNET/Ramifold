@@ -16,7 +16,8 @@ const line = (max: number) =>
     .refine((text) => [...text].length <= max, `must have at most ${max} characters`)
     .refine((text) => !LINE_BREAK.test(text), "must be one line");
 
-const { minOptions, maxOptions } = QUESTION_LIMITS;
+const { maxQuestions, minOptions, maxOptions } = QUESTION_LIMITS;
+const questionsRule = `must have 1 to ${maxQuestions} questions`;
 const optionsRule = `must have ${minOptions} to ${maxOptions} options`;
 
 const inputSchema = z.strictObject({
@@ -32,7 +33,9 @@ const inputSchema = z.strictObject({
           .refine((options) => options.filter(({ recommended }) => recommended).length === 1, "exactly one option must be recommended"),
       }),
     )
-    .length(1, "must have exactly one question"),
+    .min(1, questionsRule)
+    .max(maxQuestions, questionsRule)
+    .refine((questions) => new Set(questions.map(({ question }) => question)).size === questions.length, "every question must be different"),
 });
 
 /** The questions of a call of `ask_questions`; `reason` is written for the AI, which can correct its call. */

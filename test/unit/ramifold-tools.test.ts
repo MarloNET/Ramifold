@@ -181,7 +181,7 @@ describe("RamifoldTools.call of ask_questions (#558)", () => {
   const RECORDED_QUESTION = "Recorded. Ramifold shows the questions below your answer. End your answer now. Do not repeat the questions and do not assume answers.";
   const ASK_IN_TEXT = "Do not call this tool again in this answer. Ask your questions in plain text.";
   const END = "Do not call this tool again in this answer. End your answer now.";
-  const STILL_SHOWN = "Ramifold still shows your last recorded question.";
+  const STILL_SHOWN = "Ramifold still shows your last recorded questions.";
 
   it("records the question and answers word for word", async () => {
     const { tool, ask } = setup();
@@ -250,7 +250,7 @@ describe("RamifoldTools.call of ask_questions (#558)", () => {
   it.each(["suggest", "summarize"] as const)("AC-24: rejects every call of a request of kind %s", async (kind) => {
     const { tool, ask } = setup("Cost: 40", kind);
     for (let call = 0; call < 2; call += 1) {
-      expect(await ask("Where?")).toEqual({ isError: true, text: "This tool is not available for this task. The question was not recorded. Finish the task without it." });
+      expect(await ask("Where?")).toEqual({ isError: true, text: "This tool is not available for this task. The questions were not recorded. Finish the task without it." });
     }
     expect(tool.close(REQUEST).questions).toBeNull();
   });
@@ -267,7 +267,7 @@ describe("RamifoldTools.call of ask_questions (#558)", () => {
     const running = ended.ask("Where?");
     expect(ended.tool.close(REQUEST).questions).toBeNull();
     for (const answer of [await running, await ended.ask("Where?")]) {
-      expect(answer).toEqual({ isError: true, text: "This request has ended. The question was not recorded." });
+      expect(answer).toEqual({ isError: true, text: "This request has ended. The questions were not recorded." });
     }
   });
 

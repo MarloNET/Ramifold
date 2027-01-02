@@ -15,8 +15,8 @@ export function titleRule(title: string): RuleResult {
   return { valid: true, value };
 }
 
-/** Limits of a question of the AI to the planner (#558), in Unicode code points. */
-export const QUESTION_LIMITS = { question: 300, label: 80, description: 200, minOptions: 2, maxOptions: 4 } as const;
+/** Limits of the questions of the AI to the planner (#558, #559); the texts in Unicode code points. */
+export const QUESTION_LIMITS = { maxQuestions: 4, question: 300, label: 80, description: 200, minOptions: 2, maxOptions: 4 } as const;
 
 /**
  * A text that must not be empty, for example a result (TechSpec 2.5, 3.1): trimmed only for the check; returns the

@@ -54,6 +54,7 @@ const MESSAGE_SAMPLES: { [K in FunctionKey]: Parameters<Messages[K]>[] } = {
   "UI-003.movedToPosition": counts,
   "UI-003.resultChangeCounts": [[1, 1], [7, 7]],
   "UI-003.unchangedLines": counts,
+  "UI-003.questionOf": [[1, 4]],
   "UI-003.progressCount": [[3, 12]],
   "UI-003.backflow": [[one], [[...one, ...one]]],
   "UI-004.saved": [[SLOT]],

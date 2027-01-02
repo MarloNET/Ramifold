@@ -20,6 +20,7 @@ const QUESTION = "Wie wollt ihr übernachten?";
 const OPTIONS = [option("Festes Zeltcamp", "Betten sind vorhanden, weniger Gepäck.", true), option("Eigenes Zelt", "Günstiger, aber ihr tragt alles selbst.")];
 const ask = { type: "ask", questions: [{ question: QUESTION, options: OPTIONS }] };
 const ANSWERED = `${QUESTION}\n  → Eigenes Zelt`;
+const LONG = Array.from({ length: 60 }, (_, line) => `Line ${line}`).join("\n\n");
 const HINT = "Sending a message below closes this question.";
 /** The actions of fake-claude for the runs 1, 2, … from now on; then the plain answer. */
 async function useScenario(projectDir: string, ...runs: unknown[][]) {
@@ -410,10 +411,280 @@ test("after the answer the focus does not move into another node that was opened
   await expect(field(page)).not.toBeFocused();
 });
 
+test.describe("four questions (#559)", () => {
+  const texts = [QUESTION, "Womit reist ihr an?", "Wann wollt ihr reisen?", "Wie hoch ist das Budget?"];
+  // The first two have options with the same titles.
+  const FOUR = texts.map((question, index) => ({
+    question,
+    multiSelect: false,
+    options: index < 2 ? OPTIONS : [option(`A${index + 1}`, "Die erste Wahl.", true), option(`B${index + 1}`, "Die zweite Wahl.")],
+  }));
+  const at = (page: Page, number: number) => card(page, `Question ${number} of 4`);
+  const button = (page: Page, name: string) => log(page).getByRole("group", { name: /^Question \d of 4$/ }).getByRole("button", { name, exact: true });
+  const choice = (page: Page, number: number, index: number) => at(page, number).getByRole("radio").nth(index);
+  /** Chooses in every question from the first one on and ends at the last one. */
+  async function chooseAll(page: Page, indexes: number[]) {
+    for (const [position, index] of indexes.entries()) {
+      await choice(page, position + 1, index).check();
+      if (position < indexes.length - 1) await button(page, "Next").click();
+    }
+  }
+  const message = (indexes: number[]) => FOUR.map(({ question, options }, position) => `${question}\n  → ${options[indexes[position]!]!.label}`).join("\n");
+
+  test("AC-01, AC-02, AC-03: Next and Back go through the questions and keep each choice; one message has all answers", async ({ page, project }) => {
+    await seed(project.dir, { events: [] });
+    await useScenario(project.dir, [reply, { type: "ask", questions: FOUR.map(({ question, options }) => ({ question, options })) }]);
+    await openNode(page);
+    await send(page, "Plane die Reise");
+    await expect(at(page, 1)).toBeVisible();
+    // The card does not take the focus when it appears.
+    await expect(at(page, 1).locator("legend")).not.toBeFocused();
+    await expect(at(page, 1)).toContainText("Sending a message below closes these questions.");
+    await expect(at(page, 1).getByRole("button")).toHaveText(["Next"]);
+    await expect(button(page, "Next")).toHaveAttribute("aria-disabled", "true");
+    await button(page, "Next").click({ force: true });
+    await expect(at(page, 1).getByRole("radiogroup", { name: QUESTION, exact: true })).toBeVisible();
+
+    await choice(page, 1, 1).check();
+    await button(page, "Next").click();
+    await expect(at(page, 2).getByRole("radiogroup", { name: texts[1], exact: true })).toBeVisible();
+    await expect(at(page, 2).getByRole("button")).toHaveText(["Back", "Next"]);
+    // The same titles as in the first question, but a choice of its own.
+    for (const index of [0, 1]) await expect(choice(page, 2, index)).not.toBeChecked();
+    await expect(button(page, "Next")).toHaveAttribute("aria-disabled", "true");
+    await choice(page, 2, 0).check();
+    await button(page, "Back").click();
+    await expect(choice(page, 1, 1)).toBeChecked();
+    await button(page, "Next").click();
+    await expect(choice(page, 2, 0)).toBeChecked();
+    await button(page, "Next").click();
+    await choice(page, 3, 0).check();
+    await button(page, "Next").click();
+    await expect(at(page, 4).getByRole("button")).toHaveText(["Back", "Send answers"]);
+    await expect(button(page, "Send answers")).toHaveAttribute("aria-disabled", "true");
+    await choice(page, 4, 0).check();
+
+    // A choice that is changed after "Back" is the one that is sent.
+    await button(page, "Back").click();
+    await choice(page, 3, 1).check();
+    await button(page, "Next").click();
+    await expect(choice(page, 4, 0)).toBeChecked();
+    const requests = recordAnswers(page);
+    await button(page, "Send answers").click();
+    await expect(answered(page)).toBeVisible();
+    await expect(field(page)).toBeFocused();
+    await expect(ownMessages(page)).toHaveCount(2);
+    expect(await ownMessages(page).last().innerText()).toContain(message([1, 0, 1, 0]));
+    await expect(lastMessage(page)).toContainText(ANSWER);
+    expect(requests).toHaveLength(1);
+    // The message that asked and the one with the answers.
+    expect((await fsp.readdir(recordDir(project.dir))).filter((file) => /^\d+\.json$/.test(file))).toHaveLength(2);
+  });
+
+  test("a double click on Next before an answered last question does not send", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, FOUR) });
+    await openNode(page);
+    await chooseAll(page, [0, 0, 0, 0]);
+    await button(page, "Back").click();
+    const requests = recordAnswers(page);
+    await button(page, "Next").dblclick();
+    await expect(at(page, 4)).toBeVisible();
+    await expect(button(page, "Send answers")).not.toHaveAttribute("aria-disabled");
+    expect(requests).toEqual([]);
+  });
+
+  const ownText = (page: Page, number: number) => at(page, number).getByRole("textbox", { name: "Your own answer", exact: true });
+
+  test("AC-03, AC-05: own answers and options go together; a blank own answer blocks Next; Back keeps the text", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, FOUR) });
+    await openNode(page);
+    const requests = recordAnswers(page);
+    await ownText(page, 1).fill("  ");
+    await expect(choice(page, 1, 2)).toBeChecked();
+    await expect(button(page, "Next")).toHaveAttribute("aria-disabled", "true");
+    await button(page, "Next").click({ force: true });
+    await ownText(page, 1).press("Enter");
+    await expect(at(page, 1)).toBeVisible();
+
+    await ownText(page, 1).fill("Im Auto");
+    await ownText(page, 1).press("Shift+Enter");
+    await page.keyboard.type("oder gar nicht");
+    await page.keyboard.press("Enter");
+    await expect(at(page, 2).locator("legend")).toBeFocused();
+    await expect(ownText(page, 2)).toHaveValue("");
+    await choice(page, 2, 1).check();
+    // Enter in the field does nothing while an option is chosen.
+    await ownText(page, 2).press("Enter");
+    await expect(at(page, 2)).toBeVisible();
+    await button(page, "Back").click();
+    await expect(choice(page, 1, 2)).toBeChecked();
+    await expect(ownText(page, 1)).toHaveValue("Im Auto\noder gar nicht");
+    await button(page, "Next").click();
+    await expect(choice(page, 2, 1)).toBeChecked();
+    await button(page, "Next").click();
+
+    // Typed, but then an option is chosen: only that is sent, and the text stays.
+    await ownText(page, 3).fill("Im Mai");
+    await choice(page, 3, 0).check();
+    await button(page, "Next").click();
+    await button(page, "Back").click();
+    await expect(ownText(page, 3)).toHaveValue("Im Mai");
+    await button(page, "Next").click();
+    await ownText(page, 4).fill("300 €");
+    expect(requests).toEqual([]);
+    await ownText(page, 4).press("Enter");
+    await expect(answered(page)).toBeVisible();
+    await expect(field(page)).toBeFocused();
+    await expect(ownMessages(page)).toHaveCount(2);
+    expect(requests).toHaveLength(1);
+    expect(await ownMessages(page).last().innerText()).toContain(
+      `${texts[0]}\n  → Own answer: Im Auto\n    oder gar nicht\n${texts[1]}\n  → Eigenes Zelt\n${texts[2]}\n  → A3\n${texts[3]}\n  → Own answer: 300 €`,
+    );
+  });
+
+  test("holding Enter down goes on by one question and never sends", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, FOUR) });
+    await openNode(page);
+    for (const number of [1, 2, 3]) {
+      await ownText(page, number).fill(`Text ${number}`);
+      await button(page, "Next").click();
+    }
+    await ownText(page, 4).fill("Text 4");
+    await button(page, "Back").click();
+    await button(page, "Back").click();
+    const requests = recordAnswers(page);
+    await ownText(page, 2).focus();
+    // Further `down` calls without `up` are key repeats.
+    for (let times = 0; times < 5; times += 1) await page.keyboard.down("Enter");
+    await expect(at(page, 3).locator("legend")).toBeFocused();
+    // The key is still down when the planner moves on to the last field.
+    await button(page, "Next").click();
+    await ownText(page, 4).focus();
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(ownText(page, 4)).toHaveValue("Text 4");
+    await expect(at(page, 4)).toBeVisible();
+    expect(requests).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(answered(page)).toBeVisible();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("AC-30: all questions are answered with the keyboard only; the focus is on the shown question; axe finds nothing", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, FOUR) });
+    await openNode(page);
+    await expectNoAxeViolations(page);
+    const question = (number: number) => at(page, number).locator("legend");
+    const press = async (...keys: string[]) => {
+      for (const key of keys) await page.keyboard.press(key);
+    };
+    await log(page).focus();
+    for (let presses = 0; presses < 10 && !(await choice(page, 1, 0).evaluate((element) => element === document.activeElement)); presses++) await press("Tab");
+    await expect(choice(page, 1, 0)).toBeFocused();
+    // The field of the own answer is a Tab stop between the options and the actions.
+    await press("ArrowDown", "Tab", "Tab");
+    await expect(button(page, "Next")).toBeFocused();
+    await press("Enter");
+    await expect(question(2)).toBeFocused();
+    await expect(question(2)).toHaveText(texts[1]!);
+    await press("Tab", "Space", "Tab", "Tab");
+    await expect(button(page, "Back")).toBeFocused();
+    await press("Enter");
+    await expect(question(1)).toBeFocused();
+    await press("Tab");
+    await expect(choice(page, 1, 1)).toBeFocused();
+    await press("Tab", "Tab", "Enter");
+    await expect(question(2)).toBeFocused();
+    await press("Tab", "Tab", "Tab", "Tab", "Enter");
+    await expect(question(3)).toBeFocused();
+    await press("Tab", "Space", "Tab", "Tab", "Tab", "Enter");
+    await expect(question(4)).toBeFocused();
+    await press("Tab", "Space");
+    await expectNoAxeViolations(page);
+    await press("Tab", "Tab", "Tab");
+    await expect(button(page, "Send answers")).toBeFocused();
+    await press("Enter");
+    await expect(field(page)).toBeFocused();
+    await expect(answered(page)).toBeVisible();
+    expect(await ownMessages(page).last().innerText()).toContain(message([1, 0, 0, 0]));
+  });
+
+  test("a much longer question is in view after Next and Back", async ({ page, project }) => {
+    const long = (question: string) => ({
+      question: question.padEnd(300, " lang"),
+      multiSelect: false,
+      options: ["A", "B", "C", "D"].map((label, index) => option(label.padEnd(80, " lang"), "Erklärung ".repeat(20).trim(), index === 0)),
+    });
+    await page.setViewportSize({ width: 640, height: 500 });
+    await seed(project.dir, { events: [...exchange(2, null, LONG), ...exchange(1, [FOUR[0], long("Zwei"), long("Drei"), FOUR[3]])] });
+    await page.goto(`/plans/${PLAN_ID}`);
+    await page.getByRole("button", { name: "Show plan" }).click();
+    await row(page, "1 Übernachtung, No result yet").click();
+    const inView = async (number: number) => {
+      await expect(at(page, number).locator("legend")).toBeFocused();
+      await expect(at(page, number).locator("legend")).toBeInViewport({ ratio: 1 });
+    };
+    await choice(page, 1, 0).check();
+    await button(page, "Next").click();
+    await inView(2);
+    await choice(page, 2, 3).check();
+    await button(page, "Next").click();
+    await inView(3);
+    await button(page, "Back").click();
+    await inView(2);
+    await button(page, "Back").click();
+    await inView(1);
+  });
+
+  test.describe("rejected answers", () => {
+    // The browser logs every error answer as a console error.
+    test.use({ expectedConsoleErrors: [/status of (409|500)/] });
+
+    test("AC-15: after a failed write the card stays at the last question with all answers", async ({ page, project }) => {
+      await seed(project.dir, { events: exchange(1, FOUR) });
+      await openNode(page);
+      await page.route("**/chat/answers", (route) => route.fulfill({ status: 500, json: { error: { code: "save_failed", details: { cause: "disk_full" } } } }), { times: 1 });
+      await chooseAll(page, [1, 0, 1, 1]);
+      await button(page, "Send answers").click();
+      await expect(page.getByRole("alert").filter({ hasText: "Your change was not saved" })).toBeVisible();
+      await expect(choice(page, 4, 1)).toBeChecked();
+      await button(page, "Send answers").click();
+      await expect(answered(page)).toBeVisible();
+      await expect(ownMessages(page)).toHaveCount(2);
+      expect(await ownMessages(page).last().innerText()).toContain(message([1, 0, 1, 1]));
+    });
+
+    test("AC-21: in a read-only plan Next and Back do nothing", async ({ page, project }) => {
+      await seed(project.dir, { events: exchange(1, FOUR) });
+      await openNode(page);
+      await chooseAll(page, [0, 0]);
+      // The change from outside is found with the next write of this window.
+      const file = path.join(areaPaths(project.dir).planDir(PLAN_ID), "nodes", `${OTHER}.json`);
+      await fsp.writeFile(file, JSON.stringify({ ...JSON.parse(await fsp.readFile(file, "utf8")), title: "Changed outside" }));
+      await send(page, "Hallo");
+      for (const name of ["Back", "Next"]) {
+        await expect(button(page, name)).toHaveAttribute("aria-disabled", "true");
+        await button(page, name).click({ force: true });
+      }
+      await expect(at(page, 2)).toBeVisible();
+    });
+  });
+
+  test("closed questions can all be read", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, FOUR) });
+    await openNode(page);
+    await send(page, "Wie warm wird es nachts?");
+    const closed = card(page, "Questions closed");
+    await closed.getByRole("button", { name: "Show questions" }).click();
+    for (const text of texts) await expect(closed.getByText(text, { exact: true })).toBeVisible();
+    await expect(closed.getByText("Recommended", { exact: true })).toHaveCount(4);
+    await expectNoAxeViolations(page);
+  });
+});
+
 /** An answer that waits for `release` before the AI asks its question. */
 const heldAsk = (projectDir: string) => [{ ...reply, parts: 2, holdAfter: 1, releaseFile: path.join(projectDir, "release") }, ask];
 const release = (projectDir: string) => fsp.writeFile(path.join(projectDir, "release"), "");
-const LONG = Array.from({ length: 60 }, (_, line) => `Line ${line}`).join("\n\n");
 
 test("AC-31: the question appears while the planner types: the focus stays, and at the end of the chat the whole card is in view", async ({ page, project }) => {
   await seed(project.dir, { events: exchange(1, null, LONG) });

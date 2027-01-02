@@ -1881,7 +1881,7 @@ p.result-change__text {
   padding: 10px 14px;
 }
 
-/* Question of the AI (QuestionsView, #558): a card like the proposed change. */
+/* Questions of the AI (QuestionsView, #558): a card like the proposed change. */
 .questions h3 {
   display: flex;
   align-items: center;
@@ -1974,6 +1974,16 @@ p.result-change__text {
   align-items: flex-end;
   gap: 8px;
   padding: 0 14px 10px;
+}
+
+.questions__actions {
+  display: flex;
+  width: 100%;
+}
+
+/* "Next" and "Send answers" stand on the right, also without "Back". */
+.questions__actions .button--primary {
+  margin-left: auto;
 }
 
 .questions__foot p {

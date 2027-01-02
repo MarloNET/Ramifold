@@ -35,7 +35,7 @@ import { UseInResultAction } from "./UseInResultAction";
 // other messages have no such element (AC-REQ-075-06).
 // A reference of the planner to another node is a link to it (NodeReferenceLink, #534), marked if the node
 // has changed or was deleted since (#537).
-// A change of the result that the answer proposes stands below the message (ResultChangeView, #547), then the question
+// A change of the result that the answer proposes stands below the message (ResultChangeView, #547), then the questions
 // that it asks (QuestionsView, #558). The planner's answer to it is a message in plain text, because the AI wrote most of it.
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {

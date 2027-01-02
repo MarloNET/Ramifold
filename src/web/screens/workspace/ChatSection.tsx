@@ -30,7 +30,7 @@ import { ChatMessageView } from "./ChatMessageView";
 // file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
 // it was saved) with the mark "not saved".
 // "Use in result" (TechSpec 2.17) at every answer that can be used; at the latest of them it is always visible.
-// A change of the result that an answer proposes (ResultChangeView, #547) stands below the answer, then its question
+// A change of the result that an answer proposes (ResultChangeView, #547) stands below the answer, then its questions
 // (QuestionsView, #558). "Send answers" works like "Send again" with POST …/chat/answers; `409 questions_not_open` (answered
 // or closed in another window) loads the node anew, and after `202` the focus goes to the field "Message".
 
@@ -141,7 +141,7 @@ export function ChatSection(props: {
   const latestAdoptable = entries.findLast((entry) => isAdoptableAnswer(entry, notSaved(entry))) ?? null;
   const proposals = entries.filter((entry) => entry.kind === "ai" && entry.resultChange !== null);
   const asked = entries.filter((entry) => entry.kind === "ai" && entry.questions !== null);
-  /** A proposed change and a question come with the reload after the end of their answer, so they count as growth of their own. */
+  /** A proposed change and the questions come with the reload after the end of their answer, so they count as growth of their own. */
   const count = entries.length + proposals.length + asked.length;
   /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
   const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));

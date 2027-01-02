@@ -196,7 +196,7 @@ describe("the tool ask_questions (#558)", () => {
     await vi.waitFor(() => expect(finished).toHaveBeenCalledTimes(3));
     for (const [event] of finished.mock.calls) expect(event).toMatchObject({ outcome: "complete" });
     for (const number of [2, 3]) {
-      expect((await record(number)).toolResults).toEqual([{ isError: true, text: expect.stringContaining("The question was not recorded.") }]);
+      expect((await record(number)).toolResults).toEqual([{ isError: true, text: expect.stringContaining("The questions were not recorded.") }]);
     }
     expect(await questionLines()).toEqual([]);
   });
@@ -256,6 +256,24 @@ describe("POST …/chat/answers (#558)", () => {
       expect(await request("POST", answersUrl, body)).toMatchObject({ status: 400, body: { error: { code: "bad_request" } } });
     }
     expect(await messageLines()).toHaveLength(1);
+  });
+
+  it("AC-03, AC-25: four questions need four answers, which are one message in the order of the questions", async () => {
+    const texts = ["Wie wollt ihr übernachten?", "Wer kocht?", "Wann?", "Wie lange?"];
+    const questions = texts.map((question) => ({ question, options: CAMP }));
+    await scenario([init, reply, { type: "ask", questions }]);
+    await send("Plane die Reise");
+    const { id, questions: shown } = (await latestQuestions())!;
+    expect(shown).toEqual(questions.map((question) => ({ ...question, multiSelect: false })));
+    const answers = [0, 1, 1, 0].map((selected) => ({ selected: [selected], own: null }));
+    for (const wrong of [answers.slice(1), [...answers, answers[0]]]) {
+      await refused(() => answer(id, wrong), error(422, "validation_failed", { fields: [{ field: "answers", rule: "required" }] }));
+    }
+    expect((await answer(id, answers)).status).toBe(202);
+    await ended();
+    const text = texts.map((question, index) => `${question}\n  → ${CAMP[[0, 1, 1, 0][index]!]!.label}`).join("\n");
+    expect((await messageLines()).slice(1)).toMatchObject([{ text, answersTo: id }]);
+    expect((await record(2)).stdin).toBe(text);
   });
 
   it("an unknown, an answered and a closed question are 409 questions_not_open", async () => {
