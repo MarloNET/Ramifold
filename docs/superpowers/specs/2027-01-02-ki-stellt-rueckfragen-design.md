@@ -1,9 +1,10 @@
 # KI stellt Rückfragen zum Anklicken: Spezifikation für das ganze Feature
 
+- Epic: [#526](https://github.com/MarloNET/Ramifold/issues/526) (Slice 0.2), Feature: [#557](https://github.com/MarloNET/Ramifold/issues/557)
 - Baut auf: [KI ändert auf Zuruf (#545)](2027-01-01-ki-aendert-auf-zuruf-design.md), dort auf dem MCP-Zugang aus [#547](https://github.com/MarloNET/Ramifold/issues/547)
-- Stand: **Entwurf vom 02.01.2027, noch nicht freigegeben**
+- Stand: **freigegeben am 02.01.2027**
 
-**[Owner]** = vom Owner entschieden. **[Annahme]** = Festlegung dieser Spec, wird mit ihr freigegeben.
+**[Owner]** = vom Owner entschieden. **[Annahme]** = Festlegung dieser Spec, mit ihr freigegeben.
 
 ## 1. Ziel und Warum
 
@@ -33,7 +34,7 @@ Künftig zeigt Ramifold solche Fragen als Karte mit Antwortoptionen, ähnlich wi
 
 | Weg | Bewertung |
 |---|---|
-| **A: Werkzeug über MCP, ohne Warten** | **Vom Owner gewählt.** Ramifold prüft die Fragen, die KI korrigiert Fehler selbst. Der Planer kann auch Stunden später antworten. Nachteil: erst nach #547 baubar. |
+| **A: Werkzeug über MCP, ohne Warten** | **Vom Owner gewählt.** Ramifold prüft die Fragen, die KI korrigiert Fehler selbst. Der Planer kann auch Stunden später antworten. Nachteil: braucht den MCP-Zugang aus #547. |
 | B: Werkzeug mit Warten, wie in Claude Code | Die KI pausiert mitten in der Antwort. Solange liefe keine andere KI-Anfrage, nach 5 Minuten ohne Ausgabe bricht Ramifold heute ab, und ein Neustart beendet die Fragen. |
 | C: Block im Antworttext | Unabhängig von #547. Bei Formatfehlern erscheint keine Karte, und der Block muss beim Schreiben ausgeblendet werden. |
 
@@ -264,12 +265,12 @@ U = Unit, I = Integration mit fake-claude, E = E2E im Browser, R = echte KI (`te
 
 ## 9. Abhängigkeiten und Einordnung
 
-- **Blockiert durch #547** (MCP-Zugang). #548 bis #552 sind nicht nötig.
-- Das Feature steht nicht im Umfang des Epics [#526](https://github.com/MarloNET/Ramifold/issues/526). In welchen Slice es gehört, entscheidet der Owner beim Anlegen der Issues. Für die Umsetzung ist das ohne Bedeutung.
+- Der MCP-Zugang aus #547 ist gemergt (02.01.2027). #548 bis #552 sind nicht nötig.
+- Das Feature gehört zu Epic #526, Slice 0.2. **[Owner]**
+- Die Storys #558 bis #563 und ihre Abhängigkeiten stehen im Feature [#557](https://github.com/MarloNET/Ramifold/issues/557).
 
 ## 10. Risiken
 
 - **Keine Garantie bei der KI:** Sie kann weiter im Text fragen oder zu oft Karten zeigen. Dann ist der Chat so nutzbar wie heute.
 - **Empfehlung bei reinen Faktenfragen:** Auch bei „Habt ihr schon ein Zelt?“ muss die KI etwas empfehlen, das kann unpassend wirken. Die Regel, im Zweifel als Text zu fragen, mildert das.
-- **#547 ist noch nicht gebaut.** Ändert sich dort der MCP-Zugang, muss Abschnitt 5 nachgezogen werden.
 - **Tokens:** Die Beschreibung des Werkzeugs geht mit jeder Sitzung mit.
