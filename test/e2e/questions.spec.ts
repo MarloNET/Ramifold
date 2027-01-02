@@ -853,10 +853,13 @@ test.describe("several options (#562)", () => {
     await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
     await box(page, "Gaskocher").check();
     await expect(box(page, "Own answer")).toBeChecked();
+    // Enter in the empty field sends nothing; the message has the option checked after it.
+    await own(page).press("Enter");
+    await box(page, "Stirnlampe").check();
     await sendAnswers(page).click();
     await expect(answered(page)).toBeVisible();
     await expect(ownMessages(page)).toHaveCount(2);
-    expect(await sent(page)).toContain("→ Gaskocher");
+    for (const label of ["Gaskocher", "Stirnlampe"]) expect(await sent(page)).toContain(`→ ${label}`);
     expect(await sent(page)).not.toContain("Own answer");
   });
 
@@ -868,16 +871,34 @@ test.describe("several options (#562)", () => {
     await expect(own(page)).toHaveValue("Karte");
     await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
     await box(page, "Gaskocher").check();
-    // Enter in the field does nothing while its answer is not chosen.
-    const requests = recordAnswers(page);
+    // Enter in the field does nothing while its answer is not chosen; the message has the option checked after it.
     await own(page).press("Enter");
-    await expect(own(page)).toHaveValue("Karte");
-    expect(requests).toEqual([]);
+    await box(page, "Stirnlampe").check();
     await sendAnswers(page).click();
     await expect(answered(page)).toBeVisible();
     await expect(ownMessages(page)).toHaveCount(2);
-    expect(await sent(page)).toContain("→ Gaskocher");
+    for (const label of ["Gaskocher", "Stirnlampe"]) expect(await sent(page)).toContain(`→ ${label}`);
     expect(await sent(page)).not.toContain("Own answer");
+  });
+
+  test("Skip unchecks every option and the own answer; an option checked afterwards answers the question again (#561)", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, [GEAR, { question: QUESTION, multiSelect: false, options: OPTIONS }]) });
+    await openNode(page);
+    await box(page, "Schlafsack").check();
+    await box(page, "Stirnlampe").check();
+    await own(page).fill("Karte");
+    await button(page, "Skip").click();
+    await card(page, "Question 2 of 2").getByRole("radio", { name: "Eigenes Zelt" }).check();
+    await button(page, "Back").click();
+    await expect(card(page, "Question 1 of 2").getByText("Skipped", { exact: true })).toBeVisible();
+    await expect(card(page, "Question 1 of 2").getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await expect(own(page)).toHaveValue("Karte");
+    await box(page, "Gaskocher").check();
+    await expect(card(page, "Question 1 of 2").getByText("Skipped", { exact: true })).toHaveCount(0);
+    await button(page, "Next").click();
+    await button(page, "Send answers").click();
+    await expect(answered(page)).toBeVisible();
+    expect(await sent(page)).toContain(`${GEAR.question}\n  → Gaskocher\n${QUESTION}\n  → Eigenes Zelt`);
   });
 
   test("one and several answers on the same card: Next and Back keep each choice", async ({ page, project }) => {

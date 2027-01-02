@@ -76,7 +76,9 @@ function marksOf(label: string, others: string[]): string[] {
   const words = (text: string) => (text.match(/[\p{L}\d]+/gu) ?? []).filter((word, index) => word.length >= 4 || /\d/.test(word) || (index > 0 && /^\p{Lu}\p{Ll}{2}$/u.test(word))).map((word) => word.toLowerCase().slice(0, 5));
   const known = new Set(others.flatMap(words));
   const own = words(label).filter((word) => !known.has(word));
-  return own.length > 0 ? own : words(label);
+  if (own.length > 0) return own;
+  // A label of short words only, like "GPS", counts as a whole.
+  return words(label).length > 0 ? words(label) : [label.toLowerCase()];
 }
 
 /** Answers every question of the open card with `answer` and sends. */
