@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { AnswerDto, AskedQuestionsDto, QuestionDto } from "../../../shared/api-schemas";
 import { Icon } from "../../components/Icon";
@@ -11,13 +11,15 @@ import { Toggle } from "./ResultChangeView";
 // "Send answers" at the last one (#559); answered only the heading, because questions and answers stand in the message
 // below; closed behind "Show questions". All texts of the AI are plain text. Ramifold adds "Own answer" as the last
 // option (#560): typing chooses it. With `multiSelect` the options are checkboxes (#562). "Skip" leaves one of several
-// questions without an answer (#561). Started answers are an input of the window and survive changing the node (#563). The chat is a live region that announces only heading and question.
+// questions without an answer (#561). Started answers are an input of the window and survive changing the node; if the questions
+// were answered or closed elsewhere, the card says so and shows the typed answers to copy (#563). The chat is a live region that announces only heading and question.
 
 /**
- * The questions whose answers this window is sending or has sent (`202`). Outside the components: the planner may leave
+ * The questions whose answers this window is sending, has sent (`202`) or may have sent: a failed write can come after
+ * the message was saved, and the next load of the chat decides. Outside the components: the planner may leave
  * the node and come back before the answer of Ramifold.
  */
-export const sentAnswers = new Map<string, "sending" | "sent">();
+export const sentAnswers = new Map<string, "sending" | "sent" | "unsure">();
 
 export function QuestionsView(props: {
   questions: AskedQuestionsDto;
@@ -27,25 +29,57 @@ export function QuestionsView(props: {
   disabled: boolean;
   onSend: (questionsId: string, answers: (AnswerDto | null)[]) => Promise<void>;
 }) {
+  const { inputKey, onSend } = props;
   const { id, state, questions } = props.questions;
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
+  /** The started answers to questions that are no longer open, until the planner leaves the node. */
+  const [unsent, setUnsent] = useState<Started | null>(null);
+  const noLongerOpenRef = useRef<HTMLParagraphElement>(null);
+  /** "Send answers" was used here, so a rejection may take the focus away with the open card. */
+  const triedToSend = useRef(false);
+  // With every load of the chat.
+  useLayoutEffect(() => {
+    const sent = sentAnswers.get(id);
+    if (state === "open") {
+      if (sent === "unsure") sentAnswers.delete(id);
+      return;
+    }
+    const kept = keptAnswers(inputKey, id);
+    if (kept === null || sent === "sending") return;
+    inputStore.set(inputKey, "");
+    if (sent === undefined) setUnsent(kept);
+  }, [props.questions, id, state, inputKey]);
+  useLayoutEffect(() => {
+    if (unsent !== null && triedToSend.current && document.activeElement === document.body) noLongerOpenRef.current?.focus();
+  }, [unsent]);
   return (
     <div className="questions" role="group" aria-labelledby={headingId}>
       {state === "open" ? (
         <OpenQuestions
           questionsId={id}
           questions={questions}
-          inputKey={props.inputKey}
+          inputKey={inputKey}
           headingId={headingId}
           disabled={props.disabled}
-          onSend={(answers) => props.onSend(id, answers)}
+          onSend={(answers) => {
+            triedToSend.current = true;
+            return onSend(id, answers);
+          }}
         />
       ) : (
         <h3 id={headingId}>
           {state === "answered" && <Icon name="accept" />}
           {messages[`UI-003.questions.${state}`]}
         </h3>
+      )}
+      {unsent !== null && (
+        <div className="questions__question questions__unsent">
+          <p ref={noLongerOpenRef} tabIndex={-1}>
+            {messages["UI-003.questionsNoLongerOpen"]}
+          </p>
+          <UnsentAnswers questions={questions} choices={unsent.choices} />
+        </div>
       )}
       {state === "closed" && (
         <div aria-live="off">
@@ -234,6 +268,25 @@ function OpenQuestion(props: {
         />
       </div>
     </fieldset>
+  );
+}
+
+/** Every typed answer, also one that was not chosen, as plain text to copy. */
+function UnsentAnswers({ questions, choices }: { questions: QuestionDto[]; choices: Choice[] }) {
+  const typed = questions.flatMap(({ question }, index) => (choices[index]!.own.trim() === "" ? [] : [{ question, own: choices[index]!.own }]));
+  if (typed.length === 0) return null;
+  return (
+    <>
+      <p>{messages["UI-003.answersNotSent"]}</p>
+      <dl aria-live="off">
+        {typed.map(({ question, own }) => (
+          <div key={question}>
+            <dt>{question}</dt>
+            <dd className="chat-message__plain">{own}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 

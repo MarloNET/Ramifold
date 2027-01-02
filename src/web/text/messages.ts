@@ -222,6 +222,8 @@ export const messages = {
   "UI-003.questionClosesHint": "Sending a message below closes this question.",
   "UI-003.questionsCloseHint": "Sending a message below closes these questions.",
   "UI-003.showQuestions": "Show questions",
+  "UI-003.questionsNoLongerOpen": "These questions are no longer open.",
+  "UI-003.answersNotSent": "Your answers were not sent:",
   "UI-003.suggestSubItems": "Suggest sub-items",
   "UI-003.aiRequestRunning": (number: string | null, title: string) =>
     number === null ? `AI request running in ${title}` : `AI request running in ${number} ${title}`,

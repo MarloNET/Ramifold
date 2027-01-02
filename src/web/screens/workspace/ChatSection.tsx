@@ -175,7 +175,7 @@ export function ChatSection(props: {
   const send = async (request: HistoryRequest, confirmed = consentConfirmed !== false) => {
     const { path, body } = request;
     // The card stays open until the reload, and a click on it must not send again.
-    if (path === "answers" && sentAnswers.has(body.questionsId)) return;
+    if (path === "answers" && ["sending", "sent"].includes(sentAnswers.get(body.questionsId) ?? "")) return;
     if (planId === null || sendingRef.current || windowStore.getState().readOnlyPlans.has(planId)) return;
     if (rejectedByRunningRequest(planId, nodeId, "message")) return;
     if (!confirmed) {
@@ -195,7 +195,11 @@ export function ChatSection(props: {
       onSent(sent);
       if (path === "answers" && planViewStore.showsNode(planId, nodeId)) onFocusMessage();
     } catch (error) {
-      if (path === "answers") sentAnswers.delete(body.questionsId);
+      if (path === "answers") {
+        const rejected = error instanceof ApiError && error.status < 500;
+        if (rejected) sentAnswers.delete(body.questionsId);
+        else sentAnswers.set(body.questionsId, "unsure");
+      }
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
         setPending(request);
