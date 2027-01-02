@@ -8,8 +8,9 @@ import { expect, ramifoldTest as test } from "../e2e/fixtures";
 import { ANSWER_TIMEOUT_MS, ask, realClaudeVersion } from "./real-claude";
 
 // Proof with the real Claude Code that the AI asks its questions with the tool and only when it needs a decision, works on
-// with the chosen option or the own answer (#560), and takes no question as answered that the planner left out (AC-32, AC-33,
-// AC-35, AC-36). Nine AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
+// with the chosen options and the own answer (#560), and takes no question as answered that the planner left out (#558, AC-32,
+// AC-33, AC-35, AC-36), and that it puts independent questions into one card (#559, AC-32).
+// Ten AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
 
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
 
@@ -59,7 +60,10 @@ async function questions(projectDir: string): Promise<QuestionDto[]> {
   return asked;
 }
 
-const card = (page: Page, heading: string) => page.getByRole("log").getByRole("group", { name: heading, exact: true });
+const card = (page: Page, heading: string | RegExp) => page.getByRole("log").getByRole("group", { name: heading, exact: true });
+
+/** The open card, with one question or several. */
+const openCard = (page: Page) => card(page, /^Question( \d of \d)?$/);
 
 /** The beginnings of the words of `label` that no other option has: the answer may inflect them. */
 function marksOf(label: string, others: string[]): string[] {
@@ -69,45 +73,70 @@ function marksOf(label: string, others: string[]): string[] {
   return own.length > 0 ? own : words(label);
 }
 
-test("AC-32, AC-35 (real AI): the AI asks with the card, not in the text, and goes on with the chosen option", async ({ page, project }) => {
+/** Answers every question of the open card with `answer` and sends. */
+async function answerCard(page: Page, count: number, answer: (position: number) => Promise<void>) {
+  for (let position = 0; position < count; position += 1) {
+    await answer(position);
+    await openCard(page).getByRole("button", { name: position < count - 1 ? "Next" : "Send answers" }).click();
+  }
+}
+
+/** No question of the card stands in the text of the answer. */
+function expectNotInText(asked: QuestionDto[], answer: string) {
+  for (const { question } of asked) expect(answer).not.toContain(question);
+}
+
+test("AC-32, AC-35 (real AI): the AI asks with the card, not in the text, and goes on with the chosen options", async ({ page, project }) => {
   test.setTimeout(2 * ANSWER_TIMEOUT_MS + 60_000);
   const chat = await openNode(page, project.dir);
   const answer = await ask(page, chat, PLAN_REQUEST);
-  await expect(card(page, "Question")).toBeVisible();
-  const [question, ...more] = await questions(project.dir);
-  expect(more).toEqual([]);
-  expect(answer).not.toContain(question!.question);
+  await expect(openCard(page)).toBeVisible();
+  const asked = await questions(project.dir);
+  expectNotInText(asked, answer);
 
-  const index = question!.options.findIndex((option) => !option.recommended);
-  const { label } = question!.options[index]!;
-  const next = await ask(page, chat, `Send answers: ${label}`, async () => {
-    await card(page, "Question").getByRole("radio").nth(index).check();
-    await card(page, "Question").getByRole("button", { name: "Send answers" }).click();
-  });
+  const chosen = asked.map(({ options }) => options.findIndex((option) => !option.recommended));
+  const labels = asked.map(({ options }, position) => options[chosen[position]!]!.label);
+  const next = await ask(page, chat, `Send answers: ${labels.join(" / ")}`, () =>
+    answerCard(page, asked.length, (position) => openCard(page).getByRole("radio").nth(chosen[position]!).check()),
+  );
   await expect(card(page, "Questions answered")).toBeVisible();
-  // The AI may go on with its next question.
-  const reply = (next + JSON.stringify((await questions(project.dir)).slice(1))).toLowerCase();
-  const marks = marksOf(label, question!.options.filter((option) => option.label !== label).map((option) => option.label));
-  expect(marks.filter((mark) => reply.includes(mark)), `the answer takes up "${label}" (${marks.join(", ")})`).not.toEqual([]);
+  // The AI may go on with its next questions.
+  const reply = (next + JSON.stringify((await questions(project.dir)).slice(asked.length))).toLowerCase();
+  for (const [position, label] of labels.entries()) {
+    const marks = marksOf(label, asked[position]!.options.filter((option) => option.label !== label).map((option) => option.label));
+    expect(marks.filter((mark) => reply.includes(mark)), `the answer takes up "${label}" (${marks.join(", ")})`).not.toEqual([]);
+  }
+});
+
+test("AC-32 (real AI): the AI puts all independent questions into one card", async ({ page, project }) => {
+  test.setTimeout(ANSWER_TIMEOUT_MS + 60_000);
+  const chat = await openNode(page, project.dir);
+  const answer = await ask(page, chat, "Plane unsere Wüstenreise. Frag mich zuerst alles auf einmal, was du wissen musst.");
+  await expect(card(page, /^Question 1 of \d$/)).toBeVisible();
+  const asked = await questions(project.dir);
+  expect(asked.length).toBeGreaterThanOrEqual(2);
+  expectNotInText(asked, answer);
 });
 
 test("AC-35 (real AI): the AI goes on with the own answer and takes no option as chosen (#560)", async ({ page, project }) => {
   test.setTimeout(3 * ANSWER_TIMEOUT_MS + 60_000);
   const chat = await openNode(page, project.dir);
   await ask(page, chat, "Plane unsere Übernachtung in der Wüste. Frag mich zuerst, wie wir übernachten wollen.");
-  await expect(card(page, "Question")).toBeVisible();
-  const [question] = await questions(project.dir);
+  await expect(openCard(page)).toBeVisible();
+  const asked = await questions(project.dir);
   const own = "Gar keine Übernachtung, wir fahren nachts zurück.";
-  const next = await ask(page, chat, `Send answers: Own answer: ${own}`, async () => {
-    await card(page, "Question").getByRole("textbox", { name: "Your own answer" }).fill(own);
-    await card(page, "Question").getByRole("button", { name: "Send answers" }).click();
-  });
+  // Further questions get their first option, so that the message mixes both.
+  const next = await ask(page, chat, `Send answers: Own answer: ${own}`, () =>
+    answerCard(page, asked.length, (position) =>
+      position === 0 ? openCard(page).getByRole("textbox", { name: "Your own answer" }).fill(own) : openCard(page).getByRole("radio").first().check(),
+    ),
+  );
   await expect(card(page, "Questions answered")).toBeVisible();
-  // The AI may go on with its next question.
-  const reply = next + JSON.stringify((await questions(project.dir)).slice(1));
+  // The AI may go on with its next questions.
+  const reply = next + JSON.stringify((await questions(project.dir)).slice(asked.length));
   expect(reply).toMatch(/rückfahrt|rückweg|heimfahrt|zurückfahr|nachts[^.?!]*zurück|(?:keine|ohne|entfällt)[^.?!]*übernacht|übernacht[^.?!]*(?:entfällt|keine)/i);
   const chosen = await ask(page, chat, "Habe ich bei deiner ersten Frage eine deiner angebotenen Optionen gewählt? Antworte nur mit Ja oder Nein.");
-  expect(chosen.trim(), `options: ${question!.options.map(({ label }) => label).join(", ")}`).toMatch(/^\**nein/i);
+  expect(chosen.trim(), `options: ${asked[0]!.options.map(({ label }) => label).join(", ")}`).toMatch(/^\**nein/i);
 });
 
 test("AC-33 (real AI): a question of the planner about the topic leads to no card", async ({ page, project }) => {
@@ -121,7 +150,7 @@ test("AC-36 (real AI): a message instead of an answer leaves the question unansw
   test.setTimeout(3 * ANSWER_TIMEOUT_MS + 60_000);
   const chat = await openNode(page, project.dir);
   await ask(page, chat, PLAN_REQUEST);
-  await expect(card(page, "Question")).toBeVisible();
+  await expect(openCard(page)).toBeVisible();
   const instead = await ask(page, chat, "Wie warm wird es nachts?");
   await expect(card(page, "Questions closed").first()).toBeVisible();
   expect(instead).not.toMatch(/(?:du hast|ihr habt|du|ihr) (?:dich|euch)?[^.?!]*(?:gewählt|ausgewählt|entschieden)/i);
