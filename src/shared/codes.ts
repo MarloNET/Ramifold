@@ -23,6 +23,7 @@ export const ERROR_CODES = [
   "replace_confirmation_required",
   "ai_draft_gone",
   "not_resendable",
+  "questions_not_open",
   "reference_outdated",
   "move_not_possible",
   "root_not_deletable",

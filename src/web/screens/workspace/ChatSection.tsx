@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { sendChatMessageResponseSchema, type ChatEntryDto, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
+import { sendChatMessageResponseSchema, type AnswerDto, type ChatEntryDto, type SendChatMessageResponseDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import { ApiError, type ApiClient } from "../../api/api-client";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
-import { usePlanViewState } from "../../state/plan-view-store";
+import { planViewStore, usePlanViewState } from "../../state/plan-view-store";
 import { isAdoptableAnswer } from "../../state/result-adoption";
 import { aiRequestIn, useWindowState, windowStore, type EndedAnswer, type UnsavedAnswer } from "../../state/window-store";
 import { messages } from "../../text/messages";
@@ -30,7 +30,12 @@ import { ChatMessageView } from "./ChatMessageView";
 // file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
 // it was saved) with the mark "not saved".
 // "Use in result" (TechSpec 2.17) at every answer that can be used; at the latest of them it is always visible.
-// A change of the result that an answer proposes (ResultChangeView, #547) stands below the answer.
+// A change of the result that an answer proposes (ResultChangeView, #547) stands below the answer, then its question
+// (QuestionsView, #558). "Send answers" works like "Send again" with POST …/chat/answers; `409 questions_not_open` (answered
+// or closed in another window) loads the node anew, and after `202` the focus goes to the field "Message".
+
+/** A request of the chat history: "Send again" or "Send answers". */
+type HistoryRequest = { path: "resend"; body: { messageId: string } } | { path: "answers"; body: { questionsId: string; answers: AnswerDto[] } };
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;
@@ -66,6 +71,7 @@ export function shownChatEntries(
     derived: true,
     resendable: false,
     resultChange: null,
+    questions: null,
   };
   return [...entries, answer];
 }
@@ -94,6 +100,7 @@ export function withUnsavedAnswer(entries: readonly ChatEntryDto[], unsaved: Uns
     derived: saved?.derived ?? true,
     resendable: false,
     resultChange: null,
+    questions: null,
   };
   return saved === undefined ? [...entries, answer] : entries.map((entry) => (entry === saved ? answer : entry));
 }
@@ -103,21 +110,25 @@ export function ChatSection(props: {
   nodeId: string;
   entries: readonly ChatEntryDto[];
   onStop: (() => void) | null;
-  /** Immediately before the `POST` of "Send again" (TechSpec 2.6): the end banners of the node go. */
+  /** Immediately before the `POST` of "Send again" or "Send answers" (TechSpec 2.6): the end banners of the node go. */
   onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
-  /** After `202` of "Send again": the request runs. */
-  onSentAgain: (sent: SendChatMessageResponseDto) => void;
-  /** After `409 not_resendable` and a refused action of a proposed change: the node loads anew. */
+  /** After `202` of "Send again" or "Send answers": the request runs. */
+  onSent: (sent: SendChatMessageResponseDto) => void;
+  /** After `202` of "Send answers", if the window still shows the node. */
+  onFocusMessage: () => void;
+  /** After `409 not_resendable`, `409 questions_not_open` and a refused action of a proposed change: the node loads anew. */
   onReload: () => void;
 }) {
-  const { api, nodeId, onStop, onOwnRequestSubmitting, onSentAgain, onReload } = props;
+  const { api, nodeId, onStop, onOwnRequestSubmitting, onSent, onFocusMessage, onReload } = props;
   const planId = usePlanViewState((s) => s.planId);
   const readOnly = useWindowState((s) => planId !== null && s.readOnlyPlans.has(planId));
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
-  /** The question whose "Send again" waits for the data notice (TechSpec 2.11: the window remembers the action). */
-  const [pendingResend, setPendingResend] = useState<string | null>(null);
+  /** The request that waits for the data notice (TechSpec 2.11: the window remembers the action). */
+  const [pending, setPending] = useState<HistoryRequest | null>(null);
   // Guards against a second request before the answer to the first (double click).
   const sendingRef = useRef(false);
+  /** The questions answered last: their card stays open until the reload, and a click on it must not send again. */
+  const answeredRef = useRef<string | null>(null);
   const aiRequest = useWindowState((s) => s.aiRequest);
   const running = aiRequestIn(aiRequest, planId, nodeId);
   const unsaved = useWindowState((s) => s.unsavedAnswers.find((answer) => answer.planId === planId && answer.nodeId === nodeId) ?? null);
@@ -129,8 +140,9 @@ export function ChatSection(props: {
   const notSaved = (entry: ChatEntryDto) => unsaved !== null && entry.id === unsaved.messageId;
   const latestAdoptable = entries.findLast((entry) => isAdoptableAnswer(entry, notSaved(entry))) ?? null;
   const proposals = entries.filter((entry) => entry.kind === "ai" && entry.resultChange !== null);
-  /** A proposed change comes with the reload after the end of its answer, so it counts as growth of its own. */
-  const count = entries.length + proposals.length;
+  const asked = entries.filter((entry) => entry.kind === "ai" && entry.questions !== null);
+  /** A proposed change and a question come with the reload after the end of their answer, so they count as growth of their own. */
+  const count = entries.length + proposals.length + asked.length;
   /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
   const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));
   const sectionRef = useRef<HTMLElement>(null);
@@ -160,24 +172,31 @@ export function ChatSection(props: {
     return () => target.removeEventListener("scroll", remember);
   }, [nodeId, entries, liveLength]);
 
-  const sendAgain = async (messageId: string, confirmed = consentConfirmed !== false) => {
+  const send = async (request: HistoryRequest, confirmed = consentConfirmed !== false) => {
+    const { path, body } = request;
+    if (path === "answers" && body.questionsId === answeredRef.current) return;
     if (planId === null || sendingRef.current || windowStore.getState().readOnlyPlans.has(planId)) return;
     if (rejectedByRunningRequest(planId, nodeId, "message")) return;
     if (!confirmed) {
-      setPendingResend(messageId);
+      setPending(request);
       return;
     }
     sendingRef.current = true;
     windowStore.setSaveFailure(null);
     onOwnRequestSubmitting(planId, nodeId);
     try {
-      onSentAgain(await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/resend`, sendChatMessageResponseSchema, { messageId }));
+      const sent = await api.post(`/api/plans/${planId}/nodes/${nodeId}/chat/${path}`, sendChatMessageResponseSchema, body);
+      if (path === "answers") answeredRef.current = body.questionsId;
+      onSent(sent);
+      if (path === "answers" && planViewStore.showsNode(planId, nodeId)) onFocusMessage();
     } catch (error) {
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
-        setPendingResend(messageId);
+        setPending(request);
       }
-      if (error instanceof ApiError && error.body?.error.code === "not_resendable") onReload();
+      const code = error instanceof ApiError ? error.body?.error.code : undefined;
+      // Answers may be saved although the run could not start; then the card must not stay open.
+      if (code === "not_resendable" || code === "questions_not_open" || (code === "save_failed" && path === "answers")) onReload();
       chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;
@@ -205,7 +224,8 @@ export function ChatSection(props: {
               notSaved={notSaved(entry)}
               running={running}
               onStop={onStop}
-              onSendAgain={(messageId) => void sendAgain(messageId)}
+              onSendAgain={(messageId) => void send({ path: "resend", body: { messageId } })}
+              onSendAnswers={(questionsId, answers) => send({ path: "answers", body: { questionsId, answers } })}
               readOnly={readOnly}
               adoption={planId === null ? undefined : { api, planId, nodeId, latest: entry === latestAdoptable }}
               proposal={planId === null ? undefined : { api, planId, nodeId, latest: entry === proposals.at(-1), onReload }}
@@ -213,15 +233,15 @@ export function ChatSection(props: {
           ))}
         </div>
       )}
-      {pendingResend !== null && (
+      {pending !== null && (
         <DataNoticeDialog
           api={api}
           mode="confirm"
-          onClose={() => setPendingResend(null)}
+          onClose={() => setPending(null)}
           onConfirmed={() => {
             windowStore.setConsentConfirmed(true);
-            setPendingResend(null);
-            void sendAgain(pendingResend, true);
+            setPending(null);
+            void send(pending, true);
           }}
         />
       )}

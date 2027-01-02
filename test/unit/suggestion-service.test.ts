@@ -13,7 +13,7 @@ import {
   ValidationFailedError,
 } from "../../src/server/plan/plan-errors";
 import type { TreeEditService } from "../../src/server/plan/tree-edit-service";
-import { ResultChangeTool } from "../../src/server/plan/result-change-tool";
+import { RamifoldTools } from "../../src/server/plan/ramifold-tools";
 import { SuggestionService } from "../../src/server/plan/suggestion-service";
 import { type OpenSuggestion, SuggestionStore } from "../../src/server/plan/suggestion-store";
 import type { AiRequestFinishedEvent } from "../../src/shared/sse-events";
@@ -76,7 +76,7 @@ function setup(options: { withChat?: boolean; sessionEntry?: SessionEntry | null
   const planRegistry = { getLoaded: async () => ({ state: "writable" as const, planId: PLAN_ID, plan, stamp: null as never, detectedAt: null }) };
   const coordinator = new AiRequestCoordinator({
     projectFolder: "/work/project",
-    resultTool: new ResultChangeTool({ planRegistry, port: () => 4100 }),
+    ramifoldTools: new RamifoldTools({ planRegistry, port: () => 4100 }),
     planRegistry,
     consentService: { assertConfirmed: async () => undefined },
     agentGateway: {

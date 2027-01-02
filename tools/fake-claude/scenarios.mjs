@@ -22,6 +22,7 @@
 //   {"type": "propose", "edits"? | "content"?}         calls propose_result_change of Ramifold with the given input, over
 //                                                      HTTP like Claude Code with --mcp-config; the answers are in the
 //                                                      record as `toolResults`: {isError, text}, or {status} if refused
+//   {"type": "ask", "questions"}                       calls ask_questions of Ramifold in the same way
 //   {"type": "hang"}                                   waits forever without output
 //   {"type": "exit", "code"}                           ends the request with exit code `code`
 // With "timestamps": true the record file also gets {"timestamps": {"receivedAt", "deliveredAt": [...]}} (ms since epoch).

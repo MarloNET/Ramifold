@@ -26,7 +26,7 @@ import { PlanService } from "./plan/plan-service";
 import { TreeEditService } from "./plan/tree-edit-service";
 import { PlanRegistry } from "./plan/plan-registry";
 import { ResultChangeService } from "./plan/result-change-service";
-import { ResultChangeTool } from "./plan/result-change-tool";
+import { RamifoldTools } from "./plan/ramifold-tools";
 import { ResultService } from "./plan/result-service";
 import { SuggestionService } from "./plan/suggestion-service";
 import { SuggestionStore } from "./plan/suggestion-store";
@@ -63,12 +63,12 @@ const guard = new InstanceGuard({
     const writeQueue = new WriteQueue(errorReporter);
     const planRegistry = new PlanRegistry({ areaStore, errorReporter, writeQueue, clock: systemClock });
     const consentService = new ConsentService({ areaStore, errorReporter, clock: systemClock });
-    const resultTool = new ResultChangeTool({ planRegistry, port: () => (app.server.address() as AddressInfo).port });
+    const ramifoldTools = new RamifoldTools({ planRegistry, port: () => (app.server.address() as AddressInfo).port });
     const aiRequestCoordinator = new AiRequestCoordinator({
       projectFolder,
       planRegistry,
       consentService,
-      resultTool,
+      ramifoldTools,
       agentGateway,
       areaStore,
       windowHub,
@@ -80,7 +80,7 @@ const guard = new InstanceGuard({
       writeQueue,
       areaStore,
       aiRequestCoordinator,
-      resultTool,
+      ramifoldTools,
       windowHub,
       agent: agentGateway,
       errorReporter,
@@ -118,7 +118,7 @@ const guard = new InstanceGuard({
     const app = createHttpApp({
       instance: { instanceId, projectFolder, simulated: options.simulated, ramifoldVersion },
       windowHub,
-      resultTool,
+      ramifoldTools,
       planService: new PlanService({
         planRegistry,
         treeEditService,

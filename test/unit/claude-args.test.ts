@@ -7,11 +7,11 @@ const PROJECT = "/home/planner/code/rag";
 const TMP = `${PROJECT}/.ramifold/local/tmp`;
 const ID = "01JDQ7Z3X8V4M2N6P9R5S7T1W3";
 const CONTEXT = "# Context\n\nNode 1";
-const RESULT_TOOL = { url: "http://127.0.0.1:4100/mcp", token: "s3cret-Token_0" };
+const MCP_ACCESS = { url: "http://127.0.0.1:4100/mcp", token: "s3cret-Token_0" };
 const READ_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"];
-const RESULT_CHANGE = "mcp__ramifold__propose_result_change";
+const RAMIFOLD_TOOLS = ["mcp__ramifold__propose_result_change", "mcp__ramifold__ask_questions"];
 const run = (session: AgentSession, requestId = ID) =>
-  buildClaudeArgs(READ_ONLY_PLANNING, { requestId, projectFolder: PROJECT, context: CONTEXT, session, resultTool: RESULT_TOOL });
+  buildClaudeArgs(READ_ONLY_PLANNING, { requestId, projectFolder: PROJECT, context: CONTEXT, session, mcpAccess: MCP_ACCESS });
 const MODES: AgentSession[] = [{ mode: "new" }, { mode: "resume", sessionId: "S-1_a" }, { mode: "fork", sessionId: "S-1_a" }];
 
 describe("buildClaudeArgs", () => {
@@ -26,7 +26,7 @@ describe("buildClaudeArgs", () => {
       "--tools",
       "Read,Glob,Grep,WebSearch,WebFetch",
       "--allowedTools",
-      "Read,Glob,Grep,WebSearch,WebFetch,mcp__ramifold__propose_result_change",
+      "Read,Glob,Grep,WebSearch,WebFetch,mcp__ramifold__propose_result_change,mcp__ramifold__ask_questions",
       "--permission-mode",
       "dontAsk",
       "--mcp-config",
@@ -58,8 +58,8 @@ describe("buildClaudeArgs", () => {
     const { args, settings } = run(session);
     // Only the read tools are offered and allowed; writing, deleting and commands are denied once more in the settings.
     expect(args[args.indexOf("--tools") + 1]!.split(",")).toEqual(READ_TOOLS);
-    // AC-24 (#547): the only other tool proposes a change of the result to Ramifold; it saves nothing.
-    expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual([...READ_TOOLS, RESULT_CHANGE]);
+    // AC-24 (#547): the only other tools hand Ramifold a proposed change or questions (#558); they save nothing in the plan.
+    expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual([...READ_TOOLS, ...RAMIFOLD_TOOLS]);
     expect(settings.permissions.allow).toEqual(["Read", "Glob", "Grep", "WebSearch", "WebFetch"]);
     expect(settings.permissions.deny).toEqual(expect.arrayContaining(["Edit", "Write", "Bash", "NotebookEdit"]));
     // Nothing widens the rights: no approval mode that skips the rules, no MCP server but Ramifold, no skill, no further folder.
@@ -129,7 +129,7 @@ describe("buildClaudeArgs", () => {
 
   it.each(MODES)("AC-23: the token is only in the private file, never in the arguments, the settings or another file in mode $mode", (session) => {
     const { args, settings, files } = run(session);
-    expect(JSON.stringify([args, settings, files.filter((file) => file.private !== true)])).not.toContain(RESULT_TOOL.token);
+    expect(JSON.stringify([args, settings, files.filter((file) => file.private !== true)])).not.toContain(MCP_ACCESS.token);
   });
 
   it.each(["", "R1", "../x", "a/b", "01jdq7z3x8v4m2n6p9r5s7t1w3", `${ID}/..`, `${ID.slice(0, 25)}U`, `../${ID}`])(

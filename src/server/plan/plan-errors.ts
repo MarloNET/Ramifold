@@ -74,6 +74,13 @@ export class NotResendableError extends DomainError {
   }
 }
 
+/** `409 questions_not_open`: the questions are answered, closed or unknown (#558). */
+export class QuestionsNotOpenError extends DomainError {
+  constructor() {
+    super("questions_not_open");
+  }
+}
+
 /** `409 reference_outdated`: a node the message refers to was deleted or has another number now (#534). */
 export class ReferenceOutdatedError extends DomainError {
   constructor(planId: string, nodeId: string) {

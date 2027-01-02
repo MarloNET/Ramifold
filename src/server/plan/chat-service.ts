@@ -2,7 +2,9 @@ import { isDeepStrictEqual } from "node:util";
 import type {
   ChatViewDto,
   ContextPreviewDto,
+  QuestionDto,
   ResendChatMessageRequestDto,
+  SendAnswersRequestDto,
   SendChatMessageRequestDto,
   SendChatMessageResponseDto,
 } from "../../shared/api-schemas";
@@ -41,10 +43,11 @@ import type { ErrorReporter } from "../observability/error-reporter";
 import type { AiRequestCoordinator, AiRequestEnd, AiRequestRun } from "./ai-request-coordinator";
 import { projectChat, type RunningChat } from "./chat-projection";
 import { chatReferences, currentVersions, outdatedReferences } from "./chat-references";
-import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, ReferenceOutdatedError, SaveFailedError, ValidationFailedError } from "./plan-errors";
+import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, QuestionsNotOpenError, ReferenceOutdatedError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
+import { answersText, answersValid } from "./questions";
 import { withResultChanges } from "./result-change";
-import type { ResultChangeProposal, ResultChangeTool } from "./result-change-tool";
+import type { RamifoldTools, ToolOutput } from "./ramifold-tools";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
 // Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
@@ -71,6 +74,8 @@ type ChatRun = {
   windowId: string;
   requestId: string;
   text: string;
+  /** Id of the questions of the AI that `text` answers (#558); null for every other message. */
+  answersTo: string | null;
   /** Ids of the nodes whose markers in `text` are references (#534). */
   referenceIds: readonly string[];
   /** "Send again" of a message with references: their versions of now, saved with `ai_start`; else undefined. */
@@ -133,7 +138,7 @@ export class ChatService {
       writeQueue: Pick<WriteQueue, "write">;
       areaStore: Pick<AreaStore, "createChat" | "appendChat" | "readSessionEntry" | "writeSessionEntry">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
-      resultTool: Pick<ResultChangeTool, "told">;
+      ramifoldTools: Pick<RamifoldTools, "told">;
       windowHub: Pick<WindowHub, "aiChunk">;
       agent: { kind: string; capabilities: { canForkSession: boolean } };
       errorReporter: Pick<ErrorReporter, "report">;
@@ -199,6 +204,7 @@ export class ChatService {
         throw new NotResendableError(planId, nodeId, input.messageId);
       }
       run.text = question.text;
+      run.answersTo = question.answersTo;
       run.referenceIds = question.references;
       run.chatId = chat.chatId;
       run.resendOf = latest.kind === "planner" ? "not_sent" : "incomplete";
@@ -209,6 +215,24 @@ export class ChatService {
         await check();
         this.current = run;
       },
+    });
+  }
+
+  /**
+   * POST …/chat/answers (#558): a message of the planner whose text is built from the questions `questionsId` and the
+   * chosen options. The questions must be open, else `409 questions_not_open`, checked in step 2 and again in the write
+   * job of the message; answers that do not fit them are `422 {field: "answers", rule: "required"}`.
+   */
+  async sendAnswers(planId: string, nodeId: string, windowId: string, { questionsId, answers }: SendAnswersRequestDto): Promise<SendChatMessageResponseDto> {
+    const run = newChatRun({ planId, nodeId, windowId, questionId: newId(), text: "", referenceIds: [], resendOf: null });
+    run.answersTo = questionsId;
+    return this.start(run, {
+      check: async () => {
+        const questions = openQuestions((await this.deps.planRegistry.getLoaded(planId)).plan, nodeId, questionsId);
+        if (!answersValid(questions, answers)) throw new ValidationFailedError([{ field: "answers", rule: "required" }]);
+        run.text = answersText(questions, answers);
+      },
+      saveBefore: () => this.appendQuestion(run),
     });
   }
 
@@ -227,7 +251,7 @@ export class ChatService {
         onSessionId: (sessionId) => (run.sessionId = sessionId),
         onCompacted: () => (run.compacted = true),
         onFallback: () => this.rebuildSession(run),
-        finish: (result, proposal) => this.finish(run, result, proposal),
+        finish: (result, output) => this.finish(run, result, output),
       });
       // No session entry on this machine, but earlier messages: the session was lost (TechSpec 2.8, AC-REQ-029-03).
       if (run.sessionRebuilt) await this.reportSessionRebuilt(run);
@@ -240,11 +264,13 @@ export class ChatService {
 
   /**
    * Step 6: `planner_message`; the first question of a node creates the chat file with its header. In the same write job
-   * every referenced node must still have the number of its marker, else `409 reference_outdated` and nothing is saved.
+   * every referenced node must still have the number of its marker, else `409 reference_outdated` and nothing is saved;
+   * answered questions must still be open (#558).
    */
   private async appendQuestion(run: ChatRun): Promise<void> {
     const at = isoNow(this.clock);
     const question = (plan: LoadedPlan): ChatEventLine => {
+      if (run.answersTo !== null) openQuestions(plan, run.nodeId, run.answersTo);
       const markers = referencesIn(run.text, run.referenceIds);
       const tree = buildTree(plan);
       const titleOf = (nodeId: string) => tree.find((node) => node.id === nodeId)?.title;
@@ -252,7 +278,7 @@ export class ChatService {
       if (outdated !== undefined) throw new ReferenceOutdatedError(run.planId, outdated.nodeId);
       run.referenceIds = [...new Set(markers.map(({ nodeId }) => nodeId))];
       const references = run.referenceIds.length === 0 ? {} : { references: currentVersions(plan, run.referenceIds).map((reference) => ({ ...reference, title: titleOf(reference.nodeId) })) };
-      return { t: "planner_message", id: run.questionId, text: run.text, ...references, at };
+      return { t: "planner_message", id: run.questionId, text: run.text, ...references, ...(run.answersTo === null ? {} : { answersTo: run.answersTo }), at };
     };
     this.current = run;
     run.chatId = await this.appendLines(run, (plan) => [question(plan)]);
@@ -338,8 +364,10 @@ export class ChatService {
     run.knownReferences = known;
     run.toldReferences = references.told;
     // Also if it does not go with this message: the session then knows exactly this text.
-    this.deps.resultTool.told(requestId, nodes.find((node) => node.id === run.nodeId)?.result?.content ?? null);
-    const text = withReadableReferences(run.text, run.referenceIds, nodes);
+    this.deps.ramifoldTools.told(requestId, nodes.find((node) => node.id === run.nodeId)?.result?.content ?? null);
+    const readable = withReadableReferences(run.text, run.referenceIds, nodes);
+    // Claude Code attaches the file of an `@file` in a message, and the planner did not write these texts (#558).
+    const text = run.answersTo === null ? readable : readable.replace(/@/g, "&#64;");
     const parts = { outline: outline.sent ? outline.text : null, result: result.sent ? result.text : null, references: references.text };
     const message = buildMessage(parts, text);
     if (session.mode === "resume" && session.sessionId !== null && rebuild !== null) {
@@ -485,9 +513,10 @@ export class ChatService {
    * sent again); nothing if the node was deleted, and nothing more after a failed write (`saved: false`). A change from
    * outside, found before any append of the run, ends it as `failed` `external_change` without a session entry. Then
    * the session entry by the rule of FIND-039. A change of the result the AI proposed is saved only with a complete
-   * answer, in the same write after its `ai_end` (#547).
+   * answer, in the same write after its `ai_end` (#547); its questions directly before it, so that a write that breaks
+   * off after them leaves an incomplete answer (#558).
    */
-  private async finish(run: ChatRun, result: AgentRunResult, proposal: ResultChangeProposal | null): Promise<AiRequestEnd> {
+  private async finish(run: ChatRun, result: AgentRunResult, { proposal, questions }: ToolOutput): Promise<AiRequestEnd> {
     try {
       if (run.writeTimer !== null) clearTimeout(run.writeTimer);
       run.writeTimer = null;
@@ -505,6 +534,9 @@ export class ChatService {
               : [{ t: "planner_status", id: run.questionId, status: "not_sent", cause: cause!, at: now }]
             : [
                 ...this.answerTextLines(run),
+                ...(outcome === "complete" && questions !== null
+                  ? [{ t: "questions" as const, id: newId(), answerId: run.answerId, questions, at: now }]
+                  : []),
                 cause === null
                   ? { t: "ai_end", id: run.answerId, status: outcome, at: now }
                   : { t: "ai_end", id: run.answerId, status: outcome, cause, at: now },
@@ -633,6 +665,7 @@ function newChatRun(start: Pick<ChatRun, "planId" | "nodeId" | "windowId" | "que
     ...start,
     answerId: newId(),
     requestId: "",
+    answersTo: null,
     resentVersions: undefined,
     knownReferences: null,
     toldReferences: [],
@@ -657,6 +690,14 @@ function newChatRun(start: Pick<ChatRun, "planId" | "nodeId" | "windowId" | "que
     writes: Promise.resolve(),
     stopped: null,
   };
+}
+
+/** The questions `questionsId` of the chat of the node; `409 questions_not_open` unless the planner can answer them now. */
+function openQuestions(plan: LoadedPlan, nodeId: string, questionsId: string): QuestionDto[] {
+  const { entries } = projectChat(plan.chats.get(nodeId) ?? null);
+  const asked = entries.flatMap((entry) => (entry.kind === "ai" && entry.questions?.id === questionsId ? [entry.questions] : []))[0];
+  if (asked?.state !== "open") throw new QuestionsNotOpenError();
+  return asked.questions;
 }
 
 /** What the session knows of the referenced nodes after the run (#534). */

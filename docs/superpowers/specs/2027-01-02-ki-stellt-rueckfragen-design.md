@@ -163,6 +163,7 @@ Der Satz „If you need information from the planner, ask in plain text.“ wird
 
 ```text
 - If you need a decision or information from the planner that changes your further work and that you cannot find in the plan, the project folder or the conversation, call ask_questions. Put all questions that do not depend on each other into one call, at most four. Ask a question that depends on an answer later.
+- If the planner asks you a question, for example about facts, costs or your opinion, answer it completely and do not call ask_questions in that answer. If details are missing, answer for the usual cases and say in the text what it depends on. You may ask when the planner gives you a task or answers your question.
 - Offer only options that really differ. Mark the one you would choose as recommended, put it first and say why in its description. Do not add an option for an own answer; Ramifold adds it.
 - Write one or two sentences before the call that say what the questions are for, without repeating them. End your answer after the call.
 - Ask in plain text if no meaningful options exist, if you need a reference to another node, or if the tool is missing or fails. Never use the tool for suggested sub-items or a summary, and never to ask whether you should continue.
@@ -175,7 +176,7 @@ Der Satz „If you need information from the planner, ask in plain text.“ wird
 ### 5.3 Was die KI zurückbekommt
 
 - Die Antworten sind eine normale Nachricht des Planers. Ihr Text enthält jede Frage in der Reihenfolge der Karte mit den Titeln der gewählten Optionen, der eigenen Antwort (`Own answer: …`) oder `Skipped`.
-- Diesen Text baut der Server, und er wird so gespeichert. Deshalb funktionieren „Send again“, Chatverlauf und neue Sitzungen ohne Sonderfall. Sonderzeichen aus Fragen und Antworten werden so maskiert, dass sie im Chat wörtlich erscheinen. **[Annahme]**
+- Diesen Text baut der Server, und er wird so gespeichert. Deshalb funktionieren „Send again“, Chatverlauf und neue Sitzungen ohne Sonderfall. Gespeichert wird reiner Text ohne Maskierung. Der Chat zeigt diese Nachrichten deshalb als reinen Text, nicht als Markdown, und Sonderzeichen erscheinen wörtlich. **[Annahme]**
 - Beim Übergeben an Claude Code wird `@` in dieser Nachricht zu `&#64;`, damit ein Optionstitel keine Datei anhängt. Gespeichert bleibt `@`. **[Annahme]**
 - **Neue Sitzung:** Der mitgegebene Chatverlauf enthält an der Antwort der KI auch ihre Fragen und Optionen, weil sie nicht im Antworttext stehen.
 

@@ -205,6 +205,14 @@ export const messages = {
   "UI-003.applyServerDownReason": "Not available: Ramifold is no longer running",
   "UI-003.applyUnsavedChangesReason": "Not available: you have unsaved changes to this result",
   "UI-003.applyFixedPlanReason": "Not available: the saved result is a fixed plan",
+  // Questions of the AI (#558): heading per state, options and sending.
+  "UI-003.questions.open": "Question",
+  "UI-003.questions.answered": "Questions answered",
+  "UI-003.questions.closed": "Questions closed",
+  "UI-003.recommended": "Recommended",
+  "UI-003.sendAnswers": "Send answers",
+  "UI-003.questionClosesHint": "Sending a message below closes this question.",
+  "UI-003.showQuestions": "Show questions",
   "UI-003.suggestSubItems": "Suggest sub-items",
   "UI-003.aiRequestRunning": (number: string | null, title: string) =>
     number === null ? `AI request running in ${title}` : `AI request running in ${number} ${title}`,

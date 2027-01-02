@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ChatEntryDto } from "../../../shared/api-schemas";
+import type { AnswerDto, ChatEntryDto } from "../../../shared/api-schemas";
 import type { AiRequestInfo } from "../../../shared/sse-events";
 import type { ApiClient } from "../../api/api-client";
 import { Icon } from "../../components/Icon";
@@ -9,6 +9,7 @@ import { isAdoptableAnswer } from "../../state/result-adoption";
 import { useServerDown, useWindowState } from "../../state/window-store";
 import { messages } from "../../text/messages";
 import { NodeReferenceLink } from "./NodeReferenceLink";
+import { QuestionsView } from "./QuestionsView";
 import { ResultChangeView } from "./ResultChangeView";
 import { UseInResultAction } from "./UseInResultAction";
 
@@ -34,7 +35,8 @@ import { UseInResultAction } from "./UseInResultAction";
 // other messages have no such element (AC-REQ-075-06).
 // A reference of the planner to another node is a link to it (NodeReferenceLink, #534), marked if the node
 // has changed or was deleted since (#537).
-// A change of the result that the answer proposes stands below the message (ResultChangeView, #547).
+// A change of the result that the answer proposes stands below the message (ResultChangeView, #547), then the question
+// that it asks (QuestionsView, #558). The planner's answer to it is a message in plain text, because the AI wrote most of it.
 
 const timeFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -55,7 +57,9 @@ export function ChatMessageView(props: {
   onStop?: (() => void) | null;
   /** "Send again" with the id of the question to send again. */
   onSendAgain?: (messageId: string) => void;
-  /** The plan is read-only: "Send again" is `aria-disabled` and does nothing. */
+  /** "Send answers" to the questions of the AI (#558). */
+  onSendAnswers?: (questionsId: string, answers: AnswerDto[]) => Promise<void>;
+  /** The plan is read-only: "Send again" is `aria-disabled` and does nothing, and questions cannot be answered. */
   readOnly?: boolean;
   /** The answer ended with `external_change` and is shown from the live parts only (MSG-012). */
   notSaved?: boolean;
@@ -64,13 +68,13 @@ export function ChatMessageView(props: {
   /** For the change of the result that the answer proposes; `latest`: this is the newest one of the chat. */
   proposal?: { api: ApiClient; planId: string; nodeId: string; latest: boolean; onReload: () => void };
 }) {
-  const { entry, running = null, onStop = null, onSendAgain, readOnly = false, notSaved = false, adoption, proposal } = props;
+  const { entry, running = null, onStop = null, onSendAgain, onSendAnswers, readOnly = false, notSaved = false, adoption, proposal } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
   const serverDown = useServerDown();
   const isRunning = running !== null && entry.kind === "ai" && entry.status === "running";
   const stopped = isRunning && serverDown;
-  const sendAgainDisabled = serverDown || readOnly;
+  const sendingDisabled = serverDown || readOnly;
   const ownLive = isRunning && live?.requestId === running.requestId ? live : null;
   const text = !isRunning ? entry.text : (ownLive?.text ?? "");
   const references =
@@ -93,7 +97,11 @@ export function ChatMessageView(props: {
           </span>
           {entry.at !== null && <time dateTime={entry.at}>{formatChatTime(entry.at)}</time>}
         </div>
-        {text !== "" && <MarkdownView text={text} references={references} />}
+        {entry.kind === "planner" && entry.answersTo !== null ? (
+          <p className="chat-message__plain">{text}</p>
+        ) : (
+          text !== "" && <MarkdownView text={text} references={references} />
+        )}
         {entry.kind === "planner" && entry.status === "not_sent" && (
           <p className="chat-message__mark">
             <StatusBadge kind="not_sent" cause={entry.cause === null ? null : messages[`MSG-015.${entry.cause}`]} />
@@ -138,8 +146,8 @@ export function ChatMessageView(props: {
             <button
               type="button"
               className="button button--text"
-              aria-disabled={sendAgainDisabled || undefined}
-              onClick={() => !sendAgainDisabled && onSendAgain(entry.kind === "planner" ? entry.id : entry.replyTo)}
+              aria-disabled={sendingDisabled || undefined}
+              onClick={() => !sendingDisabled && onSendAgain(entry.kind === "planner" ? entry.id : entry.replyTo)}
             >
               <Icon name="send-again" />
               {messages["UI-003.sendAgain"]}
@@ -150,6 +158,9 @@ export function ChatMessageView(props: {
       </div>
       {proposal !== undefined && entry.kind === "ai" && entry.resultChange !== null && (
         <ResultChangeView key={entry.resultChange.id} {...proposal} change={entry.resultChange} />
+      )}
+      {onSendAnswers !== undefined && entry.kind === "ai" && entry.questions !== null && (
+        <QuestionsView key={entry.questions.id} questions={entry.questions} disabled={sendingDisabled} onSend={onSendAnswers} />
       )}
     </>
   );

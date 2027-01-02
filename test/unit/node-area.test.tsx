@@ -251,7 +251,7 @@ describe("ResultSection with Markdown", () => {
 describe("ChatMessageView", () => {
   it("shows the cause beside the aborted mark of a stopped AI answer", () => {
     const html = renderToStaticMarkup(
-      <ChatMessageView entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Partial answer", at: null, status: "aborted", cause: "aborted_by_planner", sessionRebuilt: false, derived: false, resendable: false, resultChange: null }} />,
+      <ChatMessageView entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Partial answer", at: null, status: "aborted", cause: "aborted_by_planner", sessionRebuilt: false, derived: false, resendable: false, resultChange: null, questions: null }} />,
     );
     expect(html).toMatch(/data-kind="aborted"[^>]*>.*aborted.*You stopped the request\.<\/span>/);
   });
@@ -278,7 +278,7 @@ describe("ChatMessageView", () => {
   it("a planner message: sender You without symbol, time and text", () => {
     const at = new Date(2026, 10, 24, 10, 42).toISOString();
     const html = renderToStaticMarkup(
-      <ChatMessageView entry={{ kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Welche?", at, status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [] }} />,
+      <ChatMessageView entry={{ kind: "planner", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Welche?", at, status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [], answersTo: null }} />,
     );
     expect(html).toContain('data-sender="you"');
     expect(html).toContain(">You<");
@@ -291,7 +291,7 @@ describe("ChatMessageView", () => {
     const answer = (sessionRebuilt: boolean) =>
       renderToStaticMarkup(
         <ChatMessageView
-          entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Antwort", at: null, status: "complete", cause: null, sessionRebuilt, derived: false, resendable: false, resultChange: null }}
+          entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Antwort", at: null, status: "complete", cause: null, sessionRebuilt, derived: false, resendable: false, resultChange: null, questions: null }}
         />,
       );
     const html = answer(true);
@@ -303,7 +303,7 @@ describe("ChatMessageView", () => {
   it("shows the text as Markdown (AC-REQ-048-01)", () => {
     const html = renderToStaticMarkup(
       <ChatMessageView
-        entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "**Hybrid** search", at: null, status: "complete", cause: null, sessionRebuilt: false, derived: false, resendable: false, resultChange: null }}
+        entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "**Hybrid** search", at: null, status: "complete", cause: null, sessionRebuilt: false, derived: false, resendable: false, resultChange: null, questions: null }}
       />,
     );
     expect(html).toContain('<div class="markdown"><p><strong>Hybrid</strong> search</p></div>');
@@ -324,6 +324,7 @@ describe("ChatMessageView", () => {
           derived: true,
           resendable: true,
           resultChange: null,
+          questions: null,
         }}
       />,
     );
@@ -348,6 +349,7 @@ describe("ChatMessageView incomplete and Send again (task #116, DER-47-01, DER-4
     derived: false,
     resendable,
     resultChange: null,
+    questions: null,
   });
 
   it("DER-47-01: the delivered parts stay, below them the mark incomplete with circle-x and the short text of the cause", () => {
@@ -393,7 +395,7 @@ const running: AiRequestInfo = {
   nodeTitle: "Embedding-Modell",
   kind: "chat",
 };
-const question: Extract<ChatEntryDto, { kind: "planner" }> = { kind: "planner", id: QUESTION_ID, text: "Welche?", at: "2026-11-24T09:42:00.000Z", status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [] };
+const question: Extract<ChatEntryDto, { kind: "planner" }> = { kind: "planner", id: QUESTION_ID, text: "Welche?", at: "2026-11-24T09:42:00.000Z", status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [], answersTo: null };
 const runningAnswer = (text = ""): ChatEntryDto => ({
   kind: "ai",
   id: null,
@@ -406,6 +408,7 @@ const runningAnswer = (text = ""): ChatEntryDto => ({
   derived: true,
   resendable: false,
   resultChange: null,
+  questions: null,
 });
 
 describe("ChatMessageView running (DER-44-01)", () => {

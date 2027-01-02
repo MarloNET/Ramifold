@@ -34,6 +34,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   replace_confirmation_required: 409,
   ai_draft_gone: 409,
   not_resendable: 409,
+  questions_not_open: 409,
   reference_outdated: 409,
   move_not_possible: 409,
   root_not_deletable: 409,

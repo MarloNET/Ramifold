@@ -4,8 +4,8 @@
 
 export type BuiltinReadTool = "Read" | "Glob" | "Grep" | "WebSearch" | "WebFetch";
 
-/** The only tool of the MCP server `ramifold` (#547, ADR-009): it hands Ramifold a proposal and saves nothing. */
-export type RamifoldTool = "mcp__ramifold__propose_result_change";
+/** The tools of the MCP server `ramifold` (#547, #558, ADR-009): they hand Ramifold a proposal or questions and change no plan. */
+export type RamifoldTool = "mcp__ramifold__propose_result_change" | "mcp__ramifold__ask_questions";
 
 export type ToolPolicy = {
   id: "read-only-planning";
@@ -20,7 +20,7 @@ export type ToolPolicy = {
 export const READ_ONLY_PLANNING: ToolPolicy = Object.freeze({
   id: "read-only-planning",
   allowedTools: Object.freeze(["Read", "Glob", "Grep", "WebSearch", "WebFetch"] as const),
-  ramifoldTools: Object.freeze(["mcp__ramifold__propose_result_change"] as const),
+  ramifoldTools: Object.freeze(["mcp__ramifold__propose_result_change", "mcp__ramifold__ask_questions"] as const),
   readScope: "project_folder",
   deniedReadPaths: Object.freeze([".ramifold/**"]),
 });

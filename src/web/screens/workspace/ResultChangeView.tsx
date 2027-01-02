@@ -149,7 +149,8 @@ function useUnavailable(planId: string, nodeId: string): { both: string | null; 
   return { both, apply };
 }
 
-function Toggle({ expanded, label, onToggle }: { expanded: boolean; label: string; onToggle: () => void }) {
+/** Shows and hides the details of a card below an answer; also used by QuestionsView. */
+export function Toggle({ expanded, label, onToggle }: { expanded: boolean; label: string; onToggle: () => void }) {
   return (
     <button type="button" className="result-change__toggle" aria-expanded={expanded} onClick={onToggle}>
       <Icon name={expanded ? "collapse" : "expand"} />

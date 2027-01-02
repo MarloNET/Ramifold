@@ -50,8 +50,8 @@ function rejected(reason: string): ResultChangeOutcome {
   return { ok: false, reason };
 }
 
-/** The AI gets every `@` of the result as `&#64;` (`buildCurrentResult`) and may write it back like that. */
-function decodeAt(text: string): string {
+/** The AI gets every `@` in a message as `&#64;` (`buildCurrentResult`, `escapeOutline`) and may write it back like that. */
+export function decodeAt(text: string): string {
   return text.replaceAll("&#64;", "@");
 }
 

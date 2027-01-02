@@ -11,7 +11,7 @@ let t: TestApp;
 let token: string;
 beforeEach(async () => {
   t = await startTestApp();
-  token = t.resultTool.open(ACCESS).token;
+  token = t.ramifoldTools.open(ACCESS).token;
 });
 afterEach(() => t.close());
 
@@ -34,7 +34,7 @@ describe("access to /mcp (AC-22)", () => {
     ["an empty token", () => "Bearer "],
     ["another scheme", () => `Basic ${token}`],
   ])("%s is 401 with an empty body, before the body is read", async (_label, authorization) => {
-    const call = vi.spyOn(t.resultTool, "call");
+    const call = vi.spyOn(t.ramifoldTools, "call");
     for (const body of [{ jsonrpc: "2.0", id: 1, method: "tools/call" }, "{broken"]) {
       expect(await send(body, { authorization: authorization() })).toMatchObject({ status: 401, body: "" });
     }
@@ -43,7 +43,7 @@ describe("access to /mcp (AC-22)", () => {
   });
 
   it("the token of an ended request is 401", async () => {
-    t.resultTool.close(REQUEST);
+    t.ramifoldTools.close(REQUEST);
     expect(await rpc("tools/list")).toMatchObject({ status: 401, body: "" });
   });
 
@@ -56,7 +56,7 @@ describe("access to /mcp (AC-22)", () => {
   it("a foreign Host is 403 like everywhere", async () => {
     const response = await send({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { headers: { host: "evil.example" } });
     expect(response.status).toBe(403);
-    expect(response.body).not.toContain("propose_result_change");
+    expect(response.body).not.toMatch(/propose_result_change|ask_questions/);
   });
 });
 
@@ -77,45 +77,78 @@ describe("MCP protocol", () => {
   });
 
   it("a notification is 202 without a body and runs nothing", async () => {
-    const call = vi.spyOn(t.resultTool, "call");
+    const call = vi.spyOn(t.ramifoldTools, "call");
     for (const method of ["notifications/initialized", "tools/call"]) {
       expect(await send({ jsonrpc: "2.0", method })).toMatchObject({ status: 202, body: "" });
     }
     expect(call).not.toHaveBeenCalled();
   });
 
-  it("tools/list has exactly one tool, whose description names its limits", async () => {
-    const { result } = (await parsed(rpc("tools/list"))) as { result: { tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> } };
-    expect(result.tools).toHaveLength(1);
-    const [tool] = result.tools;
-    expect(tool!.name).toBe("propose_result_change");
-    expect(tool!.description).toMatch(/only if the planner asks/);
-    expect(tool!.description).toMatch(/exactly one of edits and content/);
-    expect(tool!.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
-    expect(JSON.stringify(tool!.inputSchema)).toMatch(/exactly once/);
-    expect(Object.keys(tool!.inputSchema.properties as object)).toEqual(["edits", "content"]);
+  it("tools/list has exactly the two tools, whose descriptions name their limits", async () => {
+    type Tool = { name: string; description: string; inputSchema: Record<string, unknown> };
+    const { result } = (await parsed(rpc("tools/list"))) as { result: { tools: Tool[] } };
+    expect(result.tools.map(({ name }) => name)).toEqual(["propose_result_change", "ask_questions"]);
+    const [change, ask] = result.tools as [Tool, Tool];
+    for (const { inputSchema } of [change, ask]) {
+      expect(inputSchema).toMatchObject({ type: "object", additionalProperties: false });
+      // The Claude API refuses these at the top of a schema.
+      for (const key of ["oneOf", "anyOf", "allOf"]) expect(inputSchema).not.toHaveProperty(key);
+    }
+    expect(change.description).toMatch(/only if the planner asks/);
+    expect(change.description).toMatch(/exactly one of edits and content/);
+    expect(JSON.stringify(change.inputSchema)).toMatch(/exactly once/);
+    expect(Object.keys(change.inputSchema.properties as object)).toEqual(["edits", "content"]);
+
+    expect(ask.description).toMatch(/exactly one question with 2 to 4 options/);
+    expect(ask.description).toMatch(/question 300, label 80, description 200 characters/);
+    expect(ask.inputSchema).toMatchObject({
+      required: ["questions"],
+      properties: {
+        questions: {
+          minItems: 1,
+          maxItems: 1,
+          items: {
+            required: ["question", "options"],
+            additionalProperties: false,
+            properties: {
+              question: { maxLength: 300 },
+              options: {
+                minItems: 2,
+                maxItems: 4,
+                items: {
+                  required: ["label", "description", "recommended"],
+                  additionalProperties: false,
+                  properties: { label: { maxLength: 80 }, description: { maxLength: 200 }, recommended: { type: "boolean" } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
   });
 
-  it("tools/call passes token and arguments on and answers with text and isError", async () => {
-    const call = vi.spyOn(t.resultTool, "call").mockResolvedValue({ isError: true, text: "Rejected" });
-    expect(await parsed(toolCall("propose_result_change", { content: "X" }))).toEqual({
+  it.each(["propose_result_change", "ask_questions"])("tools/call of %s passes token, name and arguments on and answers with text and isError", async (name) => {
+    const call = vi.spyOn(t.ramifoldTools, "call").mockResolvedValue({ isError: true, text: "Rejected" });
+    expect(await parsed(toolCall(name, { content: "X" }))).toEqual({
       jsonrpc: "2.0",
       id: 7,
       result: { content: [{ type: "text", text: "Rejected" }], isError: true },
     });
-    expect(call).toHaveBeenCalledExactlyOnceWith(token, { content: "X" });
+    expect(call).toHaveBeenCalledExactlyOnceWith(token, name, { content: "X" });
   });
 
-  it("an unexpected error is an isError answer without details and one internal_error", async () => {
-    vi.spyOn(t.resultTool, "call").mockRejectedValue(new TypeError(`secret ${token}`));
-    const { result } = (await parsed(toolCall("propose_result_change", { content: "X" }))) as { result: { isError: boolean } };
-    expect(result.isError).toBe(true);
-    expect(JSON.stringify(result)).not.toMatch(/secret|TypeError/);
+  it.each([
+    ["propose_result_change", "Ramifold could not process the call. The result was not changed. Tell the planner."],
+    ["ask_questions", "Ramifold could not process the call. Ask your questions in plain text."],
+  ])("an unexpected error of %s is an isError answer without details and one internal_error", async (name, text) => {
+    vi.spyOn(t.ramifoldTools, "call").mockRejectedValue(new TypeError(`secret ${token}`));
+    expect(await parsed(toolCall(name, { content: "X" }))).toMatchObject({ result: { content: [{ type: "text", text }], isError: true } });
     expect(t.errorLines).toEqual([expect.stringMatching(/ internal_error TypeError$/)]);
   });
 
   it("another tool is an error and calls nothing", async () => {
-    const call = vi.spyOn(t.resultTool, "call");
+    const call = vi.spyOn(t.ramifoldTools, "call");
     expect(await parsed(toolCall("save_result", {}))).toMatchObject({ id: 7, error: { code: -32602 } });
     expect(call).not.toHaveBeenCalled();
   });

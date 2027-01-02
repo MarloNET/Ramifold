@@ -18,7 +18,7 @@ const spec = (projectFolder: string, overrides: Partial<AgentRunSpec> = {}): Age
   context: "# Context\n\nNode 1",
   message: "What next?",
   session: { mode: "new" },
-  resultTool: { url: "http://127.0.0.1:4100/mcp", token: "T" },
+  mcpAccess: { url: "http://127.0.0.1:4100/mcp", token: "T" },
   onText: () => undefined,
   ...overrides,
 });

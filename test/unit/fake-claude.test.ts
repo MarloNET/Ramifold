@@ -456,7 +456,7 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
     expect(outcome.elapsedMs).toBe(3000);
   });
 
-  it("propose: calls the tool of the MCP configuration with edits or content and records the answers", async () => {
+  it("propose and ask: call the tool of the MCP configuration with their input and record the answers", async () => {
     const calls: Array<{ authorization: string | undefined; body: unknown }> = [];
     const server = http.createServer(async (req, res) => {
       let body = "";
@@ -472,15 +472,16 @@ describe("fake-claude scenarios (K1, TechSpec 2.6)", () => {
       const config = path.join(tmp, "mcp.json");
       await writeFile(config, JSON.stringify({ mcpServers: { ramifold: { type: "http", url, headers: { Authorization: "Bearer T" } } } }));
       const edits = [{ oldText: "a", newText: "b" }];
-      const actions = [{ type: "init" }, { type: "propose", edits }, { type: "propose", content: "c" }, { type: "propose", content: "d" }, { type: "reply", text: "A", parts: 1, partMs: 0 }];
+      const actions = [{ type: "init" }, { type: "propose", edits }, { type: "propose", content: "c" }, { type: "ask", questions: [{ question: "q" }] }, { type: "reply", text: "A", parts: 1, partMs: 0 }];
       const file = path.join(tmp, "scenario.json");
       await writeFile(file, JSON.stringify({ requests: [], default: { actions } }));
       const env = { RAMIFOLD_FAKE_SCENARIO_FILE: file, RAMIFOLD_FAKE_RECORD_DIR: tmp };
       const outcome = { stderr: "" };
       const io = { env, readStdin: async () => "Hello", writeStdout: () => undefined, writeStderr: (text: string) => void (outcome.stderr += text), sleep: async () => undefined, now: () => 0 };
       expect(await runFakeClaude([...RUN_ARGS, "--mcp-config", config], io), outcome.stderr).toBe(0);
-      const call = (args: unknown) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "propose_result_change", arguments: args } });
-      expect(calls).toEqual([call({ edits }), call({ content: "c" }), call({ content: "d" })].map((body) => ({ authorization: "Bearer T", body })));
+      const call = (name: string, args: unknown) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+      const bodies = [call("propose_result_change", { edits }), call("propose_result_change", { content: "c" }), call("ask_questions", { questions: [{ question: "q" }] })];
+      expect(calls).toEqual(bodies.map((body) => ({ authorization: "Bearer T", body })));
       const record = JSON.parse(await readFile(path.join(tmp, "1.json"), "utf8")) as { toolResults: unknown };
       expect(record.toolResults).toEqual([{ isError: false, text: "answer 1" }, { isError: true, text: "answer 2" }, { status: 401 }]);
       expect(JSON.stringify(record)).not.toContain("Bearer");

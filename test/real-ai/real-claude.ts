@@ -37,16 +37,22 @@ export function realClaudeVersion(): string {
   return version;
 }
 
-/** Sends the message in the open node and waits for the end of its answer; returns the answer text saved in the chat of `nodeId`. */
+/**
+ * Sends the message in the open node and waits for the end of its answer; returns the answer text saved in the chat of `nodeId`.
+ * With `submit` the message is sent another way, for example with "Send answers" (#558); `text` is then only for the protocol.
+ */
 export async function ask(
   page: Page,
   chat: { projectDir: string; planId: string; nodeId: string; claudeVersion: string },
   text: string,
+  submit = async () => {
+    await page.getByRole("textbox", { name: "Message" }).fill(text);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+  },
 ): Promise<string> {
   const messages = page.getByRole("log").locator(".chat-message");
   const before = await messages.count();
-  await page.getByRole("textbox", { name: "Message" }).fill(text);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await submit();
   await expect(messages).toHaveCount(before + 2);
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: ANSWER_TIMEOUT_MS });
   const chatsDir = path.join(areaPaths(chat.projectDir).planDir(chat.planId), "chats");

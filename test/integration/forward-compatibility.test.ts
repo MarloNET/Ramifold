@@ -183,6 +183,27 @@ describe("REQ-065 forward compatibility of the area", () => {
     expect(chat.entries[1]).toMatchObject({ resultChange: { id: q(3), mode: "review", state: "open", before: "BAAI/bge-m3", beforeKnown: true, after: "Neu" } });
   });
 
+  it("AC-28, AC-29: a chat without the fields of #558 loads unchanged; questions without ai_end load without a card", async () => {
+    const chatFile = path.join(planDir(), "chats", `${CHAT_ID}.jsonl`);
+    const entries = async () => {
+      t = await startTestApp({ projectFolder });
+      const { chat } = nodeDetailSchema.parse((await send(t, "GET", nodeUrl(ID.n22))).json());
+      await t.close();
+      t = undefined;
+      return chat.entries;
+    };
+    expect(await entries()).toMatchObject([{ id: q(1), answersTo: null }, { id: q(2), text: "BAAI/bge-m3", status: "complete", questions: null }]);
+    const at = "2027-01-02T09:00:00.000Z";
+    const questions = [{ question: "Which?", multiSelect: false, options: [{ label: "A", description: "B", recommended: true }] }];
+    const lines = [
+      { t: "planner_message", id: q(3), text: "Plan it", at },
+      { t: "ai_start", id: q(4), replyTo: q(3), sessionRebuilt: false, at },
+      { t: "questions", id: q(5), answerId: q(4), questions, at },
+    ];
+    await fsp.appendFile(chatFile, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+    expect((await entries()).slice(2)).toMatchObject([{ id: q(3) }, { id: q(4), status: "incomplete", cause: "instance_stopped", questions: null }]);
+  });
+
   it("plan.json with format 2 is not readable (newer_version) and no change writes anything", async () => {
     const planJson = path.join(planDir(), "plan.json");
     await fsp.writeFile(planJson, `${JSON.stringify({ ...(await readJson(planJson)), format: 2 }, null, 2)}\n`);

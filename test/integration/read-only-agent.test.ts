@@ -151,8 +151,8 @@ describe("read-only access of the AI (REQ-024)", () => {
     expect(runs[1]!.resumeId).not.toBeNull();
     for (const run of runs) {
       expect(optionValue(run.args, "--tools")?.split(",")).toEqual(READ_TOOLS);
-      // AC-24 (#547): the only other tool proposes a change of the result to Ramifold; it saves nothing.
-      expect(optionValue(run.args, "--allowedTools")?.split(",")).toEqual([...READ_TOOLS, "mcp__ramifold__propose_result_change"]);
+      // AC-24 (#547): the only other tools hand Ramifold a proposed change or questions (#558); they save nothing in the plan.
+      expect(optionValue(run.args, "--allowedTools")?.split(",")).toEqual([...READ_TOOLS, "mcp__ramifold__propose_result_change", "mcp__ramifold__ask_questions"]);
       expect(optionValue(run.args, "--mcp-config")).toMatch(/\.ramifold\/local\/tmp\/[0-9A-Z]{26}\.mcp\.json$/);
       expect(run.args.filter((arg) => arg === "--mcp-config")).toHaveLength(1);
       expect(run.args).toContain("--strict-mcp-config");

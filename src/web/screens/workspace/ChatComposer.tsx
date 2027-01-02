@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { z } from "zod";
 import { requestSuggestionsResponseSchema, sendChatMessageResponseSchema } from "../../../shared/api-schemas";
 import { AGENT_UNAVAILABLE_CAUSES, type AgentUnavailableCause } from "../../../shared/codes";
@@ -55,6 +55,8 @@ export function ChatComposer(props: {
   api: ApiClient;
   planId: string;
   nodeId: string;
+  /** The field "Message", which also takes the focus after "Send answers" in ChatSection (#558). */
+  inputRef: RefObject<ChatInputHandle | null>;
   /** Number and title of the node for the title of UI-008. */
   nodeNumber: string | null;
   nodeTitle: string;
@@ -76,13 +78,12 @@ export function ChatComposer(props: {
   /** Banners of the chat column above the row of actions (K-02). */
   banners?: ReactNode;
 }) {
-  const { api, planId, nodeId, nodeNumber, nodeTitle, onOwnRequestSubmitting, onSent, onReferenceOutdated, onSuggested, suggestionCount, suggestionsOpen, onShowSuggestions } = props;
+  const { api, planId, nodeId, inputRef, nodeNumber, nodeTitle, onOwnRequestSubmitting, onSent, onReferenceOutdated, onSuggested, suggestionCount, suggestionsOpen, onShowSuggestions } = props;
   const serverDown = useServerDown();
   const readOnly = (props.readOnly ?? false) || serverDown;
   const key = chatInputKey(planId, nodeId);
   // Derived from the store, so the field follows changes by an earlier instance of this node (CR-214-05).
   const draft = useSyncExternalStore(inputStore.subscribe, () => inputStore.get(key));
-  const inputRef = useRef<ChatInputHandle>(null);
   const nodes = usePlanViewState((s) => s.view?.nodes) ?? [];
   const [dataNotice, setDataNotice] = useState<PendingAction | null>(null);
   const [contextOpen, setContextOpen] = useState(false);

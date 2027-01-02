@@ -193,6 +193,22 @@ export const resultChangeSchema = z.object({
 });
 export type ResultChangeDto = z.infer<typeof resultChangeSchema>;
 
+/** A question of the AI to the planner (#558), checked by `checkQuestions`. */
+export const questionSchema = z.object({
+  question: z.string(),
+  multiSelect: z.boolean(),
+  options: z.array(z.object({ label: z.string(), description: z.string(), recommended: z.boolean() })),
+});
+export type QuestionDto = z.infer<typeof questionSchema>;
+
+/** The questions of an answer and whether the planner can still answer them (#558); `id` names them in the request. */
+export const askedQuestionsSchema = z.object({
+  id: ulidSchema,
+  state: z.enum(["open", "answered", "closed"]),
+  questions: z.array(questionSchema),
+});
+export type AskedQuestionsDto = z.infer<typeof askedQuestionsSchema>;
+
 export const chatEntrySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("planner"),
@@ -205,6 +221,8 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     /** Ids of the nodes whose markers in `text` are references (#534). */
     references: z.array(ulidSchema),
     outdatedReferences: z.array(outdatedReferenceSchema),
+    /** Id of the questions that this message answers (#558); its text is plain text then. */
+    answersTo: ulidSchema.nullable(),
   }),
   z.object({
     kind: z.literal("ai"),
@@ -218,6 +236,7 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     derived: z.boolean(),
     resendable: z.boolean(),
     resultChange: resultChangeSchema.nullable(),
+    questions: askedQuestionsSchema.nullable(),
   }),
 ]);
 export type ChatEntryDto = z.infer<typeof chatEntrySchema>;
@@ -241,6 +260,17 @@ export type SendChatMessageResponseDto = z.infer<typeof sendChatMessageResponseS
 /** POST /api/plans/:planId/nodes/:nodeId/chat/resend: the question of the planner to send again; `202` as for sending. */
 export const resendChatMessageRequestSchema = z.object({ messageId: ulidSchema });
 export type ResendChatMessageRequestDto = z.infer<typeof resendChatMessageRequestSchema>;
+
+/** The answer to one question: the positions of the chosen options, from 0. */
+const answerSchema = z.strictObject({ selected: z.array(z.number().int()) });
+export type AnswerDto = z.infer<typeof answerSchema>;
+
+/**
+ * POST /api/plans/:planId/nodes/:nodeId/chat/answers (#558): one answer for each of the open questions `questionsId`, in
+ * their order; `202` as for sending a message.
+ */
+export const sendAnswersRequestSchema = z.strictObject({ questionsId: ulidSchema, answers: z.array(answerSchema) });
+export type SendAnswersRequestDto = z.infer<typeof sendAnswersRequestSchema>;
 
 // F-09 (sub-item suggestions, TechSpec 2.9)
 

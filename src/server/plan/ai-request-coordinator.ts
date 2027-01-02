@@ -17,7 +17,7 @@ import {
   SaveFailedError,
 } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
-import type { ResultChangeProposal, ResultChangeTool } from "./result-change-tool";
+import type { RamifoldTools, ToolOutput } from "./ramifold-tools";
 import { buildTree } from "./tree-model";
 
 // One AI request per instance (TechSpec 2.6, REQ-069): preconditions 1 to 7, the run files, the only start of the
@@ -56,10 +56,10 @@ export type AiRequestOrder = {
   onFallback?(): void;
   /**
    * End of the request, before the slot is freed: kind-specific saving (chat: answer and session entry, TechSpec
-   * 2.7). Without it, or if it throws, the end is derived from the result with `saved: false`. `proposal`: the last
-   * change of the result the AI proposed in the last run (#547), however that run ended.
+   * 2.7). Without it, or if it throws, the end is derived from the result with `saved: false`. `output`: what the
+   * AI handed over with the tools in the last run (#547, #558), however that run ended.
    */
-  finish?(result: AgentRunResult, proposal: ResultChangeProposal | null): Promise<AiRequestEnd>;
+  finish?(result: AgentRunResult, output: ToolOutput): Promise<AiRequestEnd>;
 };
 
 type Slot = {
@@ -99,7 +99,7 @@ export class AiRequestCoordinator {
       planRegistry: Pick<PlanRegistry, "getLoaded">;
       consentService: Pick<ConsentService, "assertConfirmed">;
       /** Open from the request id to the end of the last run, for every kind, so that all have the same tools (#547). */
-      resultTool: Pick<ResultChangeTool, "open" | "restart" | "close">;
+      ramifoldTools: Pick<RamifoldTools, "open" | "restart" | "close">;
       agentGateway: Pick<AgentGateway, "ensureAvailable" | "runFiles" | "run">;
       areaStore: Pick<AreaStore, "writeRunFiles" | "deleteRunFiles">;
       windowHub: Pick<WindowHub, "aiRequestStarted" | "aiRequestFinished">;
@@ -158,7 +158,7 @@ export class AiRequestCoordinator {
     let spec!: AgentRunSpec;
     let fallback: AiRequestRun["fallback"];
     try {
-      const resultTool = this.deps.resultTool.open({ requestId, kind: order.kind, planId: order.planId, nodeId: order.nodeId });
+      const mcpAccess = this.deps.ramifoldTools.open({ requestId, kind: order.kind, planId: order.planId, nodeId: order.nodeId });
       // 4. Data notice confirmed.
       await this.deps.consentService.assertConfirmed();
       // 5. Claude Code available by the last finding or a new check.
@@ -171,7 +171,7 @@ export class AiRequestCoordinator {
         requestId,
         projectFolder: this.deps.projectFolder,
         ...run,
-        resultTool,
+        mcpAccess,
         onText: (text) => order.onText?.(text),
         onSessionId: (sessionId) => order.onSessionId?.(sessionId),
         onCompacted: () => order.onCompacted?.(),
@@ -179,14 +179,14 @@ export class AiRequestCoordinator {
       fallback = fallbackRun;
       slot.handle = await this.startRun(info, spec);
     } catch (error) {
-      this.deps.resultTool.close(requestId);
+      this.deps.ramifoldTools.close(requestId);
       if (this.slot === slot) this.slot = null;
       attemptEnded();
       throw error;
     }
     if (slot.handle === null) {
       // Stopped at the check point: no process, no event, no hook of the kind and no answer.
-      this.deps.resultTool.close(requestId);
+      this.deps.ramifoldTools.close(requestId);
       if (this.slot === slot) this.slot = null;
       attemptEnded();
       return NO_ANSWER;
@@ -273,7 +273,7 @@ export class AiRequestCoordinator {
         if (written && slot.abortRequested) result = { outcome: "aborted", cause: "aborted_by_planner", sessionId: null };
         else if (written && this.stopping) result = { ...result, cause: "instance_stopped" };
         else if (written) {
-          this.deps.resultTool.restart(spec.requestId);
+          this.deps.ramifoldTools.restart(spec.requestId);
           order.onFallback?.();
           const handle = await this.run(fallback).catch(async (error: unknown) => void (await this.reportUnanswered(error)));
           if (handle !== undefined) {
@@ -283,10 +283,10 @@ export class AiRequestCoordinator {
         }
       }
     }
-    const proposal = this.deps.resultTool.close(spec.requestId);
+    const output = this.deps.ramifoldTools.close(spec.requestId);
     // A deletion of the node: its files go first, so the kind service writes nothing more (TechSpec 2.4 "Löschen").
     if (slot.deletion !== null) await slot.deletion;
-    await this.end(slot, order, result, proposal);
+    await this.end(slot, order, result, output);
   }
 
   /** Precondition 5: a negative finding is checked again; still negative → 409, reported as `ai_request_failed`. */
@@ -370,10 +370,10 @@ export class AiRequestCoordinator {
    * outside and node deletion). An error passed on by the saving of the kind ends in no HTTP answer: it is reported
    * here once before `ai_request_finished`, and the end is derived per kind (TechSpec 2.14, v0.26, N-26).
    */
-  private async end(slot: Slot, order: AiRequestOrder, result: AgentRunResult, proposal: ResultChangeProposal | null): Promise<void> {
+  private async end(slot: Slot, order: AiRequestOrder, result: AgentRunResult, output: ToolOutput): Promise<void> {
     let end: AiRequestEnd;
     try {
-      end = order.finish === undefined ? endOf(result) : await order.finish(result, proposal);
+      end = order.finish === undefined ? endOf(result) : await order.finish(result, output);
     } catch (error) {
       await this.reportUnanswered(error);
       end = endAfterFailedFinish(order.kind, result);
