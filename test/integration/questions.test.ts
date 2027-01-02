@@ -201,3 +201,181 @@ describe("the tool ask_questions (#558)", () => {
     expect(await questionLines()).toEqual([]);
   });
 });
+
+describe("POST …/chat/answers (#558)", () => {
+  const TEXT = "Wie wollt ihr übernachten?\n  → Festes Zeltcamp";
+  const UNKNOWN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9P0ZZ";
+  const answersUrl = `${nodeUrl}/chat/answers`;
+  const answer = (questionsId: string, answers: unknown = [{ selected: [0] }], windowId?: string) =>
+    request("POST", answersUrl, { questionsId, answers }, windowId);
+  const error = (status: number, code: string, details?: unknown) => ({ status, body: { error: details === undefined ? { code } : { code, details } } });
+  const notOpen = error(409, "questions_not_open");
+  const messageLines = async () => (await chatLines()).filter((line) => line.t === "planner_message");
+  /** The AI asks a question; its id. The runs after it get `next`. */
+  async function asked(next: unknown[][] = [], question = "Wie wollt ihr übernachten?", options = CAMP): Promise<string> {
+    await scenario([init, reply, ask(question, options)], ...next);
+    await send("Plane die Reise");
+    return (await latestQuestions())!.id;
+  }
+  async function restart(agent?: { command: string[] }): Promise<void> {
+    await t.close();
+    t = await startTestApp({ projectFolder, agent });
+  }
+  /** The answer is refused with exactly this body, saves nothing and leaves the question open. */
+  async function refused(action: () => ReturnType<typeof request>, expected: unknown, state = "open"): Promise<void> {
+    const before = await chatLines();
+    expect(await action()).toEqual(expected);
+    expect(await chatLines()).toEqual(before);
+    expect((await entries()).find((entry) => entry.questions)).toMatchObject({ questions: { state } });
+  }
+
+  it.each([false, true])("AC-08, AC-10: saves one message with the answer and starts the AI request; after a restart: %s", async (restarted) => {
+    const id = await asked();
+    if (restarted) await restart();
+    const { status, body } = await answer(id);
+    expect(status).toBe(202);
+    expect(body).toEqual({ requestId: expect.any(String), messageId: expect.any(String) });
+    await ended();
+    expect((await messageLines()).slice(1)).toEqual([{ t: "planner_message", id: body.messageId, text: TEXT, answersTo: id, at: expect.any(String) }]);
+    expect((await record(2)).stdin).toBe(TEXT);
+    const states = [{ kind: "planner" }, { questions: { id, state: "answered" } }, { text: TEXT, answersTo: id }, { text: reply.text, questions: null }];
+    expect(await entries()).toMatchObject(states);
+    await restart();
+    expect(await entries()).toMatchObject(states);
+  });
+
+  it("AC-25: wrong answers are 422, a wrong form is 400; nothing is saved", async () => {
+    const id = await asked();
+    const invalid = error(422, "validation_failed", { fields: [{ field: "answers", rule: "required" }] });
+    for (const answers of [[], [{ selected: [0] }, { selected: [0] }], [{ selected: [2] }], [{ selected: [-1] }], [{ selected: [0, 1] }], [{ selected: [] }]]) {
+      await refused(() => answer(id, answers), invalid);
+    }
+    for (const body of [{}, { questionsId: id }, { questionsId: "x", answers: [] }, { questionsId: id, answers: [{ selected: ["0"] }] }, { questionsId: id, answers: [{ selected: [0], own: "Zelt" }] }]) {
+      expect(await request("POST", answersUrl, body)).toMatchObject({ status: 400, body: { error: { code: "bad_request" } } });
+    }
+    expect(await messageLines()).toHaveLength(1);
+  });
+
+  it("an unknown, an answered and a closed question are 409 questions_not_open", async () => {
+    const id = await asked();
+    await refused(() => answer(UNKNOWN_ID), notOpen);
+    expect((await answer(id)).status).toBe(202);
+    await ended();
+    await refused(() => answer(id), notOpen, "answered");
+    await scenario([], [], [init, ask("Wann?"), reply]);
+    await send("Weiter");
+    const closed = (await latestQuestions())!.id;
+    await send("Etwas anderes");
+    await refused(() => answer(closed), notOpen, "answered");
+    expect((await entries()).filter((entry) => entry.questions).map((entry) => (entry.questions as Questions).state)).toEqual(["answered", "closed"]);
+  });
+
+  it("AC-17: of two windows that answer at the same time one message is saved", async () => {
+    const id = await asked();
+    const answers = await Promise.all([answer(id), answer(id, [{ selected: [1] }])]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([202, 409]);
+    const { body } = answers.find(({ status }) => status === 409)!;
+    expect(["questions_not_open", "ai_request_running"]).toContain((body.error as { code: string }).code);
+    await ended();
+    expect(await messageLines()).toHaveLength(2);
+  });
+
+  it("the question is checked again in the write job of the message", async () => {
+    const id = await asked();
+    const { plan } = await t.planRegistry.getLoaded(PLAN_ID);
+    const read = t.areaStore.readConsent.bind(t.areaStore);
+    // After the first check, before the message is written.
+    vi.spyOn(t.areaStore, "readConsent").mockImplementation(async () => {
+      plan.chats.get(NODE)!.events.push({ t: "planner_message", id: UNKNOWN_ID, text: "x", at: AT });
+      return read();
+    });
+    await refused(() => answer(id), notOpen, "closed");
+    expect(t.aiRequestCoordinator.running).toBeNull();
+  });
+
+  it("the preconditions of a message apply, and the question stays open", async () => {
+    const id = await asked([[init, { type: "hang" }]]);
+    const consent = await fsp.readFile(paths.consentJson, "utf8");
+    await fsp.rm(paths.consentJson);
+    await refused(() => answer(id), error(409, "consent_required"));
+    await fsp.writeFile(paths.consentJson, consent);
+
+    const append = vi.spyOn(t.areaStore, "appendChat").mockRejectedValue(errnoError("ENOSPC"));
+    await refused(() => answer(id), error(500, "save_failed", { cause: "disk_full" }));
+    append.mockRestore();
+
+    const other = `/api/plans/${PLAN_ID}/nodes/${UNKNOWN_ID}/chat/answers`;
+    expect(await request("POST", other, { questionsId: id, answers: [{ selected: [0] }] })).toMatchObject({ status: 404, body: { error: { code: "node_not_found" } } });
+
+    await restart({ command: ["/does/not/exist"] });
+    await refused(() => answer(id), error(409, "agent_unavailable", { cause: "agent_not_found" }));
+    await restart();
+    expect((await answer(id)).status).toBe(202);
+  });
+
+  it("AC-13, AC-15: an open question blocks no request in another node; while that runs, the answer is 409 ai_request_running", async () => {
+    await asked();
+    const child = ((await call("POST", `/api/plans/${PLAN_ID}/nodes`, { parentId: NODE, title: "Zelt", objective: "" })) as { nodeId: string }).nodeId;
+    const id = (await latestQuestions())!.id;
+    await scenario([], [init, { type: "hang" }]);
+    const { requestId } = await call("POST", `/api/plans/${PLAN_ID}/nodes/${child}/chat/messages`, { text: "Hallo" });
+    const rejected = await answer(id);
+    expect(rejected).toMatchObject({ status: 409, body: { error: { code: "ai_request_running", details: { nodeId: child } } } });
+    expect(await latestQuestions()).toMatchObject({ state: "open" });
+    await call("POST", `/api/ai-requests/${String(requestId)}/abort`, {});
+  });
+
+  it("a read-only plan refuses the answer", async () => {
+    const id = await asked();
+    const file = path.join(paths.planDir(PLAN_ID), "nodes", `${NODE}.json`);
+    await fsp.writeFile(file, (await fsp.readFile(file, "utf8")).replace("Übernachtung", "Von Hand"));
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await refused(() => answer(id), error(409, "plan_read_only", { planId: PLAN_ID, planTitle: "Übernachtung" }));
+    }
+  });
+
+  it("AC-27: special characters stay as they are, and @ reaches Claude Code only masked, also with Send again", async () => {
+    const special = "Mail an <me&you>@x.org? *a* #1 [#1](node:x)";
+    const id = await asked([[init, networkError]], special, [option("@README.md *b* #2 & <c>", "@ d", true), option("Nein", "e")]);
+    await answer(id);
+    await ended();
+    const text = `${special}\n  → @README.md *b* #2 & <c>`;
+    const masked = text.replaceAll("@", "&#64;");
+    expect((await record(2)).stdin).toBe(masked);
+    const [, questions, message] = await entries();
+    expect(questions).toMatchObject({ questions: { questions: [{ question: special }] } });
+    expect(message).toMatchObject({ text, references: [] });
+
+    await call("POST", `${nodeUrl}/chat/resend`, { messageId: message!.id });
+    await ended();
+    expect((await record(3)).stdin).toContain(masked);
+    await send("Normal @x.org");
+    expect((await record(4)).stdin).toBe("Normal @x.org");
+  });
+
+  it.each([
+    ["an incomplete answer", networkError, "incomplete"],
+    ["a message that was not sent", { type: "error", message: "Invalid API key · Please run /login" }, "not_sent"],
+  ])("AC-19: Send again after %s sends the same answers once more without a second message", async (_label, failure, status) => {
+    const id = await asked([[init, failure]]);
+    const { messageId } = (await answer(id)).body;
+    await ended();
+    expect((await entries()).at(-1)).toMatchObject({ status, resendable: true });
+    expect((await entries())[1]).toMatchObject({ questions: { state: "answered" } });
+    await call("POST", `${nodeUrl}/chat/resend`, { messageId });
+    await ended();
+    expect((await record(3)).stdin.endsWith(TEXT)).toBe(true);
+    expect(await messageLines()).toHaveLength(2);
+    expect(await entries()).toMatchObject([{}, { questions: { state: "answered" } }, { text: TEXT, status: "sent" }, ...(status === "incomplete" ? [{}] : []), { status: "complete" }]);
+  });
+
+  it("AC-26: a new session after the answer gets question and answer", async () => {
+    const id = await asked([[init, reply], [{ type: "session_unknown" }]]);
+    await answer(id);
+    await ended();
+    await send("Weiter");
+    const { context } = await record(4);
+    expect(context).toContain("  - Eigenes Zelt: Günstiger.\n</questions></message>");
+    expect(context).toContain(`>${TEXT}</message>`);
+  });
+});

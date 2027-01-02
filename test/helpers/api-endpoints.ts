@@ -35,6 +35,7 @@ export function apiEndpoints({ planId, nodeId, requestId, messageId }: EndpointI
     // 2.6, 2.7
     { method: "POST", path: `${node}/chat/messages`, body: { text: "Attack" } },
     { method: "POST", path: `${node}/chat/resend`, body: { messageId } },
+    { method: "POST", path: `${node}/chat/answers`, body: { questionsId: messageId, answers: [{ selected: [0] }] } },
     { method: "POST", path: `/api/ai-requests/${requestId}/abort`, body: {} },
     // 2.8
     { method: "GET", path: `${node}/context` },

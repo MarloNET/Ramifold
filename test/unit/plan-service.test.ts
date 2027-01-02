@@ -31,7 +31,7 @@ const unusedConsent = {
   confirm: async () => expect.unreachable(),
 };
 const unusedCoordinator = { abort: async () => expect.unreachable(), running: null };
-const unusedChat = { sendMessage: async () => expect.unreachable(), resendMessage: async () => expect.unreachable(), chatView: (plan: LoadedPlan, nodeId: string) => projectChat(plan.chats.get(nodeId) ?? null), previewContext: async () => expect.unreachable() };
+const unusedChat = { sendMessage: async () => expect.unreachable(), resendMessage: async () => expect.unreachable(), sendAnswers: async () => expect.unreachable(), chatView: (plan: LoadedPlan, nodeId: string) => projectChat(plan.chats.get(nodeId) ?? null), previewContext: async () => expect.unreachable() };
 /** Summary, AI draft and result lock of a node without a summary: no draft, lock `free`; no proposed change is used. */
 const noSummary = {
   resultChangeService: { apply: async () => expect.unreachable(), discard: async () => expect.unreachable() },

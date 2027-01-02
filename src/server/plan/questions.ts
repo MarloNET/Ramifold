@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { QuestionDto } from "../../shared/api-schemas";
+import type { AnswerDto, QuestionDto } from "../../shared/api-schemas";
 import { QUESTION_LIMITS } from "../../shared/validation-rules";
 import { decodeAt } from "./result-change";
 
@@ -46,4 +46,17 @@ export function checkQuestions(input: unknown): { ok: true; questions: QuestionD
 function describeIssue({ path, message }: z.core.$ZodIssue): string {
   const field = path.map((key) => (typeof key === "number" ? `[${key}]` : `.${String(key)}`)).join("").slice(1);
   return field === "" ? message : `${field}: ${message}`;
+}
+
+/** Whether the answers fit the questions: one for each, with exactly one known option. */
+export function answersValid(questions: readonly QuestionDto[], answers: readonly AnswerDto[]): boolean {
+  return (
+    answers.length === questions.length &&
+    answers.every(({ selected }, index) => selected.length === 1 && questions[index]!.options[selected[0]!] !== undefined)
+  );
+}
+
+/** The message of the planner with valid answers, as it is saved and as the AI gets it. */
+export function answersText(questions: readonly QuestionDto[], answers: readonly AnswerDto[]): string {
+  return questions.flatMap(({ question, options }, index) => [question, ...answers[index]!.selected.map((option) => `  → ${options[option]!.label}`)]).join("\n");
 }

@@ -16,6 +16,7 @@ import {
   requestSummaryRequestSchema,
   resendChatMessageRequestSchema,
   saveResultRequestSchema,
+  sendAnswersRequestSchema,
   sendChatMessageRequestSchema,
   updateNodeRequestSchema,
   type AbortAiRequestResponseDto,
@@ -77,7 +78,7 @@ export class PlanService {
       resultChangeService: Pick<ResultChangeService, "apply" | "discard">;
       consentService: Pick<ConsentService, "isConfirmed" | "confirm">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "abort" | "running">;
-      chatService: Pick<ChatService, "sendMessage" | "resendMessage" | "chatView" | "previewContext">;
+      chatService: Pick<ChatService, "sendMessage" | "resendMessage" | "sendAnswers" | "chatView" | "previewContext">;
       suggestionService: Pick<SuggestionService, "requestSuggestions" | "openSuggestions" | "accept" | "discard">;
       summaryService: Pick<SummaryService, "requestSummary">;
       aiDraftStore: Pick<AiDraftStore, "get" | "nodeIdsWithDraft">;
@@ -260,6 +261,14 @@ export class PlanService {
    */
   async resendChatMessage(planId: string, nodeId: string, windowId: string, body: unknown): Promise<SendChatMessageResponseDto> {
     return this.deps.chatService.resendMessage(planId, nodeId, windowId, resendChatMessageRequestSchema.parse(body));
+  }
+
+  /**
+   * POST /api/plans/:planId/nodes/:nodeId/chat/answers (#558): checks the body (schema → 400) and sends the answers to
+   * open questions of the AI as a message of window `windowId`; `202` once the run has started.
+   */
+  async sendChatAnswers(planId: string, nodeId: string, windowId: string, body: unknown): Promise<SendChatMessageResponseDto> {
+    return this.deps.chatService.sendAnswers(planId, nodeId, windowId, sendAnswersRequestSchema.parse(body));
   }
 
   /**

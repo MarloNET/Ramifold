@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkQuestions } from "../../src/server/plan/questions";
+import { answersText, answersValid, checkQuestions } from "../../src/server/plan/questions";
 
 // Questions of the AI to the planner (#558), pure.
 
@@ -53,5 +53,25 @@ describe("checkQuestions (AC-22)", () => {
     ["an unknown field", { ...ask("A?"), nodeId: "1" }, /"nodeId"/],
   ])("rejects with a reason that names the field: %s", (_name, input, reason) => {
     expect(checkQuestions(input)).toEqual({ ok: false, reason: expect.stringMatching(reason) });
+  });
+});
+
+describe("answers (#558)", () => {
+  const question = (text: string, ...labels: string[]) => ({ question: text, multiSelect: false, options: labels.map((label, index) => option(label, index === 0)) });
+  const camp = question("Wie wollt ihr übernachten?", "Festes Zeltcamp", "Eigenes Zelt");
+  const budget = question("Wie hoch ist das Budget?", "500 €", "1000 €");
+
+  it("the text has each question with the title of the chosen option", () => {
+    expect(answersText([camp], [{ selected: [0] }])).toBe("Wie wollt ihr übernachten?\n  → Festes Zeltcamp");
+    expect(answersText([camp, budget], [{ selected: [1] }, { selected: [0] }])).toBe(
+      "Wie wollt ihr übernachten?\n  → Eigenes Zelt\nWie hoch ist das Budget?\n  → 500 €",
+    );
+  });
+
+  it("AC-25: need exactly one known option for each question", () => {
+    for (const selected of [[0], [1]]) expect(answersValid([camp], [{ selected }])).toBe(true);
+    for (const answers of [[], [{ selected: [0] }, { selected: [0] }], [{ selected: [] }], [{ selected: [2] }], [{ selected: [-1] }], [{ selected: [0, 1] }], [{ selected: [0, 0] }]]) {
+      expect(answersValid([camp], answers), JSON.stringify(answers)).toBe(false);
+    }
   });
 });

@@ -261,6 +261,17 @@ export type SendChatMessageResponseDto = z.infer<typeof sendChatMessageResponseS
 export const resendChatMessageRequestSchema = z.object({ messageId: ulidSchema });
 export type ResendChatMessageRequestDto = z.infer<typeof resendChatMessageRequestSchema>;
 
+/** The answer to one question: the positions of the chosen options, from 0. */
+const answerSchema = z.strictObject({ selected: z.array(z.number().int()) });
+export type AnswerDto = z.infer<typeof answerSchema>;
+
+/**
+ * POST /api/plans/:planId/nodes/:nodeId/chat/answers (#558): one answer for each of the open questions `questionsId`, in
+ * their order; `202` as for sending a message.
+ */
+export const sendAnswersRequestSchema = z.strictObject({ questionsId: ulidSchema, answers: z.array(answerSchema) });
+export type SendAnswersRequestDto = z.infer<typeof sendAnswersRequestSchema>;
+
 // F-09 (sub-item suggestions, TechSpec 2.9)
 
 /**
