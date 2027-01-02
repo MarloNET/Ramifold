@@ -1699,7 +1699,6 @@ code {
   }
 }
 
-/* Mark "incomplete – <cause>" and "Send again" below the text of a message (mockup `.tag`, `.msg .actions`) */
 /* The planner's answer to a question of the AI (#558): plain text with its line breaks. */
 .chat-message__plain {
   margin: 0;
@@ -1707,6 +1706,7 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* Mark "incomplete – <cause>" and "Send again" below the text of a message (mockup `.tag`, `.msg .actions`) */
 .chat-message__mark,
 .chat-message__actions {
   margin: 6px 0 0;

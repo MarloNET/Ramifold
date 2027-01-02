@@ -279,6 +279,11 @@ describe("projectChat: questions of the AI (#558)", () => {
     expect(project(loaded).entries).toHaveLength(2);
   });
 
+  it("an empty list, possible only in a file changed by hand, counts as none", () => {
+    const empty: ChatEventLine = { t: "questions", id: S1, answerId: A1, questions: [], at: at(3) };
+    expect(questionsOf(chat(question(Q1, 1), start(A1, Q1, 2), empty, end(A1, "complete", 3)))).toBeNull();
+  });
+
   it("are answered by a message that names them, also if it was not sent", () => {
     const answered = chat(...answer, reply(Q2, 4, S1));
     expect(questionsOf(answered)).toMatchObject({ state: "answered" });

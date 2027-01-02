@@ -194,7 +194,9 @@ export function ChatSection(props: {
         windowStore.setConsentConfirmed(false);
         setPending(request);
       }
-      if (error instanceof ApiError && ["not_resendable", "questions_not_open"].includes(error.body?.error.code ?? "")) onReload();
+      const code = error instanceof ApiError ? error.body?.error.code : undefined;
+      // Answers may be saved although the run could not start; then the card must not stay open.
+      if (code === "not_resendable" || code === "questions_not_open" || (code === "save_failed" && path === "answers")) onReload();
       chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;

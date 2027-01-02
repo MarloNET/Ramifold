@@ -86,7 +86,8 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
         break;
       }
       case "questions":
-        asked.set(line.answerId, line);
+        // Ramifold never writes an empty list; a file changed by hand must not break the chat.
+        if (line.questions.length > 0) asked.set(line.answerId, line);
         break;
       case "ai_end": {
         const answer = answers.get(line.id);
