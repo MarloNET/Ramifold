@@ -261,8 +261,8 @@ export type SendChatMessageResponseDto = z.infer<typeof sendChatMessageResponseS
 export const resendChatMessageRequestSchema = z.object({ messageId: ulidSchema });
 export type ResendChatMessageRequestDto = z.infer<typeof resendChatMessageRequestSchema>;
 
-/** The answer to one question: the positions of the chosen options, from 0. */
-const answerSchema = z.strictObject({ selected: z.array(z.number().int()) });
+/** The answer to one question: the positions of the chosen options, from 0, or an own answer of the planner (#560). */
+const answerSchema = z.strictObject({ selected: z.array(z.number().int()), own: z.string().nullable() });
 export type AnswerDto = z.infer<typeof answerSchema>;
 
 /**

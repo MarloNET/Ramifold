@@ -220,7 +220,7 @@ export class ChatService {
 
   /**
    * POST …/chat/answers (#558): a message of the planner whose text is built from the questions `questionsId` and the
-   * chosen options. The questions must be open, else `409 questions_not_open`, checked in step 2 and again in the write
+   * chosen options or own answers. The questions must be open, else `409 questions_not_open`, checked in step 2 and again in the write
    * job of the message; answers that do not fit them are `422 {field: "answers", rule: "required"}`.
    */
   async sendAnswers(planId: string, nodeId: string, windowId: string, { questionsId, answers }: SendAnswersRequestDto): Promise<SendChatMessageResponseDto> {
@@ -366,7 +366,7 @@ export class ChatService {
     // Also if it does not go with this message: the session then knows exactly this text.
     this.deps.ramifoldTools.told(requestId, nodes.find((node) => node.id === run.nodeId)?.result?.content ?? null);
     const readable = withReadableReferences(run.text, run.referenceIds, nodes);
-    // Claude Code attaches the file of an `@file` in a message, and the planner did not write these texts (#558).
+    // Claude Code attaches the file of an `@file` in a message, and the answer on a card must never attach one (#558).
     const text = run.answersTo === null ? readable : readable.replace(/@/g, "&#64;");
     const parts = { outline: outline.sent ? outline.text : null, result: result.sent ? result.text : null, references: references.text };
     const message = buildMessage(parts, text);

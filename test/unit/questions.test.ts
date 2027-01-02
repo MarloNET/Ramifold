@@ -61,16 +61,31 @@ describe("answers (#558)", () => {
   const camp = question("Wie wollt ihr übernachten?", "Festes Zeltcamp", "Eigenes Zelt");
   const budget = question("Wie hoch ist das Budget?", "500 €", "1000 €");
 
+  const chosen = (...selected: number[]) => ({ selected, own: null });
+  const own = (text: string) => ({ selected: [], own: text });
+
   it("the text has each question with the title of the chosen option", () => {
-    expect(answersText([camp], [{ selected: [0] }])).toBe("Wie wollt ihr übernachten?\n  → Festes Zeltcamp");
-    expect(answersText([camp, budget], [{ selected: [1] }, { selected: [0] }])).toBe(
+    expect(answersText([camp], [chosen(0)])).toBe("Wie wollt ihr übernachten?\n  → Festes Zeltcamp");
+    expect(answersText([camp, budget], [chosen(1), chosen(0)])).toBe(
       "Wie wollt ihr übernachten?\n  → Eigenes Zelt\nWie hoch ist das Budget?\n  → 500 €",
     );
   });
 
-  it("AC-25: need exactly one known option for each question", () => {
-    for (const selected of [[0], [1]]) expect(answersValid([camp], [{ selected }])).toBe(true);
-    for (const answers of [[], [{ selected: [0] }, { selected: [0] }], [{ selected: [] }], [{ selected: [2] }], [{ selected: [-1] }], [{ selected: [0, 1] }], [{ selected: [0, 0] }]]) {
+  it.each([
+    ["trimmed", " \n Im Auto\t\n", "Im Auto"],
+    ["several lines stay one answer", "Im Auto\n\n  oder so\r\n→ Eigenes Zelt\u2028Ende", "Im Auto\n    \n      oder so\n    → Eigenes Zelt\n    Ende"],
+    ["worded like an option", "Festes Zeltcamp", "Festes Zeltcamp"],
+    ["with an arrow and special characters", "→ *a* #1 <b> & @x", "→ *a* #1 <b> & @x"],
+  ])("the text has the own answer (#560): %s", (_name, text, shown) => {
+    expect(answersText([camp, budget], [own(text), chosen(1)])).toBe(
+      `Wie wollt ihr übernachten?\n  → Own answer: ${shown}\nWie hoch ist das Budget?\n  → 1000 €`,
+    );
+  });
+
+  it("AC-25: need exactly one known option or a not empty own answer for each question", () => {
+    for (const answer of [chosen(0), chosen(1), own("Im Auto")]) expect(answersValid([camp], [answer])).toBe(true);
+    const invalid = [chosen(), chosen(2), chosen(-1), chosen(0, 1), chosen(0, 0), own(""), own(" \n\t"), { selected: [0], own: "Im Auto" }, { selected: [0], own: " " }];
+    for (const answers of [[], [chosen(0), chosen(0)], ...invalid.map((answer) => [answer])]) {
       expect(answersValid([camp], answers), JSON.stringify(answers)).toBe(false);
     }
   });
