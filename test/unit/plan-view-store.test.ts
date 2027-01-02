@@ -529,6 +529,26 @@ describe("plan view store node load order (bug #435, #493; REQ-071)", () => {
     store.setNode(PLAN, detail(CHILD, "Second"), second);
     expect(store.getState().node?.node.title).toBe("Second");
   });
+
+  it("the chat after an action replaces the chat of an older node request and never that of a newer one (#547)", () => {
+    const store = loadedStore([treeNode(ROOT, null, 0, 1), treeNode(CHILD, ROOT, 1, 0)]);
+    store.select(CHILD);
+    store.setNode(PLAN, detail(CHILD, "Shown"), store.nodeLoadStarted());
+    const chat = { chatId: NEW, entries: [] };
+    const older = store.nodeLoadStarted();
+    const action = store.nodeLoadStarted();
+    store.chatChanged(PLAN, ROOT, chat, action);
+    expect(store.getState().node?.chat).not.toBe(chat);
+    store.chatChanged(PLAN, CHILD, chat, action);
+    store.setNode(PLAN, detail(CHILD, "Older"), older);
+    expect(store.getState().node).toMatchObject({ node: { title: "Shown" }, chat: { chatId: NEW } });
+
+    const lateAction = store.nodeLoadStarted();
+    const newest = detail(CHILD, "Newest");
+    store.setNode(PLAN, newest, store.nodeLoadStarted());
+    store.chatChanged(PLAN, CHILD, chat, lateAction);
+    expect(store.getState().node).toBe(newest);
+  });
 });
 
 describe("plan view store aiRequestRejected (MSG-003, REQ-069)", () => {
@@ -570,6 +590,8 @@ describe("plan view store resultLockChecked (TechSpec 2.5 \"Check again\", 2.17 
     expect(store.getState().node).toBe(detail);
     store.resultLockChecked(PLAN, ROOT, "free");
     expect(store.getState().node).toEqual({ ...detail, resultLock: "free" });
+    store.resultLockChecked(PLAN, ROOT, "this_window");
+    expect(store.getState().node).toEqual({ ...detail, resultLock: "mine" });
     // The mark "Draft" of a summary that ended meanwhile stays until the node is loaded anew.
     expect(store.getState().view!.nodes[0]!.hasAiDraft).toBe(true);
   });

@@ -61,6 +61,8 @@ export const resultVersionFileSchema = z.looseObject({
   status: z.enum(["concept", "fixed"]),
   content: z.string().refine((content) => nonEmptyTextRule(content).valid),
   createdAt: isoTimestampSchema,
+  /** The change proposed by the AI (`result_change` in the chat) that this version comes from (#547). */
+  change: z.looseObject({ id: ulidSchema, kind: z.enum(["apply", "edit", "undo"]) }).optional(),
 });
 export type ResultVersionFile = z.infer<typeof resultVersionFileSchema>;
 
@@ -113,6 +115,23 @@ export const chatEventLineSchema = z.discriminatedUnion("t", [
     cause: z.enum(CAUSE_CODES).optional(),
     at: isoTimestampSchema,
   }),
+  /** A change of the node's result proposed with an answer (#547); `baseVersionId`: the result it was made for. */
+  z.looseObject({
+    t: z.literal("result_change"),
+    id: ulidSchema,
+    answerId: ulidSchema,
+    mode: z.enum(["review", "auto"]),
+    baseVersionId: ulidSchema.nullable(),
+    content: z.string(),
+    at: isoTimestampSchema,
+  }),
+  /** `id` of the `result_change`; an applied one has no such line, its result version names it in `change`. */
+  z.looseObject({
+    t: z.literal("result_change_end"),
+    id: ulidSchema,
+    status: z.enum(["discarded", "undone"]),
+    at: isoTimestampSchema,
+  }),
 ]);
 export type ChatEventLine = z.infer<typeof chatEventLineSchema>;
 
@@ -123,6 +142,8 @@ export const CHAT_EVENT_TYPES: readonly string[] = [
   "ai_start",
   "ai_text",
   "ai_end",
+  "result_change",
+  "result_change_end",
 ];
 
 // Machine-local files in `.ramifold/local/` (TechSpec 3.2).

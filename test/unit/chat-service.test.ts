@@ -6,6 +6,7 @@ import { WriteQueue } from "../../src/server/area/write-queue";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { AiRequestCoordinator } from "../../src/server/plan/ai-request-coordinator";
 import { CHAT_TEXT_WRITE_INTERVAL_MS, ChatService } from "../../src/server/plan/chat-service";
+import { ResultChangeTool } from "../../src/server/plan/result-change-tool";
 import { referenceMarker } from "../../src/shared/node-references";
 import type { AiChunkEvent, AiRequestFinishedEvent } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
@@ -53,8 +54,10 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
   const runtime = { state: "writable" as "writable" | "read_only", planId: PLAN_ID, plan, stamp: null as never, detectedAt: null };
   const planRegistry = { getLoaded: async () => runtime, markReadOnly: () => undefined };
   const errorReporter = { report: async (report: ErrorReport) => void reports.push(report) };
+  const resultTool = new ResultChangeTool({ planRegistry, port: () => 4100 });
   const coordinator = new AiRequestCoordinator({
     projectFolder: "/work/project",
+    resultTool,
     planRegistry,
     consentService: { assertConfirmed: async () => undefined },
     agentGateway: {
@@ -83,6 +86,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
       writeSessionEntry: async (chatId, entry) => void sessions.push({ chatId, entry, slotHeld: coordinator.running !== null }),
     },
     aiRequestCoordinator: coordinator,
+    resultTool,
     windowHub: { aiChunk: (windowId, event) => void chunks.push({ windowId, event }) },
     agent: { kind: "claude-code", capabilities: { canForkSession: true } },
     errorReporter,
@@ -106,7 +110,7 @@ function setup(options: { appendError?: unknown; sessionEntry?: SessionEntry } =
     await vi.waitFor(() => expect(specs).toHaveLength(count + 1));
   };
   const chatLines = () => [...files.values()][0]?.lines ?? [];
-  return { service, coordinator, runtime, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines };
+  return { service, coordinator, runtime, plan, files, sessions, reports, finished, chunks, specs, send, finishRun, endRunAndWaitForNext, chatLines, resultTool };
 }
 
 const failed = (cause: Extract<AgentRunResult, { outcome: "failed" }>["cause"]): AgentRunResult => ({
@@ -1305,5 +1309,44 @@ describe("ChatService.previewContext (TechSpec 2.8, REQ-036)", () => {
   it("an unknown node is NodeNotFoundError (404 node_not_found)", async () => {
     const t = setup();
     await expect(t.service.previewContext(PLAN_ID, "01JDQ7Z8M3A6Y2W4X5V7T9R8ZZ")).rejects.toMatchObject({ code: "node_not_found" });
+  });
+});
+
+describe("ChatService proposed change of the result (#547)", () => {
+  const VERSION = "01JDQ7Z8M3A6Y2W4X5V7T9R8V1";
+  const withResult = () => {
+    const t = setup();
+    t.plan.results.set(NODE, [{ id: VERSION, nodeId: NODE, status: "concept", content: "Cost: 40", createdAt: NOW.toISOString() }]);
+    const propose = () => t.resultTool.call(t.specs.at(-1)!.resultTool.token, { edits: [{ oldText: "40", newText: "50" }] });
+    return { ...t, propose };
+  };
+
+  it("knows the text of the result for the AI, also when it does not go with the message again", async () => {
+    const t = withResult();
+    await t.send("F1");
+    expect(currentResultOf(t.specs[0]!.message)).toContain("Cost: 40");
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A1" }, ["A1"], SESSION);
+    await t.send("F2");
+    expect(currentResultOf(t.specs[1]!.message)).toBeNull();
+    expect(await t.propose()).toMatchObject({ isError: false });
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "A2" }, ["A2"], SESSION);
+    const lines = t.chatLines().slice(-2);
+    const answerId = (lines[0] as { id: string }).id;
+    expect(lines).toEqual([
+      { t: "ai_end", id: answerId, status: "complete", at: NOW.toISOString() },
+      { t: "result_change", id: expect.any(String), answerId, mode: "review", baseVersionId: VERSION, content: "Cost: 50", at: NOW.toISOString() },
+    ]);
+  });
+
+  it.each<[string, AgentRunResult]>([
+    ["aborted", { outcome: "aborted", cause: "aborted_by_planner", sessionId: null }],
+    ["incomplete", failed("network")],
+    ["not sent", failed("not_authenticated")],
+  ])("AC-17: an answer that is %s proposes nothing", async (_label, result) => {
+    const t = withResult();
+    await t.send();
+    expect(await t.propose()).toMatchObject({ isError: false });
+    await t.finishRun(result);
+    expect(t.chatLines().filter((line) => line.t === "result_change")).toEqual([]);
   });
 });

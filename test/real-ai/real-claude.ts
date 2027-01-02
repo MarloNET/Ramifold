@@ -59,7 +59,8 @@ export async function ask(
     ),
   );
   const events = chats.find(([header]) => header!.nodeId === chat.nodeId)!;
-  const end = events.at(-1)!;
+  // A proposed change of the result stands after it (#547).
+  const end = events.findLast((event) => event.t === "ai_end")!;
   const answer = events.filter((event) => event.t === "ai_text" && event.id === end.id).map((event) => event.text).join("");
   console.log(`PROTOCOL ${JSON.stringify({ date: new Date().toISOString(), claudeCode: chat.claudeVersion, question: text, answer }, null, 2)}`);
   expect(end, "the AI answer ended complete").toMatchObject({ t: "ai_end", status: "complete" });

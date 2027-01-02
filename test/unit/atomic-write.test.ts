@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeFileAtomic } from "../../src/server/area/atomic-write";
 import { faultFs, InjectedFault } from "../helpers/fault-fs";
 import { createTempProject, type TempProject } from "../helpers/temp-project";
@@ -26,6 +26,17 @@ describe("writeFileAtomic", () => {
     expect(path.basename(calls[0]!.path!)).toMatch(/^area\.json\.tmp-[0-9a-f]{8}$/);
     expect(calls[3]!.path).toBe(target);
     expect(calls[4]!.path).toBe(project.dir);
+  });
+
+  it("creates the temp file with the given mode, so that the content is never readable for others", async () => {
+    const target = path.join(project.dir, "secret.json");
+    const modes: number[] = [];
+    const fs = { ...fsp, rename: async (from: string, to: string) => (modes.push((await fsp.stat(from)).mode & 0o777), fsp.rename(from, to)) };
+    const open = vi.spyOn(fs, "open");
+    await writeFileAtomic(target, "{}\n", fs as typeof fsp, 0o600);
+    expect(open.mock.calls[0]).toEqual([expect.stringMatching(/secret\.json\.tmp-/), "wx", 0o600]);
+    expect(modes).toEqual([0o600]);
+    expect((await fsp.stat(target)).mode & 0o777).toBe(0o600);
   });
 
   it("never leaves a partly written target: a crash keeps the old content", async () => {

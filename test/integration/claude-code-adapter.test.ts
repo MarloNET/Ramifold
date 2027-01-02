@@ -52,6 +52,7 @@ function runSpec(overrides: Partial<AgentRunSpec> = {}) {
     context: "# Context\n\nNode 1",
     message: "What next?",
     session: { mode: "new" },
+    resultTool: { url: "http://127.0.0.1:4100/mcp", token: "T" },
     onText: (text) => parts.push(text),
     onSessionId: (id) => sessionIds.push(id),
     ...overrides,

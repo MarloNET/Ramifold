@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { NodeDetailDto, PlanViewDto, SuggestionDto, TreeNodeDto } from "../../shared/api-schemas";
+import type { ChatViewDto, NodeDetailDto, PlanViewDto, ResultLockedDetailsDto, SuggestionDto, TreeNodeDto } from "../../shared/api-schemas";
 
 // The opened plan of this window (TechSpec 4.3, 2.4): loaded tree, selected node and expansion state. Only in the
 // memory of the window; nothing is saved (REQ-009). The node detail of the selected node is loaded on each selection.
@@ -157,6 +157,15 @@ export function createPlanViewStore() {
       };
       set({ node, view });
     },
+    /**
+     * The chat from the answer to an action of this window (#547). `load` (from `nodeLoadStarted`, before the action)
+     * keeps the order with the node requests: an older chat never replaces a newer one.
+     */
+    chatChanged(planId: string, nodeId: string, chat: ChatViewDto, load: number) {
+      if (planId !== state.planId || state.node?.node.id !== nodeId || load <= nodeLoads.shown) return;
+      nodeLoads.shown = load;
+      set({ node: { ...state.node, chat } });
+    },
     /** A summary completed in any window (TechSpec 2.10, 2.16), possibly while another node is selected. */
     aiDraftChanged(planId: string, nodeId: string, hasAiDraft: boolean) {
       if (planId !== state.planId || state.view === null || !state.view.nodes.some((item) => item.id === nodeId)) return;
@@ -265,9 +274,9 @@ export function createPlanViewStore() {
       set({ aiRequestRejection: rejection === null ? null : { nodeId, place, rejection } });
     },
     /** The result lock of the shown node as this window last learned it ("Check again", `409 result_locked`). */
-    resultLockChecked(planId: string, nodeId: string, resultLock: NodeDetailDto["resultLock"]) {
+    resultLockChecked(planId: string, nodeId: string, lock: NodeDetailDto["resultLock"] | ResultLockedDetailsDto["reason"]) {
       if (planId !== state.planId || state.node?.node.id !== nodeId) return;
-      set({ node: { ...state.node, resultLock } });
+      set({ node: { ...state.node, resultLock: lock === "this_window" ? "mine" : lock } });
     },
     /** `409 ai_draft_gone` for the selected node (MSG-017); ignored for a node that is no longer selected. */
     draftGone(planId: string, nodeId: string) {

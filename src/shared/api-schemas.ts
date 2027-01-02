@@ -179,6 +179,20 @@ export type AbortAiRequestResponseDto = Record<string, never>;
 export const outdatedReferenceSchema = z.object({ nodeId: ulidSchema, state: z.enum(["changed", "deleted"]), title: z.string().nullable() });
 export type OutdatedReferenceDto = z.infer<typeof outdatedReferenceSchema>;
 
+/**
+ * A change of the node's result proposed with an answer (#547). `before`: the text it was made for, null without a
+ * result or, with `beforeKnown: false`, when that version is missing. `after`: the saved text once it is applied.
+ */
+export const resultChangeSchema = z.object({
+  id: ulidSchema,
+  mode: z.enum(["review", "auto"]),
+  state: z.enum(["open", "applied", "discarded", "outdated", "replaced"]),
+  before: z.string().nullable(),
+  beforeKnown: z.boolean(),
+  after: z.string(),
+});
+export type ResultChangeDto = z.infer<typeof resultChangeSchema>;
+
 export const chatEntrySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("planner"),
@@ -203,6 +217,7 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     sessionRebuilt: z.boolean(),
     derived: z.boolean(),
     resendable: z.boolean(),
+    resultChange: resultChangeSchema.nullable(),
   }),
 ]);
 export type ChatEntryDto = z.infer<typeof chatEntrySchema>;
@@ -368,8 +383,11 @@ export type AcquireResultLockRequestDto = z.infer<typeof acquireResultLockReques
 export const resultLockResponseSchema = z.object({ resultLock: resultLockSchema });
 export type ResultLockResponseDto = z.infer<typeof resultLockResponseSchema>;
 
-/** Details of `409 result_locked` (TechSpec 2.0, 2.5): the lock is held by another window or a summary runs. */
-export const resultLockedDetailsSchema = z.object({ reason: z.enum(["other_window", "summary_running"]) });
+/**
+ * Details of `409 result_locked` (TechSpec 2.0, 2.5): the lock is held by another window or a summary runs;
+ * `this_window`: the asking window holds it itself, only for applying a proposed change (#547).
+ */
+export const resultLockedDetailsSchema = z.object({ reason: z.enum(["other_window", "summary_running", "this_window"]) });
 export type ResultLockedDetailsDto = z.infer<typeof resultLockedDetailsSchema>;
 
 /**
@@ -381,6 +399,20 @@ export type ReleaseResultLockRequestDto = z.infer<typeof releaseResultLockReques
 
 export const releaseResultLockResponseSchema = z.object({});
 export type ReleaseResultLockResponseDto = Record<string, never>;
+
+/** POST /api/plans/:planId/nodes/:nodeId/result-changes/:id/apply (#547): only `{}`. */
+export const applyResultChangeRequestSchema = z.strictObject({});
+
+/** `200` of applying a proposed change: as for saving a result, with the chat of the node after it. */
+export const applyResultChangeResponseSchema = saveResultResponseSchema.extend({ chat: chatViewSchema });
+export type ApplyResultChangeResponseDto = z.infer<typeof applyResultChangeResponseSchema>;
+
+/** POST /api/plans/:planId/nodes/:nodeId/result-changes/:id/discard (#547): only `{}`. */
+export const discardResultChangeRequestSchema = z.strictObject({});
+
+/** `200` of discarding a proposed change: the chat of the node after it. */
+export const discardResultChangeResponseSchema = z.object({ chat: chatViewSchema });
+export type DiscardResultChangeResponseDto = z.infer<typeof discardResultChangeResponseSchema>;
 
 // F-10 (summary, TechSpec 2.10)
 

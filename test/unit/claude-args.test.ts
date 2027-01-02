@@ -7,8 +7,11 @@ const PROJECT = "/home/planner/code/rag";
 const TMP = `${PROJECT}/.ramifold/local/tmp`;
 const ID = "01JDQ7Z3X8V4M2N6P9R5S7T1W3";
 const CONTEXT = "# Context\n\nNode 1";
+const RESULT_TOOL = { url: "http://127.0.0.1:4100/mcp", token: "s3cret-Token_0" };
+const READ_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"];
+const RESULT_CHANGE = "mcp__ramifold__propose_result_change";
 const run = (session: AgentSession, requestId = ID) =>
-  buildClaudeArgs(READ_ONLY_PLANNING, { requestId, projectFolder: PROJECT, context: CONTEXT, session });
+  buildClaudeArgs(READ_ONLY_PLANNING, { requestId, projectFolder: PROJECT, context: CONTEXT, session, resultTool: RESULT_TOOL });
 const MODES: AgentSession[] = [{ mode: "new" }, { mode: "resume", sessionId: "S-1_a" }, { mode: "fork", sessionId: "S-1_a" }];
 
 describe("buildClaudeArgs", () => {
@@ -23,9 +26,11 @@ describe("buildClaudeArgs", () => {
       "--tools",
       "Read,Glob,Grep,WebSearch,WebFetch",
       "--allowedTools",
-      "Read,Glob,Grep,WebSearch,WebFetch",
+      "Read,Glob,Grep,WebSearch,WebFetch,mcp__ramifold__propose_result_change",
       "--permission-mode",
       "dontAsk",
+      "--mcp-config",
+      `${TMP}/${ID}.mcp.json`,
       "--strict-mcp-config",
       "--disable-slash-commands",
       "--settings",
@@ -52,15 +57,17 @@ describe("buildClaudeArgs", () => {
   it.each(MODES)("AC-REQ-024-03: offers and allows no tool to write, delete or execute commands in mode $mode", (session) => {
     const { args, settings } = run(session);
     // Only the read tools are offered and allowed; writing, deleting and commands are denied once more in the settings.
-    for (const option of ["--tools", "--allowedTools"]) {
-      expect(args[args.indexOf(option) + 1]!.split(",")).toEqual(["Read", "Glob", "Grep", "WebSearch", "WebFetch"]);
-    }
+    expect(args[args.indexOf("--tools") + 1]!.split(",")).toEqual(READ_TOOLS);
+    // AC-24 (#547): the only other tool proposes a change of the result to Ramifold; it saves nothing.
+    expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual([...READ_TOOLS, RESULT_CHANGE]);
     expect(settings.permissions.allow).toEqual(["Read", "Glob", "Grep", "WebSearch", "WebFetch"]);
     expect(settings.permissions.deny).toEqual(expect.arrayContaining(["Edit", "Write", "Bash", "NotebookEdit"]));
-    // Nothing widens the rights: no approval mode that skips the rules, no MCP server, no skill, no further folder.
+    // Nothing widens the rights: no approval mode that skips the rules, no MCP server but Ramifold, no skill, no further folder.
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
     expect(args).toEqual(expect.arrayContaining(["--restricted", "--strict-mcp-config", "--disable-slash-commands"]));
-    expect(args.some((arg) => /--mcp-config|--dangerously|bypassPermissions|acceptEdits|--add-dir/.test(arg))).toBe(false);
+    expect(args.filter((arg) => arg === "--mcp-config")).toHaveLength(1);
+    expect(args[args.indexOf("--mcp-config") + 1]).toBe(`${TMP}/${ID}.mcp.json`);
+    expect(args.some((arg) => /--dangerously|bypassPermissions|acceptEdits|--add-dir/.test(arg))).toBe(false);
   });
 
   it.each(MODES)("AC-REQ-022-02: offers and allows web search and web fetch without asking in mode $mode", (session) => {
@@ -73,11 +80,11 @@ describe("buildClaudeArgs", () => {
     expect(settings.permissions.deny.filter((rule) => /^Web(Search|Fetch)/.test(rule))).toEqual([]);
   });
 
-  it("enables no MCP server, no skills and no write or execute tool", () => {
+  it("enables no MCP server of the planner, no skills and no write or execute tool", () => {
     const { args } = run({ mode: "new" });
     expect(args).toContain("--strict-mcp-config");
     expect(args).toContain("--disable-slash-commands");
-    expect(args.some((arg) => /--mcp-config|--dangerously|bypassPermissions|--add-dir/.test(arg))).toBe(false);
+    expect(args.some((arg) => /--dangerously|bypassPermissions|--add-dir/.test(arg))).toBe(false);
     for (const tool of ["Edit", "Write", "Bash", "NotebookEdit"]) {
       expect(args.filter((arg) => arg.split(",").includes(tool))).toEqual([]);
     }
@@ -107,12 +114,22 @@ describe("buildClaudeArgs", () => {
     }
   });
 
-  it("returns exactly the run files <requestId>.settings.json and <requestId>.context.md, names without a path (N-07)", () => {
+  it("returns exactly the run files <requestId>.settings.json, .context.md and .mcp.json, names without a path (N-07)", () => {
     const { files, settings } = run({ mode: "new" });
     expect(files).toEqual([
       { name: `${ID}.settings.json`, content: JSON.stringify(settings) },
       { name: `${ID}.context.md`, content: CONTEXT },
+      {
+        name: `${ID}.mcp.json`,
+        content: '{"mcpServers":{"ramifold":{"type":"http","url":"http://127.0.0.1:4100/mcp","headers":{"Authorization":"Bearer s3cret-Token_0"}}}}',
+        private: true,
+      },
     ]);
+  });
+
+  it.each(MODES)("AC-23: the token is only in the private file, never in the arguments, the settings or another file in mode $mode", (session) => {
+    const { args, settings, files } = run(session);
+    expect(JSON.stringify([args, settings, files.filter((file) => file.private !== true)])).not.toContain(RESULT_TOOL.token);
   });
 
   it.each(["", "R1", "../x", "a/b", "01jdq7z3x8v4m2n6p9r5s7t1w3", `${ID}/..`, `${ID.slice(0, 25)}U`, `../${ID}`])(

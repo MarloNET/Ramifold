@@ -248,6 +248,18 @@ describe("LocalStateFiles run files in local/tmp/ (TechSpec 2.6 N-07)", () => {
     expect(await fsp.readFile(path.join(paths.localTmp, `${REQUEST}.settings.json`), "utf8")).toBe('{"permissions":{}}');
   });
 
+  it("writes only a private file with mode 0600, also when it replaces an earlier one", async () => {
+    const files = new LocalStateFiles(paths);
+    const mcp = { name: `${REQUEST}.mcp.json`, content: "{}", private: true as const };
+    const modeOf = async (name: string) => (await fsp.stat(path.join(paths.localTmp, name))).mode & 0o777;
+    await fsp.writeFile(path.join(paths.localTmp, "plain"), "");
+    for (let run = 0; run < 2; run += 1) {
+      await files.writeRunFiles(REQUEST, [...FILES, mcp]);
+      expect(await modeOf(mcp.name)).toBe(0o600);
+      expect(await modeOf(FILES[0]!.name)).toBe(await modeOf("plain"));
+    }
+  });
+
   it("passes an injected ENOSPC on as the write error and leaves no temp file of the atomic write", async () => {
     const fs = faultFs({ override: { open: () => Promise.reject(errnoError("ENOSPC")) } }).fs;
     await expect(new LocalStateFiles(paths, fs).writeRunFiles(REQUEST, FILES)).rejects.toMatchObject({ code: "ENOSPC" });

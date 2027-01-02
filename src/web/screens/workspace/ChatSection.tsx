@@ -30,6 +30,7 @@ import { ChatMessageView } from "./ChatMessageView";
 // file from the detection on; the window shows its live parts in place of the answer (or after the chat if nothing of
 // it was saved) with the mark "not saved".
 // "Use in result" (TechSpec 2.17) at every answer that can be used; at the latest of them it is always visible.
+// A change of the result that an answer proposes (ResultChangeView, #547) stands below the answer.
 
 /** Distance to the end in px within which the planner counts as "at the end". */
 const AT_END_TOLERANCE_PX = 8;
@@ -64,6 +65,7 @@ export function shownChatEntries(
     sessionRebuilt: false,
     derived: true,
     resendable: false,
+    resultChange: null,
   };
   return [...entries, answer];
 }
@@ -91,6 +93,7 @@ export function withUnsavedAnswer(entries: readonly ChatEntryDto[], unsaved: Uns
     sessionRebuilt: saved?.sessionRebuilt ?? false,
     derived: saved?.derived ?? true,
     resendable: false,
+    resultChange: null,
   };
   return saved === undefined ? [...entries, answer] : entries.map((entry) => (entry === saved ? answer : entry));
 }
@@ -104,10 +107,10 @@ export function ChatSection(props: {
   onOwnRequestSubmitting: (planId: string, nodeId: string) => void;
   /** After `202` of "Send again": the request runs. */
   onSentAgain: (sent: SendChatMessageResponseDto) => void;
-  /** After `409 not_resendable`: the node loads anew. */
-  onNotResendable: () => void;
+  /** After `409 not_resendable` and a refused action of a proposed change: the node loads anew. */
+  onReload: () => void;
 }) {
-  const { api, nodeId, onStop, onOwnRequestSubmitting, onSentAgain, onNotResendable } = props;
+  const { api, nodeId, onStop, onOwnRequestSubmitting, onSentAgain, onReload } = props;
   const planId = usePlanViewState((s) => s.planId);
   const readOnly = useWindowState((s) => planId !== null && s.readOnlyPlans.has(planId));
   const consentConfirmed = useWindowState((s) => s.consentConfirmed);
@@ -125,6 +128,9 @@ export function ChatSection(props: {
   );
   const notSaved = (entry: ChatEntryDto) => unsaved !== null && entry.id === unsaved.messageId;
   const latestAdoptable = entries.findLast((entry) => isAdoptableAnswer(entry, notSaved(entry))) ?? null;
+  const proposals = entries.filter((entry) => entry.kind === "ai" && entry.resultChange !== null);
+  /** A proposed change comes with the reload after the end of its answer, so it counts as growth of its own. */
+  const count = entries.length + proposals.length;
   /** Length of the live parts of the running answer shown in this window (ChatMessageView). */
   const liveLength = useWindowState((s) => (running !== null && s.liveAnswer?.requestId === running.requestId ? s.liveAnswer.text.length : 0));
   const sectionRef = useRef<HTMLElement>(null);
@@ -135,12 +141,12 @@ export function ChatSection(props: {
     const scroller = scrollContainer(sectionRef.current!);
     const previous = shown.current;
     const opened = previous === null || previous.nodeId !== nodeId;
-    const grown = !opened && (entries.length > previous.count || liveLength > previous.liveLength);
+    const grown = !opened && (count > previous.count || liveLength > previous.liveLength);
     const toEnd = opened || (grown && previous.atEnd);
     if (toEnd) scroller.scrollTop = scroller.scrollHeight;
     // Content that grows below without a new message (e.g. "Stop" after `202`) moves the end away, but the planner has
     // not scrolled up: "at the end" stays as it was (issue #262).
-    shown.current = { nodeId, count: entries.length, liveLength, atEnd: toEnd || previous!.atEnd || isAtEnd(scroller), top: scroller.scrollTop };
+    shown.current = { nodeId, count, liveLength, atEnd: toEnd || previous!.atEnd || isAtEnd(scroller), top: scroller.scrollTop };
     // The document scrolls below 1024 px; its scroll events go to the window.
     const target = scroller === document.scrollingElement ? window : scroller;
     // Only scrolling up leaves the end; a scroll event that comes after such growth (scrollTop unchanged) does not.
@@ -171,7 +177,7 @@ export function ChatSection(props: {
         windowStore.setConsentConfirmed(false);
         setPendingResend(messageId);
       }
-      if (error instanceof ApiError && error.body?.error.code === "not_resendable") onNotResendable();
+      if (error instanceof ApiError && error.body?.error.code === "not_resendable") onReload();
       chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;
@@ -202,6 +208,7 @@ export function ChatSection(props: {
               onSendAgain={(messageId) => void sendAgain(messageId)}
               readOnly={readOnly}
               adoption={planId === null ? undefined : { api, planId, nodeId, latest: entry === latestAdoptable }}
+              proposal={planId === null ? undefined : { api, planId, nodeId, latest: entry === proposals.at(-1), onReload }}
             />
           ))}
         </div>

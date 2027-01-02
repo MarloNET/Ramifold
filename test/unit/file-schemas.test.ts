@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaFileSchema, chatEventLineSchema, nodeFileSchema, planFileSchema, positionKeySchema, sessionEntrySchema } from "../../src/server/area/file-schemas";
+import { areaFileSchema, CHAT_EVENT_TYPES, chatEventLineSchema, nodeFileSchema, planFileSchema, positionKeySchema, resultVersionFileSchema, sessionEntrySchema } from "../../src/server/area/file-schemas";
 
 describe("fileSchemas", () => {
   it("accepts area.json with format 1 and an ISO timestamp", () => {
@@ -65,6 +65,29 @@ describe("fileSchemas", () => {
     expect(valid({})).toBe(true);
     expect(valid({ title: "Datenquellen" })).toBe(true);
     expect(valid({ title: 1 })).toBe(false);
+  });
+
+  it("a proposed change of a result and its end are chat lines (#547)", () => {
+    const id = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
+    const at = "2027-01-01T10:00:00.000Z";
+    const change = { t: "result_change", id, answerId: id, mode: "review", baseVersionId: null, content: "new", at };
+    const end = { t: "result_change_end", id, status: "discarded", at };
+    for (const line of [change, { ...change, mode: "auto", baseVersionId: id }, end, { ...end, status: "undone" }]) {
+      expect(chatEventLineSchema.parse(line)).toEqual(line);
+      expect(CHAT_EVENT_TYPES).toContain(line.t);
+    }
+    for (const line of [{ ...change, mode: "other" }, { ...change, baseVersionId: undefined }, { ...end, status: "applied" }]) {
+      expect(chatEventLineSchema.safeParse(line).success).toBe(false);
+    }
+  });
+
+  it("a result version may name the change it comes from (#547)", () => {
+    const id = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
+    const version = { id, nodeId: id, status: "concept", content: "new", createdAt: "2027-01-01T10:00:00.000Z" };
+    for (const valid of [version, ...["apply", "edit", "undo"].map((kind) => ({ ...version, change: { id, kind } }))]) {
+      expect(resultVersionFileSchema.parse(valid)).toEqual(valid);
+    }
+    expect(resultVersionFileSchema.safeParse({ ...version, change: { id, kind: "other" } }).success).toBe(false);
   });
 
   it("validates node files and keeps unknown fields", () => {

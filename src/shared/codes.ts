@@ -18,6 +18,8 @@ export const ERROR_CODES = [
   "consent_required",
   "agent_unavailable",
   "result_locked",
+  "result_change_not_open",
+  "fixed_confirmation_required",
   "replace_confirmation_required",
   "ai_draft_gone",
   "not_resendable",

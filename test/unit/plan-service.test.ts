@@ -32,8 +32,9 @@ const unusedConsent = {
 };
 const unusedCoordinator = { abort: async () => expect.unreachable(), running: null };
 const unusedChat = { sendMessage: async () => expect.unreachable(), resendMessage: async () => expect.unreachable(), chatView: (plan: LoadedPlan, nodeId: string) => projectChat(plan.chats.get(nodeId) ?? null), previewContext: async () => expect.unreachable() };
-/** Summary, AI draft and result lock of a node without a summary: no draft, lock `free`. */
+/** Summary, AI draft and result lock of a node without a summary: no draft, lock `free`; no proposed change is used. */
 const noSummary = {
+  resultChangeService: { apply: async () => expect.unreachable(), discard: async () => expect.unreachable() },
   summaryService: { requestSummary: async () => expect.unreachable() },
   aiDraftStore: { get: () => null, nodeIdsWithDraft: () => new Set<string>() },
   editLockRegistry: { view: () => "free" as const },

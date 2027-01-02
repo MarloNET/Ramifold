@@ -251,7 +251,7 @@ describe("ResultSection with Markdown", () => {
 describe("ChatMessageView", () => {
   it("shows the cause beside the aborted mark of a stopped AI answer", () => {
     const html = renderToStaticMarkup(
-      <ChatMessageView entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Partial answer", at: null, status: "aborted", cause: "aborted_by_planner", sessionRebuilt: false, derived: false, resendable: false }} />,
+      <ChatMessageView entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Partial answer", at: null, status: "aborted", cause: "aborted_by_planner", sessionRebuilt: false, derived: false, resendable: false, resultChange: null }} />,
     );
     expect(html).toMatch(/data-kind="aborted"[^>]*>.*aborted.*You stopped the request\.<\/span>/);
   });
@@ -291,7 +291,7 @@ describe("ChatMessageView", () => {
     const answer = (sessionRebuilt: boolean) =>
       renderToStaticMarkup(
         <ChatMessageView
-          entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Antwort", at: null, status: "complete", cause: null, sessionRebuilt, derived: false, resendable: false }}
+          entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "Antwort", at: null, status: "complete", cause: null, sessionRebuilt, derived: false, resendable: false, resultChange: null }}
         />,
       );
     const html = answer(true);
@@ -303,7 +303,7 @@ describe("ChatMessageView", () => {
   it("shows the text as Markdown (AC-REQ-048-01)", () => {
     const html = renderToStaticMarkup(
       <ChatMessageView
-        entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "**Hybrid** search", at: null, status: "complete", cause: null, sessionRebuilt: false, derived: false, resendable: false }}
+        entry={{ kind: "ai", id: "01JDQ7Z8M3A6Y2W4X5V7T9R1M2", replyTo: "01JDQ7Z8M3A6Y2W4X5V7T9R1M1", text: "**Hybrid** search", at: null, status: "complete", cause: null, sessionRebuilt: false, derived: false, resendable: false, resultChange: null }}
       />,
     );
     expect(html).toContain('<div class="markdown"><p><strong>Hybrid</strong> search</p></div>');
@@ -323,6 +323,7 @@ describe("ChatMessageView", () => {
           sessionRebuilt: false,
           derived: true,
           resendable: true,
+          resultChange: null,
         }}
       />,
     );
@@ -346,6 +347,7 @@ describe("ChatMessageView incomplete and Send again (task #116, DER-47-01, DER-4
     sessionRebuilt: false,
     derived: false,
     resendable,
+    resultChange: null,
   });
 
   it("DER-47-01: the delivered parts stay, below them the mark incomplete with circle-x and the short text of the cause", () => {
@@ -403,6 +405,7 @@ const runningAnswer = (text = ""): ChatEntryDto => ({
   sessionRebuilt: false,
   derived: true,
   resendable: false,
+  resultChange: null,
 });
 
 describe("ChatMessageView running (DER-44-01)", () => {

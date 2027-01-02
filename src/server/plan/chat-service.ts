@@ -43,6 +43,8 @@ import { projectChat, type RunningChat } from "./chat-projection";
 import { chatReferences, currentVersions, outdatedReferences } from "./chat-references";
 import { NodeNotFoundError, NotResendableError, PlanReadOnlyError, ReferenceOutdatedError, SaveFailedError, ValidationFailedError } from "./plan-errors";
 import type { PlanRegistry } from "./plan-registry";
+import { withResultChanges } from "./result-change";
+import type { ResultChangeProposal, ResultChangeTool } from "./result-change-tool";
 import { buildTree, latestResultVersion, nodeRefOf } from "./tree-model";
 
 // Chat of a node (TechSpec 2.7, F-07): sending a message as an AI request of kind `chat` over the AiRequestCoordinator
@@ -131,6 +133,7 @@ export class ChatService {
       writeQueue: Pick<WriteQueue, "write">;
       areaStore: Pick<AreaStore, "createChat" | "appendChat" | "readSessionEntry" | "writeSessionEntry">;
       aiRequestCoordinator: Pick<AiRequestCoordinator, "start">;
+      resultTool: Pick<ResultChangeTool, "told">;
       windowHub: Pick<WindowHub, "aiChunk">;
       agent: { kind: string; capabilities: { canForkSession: boolean } };
       errorReporter: Pick<ErrorReporter, "report">;
@@ -150,13 +153,13 @@ export class ChatService {
   /**
    * The chat of a node for GET …/nodes/:nodeId (TechSpec 2.7 "Projektion"): the text of the running answer is always
    * empty, other windows show only the running indicator (CC-07) and the requesting window has the live parts. Each
-   * question says which of its references are outdated (#537).
+   * question says which of its references are outdated (#537), each answer which change of the result it proposes (#547).
    */
   chatView(plan: LoadedPlan, nodeId: string): ChatViewDto {
     const running = this.runningChat(plan.planId, nodeId);
     const view = projectChat(plan.chats.get(nodeId) ?? null, running);
     const current = running === null ? undefined : { messageId: running.replyTo, versions: this.current?.resentVersions };
-    const entries = outdatedReferences(plan, nodeId, view.entries, current);
+    const entries = withResultChanges(plan, nodeId, outdatedReferences(plan, nodeId, view.entries, current));
     return { ...view, entries: entries.map((entry) => (entry.kind === "ai" && entry.status === "running" ? { ...entry, text: "" } : entry)) };
   }
 
@@ -224,7 +227,7 @@ export class ChatService {
         onSessionId: (sessionId) => (run.sessionId = sessionId),
         onCompacted: () => (run.compacted = true),
         onFallback: () => this.rebuildSession(run),
-        finish: (result) => this.finish(run, result),
+        finish: (result, proposal) => this.finish(run, result, proposal),
       });
       // No session entry on this machine, but earlier messages: the session was lost (TechSpec 2.8, AC-REQ-029-03).
       if (run.sessionRebuilt) await this.reportSessionRebuilt(run);
@@ -252,14 +255,22 @@ export class ChatService {
       return { t: "planner_message", id: run.questionId, text: run.text, ...references, at };
     };
     this.current = run;
+    run.chatId = await this.appendLines(run, (plan) => [question(plan)]);
+  }
+
+  /**
+   * Writes the lines of `build` as an action of the planner, also without a chat request; `build` gets the plan inside the
+   * write job, and an error of it writes nothing. `404` for an unknown node, a failed write is `500 save_failed`.
+   */
+  async appendLines(node: { planId: string; nodeId: string }, build: (plan: LoadedPlan) => ChatEventLine[]): Promise<string> {
     let written: string | null;
     try {
-      written = await this.writeChat(run, (plan) => [question(plan)]);
+      written = await this.writeChat(node, build);
     } catch (error) {
       throw this.saveFailed(error);
     }
-    if (written === null) throw new NodeNotFoundError(run.planId, run.nodeId);
-    run.chatId = written;
+    if (written === null) throw new NodeNotFoundError(node.planId, node.nodeId);
+    return written;
   }
 
   /**
@@ -326,6 +337,8 @@ export class ChatService {
     run.sessionRebuilt = session.sessionRebuilt;
     run.knownReferences = known;
     run.toldReferences = references.told;
+    // Also if it does not go with this message: the session then knows exactly this text.
+    this.deps.resultTool.told(requestId, nodes.find((node) => node.id === run.nodeId)?.result?.content ?? null);
     const text = withReadableReferences(run.text, run.referenceIds, nodes);
     const parts = { outline: outline.sent ? outline.text : null, result: result.sent ? result.text : null, references: references.text };
     const message = buildMessage(parts, text);
@@ -471,9 +484,10 @@ export class ChatService {
    * not_sent` for `not_authenticated`/`agent_not_found` without a text part (nothing when an `incomplete` answer was
    * sent again); nothing if the node was deleted, and nothing more after a failed write (`saved: false`). A change from
    * outside, found before any append of the run, ends it as `failed` `external_change` without a session entry. Then
-   * the session entry by the rule of FIND-039.
+   * the session entry by the rule of FIND-039. A change of the result the AI proposed is saved only with a complete
+   * answer, in the same write after its `ai_end` (#547).
    */
-  private async finish(run: ChatRun, result: AgentRunResult): Promise<AiRequestEnd> {
+  private async finish(run: ChatRun, result: AgentRunResult, proposal: ResultChangeProposal | null): Promise<AiRequestEnd> {
     try {
       if (run.writeTimer !== null) clearTimeout(run.writeTimer);
       run.writeTimer = null;
@@ -495,6 +509,9 @@ export class ChatService {
                   ? { t: "ai_end", id: run.answerId, status: outcome, at: now }
                   : { t: "ai_end", id: run.answerId, status: outcome, cause, at: now },
               ];
+        if (outcome === "complete" && proposal !== null) {
+          lines.push({ t: "result_change", id: newId(), answerId: run.answerId, mode: "review", ...proposal, at: now });
+        }
         try {
           if (lines.length > 0 && (await this.writeChat(run, () => lines)) === null) {
             return { outcome: "failed", cause: null, saved: false, reason: "node_deleted" };
@@ -569,31 +586,31 @@ export class ChatService {
    * and a stamp deviating from the files (the plan becomes read-only) are `PlanReadOnlyError` with nothing written
    * (TechSpec 2.12).
    */
-  private async writeChat(run: ChatRun, build: (plan: LoadedPlan) => ChatEventLine[]): Promise<string | null> {
-    const runtime = await this.deps.planRegistry.getLoaded(run.planId);
+  private async writeChat({ planId, nodeId }: { planId: string; nodeId: string }, build: (plan: LoadedPlan) => ChatEventLine[]): Promise<string | null> {
+    const runtime = await this.deps.planRegistry.getLoaded(planId);
     const { plan } = runtime;
-    const readOnly = () => new PlanReadOnlyError(run.planId, plan.title);
+    const readOnly = () => new PlanReadOnlyError(planId, plan.title);
     if (runtime.state === "read_only") throw readOnly();
-    const written = this.deps.writeQueue.write(run.planId, runtime.stamp, () => nodeRefOf(plan, run.nodeId), async (touch) => {
+    const written = this.deps.writeQueue.write(planId, runtime.stamp, () => nodeRefOf(plan, nodeId), async (touch) => {
       if (runtime.state === "read_only") throw readOnly();
-      if (!plan.nodes.some((node) => node.id === run.nodeId)) return null;
+      if (!plan.nodes.some((node) => node.id === nodeId)) return null;
       const lines = build(plan);
-      const chat = plan.chats.get(run.nodeId);
+      const chat = plan.chats.get(nodeId);
       if (chat === undefined) {
-        const header = { t: "chat" as const, id: newId(), nodeId: run.nodeId, createdAt: isoNow(this.clock) };
+        const header = { t: "chat" as const, id: newId(), nodeId, createdAt: isoNow(this.clock) };
         touch(`chats/${header.id}.jsonl`);
-        await this.deps.areaStore.createChat(run.planId, header, lines);
-        plan.chats.set(run.nodeId, { chatId: header.id, header, events: [...lines] });
+        await this.deps.areaStore.createChat(planId, header, lines);
+        plan.chats.set(nodeId, { chatId: header.id, header, events: [...lines] });
         return header.id;
       }
       touch(`chats/${chat.chatId}.jsonl`);
-      await this.deps.areaStore.appendChat(run.planId, chat.chatId, lines);
+      await this.deps.areaStore.appendChat(planId, chat.chatId, lines);
       chat.events.push(...lines);
       return chat.chatId;
     });
     return written.catch((error: unknown) => {
       if (!(error instanceof ExternalChangeError)) throw error;
-      this.deps.planRegistry.markReadOnly(run.planId);
+      this.deps.planRegistry.markReadOnly(planId);
       throw readOnly();
     });
   }

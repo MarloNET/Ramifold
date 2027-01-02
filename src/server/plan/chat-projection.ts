@@ -66,6 +66,8 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
           sessionRebuilt: line.sessionRebuilt,
           derived: false,
           resendable: false,
+          // Needs the plan: `withResultChanges` in result-change.ts.
+          resultChange: null,
         };
         answers.set(line.id, entry);
         order.push(entry);
@@ -126,5 +128,6 @@ function derivedIncomplete(replyTo: string): AiEntry {
     sessionRebuilt: false,
     derived: true,
     resendable: false,
+    resultChange: null,
   };
 }

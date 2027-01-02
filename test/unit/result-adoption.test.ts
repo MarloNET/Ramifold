@@ -20,6 +20,7 @@ const ai = (patch: Partial<Extract<ChatEntryDto, { kind: "ai" }>> = {}): ChatEnt
   sessionRebuilt: false,
   derived: false,
   resendable: false,
+  resultChange: null,
   ...patch,
 });
 

@@ -1747,6 +1747,129 @@ code {
   color: var(--text-muted);
 }
 
+/* Proposed change of the result (ResultChangeView, #547): as wide as the chat, its lines as Markdown source. Signs
+   and words tell added and removed lines apart, the colors only help. */
+.result-change {
+  border: 1px solid var(--border);
+  border-radius: var(--r-l);
+  background: var(--bg);
+}
+
+.result-change__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 8px 14px;
+}
+
+.result-change__head h3 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--w-h);
+}
+
+.result-change__counts {
+  position: relative;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.result-change__lines {
+  padding: 4px 0;
+  border-top: 1px solid var(--divider);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.result-change__lines:not(:last-child) {
+  border-bottom: 1px solid var(--divider);
+}
+
+.result-change__line {
+  display: flex;
+  /* Contains the visually hidden word. */
+  position: relative;
+  gap: 8px;
+  padding: 0 14px;
+}
+
+.result-change__line[data-kind="added"] {
+  background: var(--success-bg);
+}
+
+.result-change__line[data-kind="removed"] {
+  background: var(--error-bg);
+}
+
+.result-change__sign {
+  flex: none;
+  user-select: none;
+}
+
+.result-change__text {
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+p.result-change__text {
+  padding: 0 14px;
+}
+
+.result-change__line mark {
+  border-radius: 2px;
+  color: inherit;
+}
+
+.result-change__line[data-kind="added"] mark {
+  background: var(--success-border);
+}
+
+.result-change__line[data-kind="removed"] mark {
+  background: var(--error-border);
+}
+
+.result-change__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 14px;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  text-align: left;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.result-change__toggle:hover {
+  background: var(--hover);
+}
+
+.result-change__toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+.result-change__note {
+  margin: 10px 14px 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.result-change__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
 /* System line MSG-008: a quiet text line without symbol, centred in the chat (TechSpec 2.7, 2.16, AL-01). */
 .chat-system-line {
   align-self: center;

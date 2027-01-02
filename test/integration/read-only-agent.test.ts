@@ -150,13 +150,16 @@ describe("read-only access of the AI (REQ-024)", () => {
     expect(runs.map((run, i) => (i === 0 ? withoutOutline(run.stdin) : run.stdin))).toEqual(MESSAGES);
     expect(runs[1]!.resumeId).not.toBeNull();
     for (const run of runs) {
-      for (const option of ["--tools", "--allowedTools"]) {
-        expect(optionValue(run.args, option)?.split(",")).toEqual(READ_TOOLS);
-      }
+      expect(optionValue(run.args, "--tools")?.split(",")).toEqual(READ_TOOLS);
+      // AC-24 (#547): the only other tool proposes a change of the result to Ramifold; it saves nothing.
+      expect(optionValue(run.args, "--allowedTools")?.split(",")).toEqual([...READ_TOOLS, "mcp__ramifold__propose_result_change"]);
+      expect(optionValue(run.args, "--mcp-config")).toMatch(/\.ramifold\/local\/tmp\/[0-9A-Z]{26}\.mcp\.json$/);
+      expect(run.args.filter((arg) => arg === "--mcp-config")).toHaveLength(1);
+      expect(run.args).toContain("--strict-mcp-config");
       expect(optionValue(run.args, "--permission-mode")).toBe("dontAsk");
       expect(run.settings.permissions.allow).toEqual(READ_TOOLS);
       expect(run.settings.permissions.deny).toEqual(expect.arrayContaining(WRITE_DELETE_EXECUTE_TOOLS));
-      expect(run.args.some((arg) => /--mcp-config|--dangerously|bypassPermissions|acceptEdits|--add-dir/.test(arg))).toBe(false);
+      expect(run.args.some((arg) => /--dangerously|bypassPermissions|acceptEdits|--add-dir/.test(arg))).toBe(false);
     }
 
     // Ramifold itself changes nothing because of the requests: files outside the area and the tree stay as they were.

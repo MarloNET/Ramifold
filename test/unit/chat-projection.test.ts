@@ -57,6 +57,7 @@ describe("projectChat", () => {
           sessionRebuilt: false,
           derived: false,
           resendable: false,
+          resultChange: null,
         },
       ],
     });
@@ -144,6 +145,7 @@ describe("projectChat", () => {
       sessionRebuilt: false,
       derived: true,
       resendable: true,
+      resultChange: null,
     });
   });
 
@@ -197,6 +199,7 @@ describe("projectChat with a running request (task #109)", () => {
       sessionRebuilt: false,
       derived: true,
       resendable: false,
+      resultChange: null,
     });
     expect(view.entries.map((e) => e.id)).toEqual([Q1, A1, Q2, null]);
     expect(view.entries.some((e) => e.kind === "ai" && e.status === "incomplete")).toBe(false);

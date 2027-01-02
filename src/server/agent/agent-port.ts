@@ -22,6 +22,8 @@ export type AgentRunSpec = {
    */
   message: string;
   session: AgentSession;
+  /** Access of this request to the Ramifold tool (#547); the token may only go into a private run file. */
+  resultTool: { url: string; token: string };
   /** A text part of the answer (REQ-020). */
   onText(text: string): void;
   /** Session id reported by the agent. */
@@ -48,8 +50,11 @@ export type AgentRunResult =
       signal: string | null;
     };
 
-/** A file a run needs in `.ramifold/local/tmp/`; `name` is always `<requestId>.<extension>`, without a path. */
-export type AgentRunFile = { name: string; content: string };
+/**
+ * A file a run needs in `.ramifold/local/tmp/`; `name` is always `<requestId>.<extension>`, without a path.
+ * `private`: readable only for the user (0600).
+ */
+export type AgentRunFile = { name: string; content: string; private?: true };
 
 export type AgentRunHandle = {
   /** Never rejects: every end of the run is an AgentRunResult (TechSpec 2.6, N-08). */

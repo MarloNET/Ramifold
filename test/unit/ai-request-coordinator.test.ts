@@ -4,6 +4,7 @@ import type { NodeFile } from "../../src/server/area/file-schemas";
 import type { ErrorReport } from "../../src/server/observability/error-reporter";
 import { AiRequestCoordinator, type AiRequestEnd, type AiRequestOrder } from "../../src/server/plan/ai-request-coordinator";
 import { ConsentRequiredError, NodeNotFoundError, SaveFailedError } from "../../src/server/plan/plan-errors";
+import { ResultChangeTool } from "../../src/server/plan/result-change-tool";
 import type { AiRequestFinishedEvent, AiRequestInfo } from "../../src/shared/sse-events";
 import { errnoError } from "../helpers/fault-fs";
 
@@ -61,8 +62,13 @@ function setup(options: Options = {}) {
     results: new Map(),
     chats: new Map(),
   };
+  const resultTool = new ResultChangeTool({
+    planRegistry: { getLoaded: async () => ({ state: "writable", planId: PLAN_ID, plan, stamp: null as never, detectedAt: null }) },
+    port: () => 4100,
+  });
   const coordinator = new AiRequestCoordinator({
     projectFolder: "/work/project",
+    resultTool,
     planRegistry: {
       getLoaded: async () => {
         log.push("plan");
@@ -138,7 +144,7 @@ function setup(options: Options = {}) {
   const end = (result: AgentRunResult) => endRun(result);
   /** Removes a node from the loaded plan, as the deletion of its subtree does (TechSpec 2.4 "Löschen" (2)). */
   const deleteNode = (nodeId: string) => (plan.nodes = plan.nodes.filter((n) => n.id !== nodeId));
-  return { coordinator, order, log, reports, outputs, started, finished, aborts, deleted, end, runs, written, deleteNode };
+  return { coordinator, order, log, reports, outputs, started, finished, aborts, deleted, end, runs, written, deleteNode, resultTool };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -600,7 +606,7 @@ describe("AiRequestCoordinator: fallback after session_unknown of a fork or a re
     expect(t.runs[1]).toMatchObject({ requestId, context: "full ctx", message: "fallback task", session: { mode: "new" } });
     t.end({ outcome: "complete", sessionId: "new-session", resultText: "draft" });
     await settle();
-    expect(finish).toHaveBeenCalledExactlyOnceWith({ outcome: "complete", sessionId: "new-session", resultText: "draft" });
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ outcome: "complete", sessionId: "new-session", resultText: "draft" }, null);
     expect(t.finished).toEqual([expect.objectContaining({ requestId, kind: "summarize", outcome: "complete" })]);
     expect(t.coordinator.running).toBeNull();
   });
@@ -839,5 +845,83 @@ describe("AiRequestCoordinator.endForDeletion (TechSpec 2.4 \"Löschen\" (1), AC
     t.end({ outcome: "aborted", cause: "aborted_by_planner", sessionId: null });
     await ended;
     expect(t.finished[0]).toMatchObject({ outcome: "aborted", cause: "aborted_by_planner", reason: null });
+  });
+});
+
+describe("AiRequestCoordinator: access to the result tool (#547)", () => {
+  const CHANGE = { content: "New" };
+
+  it.each(["chat", "suggest", "summarize"] as const)("opens the access for a request of kind %s and closes it before finish", async (kind) => {
+    const t = setup();
+    let accepted: boolean | null = null;
+    const finish = async () => {
+      accepted = t.resultTool.accepts(t.runs[0]!.resultTool.token);
+      return { outcome: "complete", cause: null, saved: true, reason: null } as const;
+    };
+    await t.coordinator.start(t.order({ kind, finish }));
+    expect(t.runs[0]!.resultTool.url).toBe("http://127.0.0.1:4100/mcp");
+    expect(t.resultTool.accepts(t.runs[0]!.resultTool.token)).toBe(true);
+    t.end({ outcome: "complete", sessionId: null, resultText: "" });
+    await vi.waitFor(() => expect(accepted).toBe(false));
+  });
+
+  it("passes the last recorded proposal to finish", async () => {
+    const t = setup();
+    const proposals: unknown[] = [];
+    await t.coordinator.start(
+      t.order({
+        finish: async (_result, proposal) => {
+          proposals.push(proposal);
+          return { outcome: "complete", cause: null, saved: true, reason: null };
+        },
+      }),
+    );
+    await t.resultTool.call(t.runs[0]!.resultTool.token, CHANGE);
+    t.end({ outcome: "complete", sessionId: null, resultText: "" });
+    await vi.waitFor(() => expect(proposals).toEqual([{ baseVersionId: null, content: "New" }]));
+  });
+
+  it.each([
+    ["the consent is missing", { consent: false }],
+    ["the run files cannot be written", { writeError: errnoError("EIO") }],
+    ["the agent cannot be started", { runThrows: true }],
+  ])("closes the access when %s", async (_label, options) => {
+    const t = setup(options);
+    const open = vi.spyOn(t.resultTool, "open");
+    await expect(t.coordinator.start(t.order())).rejects.toThrow();
+    expect(open).toHaveBeenCalledOnce();
+    expect(t.resultTool.accepts((open.mock.results[0]!.value as { token: string }).token)).toBe(false);
+  });
+
+  it("closes the access when the shutdown stops the start", async () => {
+    let confirm!: () => void;
+    const t = setup({ consentGate: new Promise((resolve) => (confirm = resolve)) });
+    const open = vi.spyOn(t.resultTool, "open");
+    void t.coordinator.start(t.order());
+    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    const stopped = t.coordinator.stopForShutdown();
+    confirm();
+    await stopped;
+    expect(t.runs).toEqual([]);
+    expect(t.resultTool.accepts((open.mock.results[0]!.value as { token: string }).token)).toBe(false);
+  });
+
+  it("the fallback run keeps the token, and a proposal of the first run does not count", async () => {
+    const t = setup();
+    const finish = vi.fn(async () => ({ outcome: "complete", cause: null, saved: true, reason: null }) as const);
+    await t.coordinator.start(
+      t.order({
+        prepare: async () => ({ context: "ctx", message: "msg", session: { mode: "resume", sessionId: "s1" }, fallback: { context: "full", message: "msg" } }),
+        finish,
+      }),
+    );
+    const { resultTool } = t.runs[0]!;
+    await t.resultTool.call(resultTool.token, CHANGE);
+    t.end(failed("session_unknown"));
+    await vi.waitFor(() => expect(t.runs).toHaveLength(2));
+    expect(t.runs[1]!.resultTool).toEqual(resultTool);
+    expect(t.resultTool.accepts(resultTool.token)).toBe(true);
+    t.end({ outcome: "complete", sessionId: null, resultText: "" });
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: "complete" }), null));
   });
 });

@@ -254,7 +254,7 @@ describe("K3: events and abort (REQ-019, REQ-021)", () => {
     const b = await openWindow(t);
     const { requestId } = await t.aiRequestCoordinator.start(order());
     await vi.waitFor(async () => expect(await processesWith(requestId)).toHaveLength(1), { timeout: 5000 });
-    expect((await tmpFiles()).sort()).toEqual([`${requestId}.context.md`, `${requestId}.settings.json`]);
+    expect((await tmpFiles()).sort()).toEqual([`${requestId}.context.md`, `${requestId}.mcp.json`, `${requestId}.settings.json`]);
 
     const res = await abortOverHttp(a.windowId, requestId);
 

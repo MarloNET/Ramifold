@@ -47,6 +47,13 @@ describe("package.json and .gitignore (TechSpec 4.7)", () => {
     }
   });
 
+  it("THIRD_PARTY_NOTICES.md contains the license of diff (#547)", async () => {
+    const notices = await fsp.readFile(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8");
+    const { version } = JSON.parse(await fsp.readFile(path.join(root, "node_modules/diff/package.json"), "utf8"));
+    expect(notices).toContain(`### diff ${version} (BSD-3-Clause)`);
+    expect(notices).toContain((await fsp.readFile(path.join(root, "node_modules/diff/LICENSE"), "utf8")).trimEnd());
+  });
+
   it("README.md names the prerequisites, the one install command and the start command (REQ-066)", async () => {
     const readme = await fsp.readFile(path.join(root, "README.md"), "utf8");
     expect(readme).toContain("Node.js 24 or newer");
