@@ -480,14 +480,13 @@ test("AC-05 (#560): typing chooses Own answer; spaces alone are no answer; Enter
 
   await page.keyboard.type("Im Auto");
   await expect(sendAnswers(page)).not.toHaveAttribute("aria-disabled");
+  // The Enter that ends an IME composition; Safari reports only the key code 229.
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) await ownAnswer(page).dispatchEvent("keydown", { key: "Enter", ...ime });
+  // If one of them had sent, the message would lack this line.
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("oder gar nicht");
   await expect(ownAnswer(page)).toHaveValue("  Im Auto\noder gar nicht");
   await expectNoAxeViolations(page);
-  // The Enter that ends an IME composition; Safari reports only the key code 229.
-  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) await ownAnswer(page).dispatchEvent("keydown", { key: "Enter", ...ime });
-  expect(requests).toEqual([]);
-
   await page.keyboard.press("Enter");
   await expect(answered(page)).toBeVisible();
   await expect(field(page)).toBeFocused();
@@ -504,11 +503,12 @@ test("an option chosen after typing is sent alone, and the typed text stays in t
   await expect(ownAnswer(page)).toHaveValue("Im Auto");
   // Enter in the field sends only the own answer, and that is not chosen.
   await ownAnswer(page).press("Enter");
-  expect(requests).toEqual([]);
+  // If Enter had sent, the message would name the first option.
+  await radio(page, "Festes Zeltcamp").check();
   await sendAnswers(page).click();
   await expect(answered(page)).toBeVisible();
   expect(requests).toHaveLength(1);
-  expect(await ownMessages(page).last().innerText()).toContain(ANSWERED);
+  expect(await ownMessages(page).last().innerText()).toContain(`${QUESTION}\n  → Festes Zeltcamp`);
   await expect(ownMessages(page).last()).not.toContainText("Im Auto");
 });
 

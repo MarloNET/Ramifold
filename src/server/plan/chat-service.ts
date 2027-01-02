@@ -366,7 +366,7 @@ export class ChatService {
     // Also if it does not go with this message: the session then knows exactly this text.
     this.deps.ramifoldTools.told(requestId, nodes.find((node) => node.id === run.nodeId)?.result?.content ?? null);
     const readable = withReadableReferences(run.text, run.referenceIds, nodes);
-    // Claude Code attaches the file of an `@file` in a message, and the planner did not write these texts (#558).
+    // Claude Code attaches the file of an `@file` in a message, and the answer on a card must never attach one (#558).
     const text = run.answersTo === null ? readable : readable.replace(/@/g, "&#64;");
     const parts = { outline: outline.sent ? outline.text : null, result: result.sent ? result.text : null, references: references.text };
     const message = buildMessage(parts, text);

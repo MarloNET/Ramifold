@@ -105,7 +105,7 @@ test("AC-35 (real AI): the AI goes on with the own answer and takes no option as
   await expect(card(page, "Questions answered")).toBeVisible();
   // The AI may go on with its next question.
   const reply = next + JSON.stringify((await questions(project.dir)).slice(1));
-  expect(reply).toMatch(/rückfahrt|rückweg|heimfahrt|zurück|(?:keine|ohne|entfällt)[^.?!]*übernacht|übernacht[^.?!]*(?:entfällt|keine)/i);
+  expect(reply).toMatch(/rückfahrt|rückweg|heimfahrt|zurückfahr|nachts[^.?!]*zurück|(?:keine|ohne|entfällt)[^.?!]*übernacht|übernacht[^.?!]*(?:entfällt|keine)/i);
   const chosen = await ask(page, chat, "Habe ich bei deiner ersten Frage eine deiner angebotenen Optionen gewählt? Antworte nur mit Ja oder Nein.");
   expect(chosen.trim(), `options: ${question!.options.map(({ label }) => label).join(", ")}`).toMatch(/^\**nein/i);
 });
