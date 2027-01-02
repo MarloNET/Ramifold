@@ -100,6 +100,7 @@ describe("MCP protocol", () => {
     expect(Object.keys(change.inputSchema.properties as object)).toEqual(["edits", "content"]);
 
     expect(ask.description).toMatch(/exactly one question with 2 to 4 options/);
+    expect(ask.description).toContain("Do not add an option for an own answer; Ramifold adds it.");
     expect(ask.description).toMatch(/question 300, label 80, description 200 characters/);
     expect(ask.inputSchema).toMatchObject({
       required: ["questions"],

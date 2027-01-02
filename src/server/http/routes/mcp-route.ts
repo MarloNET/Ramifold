@@ -63,7 +63,7 @@ const ASK_QUESTIONS = {
     `Ask the planner exactly one question with ${minOptions} to ${maxOptions} options, which they answer with a click in Ramifold. Call it only if you need a decision or ` +
     "information that changes your further work, never instead of answering a question of the planner about facts, costs or your opinion, never to ask whether you should continue, for suggested " +
     "sub-items or for a summary. It does not wait: the planner sees the question below your answer, and the answer comes with a " +
-    `later message. Mark exactly one option as recommended; every label must be different. All texts are one line of plain text, at most: question ${QUESTION_LIMITS.question}, label ${QUESTION_LIMITS.label}, description ` +
+    `later message. Mark exactly one option as recommended; every label must be different. Do not add an option for an own answer; Ramifold adds it. All texts are one line of plain text, at most: question ${QUESTION_LIMITS.question}, label ${QUESTION_LIMITS.label}, description ` +
     `${QUESTION_LIMITS.description} characters. The last accepted call counts.`,
   inputSchema: {
     type: "object",

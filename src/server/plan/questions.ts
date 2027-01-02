@@ -48,15 +48,27 @@ function describeIssue({ path, message }: z.core.$ZodIssue): string {
   return field === "" ? message : `${field}: ${message}`;
 }
 
-/** Whether the answers fit the questions: one for each, with exactly one known option. */
+/** Whether the answers fit the questions: one for each, with exactly one known option or an own answer that is not empty. */
 export function answersValid(questions: readonly QuestionDto[], answers: readonly AnswerDto[]): boolean {
   return (
     answers.length === questions.length &&
-    answers.every(({ selected }, index) => selected.length === 1 && questions[index]!.options[selected[0]!] !== undefined)
+    answers.every(({ selected, own }, index) =>
+      own === null ? selected.length === 1 && questions[index]!.options[selected[0]!] !== undefined : selected.length === 0 && own.trim() !== "",
+    )
   );
 }
 
 /** The message of the planner with valid answers, as it is saved and as the AI gets it. */
 export function answersText(questions: readonly QuestionDto[], answers: readonly AnswerDto[]): string {
-  return questions.flatMap(({ question, options }, index) => [question, ...answers[index]!.selected.map((option) => `  → ${options[option]!.label}`)]).join("\n");
+  return questions
+    .flatMap(({ question, options }, index) => {
+      const { selected, own } = answers[index]!;
+      return [question, ...selected.map((option) => `  → ${options[option]!.label}`), ...(own === null ? [] : [ownAnswerText(own)])];
+    })
+    .join("\n");
+}
+
+/** Further lines are indented, so that none of them reads like another answer or question. */
+function ownAnswerText(own: string): string {
+  return `  → Own answer: ${own.trim().replace(/\r\n/g, "\n").split(LINE_BREAK).join("\n    ")}`;
 }

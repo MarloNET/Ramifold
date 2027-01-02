@@ -206,7 +206,7 @@ describe("POST …/chat/answers (#558)", () => {
   const TEXT = "Wie wollt ihr übernachten?\n  → Festes Zeltcamp";
   const UNKNOWN_ID = "01JDQ7Z8M3A6Y2W4X5V7T9P0ZZ";
   const answersUrl = `${nodeUrl}/chat/answers`;
-  const answer = (questionsId: string, answers: unknown = [{ selected: [0] }], windowId?: string) =>
+  const answer = (questionsId: string, answers: unknown = [{ selected: [0], own: null }], windowId?: string) =>
     request("POST", answersUrl, { questionsId, answers }, windowId);
   const error = (status: number, code: string, details?: unknown) => ({ status, body: { error: details === undefined ? { code } : { code, details } } });
   const notOpen = error(409, "questions_not_open");
@@ -247,10 +247,12 @@ describe("POST …/chat/answers (#558)", () => {
   it("AC-25: wrong answers are 422, a wrong form is 400; nothing is saved", async () => {
     const id = await asked();
     const invalid = error(422, "validation_failed", { fields: [{ field: "answers", rule: "required" }] });
-    for (const answers of [[], [{ selected: [0] }, { selected: [0] }], [{ selected: [2] }], [{ selected: [-1] }], [{ selected: [0, 1] }], [{ selected: [] }]]) {
+    const chosen = (...selected: number[]) => ({ selected, own: null });
+    const wrong = [chosen(2), chosen(-1), chosen(0, 1), chosen(), { selected: [0], own: "Im Auto" }, { selected: [], own: " \n\t" }];
+    for (const answers of [[], [chosen(0), chosen(0)], ...wrong.map((entry) => [entry])]) {
       await refused(() => answer(id, answers), invalid);
     }
-    for (const body of [{}, { questionsId: id }, { questionsId: "x", answers: [] }, { questionsId: id, answers: [{ selected: ["0"] }] }, { questionsId: id, answers: [{ selected: [0], own: "Zelt" }] }]) {
+    for (const body of [{}, { questionsId: id }, { questionsId: "x", answers: [] }, { questionsId: id, answers: [{ selected: ["0"], own: null }] }, { questionsId: id, answers: [{ selected: [0] }] }, { questionsId: id, answers: [{ selected: [0], own: null, note: "x" }] }]) {
       expect(await request("POST", answersUrl, body)).toMatchObject({ status: 400, body: { error: { code: "bad_request" } } });
     }
     expect(await messageLines()).toHaveLength(1);
@@ -272,7 +274,7 @@ describe("POST …/chat/answers (#558)", () => {
 
   it("AC-17: of two windows that answer at the same time one message is saved", async () => {
     const id = await asked();
-    const answers = await Promise.all([answer(id), answer(id, [{ selected: [1] }])]);
+    const answers = await Promise.all([answer(id), answer(id, [{ selected: [1], own: null }])]);
     expect(answers.map(({ status }) => status).sort()).toEqual([202, 409]);
     const { body } = answers.find(({ status }) => status === 409)!;
     expect(["questions_not_open", "ai_request_running"]).toContain((body.error as { code: string }).code);
@@ -305,7 +307,7 @@ describe("POST …/chat/answers (#558)", () => {
     append.mockRestore();
 
     const other = `/api/plans/${PLAN_ID}/nodes/${UNKNOWN_ID}/chat/answers`;
-    expect(await request("POST", other, { questionsId: id, answers: [{ selected: [0] }] })).toMatchObject({ status: 404, body: { error: { code: "node_not_found" } } });
+    expect(await request("POST", other, { questionsId: id, answers: [{ selected: [0], own: null }] })).toMatchObject({ status: 404, body: { error: { code: "node_not_found" } } });
 
     await restart({ command: ["/does/not/exist"] });
     await refused(() => answer(id), error(409, "agent_unavailable", { cause: "agent_not_found" }));
@@ -351,6 +353,16 @@ describe("POST …/chat/answers (#558)", () => {
     expect((await record(3)).stdin).toContain(masked);
     await send("Normal @x.org");
     expect((await record(4)).stdin).toBe("Normal @x.org");
+  });
+
+  it("AC-27 (#560): an own answer is saved as typed, and @ reaches Claude Code only masked", async () => {
+    const id = await asked();
+    expect((await answer(id, [{ selected: [], own: " *a* #1 <b> & @README.md\n→ Eigenes Zelt " }])).status).toBe(202);
+    await ended();
+    const text = "Wie wollt ihr übernachten?\n  → Own answer: *a* #1 <b> & @README.md\n    → Eigenes Zelt";
+    expect((await messageLines()).at(-1)).toMatchObject({ text, answersTo: id });
+    expect((await entries()).at(-2)).toMatchObject({ text, references: [] });
+    expect((await record(2)).stdin).toBe(text.replace("@", "&#64;"));
   });
 
   it.each([

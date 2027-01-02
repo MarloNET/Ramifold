@@ -220,7 +220,7 @@ export class ChatService {
 
   /**
    * POST …/chat/answers (#558): a message of the planner whose text is built from the questions `questionsId` and the
-   * chosen options. The questions must be open, else `409 questions_not_open`, checked in step 2 and again in the write
+   * chosen options or own answers. The questions must be open, else `409 questions_not_open`, checked in step 2 and again in the write
    * job of the message; answers that do not fit them are `422 {field: "answers", rule: "required"}`.
    */
   async sendAnswers(planId: string, nodeId: string, windowId: string, { questionsId, answers }: SendAnswersRequestDto): Promise<SendChatMessageResponseDto> {

@@ -68,7 +68,7 @@ function OpenQuestion({ question, disabled, onSend }: { question: QuestionDto; d
           type="button"
           className="button button--primary"
           aria-disabled={sendDisabled || undefined}
-          onClick={() => !sendDisabled && void onSend({ selected: [selected] })}
+          onClick={() => !sendDisabled && void onSend({ selected: [selected], own: null })}
         >
           {messages["UI-003.sendAnswers"]}
         </button>
