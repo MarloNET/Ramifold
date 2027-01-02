@@ -11,8 +11,9 @@ import { Toggle } from "./ResultChangeView";
 // "Send answers" at the last one (#559); answered only the heading, because questions and answers stand in the message
 // below; closed behind "Show questions". All texts of the AI are plain text. Ramifold adds "Own answer" as the last
 // option (#560): typing chooses it. With `multiSelect` the options are checkboxes (#562). "Skip" leaves one of several
-// questions without an answer (#561). Started answers are an input of the window and survive changing the node; if the questions
-// were answered or closed elsewhere, the card says so and shows the typed answers to copy (#563). The chat is a live region that announces only heading and question.
+// questions without an answer (#561). Started answers are an input of the window and survive changing the node; if the
+// questions were answered or closed elsewhere, the card says so and shows the typed answers to copy (#563). The chat is a
+// live region that announces only heading and question.
 
 /**
  * The questions whose answers this window is sending, has sent (`202`) or may have sent: a failed write can come after
@@ -35,6 +36,7 @@ export function QuestionsView(props: {
   const headingId = useId();
   /** The started answers to questions that are no longer open, until the planner leaves the node. */
   const [unsent, setUnsent] = useState<Started | null>(null);
+  const unsentRef = useRef<HTMLDivElement>(null);
   const noLongerOpenRef = useRef<HTMLParagraphElement>(null);
   /** "Send answers" was used here, so a rejection may take the focus away with the open card. */
   const triedToSend = useRef(false);
@@ -51,7 +53,10 @@ export function QuestionsView(props: {
     if (sent === undefined) setUnsent(kept);
   }, [props.questions, id, state, inputKey]);
   useLayoutEffect(() => {
-    if (unsent !== null && triedToSend.current && document.activeElement === document.body) noLongerOpenRef.current?.focus();
+    if (unsent === null) return;
+    if (triedToSend.current && document.activeElement === document.body) noLongerOpenRef.current?.focus();
+    // The chat has just scrolled to its end, maybe below a long answer; the text is gone once the planner leaves the node.
+    unsentRef.current?.scrollIntoView({ block: "nearest" });
   }, [unsent]);
   return (
     <div className="questions" role="group" aria-labelledby={headingId}>
@@ -74,7 +79,7 @@ export function QuestionsView(props: {
         </h3>
       )}
       {unsent !== null && (
-        <div className="questions__question questions__unsent">
+        <div ref={unsentRef} className="questions__question questions__unsent">
           <p ref={noLongerOpenRef} tabIndex={-1}>
             {messages["UI-003.questionsNoLongerOpen"]}
           </p>
@@ -133,8 +138,8 @@ function OpenQuestions(props: {
   const nothingToSend = count > 1 && last && answers.every((answer) => answer === null);
   const forwardDisabled = disabled || (answers[position] === null && !skipped) || nothingToSend;
   const change = (started: Started) => {
-    // Sent: until the chat is loaded anew the card shows what went to the AI.
-    if (sentAnswers.get(questionsId) === "sent") return;
+    // Until the chat is loaded anew the card shows what goes or went to the AI.
+    if (["sending", "sent"].includes(sentAnswers.get(questionsId) ?? "")) return;
     setStarted(started);
     const empty = started.choices.every(({ selected, ownSelected, own, skipped }) => selected.length === 0 && !ownSelected && own === "" && !skipped);
     inputStore.set(inputKey, empty ? "" : JSON.stringify({ questionsId, ...started }));

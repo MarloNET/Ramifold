@@ -195,18 +195,16 @@ export function ChatSection(props: {
       onSent(sent);
       if (path === "answers" && planViewStore.showsNode(planId, nodeId)) onFocusMessage();
     } catch (error) {
-      if (path === "answers") {
-        const rejected = error instanceof ApiError && error.status < 500;
-        if (rejected) sentAnswers.delete(body.questionsId);
-        else sentAnswers.set(body.questionsId, "unsure");
-      }
+      // Answers may be saved although the run could not start; then the card must not stay open.
+      const unsure = path === "answers" && !(error instanceof ApiError && error.status < 500);
+      if (unsure) sentAnswers.set(body.questionsId, "unsure");
+      else if (path === "answers") sentAnswers.delete(body.questionsId);
       if (isConsentRequired(error)) {
         windowStore.setConsentConfirmed(false);
         setPending(request);
       }
       const code = error instanceof ApiError ? error.body?.error.code : undefined;
-      // Answers may be saved although the run could not start; then the card must not stay open.
-      if (code === "not_resendable" || code === "questions_not_open" || (code === "save_failed" && path === "answers")) onReload();
+      if (code === "not_resendable" || code === "questions_not_open" || unsure) onReload();
       chatRequestFailed(planId, nodeId, error, "message");
     } finally {
       sendingRef.current = false;

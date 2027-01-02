@@ -1205,7 +1205,7 @@ test.describe("started answers (#563)", () => {
     await goTo(page, "1 Übernachtung");
     expect(dialogs).toEqual(["beforeunload"]);
 
-    // Inputs that are taken back are none.
+    // A chosen option and a skipped question are inputs too.
     await at(page, 1).getByRole("radio", { name: "Eigenes Zelt" }).check();
     await button(page, "Next").click();
     expect(await asks(page)).toBe(true);
@@ -1377,13 +1377,32 @@ test.describe("started answers (#563)", () => {
       await openNode(page);
       await ownAnswer(page).fill("Im Auto");
       await goTo(page, "2 Anreise");
+      // The long answer after it must not hide the message at the end of the chat.
+      await useScenario(project.dir, [{ ...reply, text: `${LONG}\n\n${ANSWER}` }]);
       await answerElsewhere(browser, baseURL);
       await goTo(page, "1 Übernachtung");
       const message = answered(page).getByText(NO_LONGER_OPEN, { exact: true });
-      await expect(message).toBeVisible();
+      await expect(message).toBeInViewport();
+      await expect(answered(page).getByRole("definition")).toBeInViewport();
       await expect(message).not.toBeFocused();
       await expect(answered(page).getByRole("definition")).toHaveText("Im Auto");
       expect(await asks(page)).toBe(false);
+    });
+
+    test("after an error before anything was saved the typed answer is not lost when another window answers", async ({ page, project, browser, baseURL }) => {
+      await seed(project.dir);
+      await openNode(page);
+      await page.route("**/chat/answers", (route) => route.fulfill({ status: 500, json: { error: { code: "internal_error" } } }));
+      await ownAnswer(page).fill("Im Auto");
+      const loaded = page.waitForResponse(`**/nodes/${NODE}`);
+      await sendAnswers(page).click();
+      await (await loaded).finished();
+      await expect(ownAnswer(page)).toHaveValue("Im Auto");
+      await goTo(page, "2 Anreise");
+      await answerElsewhere(browser, baseURL);
+      await goTo(page, "1 Übernachtung");
+      await expect(answered(page).getByText(NO_LONGER_OPEN, { exact: true })).toBeVisible();
+      await expect(answered(page).getByRole("definition")).toHaveText("Im Auto");
     });
 
     test("own answers never show the message, also if Ramifold reports a failed write after it has saved them", async ({ page, project }) => {
@@ -1417,8 +1436,13 @@ test.describe("started answers (#563)", () => {
     });
     await ownAnswer(page).fill("Im Auto");
     await sendAnswers(page).click();
-    await goTo(page, "2 Anreise");
     await saved;
+    // While they are on the way, the card shows what was sent.
+    await radio(page, "Eigenes Zelt").click();
+    await ownAnswer(page).pressSequentially("x");
+    await expect(radio(page, "Own answer")).toBeChecked();
+    await expect(ownAnswer(page)).toHaveValue("Im Auto");
+    await goTo(page, "2 Anreise");
     await goTo(page, "1 Übernachtung");
     await expect(answered(page)).toBeVisible();
     const accepted = page.waitForResponse("**/chat/answers");
