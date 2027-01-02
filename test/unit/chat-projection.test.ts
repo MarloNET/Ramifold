@@ -45,7 +45,7 @@ describe("projectChat", () => {
     expect(view).toEqual({
       chatId: CHAT,
       entries: [
-        { kind: "planner", id: Q1, text: "Welche Modelle?", at: at(1), status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [] },
+        { kind: "planner", id: Q1, text: "Welche Modelle?", at: at(1), status: "sent", cause: null, resendable: false, references: [], outdatedReferences: [], answersTo: null },
         {
           kind: "ai",
           id: A1,
@@ -58,6 +58,7 @@ describe("projectChat", () => {
           derived: false,
           resendable: false,
           resultChange: null,
+          questions: null,
         },
       ],
     });
@@ -146,6 +147,7 @@ describe("projectChat", () => {
       derived: true,
       resendable: true,
       resultChange: null,
+      questions: null,
     });
   });
 
@@ -154,7 +156,7 @@ describe("projectChat", () => {
       chat(question(Q1, 1), { t: "planner_status", id: Q1, status: "not_sent", cause: "not_authenticated", at: at(2) }),
     );
     expect(notSent.entries).toEqual([
-      { kind: "planner", id: Q1, text: `question ${Q1}`, at: at(1), status: "not_sent", cause: "not_authenticated", resendable: true, references: [], outdatedReferences: [] },
+      { kind: "planner", id: Q1, text: `question ${Q1}`, at: at(1), status: "not_sent", cause: "not_authenticated", resendable: true, references: [], outdatedReferences: [], answersTo: null },
     ]);
 
     const sentAgain = project(
@@ -200,6 +202,7 @@ describe("projectChat with a running request (task #109)", () => {
       derived: true,
       resendable: false,
       resultChange: null,
+      questions: null,
     });
     expect(view.entries.map((e) => e.id)).toEqual([Q1, A1, Q2, null]);
     expect(view.entries.some((e) => e.kind === "ai" && e.status === "incomplete")).toBe(false);
@@ -242,5 +245,57 @@ describe("projectChat with a running request (task #109)", () => {
     expect(view.entries[1]).toMatchObject({ id: A1, status: "incomplete", cause: "instance_stopped", resendable: false });
     expect(view.entries.at(-1)).toMatchObject({ status: "running", resendable: false });
     expect(view.entries.filter((e) => e.resendable)).toEqual([]);
+  });
+});
+
+describe("projectChat: questions of the AI (#558)", () => {
+  const S1 = "01JDQ7Z8M3A6Y2W4X5V7T9R5S1";
+  const S2 = "01JDQ7Z8M3A6Y2W4X5V7T9R5S2";
+  const asked = (text: string) => [{ question: text, multiSelect: false, options: [{ label: "Camp", description: "Beds.", recommended: true }] }];
+  const questions = (id: string, answerId: string, text = "Where?"): ChatEventLine => ({ t: "questions", id, answerId, questions: asked(text), at: at(3) });
+  const reply = (id: string, minute: number, answersTo: string): ChatEventLine => ({ t: "planner_message", id, text: "Where?\n  → Camp", answersTo, at: at(minute) });
+  const answer = [question(Q1, 1), start(A1, Q1, 2), text(A1, "One question."), questions(S1, A1), end(A1, "complete", 3)];
+  const questionsOf = (loaded: LoadedChat, id = A1) => {
+    const entry = project(loaded).entries.find((candidate) => candidate.id === id);
+    return entry?.kind === "ai" ? entry.questions : undefined;
+  };
+
+  it("are open at the latest entry, also without a text of the answer", () => {
+    expect(questionsOf(chat(...answer))).toEqual({ id: S1, state: "open", questions: asked("Where?") });
+    expect(questionsOf(chat(question(Q1, 1), start(A1, Q1, 2), questions(S1, A1), end(A1, "complete", 3)))).toMatchObject({ state: "open" });
+  });
+
+  it.each(["incomplete", "aborted"] as const)("an answer that is %s has none", (status) => {
+    expect(questionsOf(chat(question(Q1, 1), start(A1, Q1, 2), questions(S1, A1), end(A1, status, 3)))).toBeNull();
+  });
+
+  it("AC-29: a crash after the line, before ai_end, leaves no questions", () => {
+    expect(questionsOf(chat(...answer.slice(0, -1)))).toBeNull();
+  });
+
+  it("of several lines of an answer the last one counts; a line of an unknown answer is ignored", () => {
+    const loaded = chat(question(Q1, 1), start(A1, Q1, 2), questions(S1, A1), questions(S2, A1, "When?"), questions(S1, A2), end(A1, "complete", 3));
+    expect(questionsOf(loaded)).toEqual({ id: S2, state: "open", questions: asked("When?") });
+    expect(project(loaded).entries).toHaveLength(2);
+  });
+
+  it("are answered by a message that names them, also if it was not sent", () => {
+    const answered = chat(...answer, reply(Q2, 4, S1));
+    expect(questionsOf(answered)).toMatchObject({ state: "answered" });
+    expect(project(answered).entries[2]).toMatchObject({ id: Q2, answersTo: S1 });
+    const notSent: ChatEventLine = { t: "planner_status", id: Q2, status: "not_sent", cause: "not_authenticated", at: at(4) };
+    expect(questionsOf(chat(...answer, reply(Q2, 4, S1), notSent))).toMatchObject({ state: "answered" });
+  });
+
+  it("are closed by another message", () => {
+    const loaded = chat(...answer, question(Q2, 4));
+    expect(questionsOf(loaded)).toMatchObject({ id: S1, state: "closed" });
+    expect(project(loaded).entries[2]).toMatchObject({ id: Q2, answersTo: null });
+  });
+
+  it("a message that names unknown questions keeps the id and answers nothing", () => {
+    const loaded = chat(...answer, reply(Q2, 4, S2));
+    expect(questionsOf(loaded)).toMatchObject({ state: "closed" });
+    expect(project(loaded).entries[2]).toMatchObject({ answersTo: S2 });
   });
 });

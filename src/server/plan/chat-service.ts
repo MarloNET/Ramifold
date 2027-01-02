@@ -485,9 +485,10 @@ export class ChatService {
    * sent again); nothing if the node was deleted, and nothing more after a failed write (`saved: false`). A change from
    * outside, found before any append of the run, ends it as `failed` `external_change` without a session entry. Then
    * the session entry by the rule of FIND-039. A change of the result the AI proposed is saved only with a complete
-   * answer, in the same write after its `ai_end` (#547).
+   * answer, in the same write after its `ai_end` (#547); its questions directly before it, so that a write that breaks
+   * off after them leaves an incomplete answer (#558).
    */
-  private async finish(run: ChatRun, result: AgentRunResult, { proposal }: ToolOutput): Promise<AiRequestEnd> {
+  private async finish(run: ChatRun, result: AgentRunResult, { proposal, questions }: ToolOutput): Promise<AiRequestEnd> {
     try {
       if (run.writeTimer !== null) clearTimeout(run.writeTimer);
       run.writeTimer = null;
@@ -505,6 +506,9 @@ export class ChatService {
               : [{ t: "planner_status", id: run.questionId, status: "not_sent", cause: cause!, at: now }]
             : [
                 ...this.answerTextLines(run),
+                ...(outcome === "complete" && questions !== null
+                  ? [{ t: "questions" as const, id: newId(), answerId: run.answerId, questions, at: now }]
+                  : []),
                 cause === null
                   ? { t: "ai_end", id: run.answerId, status: outcome, at: now }
                   : { t: "ai_end", id: run.answerId, status: outcome, cause, at: now },

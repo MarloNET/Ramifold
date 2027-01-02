@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { areaPaths, type AreaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
+import { errnoError } from "../helpers/fault-fs";
 import { startTestApp, TEST_INSTANCE_ID, type TestApp } from "../helpers/http-app";
 
 // The AI asks the planner a question over MCP (#558): the simulated Claude Code calls the tool in the running server.
@@ -20,6 +21,8 @@ const RECORDED = {
   isError: false,
   text: "Recorded. Ramifold shows the questions below your answer. End your answer now. Do not repeat the questions and do not assume answers.",
 };
+
+const networkError = { type: "error", message: "Connection error: fetch failed" };
 
 let projectFolder: string;
 let paths: AreaPaths;
@@ -81,6 +84,17 @@ async function send(text: string): Promise<void> {
 type Run = { args: string[]; stdin: string; context: string; toolResults?: Array<{ isError: boolean; text: string }> };
 const record = async (run: number) => JSON.parse(await fsp.readFile(path.join(recordDir, `${run}.json`), "utf8")) as Run;
 
+type Questions = { id: string; state: string; questions: Array<{ question: string }> };
+const entries = async () => ((await call("GET", nodeUrl)) as { chat: { entries: Array<Record<string, unknown>> } }).chat.entries;
+/** The questions of the latest answer as the web view gets them. */
+const latestQuestions = async () => (await entries()).findLast((entry) => entry.kind === "ai")!.questions as Questions | null;
+async function chatLines(): Promise<Array<Record<string, unknown>>> {
+  const dir = path.join(paths.planDir(PLAN_ID), "chats");
+  const [file] = await fsp.readdir(dir);
+  return (await fsp.readFile(path.join(dir, file!), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+const questionLines = async () => (await chatLines()).filter((line) => line.t === "questions");
+
 describe("the tool ask_questions (#558)", () => {
   it("AC-23: after a rejected call the AI can correct it", async () => {
     await scenario([init, reply, ask("Wie?", CAMP.slice(0, 1)), ask("Wie wollt ihr übernachten?")]);
@@ -88,6 +102,84 @@ describe("the tool ask_questions (#558)", () => {
     const [rejected, recorded] = (await record(1)).toolResults!;
     expect(rejected).toMatchObject({ isError: true, text: expect.stringMatching(/^Rejected: .*options/) });
     expect(recorded).toEqual(RECORDED);
+    expect(await latestQuestions()).toEqual({
+      id: expect.stringMatching(/^[0-9A-Z]{26}$/),
+      state: "open",
+      questions: [{ question: "Wie wollt ihr übernachten?", multiSelect: false, options: CAMP }],
+    });
+  });
+
+  it("AC-12: of two recorded calls only the last one is shown", async () => {
+    await scenario([init, ask("Erste?"), ask("Zweite?"), reply]);
+    await send("Plane die Reise");
+    expect((await record(1)).toolResults).toEqual([RECORDED, RECORDED]);
+    expect(await latestQuestions()).toMatchObject({ questions: [{ question: "Zweite?" }] });
+    expect(await questionLines()).toHaveLength(1);
+  });
+
+  it("the question is saved in the same write as ai_end, also without a text of the answer", async () => {
+    await scenario([init, ask("Wie?"), { ...reply, text: "" }]);
+    const append = vi.spyOn(t.areaStore, "appendChat");
+    await send("Plane die Reise");
+    const end = append.mock.calls.map(([, , lines]) => lines).find((lines) => lines.some((line) => line.t === "ai_end"))!;
+    expect(end.slice(-2).map((line) => line.t)).toEqual(["questions", "ai_end"]);
+    expect((await entries()).at(-1)).toMatchObject({ text: "", status: "complete", questions: { state: "open" } });
+  });
+
+  it("AC-11: after Stop there is no question, although the tool was called", async () => {
+    await scenario([init, ask("Wie?"), { type: "hang" }]);
+    const { requestId } = await call("POST", `${nodeUrl}/chat/messages`, { text: "Plane die Reise" });
+    await vi.waitFor(async () => expect((await record(1)).toolResults).toEqual([RECORDED]), { timeout: 15_000, interval: 20 });
+    await call("POST", `/api/ai-requests/${String(requestId)}/abort`, {});
+    await ended();
+    expect((await chatLines()).at(-1)).toMatchObject({ t: "ai_end", status: "aborted" });
+    expect(await questionLines()).toEqual([]);
+    expect(await latestQuestions()).toBeNull();
+  });
+
+  it("AC-11: after an error and with an answer that could not be saved there is no question, also not with the next one", async () => {
+    await scenario([init, ask("Wie?"), networkError], [init, ask("Wie?"), reply]);
+    await send("Plane die Reise");
+    expect((await chatLines()).at(-1)).toMatchObject({ t: "ai_end", status: "incomplete" });
+    const write = t.areaStore.appendChat.bind(t.areaStore);
+    const append = vi.spyOn(t.areaStore, "appendChat").mockImplementation(async (...args) => {
+      if (args[2].some((line) => line.t === "ai_end")) throw errnoError("EIO");
+      return write(...args);
+    });
+    await send("Noch einmal");
+    expect((await record(2)).toolResults).toEqual([RECORDED]);
+    append.mockRestore();
+    await send("Und jetzt?");
+    expect(await questionLines()).toEqual([]);
+  });
+
+  it.each([
+    ["without a call", [init, reply], null],
+    ["with a call", [init, ask("Zweite?"), reply], { questions: [{ question: "Zweite?" }] }],
+  ])("after session_unknown only a call of the new run counts: %s", async (_label, secondRun, shown) => {
+    await scenario([init, reply], [ask("Erste?"), { type: "session_unknown" }], secondRun);
+    await send("Hello");
+    await send("Plane die Reise");
+    expect((await record(2)).toolResults).toEqual([RECORDED]);
+    if (shown === null) expect(await latestQuestions()).toBeNull();
+    else expect(await latestQuestions()).toMatchObject(shown);
+  });
+
+  it("AC-26: a new session gets the question with its options in the history", async () => {
+    await scenario([init, reply, ask("Wie wollt ihr übernachten?")], [{ type: "session_unknown" }]);
+    await send("Plane die Reise");
+    await send("Wie warm wird es nachts?");
+    expect((await record(3)).context).toContain(
+      [
+        "I need one decision.",
+        "<questions>",
+        "- Wie wollt ihr übernachten?",
+        "  - Festes Zeltcamp (recommended): Betten sind vorhanden.",
+        "  - Eigenes Zelt: Günstiger.",
+        "</questions></message>",
+      ].join("\n"),
+    );
+    expect((await entries())[1]).toMatchObject({ questions: { state: "closed" } });
   });
 
   it("AC-24: suggestions and summary have the tool, but reject the call and end as usual", async () => {
@@ -106,5 +198,6 @@ describe("the tool ask_questions (#558)", () => {
     for (const number of [2, 3]) {
       expect((await record(number)).toolResults).toEqual([{ isError: true, text: expect.stringContaining("The question was not recorded.") }]);
     }
+    expect(await questionLines()).toEqual([]);
   });
 });

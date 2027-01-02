@@ -1,5 +1,6 @@
 import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
+import { questionSchema } from "../../shared/api-schemas";
 import { CAUSE_CODES } from "../../shared/codes";
 import { nonEmptyTextRule } from "../../shared/validation-rules";
 
@@ -89,6 +90,8 @@ export const chatEventLineSchema = z.discriminatedUnion("t", [
     id: ulidSchema,
     text: z.string(),
     references: z.array(nodeReferenceSchema).optional(),
+    /** `id` of the `questions` that this message answers (#558). */
+    answersTo: ulidSchema.optional(),
     at: isoTimestampSchema,
   }),
   z.looseObject({
@@ -113,6 +116,14 @@ export const chatEventLineSchema = z.discriminatedUnion("t", [
     id: ulidSchema,
     status: z.enum(["complete", "incomplete", "aborted"]),
     cause: z.enum(CAUSE_CODES).optional(),
+    at: isoTimestampSchema,
+  }),
+  /** Questions of an answer to the planner (#558), written together with its `ai_end`. */
+  z.looseObject({
+    t: z.literal("questions"),
+    id: ulidSchema,
+    answerId: ulidSchema,
+    questions: z.array(questionSchema),
     at: isoTimestampSchema,
   }),
   /** A change of the node's result proposed with an answer (#547); `baseVersionId`: the result it was made for. */
@@ -142,6 +153,7 @@ export const CHAT_EVENT_TYPES: readonly string[] = [
   "ai_start",
   "ai_text",
   "ai_end",
+  "questions",
   "result_change",
   "result_change_end",
 ];

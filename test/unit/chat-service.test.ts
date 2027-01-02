@@ -1350,3 +1350,33 @@ describe("ChatService proposed change of the result (#547)", () => {
     expect(t.chatLines().filter((line) => line.t === "result_change")).toEqual([]);
   });
 });
+
+describe("ChatService questions of the AI (#558)", () => {
+  const option = (label: string, recommended: boolean) => ({ label, description: "Why.", recommended });
+  const asked = { question: "Where?", options: [option("Camp", true), option("Tent", false)] };
+  const ask = (t: ReturnType<typeof setup>) => t.ramifoldTools.call(t.specs.at(-1)!.mcpAccess.token, "ask_questions", { questions: [asked] });
+
+  it.each([["with", ["One question."]], ["without", []]])("go directly before ai_end, a proposed change after it, %s a text", async (_label, parts) => {
+    const t = setup();
+    await t.send();
+    await t.ramifoldTools.call(t.specs[0]!.mcpAccess.token, "propose_result_change", { content: "New" });
+    expect(await ask(t)).toMatchObject({ isError: false });
+    await t.finishRun({ outcome: "complete", sessionId: SESSION, resultText: "" }, parts);
+    const lines = t.chatLines();
+    expect(lines.map((line) => line.t)).toEqual(["planner_message", "ai_start", ...parts.map(() => "ai_text"), "questions", "ai_end", "result_change"]);
+    const answerId = lines.find((line) => line.t === "ai_end")!.id;
+    expect(lines.at(-3)).toEqual({ t: "questions", id: expect.any(String), answerId, questions: [{ ...asked, multiSelect: false }], at: NOW.toISOString() });
+  });
+
+  it.each<[string, AgentRunResult]>([
+    ["aborted", { outcome: "aborted", cause: "aborted_by_planner", sessionId: null }],
+    ["incomplete", failed("network")],
+    ["not sent", failed("not_authenticated")],
+  ])("AC-11: an answer that is %s has none", async (_label, result) => {
+    const t = setup();
+    await t.send();
+    await ask(t);
+    await t.finishRun(result);
+    expect(t.chatLines().filter((line) => line.t === "questions")).toEqual([]);
+  });
+});

@@ -44,4 +44,21 @@ describe("renderHistory", () => {
     expect(text).toContain('status="aborted">answer A3</message>');
     expect(text).not.toContain("lost");
   });
+
+  it("AC-26: the questions of an answer follow its text with their options", () => {
+    const option = (label: string, description: string, recommended = false) => ({ label, description, recommended });
+    const questions = [
+      { question: "Wie wollt ihr übernachten?", multiSelect: false, options: [option("Festes Zeltcamp", "Betten sind vorhanden.", true), option("Eigenes Zelt", "Günstiger.")] },
+    ];
+    const element = [
+      "<questions>",
+      "- Wie wollt ihr übernachten?",
+      "  - Festes Zeltcamp (recommended): Betten sind vorhanden.",
+      "  - Eigenes Zelt: Günstiger.",
+      "</questions>",
+    ].join("\n");
+    const rendered = (text: string) => renderHistory(selectHistoryMessages([Object.assign(answer("A1", "F1", "complete", text), { questions: { questions } })]), []);
+    expect(rendered("Eine Frage.")).toContain(` status="complete">Eine Frage.\n${element}</message>`);
+    expect(rendered("")).toContain(` status="complete">${element}</message>`);
+  });
 });

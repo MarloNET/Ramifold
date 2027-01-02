@@ -66,6 +66,7 @@ export function shownChatEntries(
     derived: true,
     resendable: false,
     resultChange: null,
+    questions: null,
   };
   return [...entries, answer];
 }
@@ -94,6 +95,7 @@ export function withUnsavedAnswer(entries: readonly ChatEntryDto[], unsaved: Uns
     derived: saved?.derived ?? true,
     resendable: false,
     resultChange: null,
+    questions: null,
   };
   return saved === undefined ? [...entries, answer] : entries.map((entry) => (entry === saved ? answer : entry));
 }

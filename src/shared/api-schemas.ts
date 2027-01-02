@@ -201,6 +201,14 @@ export const questionSchema = z.object({
 });
 export type QuestionDto = z.infer<typeof questionSchema>;
 
+/** The questions of an answer and whether the planner can still answer them (#558); `id` names them in the request. */
+export const askedQuestionsSchema = z.object({
+  id: ulidSchema,
+  state: z.enum(["open", "answered", "closed"]),
+  questions: z.array(questionSchema),
+});
+export type AskedQuestionsDto = z.infer<typeof askedQuestionsSchema>;
+
 export const chatEntrySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("planner"),
@@ -213,6 +221,8 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     /** Ids of the nodes whose markers in `text` are references (#534). */
     references: z.array(ulidSchema),
     outdatedReferences: z.array(outdatedReferenceSchema),
+    /** Id of the questions that this message answers (#558); its text is plain text then. */
+    answersTo: ulidSchema.nullable(),
   }),
   z.object({
     kind: z.literal("ai"),
@@ -226,6 +236,7 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     derived: z.boolean(),
     resendable: z.boolean(),
     resultChange: resultChangeSchema.nullable(),
+    questions: askedQuestionsSchema.nullable(),
   }),
 ]);
 export type ChatEntryDto = z.infer<typeof chatEntrySchema>;

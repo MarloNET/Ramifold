@@ -81,6 +81,22 @@ describe("fileSchemas", () => {
     }
   });
 
+  it("questions of the AI are a chat line, and a message may answer them (#558)", () => {
+    const id = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
+    const at = "2027-01-02T10:00:00.000Z";
+    const option = (label: string) => ({ label, description: "Why.", recommended: false });
+    const question = { question: "Where?", multiSelect: true, options: [option("A"), option("B")] };
+    const line = { t: "questions", id, answerId: id, questions: [question, question], at };
+    expect(chatEventLineSchema.parse(line)).toEqual(line);
+    expect(CHAT_EVENT_TYPES).toContain("questions");
+    for (const broken of [{ ...line, answerId: undefined }, { ...line, questions: [{ question: "Where?" }] }]) {
+      expect(chatEventLineSchema.safeParse(broken).success).toBe(false);
+    }
+    const message = { t: "planner_message", id, text: "x", at };
+    expect(chatEventLineSchema.parse({ ...message, answersTo: id })).toEqual({ ...message, answersTo: id });
+    expect(chatEventLineSchema.safeParse({ ...message, answersTo: "x" }).success).toBe(false);
+  });
+
   it("a result version may name the change it comes from (#547)", () => {
     const id = "01JDQ7Z8M3A6Y2W4X5V7T9R1PS";
     const version = { id, nodeId: id, status: "concept", content: "new", createdAt: "2027-01-01T10:00:00.000Z" };

@@ -1,4 +1,5 @@
 import type { ChatEntryDto, ChatViewDto } from "../../shared/api-schemas";
+import type { ChatEventLine } from "../area/file-schemas";
 import type { LoadedChat } from "../area/plan-validator";
 
 // Projection of the chat lines (TechSpec 2.7, "Projektion"), pure. Entries in the order of the first line of each
@@ -7,6 +8,8 @@ import type { LoadedChat } from "../area/plan-validator";
 // request without `ai_start` → answer `running` without text, after the earlier answers to the question ("Send again"
 // after `incomplete`: the new answer follows below the incomplete one); (b) a sent question without any answer and not
 // running → `incomplete` with `instance_stopped`. Only the latest entry can be `resendable`.
+// Questions of a complete answer (#558): `answered` by a message that names them, else `open` at the latest entry, else
+// `closed`. This is the only place that derives their state.
 
 type PlannerEntry = Extract<ChatEntryDto, { kind: "planner" }>;
 type AiEntry = Extract<ChatEntryDto, { kind: "ai" }>;
@@ -22,6 +25,8 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
   const answers = new Map<string, AiEntry>();
   /** Answers with their `ai_end` line; later lines of such an answer are ignored. */
   const ended = new Set<string>();
+  /** The last questions of each answer. */
+  const asked = new Map<string, Extract<ChatEventLine, { t: "questions" }>>();
   const order: ChatEntryDto[] = [];
 
   for (const line of chat.events) {
@@ -39,6 +44,7 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
           references: (line.references ?? []).map((reference) => reference.nodeId),
           // Needs the plan: `outdatedReferences` in chat-references.ts.
           outdatedReferences: [],
+          answersTo: line.answersTo ?? null,
         };
         questions.set(line.id, entry);
         order.push(entry);
@@ -68,6 +74,7 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
           resendable: false,
           // Needs the plan: `withResultChanges` in result-change.ts.
           resultChange: null,
+          questions: null,
         };
         answers.set(line.id, entry);
         order.push(entry);
@@ -78,6 +85,9 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
         if (answer !== undefined && !ended.has(line.id)) answer.text += line.text;
         break;
       }
+      case "questions":
+        asked.set(line.answerId, line);
+        break;
       case "ai_end": {
         const answer = answers.get(line.id);
         if (answer === undefined || ended.has(line.id)) break;
@@ -107,6 +117,12 @@ export function projectChat(chat: LoadedChat | null, running: RunningChat | null
   if (last !== undefined) {
     last.resendable = last.kind === "planner" ? last.status === "not_sent" : last.status === "incomplete";
   }
+  const answersTo = new Set([...questions.values()].map((question) => question.answersTo));
+  for (const [answerId, line] of asked) {
+    const answer = answers.get(answerId);
+    if (answer?.status !== "complete") continue;
+    answer.questions = { id: line.id, state: answersTo.has(line.id) ? "answered" : answer === last ? "open" : "closed", questions: line.questions };
+  }
   return { chatId: chat.chatId, entries };
 }
 
@@ -129,5 +145,6 @@ function derivedIncomplete(replyTo: string): AiEntry {
     derived: true,
     resendable: false,
     resultChange: null,
+    questions: null,
   };
 }
