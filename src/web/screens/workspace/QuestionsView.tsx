@@ -151,8 +151,9 @@ function OpenQuestion(props: {
           onKeyDown={(event) => {
             if (!isSubmitKey(event.nativeEvent, "enter")) return;
             event.preventDefault();
-            // Never another option: the planner sees the cursor in this text.
-            if (choice.selected === "own") onSubmit();
+            // Never another option: the planner sees the cursor in this text. Not by key repeat either: the key may still
+            // be down from the question before.
+            if (choice.selected === "own" && !event.repeat) onSubmit();
           }}
         />
       </div>

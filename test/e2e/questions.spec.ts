@@ -493,6 +493,83 @@ test.describe("four questions (#559)", () => {
     expect(requests).toEqual([]);
   });
 
+  const ownText = (page: Page, number: number) => at(page, number).getByRole("textbox", { name: "Your own answer", exact: true });
+
+  test("AC-03, AC-05: own answers and options go together; a blank own answer blocks Next; Back keeps the text", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, FOUR) });
+    await openNode(page);
+    const requests = recordAnswers(page);
+    await ownText(page, 1).fill("  ");
+    await expect(choice(page, 1, 2)).toBeChecked();
+    await expect(button(page, "Next")).toHaveAttribute("aria-disabled", "true");
+    await button(page, "Next").click({ force: true });
+    await ownText(page, 1).press("Enter");
+    await expect(at(page, 1)).toBeVisible();
+
+    await ownText(page, 1).fill("Im Auto");
+    await ownText(page, 1).press("Shift+Enter");
+    await page.keyboard.type("oder gar nicht");
+    await page.keyboard.press("Enter");
+    await expect(at(page, 2).locator("legend")).toBeFocused();
+    await expect(ownText(page, 2)).toHaveValue("");
+    await choice(page, 2, 1).check();
+    // Enter in the field does nothing while an option is chosen.
+    await ownText(page, 2).press("Enter");
+    await expect(at(page, 2)).toBeVisible();
+    await button(page, "Back").click();
+    await expect(choice(page, 1, 2)).toBeChecked();
+    await expect(ownText(page, 1)).toHaveValue("Im Auto\noder gar nicht");
+    await button(page, "Next").click();
+    await expect(choice(page, 2, 1)).toBeChecked();
+    await button(page, "Next").click();
+
+    // Typed, but then an option is chosen: only that is sent, and the text stays.
+    await ownText(page, 3).fill("Im Mai");
+    await choice(page, 3, 0).check();
+    await button(page, "Next").click();
+    await button(page, "Back").click();
+    await expect(ownText(page, 3)).toHaveValue("Im Mai");
+    await button(page, "Next").click();
+    await ownText(page, 4).fill("300 €");
+    expect(requests).toEqual([]);
+    await ownText(page, 4).press("Enter");
+    await expect(answered(page)).toBeVisible();
+    await expect(field(page)).toBeFocused();
+    await expect(ownMessages(page)).toHaveCount(2);
+    expect(requests).toHaveLength(1);
+    expect(await ownMessages(page).last().innerText()).toContain(
+      `${texts[0]}\n  → Own answer: Im Auto\n    oder gar nicht\n${texts[1]}\n  → Eigenes Zelt\n${texts[2]}\n  → A3\n${texts[3]}\n  → Own answer: 300 €`,
+    );
+  });
+
+  test("holding Enter down goes on by one question and never sends", async ({ page, project }) => {
+    await seed(project.dir, { events: exchange(1, FOUR) });
+    await openNode(page);
+    for (const number of [1, 2, 3]) {
+      await ownText(page, number).fill(`Text ${number}`);
+      await button(page, "Next").click();
+    }
+    await ownText(page, 4).fill("Text 4");
+    await button(page, "Back").click();
+    await button(page, "Back").click();
+    const requests = recordAnswers(page);
+    await ownText(page, 2).focus();
+    // Further `down` calls without `up` are key repeats.
+    for (let times = 0; times < 5; times += 1) await page.keyboard.down("Enter");
+    await expect(at(page, 3).locator("legend")).toBeFocused();
+    // The key is still down when the planner moves on to the last field.
+    await button(page, "Next").click();
+    await ownText(page, 4).focus();
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(ownText(page, 4)).toHaveValue("Text 4");
+    await expect(at(page, 4)).toBeVisible();
+    expect(requests).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(answered(page)).toBeVisible();
+    expect(requests).toHaveLength(1);
+  });
+
   test("AC-30: all questions are answered with the keyboard only; the focus is on the shown question; axe finds nothing", async ({ page, project }) => {
     await seed(project.dir, { events: exchange(1, FOUR) });
     await openNode(page);
