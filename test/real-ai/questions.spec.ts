@@ -9,8 +9,9 @@ import { ANSWER_TIMEOUT_MS, ask, realClaudeVersion } from "./real-claude";
 
 // Proof with the real Claude Code that the AI asks its questions with the tool and only when it needs a decision, works on
 // with the chosen options and the own answer (#560), and takes no question as answered that the planner left out (#558, AC-32,
-// AC-33, AC-35, AC-36), and that it puts independent questions into one card (#559, AC-32) and leaves a skipped one open (#561, AC-34).
-// Twelve AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
+// AC-33, AC-35, AC-36), that it puts independent questions into one card (#559, AC-32), leaves a skipped one open (#561,
+// AC-34) and lets the planner choose several options where they can apply together (#562, AC-35).
+// Fourteen AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
 
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
 
@@ -65,9 +66,14 @@ const card = (page: Page, heading: string | RegExp) => page.getByRole("log").get
 /** The open card, with one question or several. */
 const openCard = (page: Page) => card(page, /^Question( \d of \d)?$/);
 
-/** The beginnings of the words of `label` that no other option has: the answer may inflect them. */
+const optionOf = (page: Page, { multiSelect }: QuestionDto, index: number) => openCard(page).getByRole(multiSelect ? "checkbox" : "radio").nth(index);
+
+/**
+ * The beginnings of the words of `label` that no other option has: the answer may inflect them. Short words count only as a
+ * noun inside the label, like "Bad" in "Komfortcamp mit eigenem Bad".
+ */
 function marksOf(label: string, others: string[]): string[] {
-  const words = (text: string) => (text.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).filter((word) => word.length >= 4 || /\d/.test(word)).map((word) => word.slice(0, 5));
+  const words = (text: string) => (text.match(/[\p{L}\d]+/gu) ?? []).filter((word, index) => word.length >= 4 || /\d/.test(word) || (index > 0 && /^\p{Lu}\p{Ll}{2}$/u.test(word))).map((word) => word.toLowerCase().slice(0, 5));
   const known = new Set(others.flatMap(words));
   const own = words(label).filter((word) => !known.has(word));
   return own.length > 0 ? own : words(label);
@@ -79,6 +85,12 @@ async function answerCard(page: Page, count: number, answer: (position: number) 
     await answer(position);
     await openCard(page).getByRole("button", { name: position < count - 1 ? "Next" : "Send answers" }).click();
   }
+}
+
+/** `reply` takes up the option `label` of `question`. */
+function expectTakenUp(reply: string, question: QuestionDto, label: string) {
+  const marks = marksOf(label, question.options.filter((option) => option.label !== label).map((option) => option.label));
+  expect(marks.filter((mark) => reply.toLowerCase().includes(mark)), `the answer takes up "${label}" (${marks.join(", ")})`).not.toEqual([]);
 }
 
 /** No question of the card stands in the text of the answer. */
@@ -96,18 +108,38 @@ test("AC-32, AC-35 (real AI): the AI asks with the card, not in the text, and go
   expect(asked.length).toBeGreaterThanOrEqual(2);
   expectNotInText(asked, answer);
 
-  const chosen = asked.map(({ options }) => options.findIndex((option) => !option.recommended));
+  // With several answers all options may be recommended.
+  const chosen = asked.map(({ options }) => Math.max(0, options.findIndex((option) => !option.recommended)));
   const labels = asked.map(({ options }, position) => options[chosen[position]!]!.label);
   const next = await ask(page, chat, `Send answers: ${labels.join(" / ")}`, () =>
-    answerCard(page, asked.length, (position) => openCard(page).getByRole("radio").nth(chosen[position]!).check()),
+    answerCard(page, asked.length, (position) => optionOf(page, asked[position]!, chosen[position]!).check()),
   );
   await expect(card(page, "Questions answered")).toBeVisible();
   // The AI may go on with its next questions.
-  const reply = (next + JSON.stringify((await questions(project.dir)).slice(asked.length))).toLowerCase();
-  for (const [position, label] of labels.entries()) {
-    const marks = marksOf(label, asked[position]!.options.filter((option) => option.label !== label).map((option) => option.label));
-    expect(marks.filter((mark) => reply.includes(mark)), `the answer takes up "${label}" (${marks.join(", ")})`).not.toEqual([]);
-  }
+  const reply = next + JSON.stringify((await questions(project.dir)).slice(asked.length));
+  for (const [position, label] of labels.entries()) expectTakenUp(reply, asked[position]!, label);
+});
+
+test("AC-35 (real AI): the AI lets the planner choose several options and goes on with all of them (#562)", async ({ page, project }) => {
+  test.setTimeout(2 * ANSWER_TIMEOUT_MS + 60_000);
+  const chat = await openNode(page, project.dir);
+  await ask(page, chat, "Plane unsere Ausrüstung für die Wüste. Frag mich zuerst, was wir davon schon haben.");
+  await expect(openCard(page)).toBeVisible();
+  const asked = await questions(project.dir);
+  const several = asked.findIndex(({ multiSelect }) => multiSelect);
+  expect(several, "a question allows several answers").not.toBe(-1);
+  const labels = asked[several]!.options.slice(0, 2).map(({ label }) => label);
+  // Further questions get their first option.
+  const next = await ask(page, chat, `Send answers: ${labels.join(" + ")}`, () =>
+    answerCard(page, asked.length, async (position) => {
+      await optionOf(page, asked[position]!, 0).check();
+      if (position === several) await optionOf(page, asked[position]!, 1).check();
+    }),
+  );
+  await expect(card(page, "Questions answered")).toBeVisible();
+  // The AI may go on with its next questions.
+  const reply = next + JSON.stringify((await questions(project.dir)).slice(asked.length));
+  for (const label of labels) expectTakenUp(reply, asked[several]!, label);
 });
 
 test("AC-35 (real AI): the AI goes on with the own answer and takes no option as chosen (#560)", async ({ page, project }) => {
@@ -120,7 +152,7 @@ test("AC-35 (real AI): the AI goes on with the own answer and takes no option as
   // Further questions get their first option, so that the message mixes both.
   const next = await ask(page, chat, `Send answers: Own answer: ${own}`, () =>
     answerCard(page, asked.length, (position) =>
-      position === 0 ? openCard(page).getByRole("textbox", { name: "Your own answer" }).fill(own) : openCard(page).getByRole("radio").first().check(),
+      position === 0 ? openCard(page).getByRole("textbox", { name: "Your own answer" }).fill(own) : optionOf(page, asked[position]!, 0).check(),
     ),
   );
   await expect(card(page, "Questions answered")).toBeVisible();
@@ -143,7 +175,7 @@ test("AC-34 (real AI): the AI does not take its recommendation as the answer to 
   await ask(page, chat, "Send answers: the first question skipped, the others with their first option", async () => {
     await openCard(page).getByRole("button", { name: "Skip" }).click();
     for (let position = 1; position < asked.length; position += 1) {
-      await openCard(page).getByRole("radio").first().check();
+      await optionOf(page, asked[position]!, 0).check();
       await openCard(page).getByRole("button", { name: position < asked.length - 1 ? "Next" : "Send answers" }).click();
     }
   });
