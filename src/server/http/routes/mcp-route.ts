@@ -64,7 +64,7 @@ const ASK_QUESTIONS = {
     "each other into one call; ask a question that depends on an answer later. Call it only if you need a decision or " +
     "information that changes your further work, never instead of answering a question of the planner about facts, costs or your opinion, never to ask whether you should continue, for suggested " +
     "sub-items or for a summary. It does not wait: the planner sees the questions below your answer, and the answers come with a " +
-    `later message. Mark exactly one option of each question as recommended; every question and every label of a question must be different. Do not add an option for an own answer; Ramifold adds it. All texts are one line of plain text, at most: question ${QUESTION_LIMITS.question}, label ${QUESTION_LIMITS.label}, description ` +
+    `later message. Set multiSelect to true if several options can apply together, for example equipment; otherwise false. Mark what you would choose as recommended, put it first and say why in its description: exactly one option, with multiSelect one or more. Every question and every label of a question must be different. Do not add an option for an own answer; Ramifold adds it. All texts are one line of plain text, at most: question ${QUESTION_LIMITS.question}, label ${QUESTION_LIMITS.label}, description ` +
     `${QUESTION_LIMITS.description} characters. The last accepted call counts.`,
   inputSchema: {
     type: "object",
@@ -78,24 +78,25 @@ const ASK_QUESTIONS = {
           type: "object",
           properties: {
             question: line(QUESTION_LIMITS.question, "The question, in the language of the planner."),
+            multiSelect: { type: "boolean", description: "true if several options can apply together, otherwise false." },
             options: {
               type: "array",
               minItems: minOptions,
               maxItems: maxOptions,
-              description: "Options that really differ, the recommended one first.",
+              description: "Options that really differ, what you recommend first.",
               items: {
                 type: "object",
                 properties: {
                   label: line(QUESTION_LIMITS.label, "Short title of the option."),
                   description: line(QUESTION_LIMITS.description, "One sentence that explains the option."),
-                  recommended: { type: "boolean", description: "true for exactly one option: the one you would choose." },
+                  recommended: { type: "boolean", description: "true for what you would choose: exactly one option, with multiSelect one or more." },
                 },
                 required: ["label", "description", "recommended"],
                 additionalProperties: false,
               },
             },
           },
-          required: ["question", "options"],
+          required: ["question", "multiSelect", "options"],
           additionalProperties: false,
         },
       },

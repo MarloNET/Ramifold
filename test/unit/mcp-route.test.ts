@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTEXT_RULES } from "../../src/server/context/context-rules";
 import { startTestApp, type TestApp } from "../helpers/http-app";
 import { rawRequest } from "../helpers/raw-http";
 
@@ -61,6 +62,8 @@ describe("access to /mcp (AC-22)", () => {
 });
 
 describe("MCP protocol", () => {
+  const RECOMMENDED =
+    "Set multiSelect to true if several options can apply together, for example equipment; otherwise false. Mark what you would choose as recommended, put it first and say why in its description: exactly one option, with multiSelect one or more.";
   const parsed = async (response: ReturnType<typeof rpc>) => {
     const { status, body } = await response;
     expect(status).toBe(200);
@@ -101,6 +104,8 @@ describe("MCP protocol", () => {
 
     expect(ask.description).toMatch(/1 to 4 questions with 2 to 4 options each/);
     expect(ask.description).toContain("Do not add an option for an own answer; Ramifold adds it.");
+    // The same words as in the rules.
+    for (const text of [ask.description, CONTEXT_RULES]) expect(text).toContain(RECOMMENDED);
     expect(ask.description).toMatch(/question 300, label 80, description 200 characters/);
     expect(ask.inputSchema).toMatchObject({
       required: ["questions"],
@@ -109,10 +114,11 @@ describe("MCP protocol", () => {
           minItems: 1,
           maxItems: 4,
           items: {
-            required: ["question", "options"],
+            required: ["question", "multiSelect", "options"],
             additionalProperties: false,
             properties: {
               question: { maxLength: 300 },
+              multiSelect: { type: "boolean" },
               options: {
                 minItems: 2,
                 maxItems: 4,
