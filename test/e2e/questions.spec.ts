@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { areaPaths } from "../../src/server/area/area-paths";
 import { writeSeedArea, writeSeedPlan } from "../../tools/seed/seed-scenarios";
 import { startRamifold } from "../helpers/ramifold-process";
@@ -89,6 +89,20 @@ async function openNode(page: Page, baseUrl = "") {
   await page.goto(`${baseUrl}/plans/${PLAN_ID}`);
   await row(page, "1 Übernachtung, No result yet").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 Übernachtung");
+}
+/** The typed answer in a locked card can be selected to copy, but not changed or sent (#563). */
+async function expectOnlyReadable(page: Page, own: Locator, text: string) {
+  await expect(own).toBeEnabled();
+  await expect(own).toHaveAttribute("readonly");
+  await expect(own).toHaveValue(text);
+  const requests = recordAnswers(page);
+  await own.focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  expect(await own.evaluate((element: HTMLTextAreaElement) => element.value.slice(element.selectionStart, element.selectionEnd))).toBe(text);
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await expect(own).toHaveValue(text);
+  expect(requests).toEqual([]);
 }
 async function send(page: Page, text: string) {
   await field(page).fill(text);
@@ -324,13 +338,15 @@ test("AC-21: in a read-only plan nothing can be chosen or sent", async ({ page, 
   await seed(project.dir);
   await openNode(page);
   await expect(radio(page, "Eigenes Zelt")).toBeEnabled();
+  await ownAnswer(page).fill("Im Auto");
   const file = path.join(areaPaths(project.dir).planDir(PLAN_ID), "nodes", `${OTHER}.json`);
   await fsp.writeFile(file, JSON.stringify({ ...JSON.parse(await fsp.readFile(file, "utf8")), title: "Changed outside" }));
   await row(page, "2 Anreise, No result yet").click();
   await row(page, "1 Übernachtung, No result yet").click();
   for (const { label } of OPTIONS) await expect(radio(page, label)).toBeDisabled();
   await expect(radio(page, "Own answer")).toBeDisabled();
-  await expect(ownAnswer(page)).toBeDisabled();
+  await expect(radio(page, "Own answer")).toBeChecked();
+  await expectOnlyReadable(page, ownAnswer(page), "Im Auto");
   await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
   await expectNoAxeViolations(page);
 });
@@ -347,8 +363,7 @@ test.describe("Ramifold ended", () => {
     await ramifold.stop();
     for (const { label } of OPTIONS) await expect(radio(page, label)).toBeDisabled();
     await expect(radio(page, "Own answer")).toBeChecked();
-    await expect(ownAnswer(page)).toBeDisabled();
-    await expect(ownAnswer(page)).toHaveValue("Im Auto");
+    await expectOnlyReadable(page, ownAnswer(page), "Im Auto");
     await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
     const requests = recordAnswers(page);
     await sendAnswers(page).click({ force: true });
@@ -967,7 +982,7 @@ test.describe("several options (#562)", () => {
     await row(page, "2 Anreise, No result yet").click();
     await row(page, "1 Übernachtung, No result yet").click();
     for (const label of ["Schlafsack", "Gaskocher", "Stirnlampe", "Own answer"]) await expect(box(page, label)).toBeDisabled();
-    await expect(own(page)).toBeDisabled();
+    await expectOnlyReadable(page, own(page), "");
     await expect(sendAnswers(page)).toHaveAttribute("aria-disabled", "true");
   });
 });

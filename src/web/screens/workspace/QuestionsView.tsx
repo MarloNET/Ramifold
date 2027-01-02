@@ -221,7 +221,7 @@ function OpenQuestion(props: {
   };
   const chooseOwn = (change: Partial<Choice>) => onChoose({ ...choice, selected: multiSelect ? selected : [], ownSelected: true, ...change });
   return (
-    <fieldset className="questions__question" role={multiSelect ? undefined : "radiogroup"} disabled={disabled}>
+    <fieldset className="questions__question" role={multiSelect ? undefined : "radiogroup"}>
       <legend ref={questionRef} tabIndex={-1} aria-describedby={choice.skipped ? `${baseId}-skipped` : undefined}>
         {question.question}
       </legend>
@@ -238,6 +238,7 @@ function OpenQuestion(props: {
               <input
                 type={type}
                 name={baseId}
+                disabled={disabled}
                 checked={selected.includes(index)}
                 onChange={() => chooseOption(index)}
                 // The label also holds the description, which would become part of the name.
@@ -249,13 +250,15 @@ function OpenQuestion(props: {
           );
         })}
         <label className="questions__option">
-          <input type={type} name={baseId} checked={ownSelected} onChange={(event) => chooseOwn({ ownSelected: event.target.checked })} />
+          <input type={type} name={baseId} disabled={disabled} checked={ownSelected} onChange={(event) => chooseOwn({ ownSelected: event.target.checked })} />
           <span className="questions__label">{messages["UI-003.ownAnswer"]}</span>
         </label>
         <textarea
           className="questions__own"
           rows={2}
           aria-label={messages["UI-003.ownAnswerField"]}
+          // Not disabled: the typed text can still be selected and copied.
+          readOnly={disabled}
           value={choice.own}
           onChange={(event) => chooseOwn({ own: event.target.value })}
           onKeyDown={(event) => {
