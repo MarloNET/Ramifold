@@ -2,6 +2,8 @@
 
 > **For agentic workers:** Ein Agent setzt den ganzen Plan um, Aufgabe für Aufgabe, Tests zuerst (superpowers:test-driven-development). Kein Review nach einzelnen Aufgaben. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** freigegeben am 02.01.2027 (Freigabe vom Owner an die Koordination übertragen), nach einem kurzen Review des Plans.
+
 **Goal:** Die KI stellt im Chat eine Rückfrage als Karte, und der Planer beantwortet sie mit einem Klick und „Send answers“.
 
 **Architecture:** Die MCP-Schnittstelle aus #547 bekommt ein zweites Werkzeug `ask_questions`. Die letzten angenommenen Fragen einer vollständigen Antwort stehen als Zeile `questions` in der Chatdatei. Der Zustand der Karte wird in `projectChat` berechnet. Die Antworten sind eine normale Nachricht des Planers, deren Text der Server baut.
@@ -38,7 +40,7 @@ Fälle, die die Spec nicht ausdrücklich nennt. Der Test steht in der genannten 
 
 ### Task 1: Werkzeug `ask_questions`
 
-**Files:** Create `src/server/plan/questions.ts`. Rename `src/server/plan/result-change-tool.ts` → `ramifold-tools.ts` (Test ebenso, mit `git mv`). Modify `mcp-route.ts`, `create-http-app.ts`, `ramifold-server.ts`, `ai-request-coordinator.ts`, `chat-service.ts`, `tool-policy.ts`, `context-rules.ts`, `src/shared/api-schemas.ts`, `tools/fake-claude/*.mjs`, `docs/architecture/adr/ADR-009-mcp-in-server.md`. Test `test/unit/questions.test.ts`, `ramifold-tools.test.ts`, `mcp-route.test.ts`, `claude-args.test.ts`, `fake-claude.test.ts`, `test/integration/questions.test.ts`
+**Files:** Create `src/server/plan/questions.ts`. Rename `src/server/plan/result-change-tool.ts` → `ramifold-tools.ts` (Test ebenso, mit `git mv`). Modify `mcp-route.ts`, `create-http-app.ts`, `ramifold-server.ts`, `ai-request-coordinator.ts`, `chat-service.ts`, `tool-policy.ts`, `context-rules.ts`, `src/shared/api-schemas.ts`, `tools/fake-claude/*.mjs`, `docs/architecture/adr/ADR-009-mcp-in-server.md`. Test `test/unit/questions.test.ts`, `ramifold-tools.test.ts`, `mcp-route.test.ts`, `claude-args.test.ts`, `fake-claude.test.ts`, `test/integration/questions.test.ts`. Wegen Umbenennung, Regel und Werkzeugliste außerdem anzupassen: `test/helpers/http-app.ts`, `test/unit/context-builder.test.ts`, `agent-gateway`, `ai-request-coordinator`, `chat-service`, `suggestion-service`, `claude-code-adapter` (Unit und Integration), `test/integration/read-only-agent.test.ts`, `result-change.test.ts`
 
 **Interfaces — Produces:**
 
@@ -66,6 +68,7 @@ Die Abhängigkeit heißt überall `ramifoldTools` statt `resultTool`, der Typ in
   - Letzter angenommener Aufruf zählt, auch nach einer späteren Ablehnung (AC-12). Ablehnungen zählen je Werkzeug getrennt. Ab der dritten Ablehnung endet der Text mit `Do not call this tool again in this answer. Ask your questions in plain text.`, weitere Aufrufe werden abgelehnt.
   - `suggest` und `summarize`, nur lesbarer Plan, gelöschter Knoten, beendete Anfrage: abgelehnt. `restart` verwirft die Fragen und den Zähler.
   - Annahme antwortet wörtlich: `Recorded. Ramifold shows the questions below your answer. End your answer now. Do not repeat the questions and do not assume answers.`
+  - Alle Ablehnungstexte von `ask_questions` sprechen von der Frage, nicht vom Ergebnis („The question was not recorded.“ statt „The result was not changed.“). Ist schon eine Frage angenommen, sagt eine Ablehnung `Ramifold still shows your last recorded question.`, und die dritte endet mit `Do not call this tool again in this answer. End your answer now.`, damit dieselbe Frage nicht zusätzlich als Text kommt.
   - Ein Vorschlag und Fragen in derselben Anfrage stehen beide in `close`.
   - `tools/list` nennt genau beide Werkzeuge; unbekanntes Werkzeug weiter `-32602`. Unerwarteter Fehler bei `ask_questions`: `Ramifold could not process the call. Ask your questions in plain text.`
   - `--allowedTools` = bisherige Liste plus `mcp__ramifold__ask_questions`, `--tools` unverändert.
@@ -107,6 +110,7 @@ Planer-Eintrag: answersTo: string | null
 - [ ] **Step 2: Failing tests Speichern und Verlauf**
   - Vollständige Antwort: `questions` steht im selben Schreibvorgang direkt vor `ai_end`, `result_change` danach. Auch ohne Antworttext (Review Focus 1).
   - „Stop“, Fehler, nicht gespeicherte Antwort: keine Zeile (AC-11). Ersatzlauf: nur der zweite Lauf zählt (Review Focus 3).
+  - Über `GET …/nodes/:nodeId` geprüft: abgelehnter und dann korrigierter Aufruf → die korrigierte Frage, `open` (AC-23); zwei angenommene Aufrufe → nur die letzte (AC-12).
   - Neue Sitzung: Der Verlauf enthält in der Nachricht der KI nach dem Text genau diese Form (AC-26):
 
 ```text
@@ -125,7 +129,7 @@ Planer-Eintrag: answersTo: string | null
 
 ### Task 3: Antworten senden
 
-**Files:** Modify `questions.ts`, `chat-service.ts`, `plan-service.ts`, `chat-routes.ts`, `api-schemas.ts`, `codes.ts`, `plan-errors.ts`, `http-error-mapper.ts`. Test `test/unit/questions.test.ts`, `test/integration/questions.test.ts`
+**Files:** Modify `questions.ts`, `chat-service.ts`, `plan-service.ts`, `chat-routes.ts`, `api-schemas.ts`, `codes.ts`, `plan-errors.ts`, `http-error-mapper.ts`, `test/helpers/api-endpoints.ts` (neue Route, damit die Schutz-Tests sie prüfen). Test `test/unit/questions.test.ts`, `test/integration/questions.test.ts`, `local-protection.test.ts`
 
 **Interfaces — Produces:**
 - `POST /api/plans/:planId/nodes/:nodeId/chat/answers` mit `{ questionsId, answers: { selected: number[] }[] }` → 202 wie `chat/messages`. `selected` enthält Positionen ab 0.
@@ -173,6 +177,7 @@ QuestionsView(props: { questions: NonNullable<AiEntry["questions"]>; disabled: b
   - Ein Eintrag mit `answersTo` zeigt seinen Text als reinen Text mit Zeilenumbrüchen, nicht über `MarkdownView`.
   - Reihenfolge an einer Antwort: Text, Marken, Vorschlag, Karte.
   - `aria-live`: angesagt werden Kopf und Frage, der Rest steht in einem Bereich mit `aria-live="off"`.
+  - Fokus ins Nachrichtenfeld nur, wenn das Fenster noch diesen Knoten zeigt (`planViewStore.showsNode`).
   - Die Auswahl liegt im Zustand der Komponente; #563 verlegt sie.
 - [ ] **Step 3: Run, expect PASS:** neuer Test und die E2E-Tests zu Chat, Vorschlag, Barrierefreiheit und Sprache
 - [ ] **Step 4: Commit** `Answer a question of the AI with a click (#558)`
