@@ -716,8 +716,12 @@ test.describe("four questions (#559)", () => {
         await button(page, "Skip").click();
         await expect(at(page, number + 1)).toBeVisible();
       }
-      // Not decided yet: no reason.
-      await expect(at(page, 4)).not.toContainText(REASON);
+      await expect(at(page, 4).getByText(REASON, { exact: true })).toBeVisible();
+      await button(page, "Skip").click();
+      await expect(skipped(page, 4)).toBeVisible();
+      // A chosen but empty own answer is none either.
+      await at(page, 4).getByRole("radio", { name: "Own answer", exact: true }).check();
+      await expect(at(page, 4).getByText(REASON, { exact: true })).toBeVisible();
       await button(page, "Skip").click();
       await expect(at(page, 4).getByText(REASON, { exact: true })).toBeVisible();
       await expect(button(page, "Send answers")).toHaveAttribute("aria-disabled", "true");

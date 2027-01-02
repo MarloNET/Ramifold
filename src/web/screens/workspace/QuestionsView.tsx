@@ -9,7 +9,8 @@ import { Toggle } from "./ResultChangeView";
 // The questions of the AI (#558), below its answer in the chat: open one after the other with "Next" and "Back", and
 // "Send answers" at the last one (#559); answered only the heading, because questions and answers stand in the message
 // below; closed behind "Show questions". All texts of the AI are plain text. Ramifold adds "Own answer" as the last
-// option (#560): typing chooses it. "Skip" leaves one of several questions without an answer (#561). The chat is a live region that announces only heading and question.
+// option (#560): typing chooses it. "Skip" leaves one of several questions without an answer (#561). The chat is a live
+// region that announces only heading and question.
 
 export function QuestionsView(props: {
   questions: AskedQuestionsDto;
@@ -60,7 +61,7 @@ function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; dis
   const last = position === count - 1;
   const answers = choices.map(answerOf);
   const { skipped } = choices[position]!;
-  const nothingToSend = last && skipped && answers.every((answer) => answer === null);
+  const nothingToSend = count > 1 && last && answers.every((answer) => answer === null);
   const forwardDisabled = disabled || (answers[position] === null && !skipped) || nothingToSend;
   const goTo = (next: number) => {
     flushSync(() => setPosition(next));
