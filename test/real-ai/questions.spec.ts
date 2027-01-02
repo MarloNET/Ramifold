@@ -8,8 +8,8 @@ import { expect, ramifoldTest as test } from "../e2e/fixtures";
 import { ANSWER_TIMEOUT_MS, ask, realClaudeVersion } from "./real-claude";
 
 // Proof with the real Claude Code that the AI asks its questions with the tool and only when it needs a decision, works on
-// with the chosen option, and takes no question as answered that the planner left out (#558, AC-32, AC-33, AC-35, AC-36).
-// Six AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
+// with the chosen option or the own answer (#560), and takes no question as answered that the planner left out (AC-32, AC-33,
+// AC-35, AC-36). Nine AI requests per run. Never with fake-claude: RAMIFOLD_AGENT and RAMIFOLD_CLAUDE_CMD are removed from the environment.
 
 test.use({ ramifoldEnv: { RAMIFOLD_AGENT: undefined, RAMIFOLD_CLAUDE_CMD: undefined } });
 
@@ -89,6 +89,25 @@ test("AC-32, AC-35 (real AI): the AI asks with the card, not in the text, and go
   const reply = (next + JSON.stringify((await questions(project.dir)).slice(1))).toLowerCase();
   const marks = marksOf(label, question!.options.filter((option) => option.label !== label).map((option) => option.label));
   expect(marks.filter((mark) => reply.includes(mark)), `the answer takes up "${label}" (${marks.join(", ")})`).not.toEqual([]);
+});
+
+test("AC-35 (real AI): the AI goes on with the own answer and takes no option as chosen (#560)", async ({ page, project }) => {
+  test.setTimeout(3 * ANSWER_TIMEOUT_MS + 60_000);
+  const chat = await openNode(page, project.dir);
+  await ask(page, chat, "Plane unsere Übernachtung in der Wüste. Frag mich zuerst, wie wir übernachten wollen.");
+  await expect(card(page, "Question")).toBeVisible();
+  const [question] = await questions(project.dir);
+  const own = "Gar keine Übernachtung, wir fahren nachts zurück.";
+  const next = await ask(page, chat, `Send answers: Own answer: ${own}`, async () => {
+    await card(page, "Question").getByRole("textbox", { name: "Your own answer" }).fill(own);
+    await card(page, "Question").getByRole("button", { name: "Send answers" }).click();
+  });
+  await expect(card(page, "Questions answered")).toBeVisible();
+  // The AI may go on with its next question.
+  const reply = next + JSON.stringify((await questions(project.dir)).slice(1));
+  expect(reply).toMatch(/rückfahrt|rückweg|heimfahrt|zurück|(?:keine|ohne|entfällt)[^.?!]*übernacht|übernacht[^.?!]*(?:entfällt|keine)/i);
+  const chosen = await ask(page, chat, "Habe ich bei deiner ersten Frage eine deiner angebotenen Optionen gewählt? Antworte nur mit Ja oder Nein.");
+  expect(chosen.trim(), `options: ${question!.options.map(({ label }) => label).join(", ")}`).toMatch(/^\**nein/i);
 });
 
 test("AC-33 (real AI): a question of the planner about the topic leads to no card", async ({ page, project }) => {
