@@ -48,7 +48,7 @@ const RECORDED: Record<RamifoldToolName, string> = {
 };
 const NOT_DONE: Record<RamifoldToolName, string> = {
   propose_result_change: "The result was not changed.",
-  ask_questions: "The question was not recorded.",
+  ask_questions: "The questions were not recorded.",
 };
 const STOP = "Do not call this tool again in this answer.";
 
@@ -159,6 +159,6 @@ function closing(access: Access, name: RamifoldToolName): string[] {
     ];
   }
   if (access.questions === null) return last ? [`${STOP} Ask your questions in plain text.`] : [];
-  // The recorded question is shown, so it must not come as text too.
-  return ["Ramifold still shows your last recorded question.", ...(last ? [`${STOP} End your answer now.`] : [])];
+  // The recorded questions are shown, so they must not come as text too.
+  return ["Ramifold still shows your last recorded questions.", ...(last ? [`${STOP} End your answer now.`] : [])];
 }

@@ -55,15 +55,16 @@ const PROPOSE_RESULT_CHANGE = {
   },
 };
 
-const { minOptions, maxOptions } = QUESTION_LIMITS;
+const { maxQuestions, minOptions, maxOptions } = QUESTION_LIMITS;
 const line = (maxLength: number, description: string) => ({ type: "string", minLength: 1, maxLength, description });
 const ASK_QUESTIONS = {
   name: "ask_questions" as const,
   description:
-    `Ask the planner exactly one question with ${minOptions} to ${maxOptions} options, which they answer with a click in Ramifold. Call it only if you need a decision or ` +
+    `Ask the planner 1 to ${maxQuestions} questions with ${minOptions} to ${maxOptions} options each, which they answer with a click in Ramifold. Put all questions that do not depend on ` +
+    "each other into one call; ask a question that depends on an answer later. Call it only if you need a decision or " +
     "information that changes your further work, never instead of answering a question of the planner about facts, costs or your opinion, never to ask whether you should continue, for suggested " +
-    "sub-items or for a summary. It does not wait: the planner sees the question below your answer, and the answer comes with a " +
-    `later message. Mark exactly one option as recommended; every label must be different. Do not add an option for an own answer; Ramifold adds it. All texts are one line of plain text, at most: question ${QUESTION_LIMITS.question}, label ${QUESTION_LIMITS.label}, description ` +
+    "sub-items or for a summary. It does not wait: the planner sees the questions below your answer, and the answers come with a " +
+    `later message. Mark exactly one option of each question as recommended; every question and every label of a question must be different. Do not add an option for an own answer; Ramifold adds it. All texts are one line of plain text, at most: question ${QUESTION_LIMITS.question}, label ${QUESTION_LIMITS.label}, description ` +
     `${QUESTION_LIMITS.description} characters. The last accepted call counts.`,
   inputSchema: {
     type: "object",
@@ -71,8 +72,8 @@ const ASK_QUESTIONS = {
       questions: {
         type: "array",
         minItems: 1,
-        maxItems: 1,
-        description: "Exactly one question.",
+        maxItems: maxQuestions,
+        description: "All questions that do not depend on each other.",
         items: {
           type: "object",
           properties: {

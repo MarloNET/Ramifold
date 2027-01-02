@@ -13,6 +13,12 @@ describe("checkQuestions (AC-22)", () => {
     expect(checkQuestions(ask("Where?", options))).toEqual({ ok: true, questions: [{ question: "Where?", multiSelect: false, options }] });
   });
 
+  const several = (...texts: string[]) => ({ questions: texts.flatMap((text) => ask(text).questions) });
+  it("takes four questions, also with the same titles in different questions", () => {
+    const outcome = checkQuestions(several("A?", "B?", "C?", "D?"));
+    expect(outcome).toEqual({ ok: true, questions: ["A?", "B?", "C?", "D?"].map((question) => ({ question, multiSelect: false, options: two })) });
+  });
+
   it("trims every text and reads &#64; as @", () => {
     const outcome = checkQuestions(ask(" Ask me&#64;x.org?\n", [option("\t&#64;a ", true, " b&#64; "), option("Tent")]));
     expect(outcome).toEqual({
@@ -29,8 +35,9 @@ describe("checkQuestions (AC-22)", () => {
 
   const long = (length: number) => "🏕".repeat(length);
   it.each<[string, unknown, RegExp]>([
-    ["no questions", { questions: [] }, /^questions: .*exactly one/],
-    ["two questions", { questions: [...ask("A?").questions, ...ask("B?").questions] }, /^questions: .*exactly one/],
+    ["no questions", { questions: [] }, /^questions: must have 1 to 4 questions$/],
+    ["five questions", several("A?", "B?", "C?", "D?", "E?"), /^questions: must have 1 to 4 questions$/],
+    ["a question twice", several("A?", "B?", " A? "), /^questions: every question must be different$/],
     ["no field questions", {}, /^questions: /],
     ["no object", "x", /expected object/],
     ["one option", ask("A?", [option("Camp", true)]), /options: .*2 to 4/],
