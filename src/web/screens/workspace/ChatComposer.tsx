@@ -7,7 +7,7 @@ import { ApiError, isNodeNotFound, saveFailureCauseOf, type ApiClient } from "..
 import { AiRequestRunningBanner } from "../../components/Banner";
 import { DataNoticeDialog } from "../../components/DataNoticeDialog";
 import { Icon } from "../../components/Icon";
-import { chatInputKey, inputStore, suggestionCardsPrefix } from "../../state/input-store";
+import { chatInputKey, inputStore, questionsInputKey, suggestionCardsPrefix } from "../../state/input-store";
 import { planViewStore, usePlanViewState, type AiRequestRejection } from "../../state/plan-view-store";
 import { useServerDown, useWindowState, windowStore } from "../../state/window-store";
 import { messages } from "../../text/messages";
@@ -135,6 +135,8 @@ export function ChatComposer(props: {
       );
       // Only what was sent is removed; text typed meanwhile stays.
       if (inputStore.get(key) === sent) update("");
+      // The message closes the questions of the AI; started answers to them are given up (#563).
+      inputStore.set(questionsInputKey(planId, nodeId), "");
       onSent();
       windowStore.ownRequestStarted(requestId, { kind: "chat", planId, nodeId });
     } catch (error) {

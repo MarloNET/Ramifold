@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import type { AnswerDto, AskedQuestionsDto, QuestionDto } from "../../../shared/api-schemas";
 import { Icon } from "../../components/Icon";
 import { isSubmitKey } from "../../components/keyboard-submit";
+import { inputStore } from "../../state/input-store";
 import { messages } from "../../text/messages";
 import { Toggle } from "./ResultChangeView";
 
@@ -10,10 +11,18 @@ import { Toggle } from "./ResultChangeView";
 // "Send answers" at the last one (#559); answered only the heading, because questions and answers stand in the message
 // below; closed behind "Show questions". All texts of the AI are plain text. Ramifold adds "Own answer" as the last
 // option (#560): typing chooses it. With `multiSelect` the options are checkboxes (#562). "Skip" leaves one of several
-// questions without an answer (#561). The chat is a live region that announces only heading and question.
+// questions without an answer (#561). Started answers are an input of the window and survive changing the node (#563). The chat is a live region that announces only heading and question.
+
+/**
+ * The questions whose answers this window is sending or has sent (`202`). Outside the components: the planner may leave
+ * the node and come back before the answer of Ramifold.
+ */
+export const sentAnswers = new Map<string, "sending" | "sent">();
 
 export function QuestionsView(props: {
   questions: AskedQuestionsDto;
+  /** Key of the started answers in the input store. */
+  inputKey: string;
   /** The plan is read-only or Ramifold has ended. */
   disabled: boolean;
   onSend: (questionsId: string, answers: (AnswerDto | null)[]) => Promise<void>;
@@ -24,7 +33,14 @@ export function QuestionsView(props: {
   return (
     <div className="questions" role="group" aria-labelledby={headingId}>
       {state === "open" ? (
-        <OpenQuestions questions={questions} headingId={headingId} disabled={props.disabled} onSend={(answers) => props.onSend(id, answers)} />
+        <OpenQuestions
+          questionsId={id}
+          questions={questions}
+          inputKey={props.inputKey}
+          headingId={headingId}
+          disabled={props.disabled}
+          onSend={(answers) => props.onSend(id, answers)}
+        />
       ) : (
         <h3 id={headingId}>
           {state === "answered" && <Icon name="accept" />}
@@ -44,6 +60,16 @@ export function QuestionsView(props: {
 /** The chosen options and the text of "Own answer", which stays when "Own answer" is no longer chosen or the question is skipped. */
 type Choice = { selected: number[]; ownSelected: boolean; own: string; skipped: boolean };
 const NOTHING_CHOSEN = { selected: [], ownSelected: false };
+/** The started answers: the shown question and the choice of each. */
+type Started = { position: number; choices: Choice[] };
+
+/** The answers to exactly these questions that the window has kept; null without any. */
+function keptAnswers(inputKey: string, questionsId: string): Started | null {
+  const json = inputStore.get(inputKey);
+  if (json === "") return null;
+  const kept = JSON.parse(json) as Started & { questionsId: string };
+  return kept.questionsId === questionsId ? { position: kept.position, choices: kept.choices } : null;
+}
 
 /** null if nothing is chosen or the question is skipped; an empty own answer does not count. */
 function answerOf({ selected, ownSelected, own }: Choice): AnswerDto | null {
@@ -52,11 +78,19 @@ function answerOf({ selected, ownSelected, own }: Choice): AnswerDto | null {
 }
 
 /** Shows one question at a time and keeps the choice of each. */
-function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; disabled: boolean; onSend: (answers: (AnswerDto | null)[]) => Promise<void> }) {
-  const { questions, headingId, disabled, onSend } = props;
+function OpenQuestions(props: {
+  questionsId: string;
+  questions: QuestionDto[];
+  inputKey: string;
+  headingId: string;
+  disabled: boolean;
+  onSend: (answers: (AnswerDto | null)[]) => Promise<void>;
+}) {
+  const { questionsId, questions, inputKey, headingId, disabled, onSend } = props;
   const count = questions.length;
-  const [position, setPosition] = useState(0);
-  const [choices, setChoices] = useState<Choice[]>(() => questions.map(() => ({ ...NOTHING_CHOSEN, own: "", skipped: false })));
+  const [{ position, choices }, setStarted] = useState<Started>(
+    () => keptAnswers(inputKey, questionsId) ?? { position: 0, choices: questions.map(() => ({ ...NOTHING_CHOSEN, own: "", skipped: false })) },
+  );
   const questionRef = useRef<HTMLLegendElement>(null);
   const reasonId = useId();
   const last = position === count - 1;
@@ -64,8 +98,15 @@ function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; dis
   const { skipped } = choices[position]!;
   const nothingToSend = count > 1 && last && answers.every((answer) => answer === null);
   const forwardDisabled = disabled || (answers[position] === null && !skipped) || nothingToSend;
-  const goTo = (next: number) => {
-    flushSync(() => setPosition(next));
+  const change = (started: Started) => {
+    // Sent: until the chat is loaded anew the card shows what went to the AI.
+    if (sentAnswers.get(questionsId) === "sent") return;
+    setStarted(started);
+    const empty = started.choices.every(({ selected, ownSelected, own, skipped }) => selected.length === 0 && !ownSelected && own === "" && !skipped);
+    inputStore.set(inputKey, empty ? "" : JSON.stringify({ questionsId, ...started }));
+  };
+  const goTo = (next: number, nextChoices = choices) => {
+    flushSync(() => change({ position: next, choices: nextChoices }));
     questionRef.current?.focus();
   };
   /** "Next", or "Send answers" at the last question; the questions before it are answered or skipped, else "Next" had stopped there. */
@@ -76,8 +117,7 @@ function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; dis
   };
   const skip = () => {
     if (disabled) return;
-    setChoices(choices.with(position, { ...choices[position]!, ...NOTHING_CHOSEN, skipped: true }));
-    goTo(last ? position : position + 1);
+    goTo(last ? position : position + 1, choices.with(position, { ...choices[position]!, ...NOTHING_CHOSEN, skipped: true }));
   };
   return (
     <>
@@ -88,7 +128,7 @@ function OpenQuestions(props: { questions: QuestionDto[]; headingId: string; dis
         questionRef={questionRef}
         disabled={disabled}
         choice={choices[position]!}
-        onChoose={(choice) => setChoices(choices.with(position, { ...choice, skipped: false }))}
+        onChoose={(choice) => change({ position, choices: choices.with(position, { ...choice, skipped: false }) })}
         onSubmit={forward}
       />
       <div className="questions__foot" aria-live="off">

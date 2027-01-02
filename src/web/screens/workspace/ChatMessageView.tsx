@@ -57,8 +57,8 @@ export function ChatMessageView(props: {
   onStop?: (() => void) | null;
   /** "Send again" with the id of the question to send again. */
   onSendAgain?: (messageId: string) => void;
-  /** "Send answers" to the questions of the AI (#558). */
-  onSendAnswers?: (questionsId: string, answers: (AnswerDto | null)[]) => Promise<void>;
+  /** For the questions of the AI (#558): "Send answers" and the key of the started ones in the input store (#563). */
+  answering?: { inputKey: string; onSend: (questionsId: string, answers: (AnswerDto | null)[]) => Promise<void> };
   /** The plan is read-only: "Send again" is `aria-disabled` and does nothing, and questions cannot be answered. */
   readOnly?: boolean;
   /** The answer ended with `external_change` and is shown from the live parts only (MSG-012). */
@@ -68,7 +68,7 @@ export function ChatMessageView(props: {
   /** For the change of the result that the answer proposes; `latest`: this is the newest one of the chat. */
   proposal?: { api: ApiClient; planId: string; nodeId: string; latest: boolean; onReload: () => void };
 }) {
-  const { entry, running = null, onStop = null, onSendAgain, onSendAnswers, readOnly = false, notSaved = false, adoption, proposal } = props;
+  const { entry, running = null, onStop = null, onSendAgain, answering, readOnly = false, notSaved = false, adoption, proposal } = props;
   const sender = entry.kind === "planner" ? "you" : "ai";
   const live = useWindowState((s) => s.liveAnswer);
   const serverDown = useServerDown();
@@ -159,8 +159,8 @@ export function ChatMessageView(props: {
       {proposal !== undefined && entry.kind === "ai" && entry.resultChange !== null && (
         <ResultChangeView key={entry.resultChange.id} {...proposal} change={entry.resultChange} />
       )}
-      {onSendAnswers !== undefined && entry.kind === "ai" && entry.questions !== null && (
-        <QuestionsView key={entry.questions.id} questions={entry.questions} disabled={sendingDisabled} onSend={onSendAnswers} />
+      {answering !== undefined && entry.kind === "ai" && entry.questions !== null && (
+        <QuestionsView key={entry.questions.id} questions={entry.questions} disabled={sendingDisabled} {...answering} />
       )}
     </>
   );
